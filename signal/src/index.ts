@@ -10,6 +10,8 @@ import { RateLimiter, handleIce, secretOf, signToken, type RoomCheck } from './i
 import { canLock, newHostToken } from './lock.ts';
 
 const MAX_RELAY_BYTES = 64 * 1024;
+/** Encrypted relay frames (WebRTC fallback): one frame is at most ~192 KB plus a small header. */
+const MAX_FRAME_BYTES = 256 * 1024;
 const send = (c: Connection, m: ServerMsg) => c.send(JSON.stringify(m));
 
 /** One room per nameplate. Introduces devices and relays opaque (PAKE or encrypted SDP) messages; never sees content. */
@@ -63,7 +65,11 @@ export class Room extends Server {
   }
 
   async onMessage(conn: Connection, raw: string | ArrayBuffer) {
-    if (typeof raw !== 'string' || raw.length > MAX_RELAY_BYTES) return;
+    if (typeof raw !== 'string') {
+      this.relayFrame(conn, raw);
+      return this.touch(); // a long relayed transfer keeps the room from idling out
+    }
+    if (raw.length > MAX_RELAY_BYTES) return;
     let msg: ClientMsg;
     try {
       msg = JSON.parse(raw);
@@ -87,6 +93,22 @@ export class Room extends Server {
       bad.close(4001, 'kicked');
     }
     await this.touch();
+  }
+
+  /** [idLen][to id][frame] in, [idLen][from id][frame] out. The frame is ciphertext the server cannot read. */
+  private relayFrame(conn: Connection, raw: ArrayBuffer) {
+    if (raw.byteLength > MAX_FRAME_BYTES || raw.byteLength < 2) return;
+    const bytes = new Uint8Array(raw);
+    const n = bytes[0];
+    if (1 + n >= bytes.length) return;
+    const to = this.getConnection(new TextDecoder().decode(bytes.subarray(1, 1 + n)));
+    if (!to) return;
+    const from = new TextEncoder().encode(conn.id);
+    const out = new Uint8Array(1 + from.length + bytes.length - 1 - n);
+    out[0] = from.length;
+    out.set(from, 1);
+    out.set(bytes.subarray(1 + n), 1 + from.length);
+    to.send(out);
   }
 
   async onClose(conn: Connection) {

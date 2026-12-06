@@ -6,7 +6,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 |---|---|---|
 | A1 Real-browser test set + error details | DONE | `npm run e2e:real` runs Edge + Brave (Chrome not installed here, skipped automatically). Failure cards have Details + Copy debug info. See run log. |
 | A2 File transfers work everywhere | DONE | Stream reads, main-thread hashing, clean names, save-method fallback, all send paths, 2 GB in Edge + Brave. Root cause in run log (chunk 5). |
-| A3 Connections + ladder + DO relay | | |
+| A3 Connections + ladder + DO relay | DONE | Free-port dev, ghost replacement, ICE restart + Retry, TURN url order, RELAY_MODE, encrypted DO relay fallback, route chip, Direct only. Server-side stale-presence expiry not added. |
 | A4 App-layer encryption + key-change protection | | |
 | A5 Join approval, lock, rate limits | | |
 | A6 Design system + "bloop" wordmark | | |
@@ -80,3 +80,9 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - `/ice` now orders TURN urls UDP, then TCP, then TLS 443, and supports `RELAY_MODE` (`turn` default | `do-relay`, which mints no TURN credentials) reported in an `x-relay-mode` response header. 6 new unit tests (98 total).
 - Checks: lint, 98 unit tests, build (110.8 kB), chromium + firefox Playwright (96 passed, 12 skipped; `room.spec` updated to the new chip text and opens the explanation panel).
 - Still to do for A3: the DO WebSocket relay itself (binary frames of 256 KB or less, app-layer encrypted, used when `x-relay-mode` is `do-relay` or ICE fails, with a test that forces WebRTC off and checks the captured frames are ciphertext), server-side stale presence expiry, an e2e for the Direct only toggle.
+
+### A3 chunk 3 (DONE)
+- **Encrypted DO relay built.** The room server forwards binary frames `[idLen][peer id][channel][iv][AES-GCM ciphertext]` (max 256 KB; sender uses 192 KB pieces) and sees only the target id and ciphertext. `web/src/lib/relayChannel.ts` gives Peer ctrl/data channels with the WebRTC interface, so transfers, chat and games run unchanged. Channel byte is authenticated, nonces random 96-bit, tampered frames dropped.
+- Used when `/ice` reports `RELAY_MODE=do-relay`, or when WebRTC fails outright (a `relay-on` message makes the other side switch); never when Direct only is on (warning shown). Chip shows `Encrypted relay`. Test switch: `globalThis.__bloopForceRelay`.
+- Tests: 103 unit (relayChannel.test.ts), `e2e/relay.spec.ts` (file crosses relay with WebRTC forced off, captured wire has no plaintext marker or filename, frames within 256 KB; Direct only refuses the relay). Checks: lint, unit, build, chromium + firefox Playwright (100 passed, 12 skipped).
+- Not done: server-side stale-presence expiry (relies on WebSocket close events). Real TURN needs a deploy: owner's manual test. Relay sessions bind the identity signature to the PAKE key only (no DTLS certs); A4 reworks key derivation.
