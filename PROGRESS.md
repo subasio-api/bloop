@@ -5,7 +5,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | Task | Status | Notes |
 |---|---|---|
 | A1 Real-browser test set + error details | DONE | `npm run e2e:real` runs Edge + Brave (Chrome not installed here, skipped automatically). Failure cards have Details + Copy debug info. See run log. |
-| A2 File transfers work everywhere | in progress | Chunk 1 done (stream reads, main-thread hashing, clean names, quota precheck). Still to do: 2 GB / service-worker streamed download, drop/paste paths in e2e:real, Safari fallback test. See run log. |
+| A2 File transfers work everywhere | in progress | Chunks 1-2 done (save-method fallback + tests); chunk 1: (stream reads, main-thread hashing, clean names, quota precheck). Still to do: 2 GB / service-worker streamed download, drop/paste paths in e2e:real, Safari fallback test. See run log. |
 | A3 Connections + ladder + DO relay | | |
 | A4 App-layer encryption + key-change protection | | |
 | A5 Join approval, lock, rate limits | | |
@@ -44,3 +44,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Sender now reads with `file.stream()` (one sequential read, resume via `slice(from).stream()`), and BLAKE3 hashing reads the File on the main thread and sends plain bytes to the worker, so a `File` never enters the worker (removes the stale-File / structured-clone / iOS-worker-slice suspects). Filenames are shown decoded (`displayName`) and sanitised when saving (`safeFileName`). The receiver checks `navigator.storage.estimate()` when an offer arrives and refuses a file that can't fit, with a clear "out of storage space" message instead of failing mid-write.
 - Tests: 3 new unit tests (81 total), lint, build (110.7 kB), chromium + firefox Playwright (91 passed), e2e:real awkward-names re-run after updating that test to match the decoded name (same assertion, not weakened).
 - Root cause of the owner's "couldn't be read" is still unconfirmed (not reproduced in A1). Remaining for A2: the 2 GB case (OPFS quota; needs a service-worker streamed download or File System Access save at accept time, test still `test.fail`), drop / drop-on-person / paste paths in e2e:real, a Safari-style fallback unit test, Verify-before-Save check.
+
+### A2 chunk 2 (in progress: stopped here)
+- Save-path choice extracted to web/src/lib/saveMethod.ts (chooseSaveMethod: native, picker, share, download) with 5 unit tests simulating Chrome/Edge, Brave/Firefox and iOS Safari (86 unit tests). saveFile uses it. Save only appears after the BLAKE3 check (status done is set after verification).
+- Checks: lint, unit, build (110.8 kB), Playwright all projects 101 passed. One chromium scene test failed once under load and passed on rerun (chromium + firefox). A webkit WebRTC test also failed in the full run (webkit is not a required project).
+- Still to do for A2: the 2 GB case (OPFS quota; needs save-at-accept streaming or a service-worker download, test still test.fail), drop / drop-on-person / paste paths in e2e:real, service-worker streamed download for Brave/Firefox/Safari.

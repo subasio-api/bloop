@@ -3,6 +3,7 @@ import type { StorageApi } from './storage.worker.ts';
 import { deviceKind, isIOS } from './env.ts';
 import { isTauri, saveFileNative } from './desktop.ts';
 import { blocks, safeFileName } from './transfer.ts';
+import { chooseSaveMethod } from './saveMethod.ts';
 
 export const storage = Comlink.wrap<StorageApi>(
   new Worker(new URL('./storage.worker.ts', import.meta.url), { type: 'module' }),
@@ -38,7 +39,14 @@ type SavePicker = (o: { suggestedName: string }) => Promise<FileSystemFileHandle
 
 /** Chrome/Edge: save to a chosen folder. iOS: the share sheet. Others: a normal download. */
 export async function saveFile(file: File) {
-  if (isTauri()) {
+  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  const order = chooseSaveMethod({
+    tauri: isTauri(),
+    picker: !!picker,
+    ios: isIOS(deviceKind()),
+    canShare: !!navigator.canShare?.({ files: [file] }),
+  });
+  if (order.includes('native')) {
     try {
       await saveFileNative(file);
       return;
@@ -46,8 +54,7 @@ export async function saveFile(file: File) {
       /* fall through to a normal download */
     }
   }
-  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
-  if (picker) {
+  if (picker && order.includes('picker')) {
     try {
       const handle = await picker({ suggestedName: safeFileName(file.name) });
       const w = await (
@@ -59,7 +66,7 @@ export async function saveFile(file: File) {
       if ((e as Error).name === 'AbortError') return;
     }
   }
-  if (isIOS(deviceKind()) && navigator.canShare?.({ files: [file] })) {
+  if (order.includes('share')) {
     await navigator.share({ files: [file] }).catch(() => {});
     return;
   }
