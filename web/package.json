@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host",
-    "build": "vite build",
+    "build": "vite build && node ../scripts/size-report.mjs",
     "build:tauri": "node ../scripts/with-env.mjs VITE_TAURI=1 -- vite build",
     "preview": "vite preview --host"
   },

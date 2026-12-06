@@ -4,6 +4,7 @@ import { Copy, Lock, LockOpen, LogOut, QrCode, ShieldCheck, Smartphone } from 'l
 import { formatCode, newCode, roomLink, type RoomCode } from '@bloop/shared';
 import { Mesh } from '../mesh.ts';
 import { identity } from '../lib/identity.ts';
+import { perf } from '../lib/perf.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
 import { patch, useBloop, type RoomError } from '../store.ts';
 import { Logo, ThemeToggle } from './bits.tsx';
@@ -60,6 +61,7 @@ export function Room({
         mesh = current.mesh = new Mesh(code, create, id, { name: KIND_NAMES[kind], kind }, offline);
         (window as unknown as { __bloop: Mesh }).__bloop = mesh;
         setMesh(mesh);
+        perf.roomShown();
       });
     return () => {
       cancelled = true;

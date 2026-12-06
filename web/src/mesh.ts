@@ -1,5 +1,6 @@
 import PartySocket from 'partysocket';
 import { celebrate } from './lib/confetti.ts';
+import { perf } from './lib/perf.ts';
 import { notify } from './lib/desktop.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, type Kind } from './lib/env.ts';
@@ -126,6 +127,7 @@ export class Mesh {
     readonly offline?: 'host' | 'guest',
   ) {
     this.mode = create ? 'create' : 'join';
+    perf.joinStart();
     // Relay credentials need the token the room hands to its members; without one, fall back to public STUN.
     // Offline there is no server and no internet: local candidates only.
     this.iceServers = new Promise((resolve) => {
@@ -430,6 +432,7 @@ export class Mesh {
     const p = this.peerFor(key);
     if (!job || !p || this.busy.has(key)) return;
     this.busy.add(key);
+    const startedAt = performance.now();
     let failed = false;
     try {
       p.offer(job.offer);
@@ -451,7 +454,10 @@ export class Mesh {
         this.sendFailed(key, job, result.reason ?? 'other');
       } else {
         patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
-        if (result.t === 'ok') celebrate();
+        if (result.t === 'ok') {
+          perf.transfer(job.offer.size, performance.now() - startedAt);
+          celebrate();
+        }
         setTimeout(
           () =>
             patch((s) => {
@@ -824,6 +830,7 @@ class Peer {
     }
     this.device = { key: m.key, name: String(m.name).slice(0, 40), kind: m.kind };
     this.connected = true;
+    perf.connected();
     patchPeer(this.id, {
       state: 'connected',
       device: this.device,

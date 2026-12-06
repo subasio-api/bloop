@@ -1,12 +1,22 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { loadPrefs, useBloop } from '../store.ts';
 import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
 import { Join } from './Join.tsx';
-import { Room } from './Room.tsx';
-import { OfflineStart } from './Offline.tsx';
+
+// The room (and everything it needs: WebRTC, crypto, drag and drop) loads only when someone opens one.
+const Room = lazy(() => import('./Room.tsx').then((m) => ({ default: m.Room })));
+const OfflineStart = lazy(() => import('./Offline.tsx').then((m) => ({ default: m.OfflineStart })));
 
 export function App() {
+  return (
+    <Suspense fallback={null}>
+      <Screens />
+    </Suspense>
+  );
+}
+
+function Screens() {
   const [route, setRoute] = useState(readRoute);
   const loaded = useBloop((s) => s.prefsLoaded);
   useEffect(() => {

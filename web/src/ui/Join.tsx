@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowLeft, Camera } from 'lucide-react';
 import { codeFromLocation, parseCode, type RoomCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
@@ -21,6 +21,10 @@ function readInput(text: string): RoomCode | null {
 }
 
 export function Join({ hint }: { hint?: string }) {
+  useEffect(() => {
+    void import('./Room.tsx');
+    void import('../lib/pake.ts').then((m) => m.preloadPake());
+  }, []);
   const [text, setText] = useState('');
   const [error, setError] = useState(hint);
   const [scanning, setScanning] = useState(false);

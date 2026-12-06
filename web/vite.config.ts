@@ -21,6 +21,8 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png}'],
         navigateFallback: '/index.html',
+        // Latin fonts only: other scripts load on demand instead of being precached.
+        globIgnores: ['**/*-{cyrillic,cyrillic-ext,vietnamese,greek,greek-ext}-*'],
       },
       manifest: {
         name: 'Bloop',

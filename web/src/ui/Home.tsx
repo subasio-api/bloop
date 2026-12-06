@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { motion } from 'motion/react';
 import { LogIn, Plus, WifiOff } from 'lucide-react';
 import { newCode } from '@bloop/shared';
@@ -5,6 +6,11 @@ import { go, roomPath } from './nav.ts';
 import { Orb, Logo, ThemeToggle } from './bits.tsx';
 
 export function Home() {
+  // Both buttons lead to a key exchange: fetch the room code and the wasm while the user decides.
+  useEffect(() => {
+    void import('./Room.tsx');
+    void import('../lib/pake.ts').then((m) => m.preloadPake());
+  }, []);
   return (
     <main className="relative mx-auto flex min-h-full max-w-4xl flex-col items-center justify-center gap-8 p-5 sm:gap-10 sm:p-8">
       {/* Big saturated band: the buttons straddle its lower edge. */}
