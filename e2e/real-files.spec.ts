@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { chromium, expect, test, type Browser, type BrowserType,type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   AWKWARD_NAMES,
   bigFile,
@@ -11,6 +11,8 @@ import {
   type Fixture,
 } from './fixtures.ts';
 import { join } from 'node:path';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 // Runs in the installed browsers (Chrome, Edge, Brave) via `npm run e2e:real`. Files are real paths on disk.
 
@@ -25,11 +27,24 @@ interface Pair {
   consoleErrors: string[];
 }
 
-async function pair(browser: Browser): Promise<Pair> {
+/** `persistent`: real on-disk browser profiles, like normal (non-private) browsing. The default contexts are
+ * ephemeral, like a private window, where Chromium keeps OPFS in memory and refuses multi-GB files. */
+interface Persistent {
+  type: BrowserType;
+  options: Record<string, unknown>;
+}
+
+async function pair(browser: Browser, persistent?: Persistent): Promise<Pair> {
   const consoleErrors: string[] = [];
   const pages: Page[] = [];
   for (const who of ['a', 'b']) {
-    const ctx = await browser.newContext({ viewport: { width: 1200, height: 900 } });
+    const viewport = { width: 1200, height: 900 };
+    const ctx = persistent
+      ? await persistent.type.launchPersistentContext(mkdtempSync(join(tmpdir(), 'bloop-profile-')), {
+          ...persistent.options,
+          viewport,
+        })
+      : await browser.newContext({ viewport });
     contexts.push(ctx);
     const p = await ctx.newPage();
     p.on('console', (m) => {
@@ -135,14 +150,17 @@ test('300 MB file goes both ways', async ({ browser }) => {
   await transfer(p, p.b, p.a, f, 5 * 60_000);
 });
 
-test('2 GB file (real chromium-family browsers, needs 10 GB free)', async ({ browser, browserName }) => {
+test('2 GB file (real chromium-family browsers, needs 10 GB free)', async ({
+  browser,
+  browserName,
+  channel,
+  launchOptions,
+}) => {
   test.setTimeout(30 * 60_000);
   test.skip(browserName !== 'chromium', 'chromium-family only');
   test.skip(freeGB() < 10, 'under 10 GB free disk');
-  // Known bug, fixed in A2: the receiver's OPFS write throws QuotaExceededError in a fresh browser profile.
-  // test.fail flips this into a normal pass check as soon as A2 makes it work (it then errors until removed).
-  test.fail(true, 'A2: OPFS quota in fresh profiles');
-  const p = await pair(browser);
+  // Normal browsing (on-disk profiles). A private window can't hold 2 GB in OPFS: see PROGRESS.md (A2).
+  const p = await pair(browser, { type: chromium, options: { ...launchOptions, channel } });
   const path = join(dir, 'two-gb.bin');
   const size = 2 * 1024 ** 3;
   await bigFile(path, size);
