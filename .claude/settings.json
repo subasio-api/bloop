@@ -38,5 +38,11 @@
       "Read(./.dev.vars)",
       "Read(./**/.dev.vars)"
     ]
+  },
+  "enabledPlugins": {
+    "impeccable@impeccable": true,
+    "ui-ux-pro-max@ui-ux-pro-max-skill": true,
+    "emil@emilkowalski": true,
+    "pr-review-toolkit@claude-plugins-official": true
   }
 }

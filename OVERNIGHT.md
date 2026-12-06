@@ -13,6 +13,7 @@ You are running unattended. Nobody can answer questions until morning.
 7. If every task is DONE or BLOCKED, write `MORNING.md` (task T12), then put `ALL DONE` on the last line of `PROGRESS.md`.
 
 Rules:
+- Plugins: for UI and design work (T2 especially) use the **impeccable**, **ui-ux-pro-max** and **emil** skills; for motion and animation, emil first. In T12, run the **pr-review-toolkit** reviewers on the overnight changes and fix real issues they find. Don't use any skill that asks the owner questions or waits for approval: decide yourself and note it.
 - Don't deploy, push, log in to anything, or create accounts. Don't ask questions: make the sensible choice and note it in PROGRESS.md.
 - Keep everything in the existing security model: the server sees only the nameplate, PAKE before SDP, the secret stays in the URL `#` fragment, no plaintext through signaling.
 - If a task will clearly take more than one run, do a solid chunk, commit, note exactly where you stopped under the task in PROGRESS.md, and leave it unmarked so the next run continues it.
