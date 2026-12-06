@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { blake3 } from 'hash-wasm';
-import { Incoming, chunks, chunkSize, type FileOffer, type Sink } from './transfer.ts';
+import { Incoming, chunks, chunkSize, displayName, safeFileName, type FileOffer, type Sink } from './transfer.ts';
 
 class MemSink implements Sink {
   files = new Map<string, Uint8Array>();
@@ -74,5 +74,40 @@ describe('transfer', () => {
     for await (const c of chunks(blob, 0, 65536)) r = await inc.push(c);
     expect(r).toBe('bad');
     expect(sink.files.has('s')).toBe(false);
+  });
+});
+
+describe('safari-style files and names', () => {
+  it('streams exact-size chunks from an arbitrary offset, last one short', async () => {
+    const data = new Uint8Array(200_000).map((_, i) => i % 251);
+    const out: number[] = [];
+    for await (const c of chunks(new Blob([data]), 70_000, 65536)) out.push(c.length);
+    expect(out).toEqual([65536, 64464]);
+  });
+  it('reads in order even when the stream delivers odd-sized pieces', async () => {
+    const data = new Uint8Array(100_000).map((_, i) => i % 199);
+    const odd = {
+      size: data.length,
+      slice: () => odd,
+      stream: () =>
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            for (let i = 0; i < data.length; i += 7777) c.enqueue(data.slice(i, i + 7777));
+            c.close();
+          },
+        }),
+    } as unknown as Blob;
+    const got: number[] = [];
+    for await (const c of chunks(odd, 0, 16384)) got.push(...c);
+    expect(Uint8Array.from(got)).toEqual(data);
+  });
+  it('cleans names for saving and decodes them for display', () => {
+    expect(displayName('Lab_04%20%28Student%20version%29.pdf')).toBe('Lab_04 (Student version).pdf');
+    expect(displayName('100%.pdf')).toBe('100%.pdf');
+    expect(displayName('bad%E0%A4%A.pdf')).toBe('bad%E0%A4%A.pdf');
+    expect(safeFileName('a/b:c*d?.txt')).toBe('a_b_c_d_.txt');
+    expect(safeFileName('CON.txt')).toBe('_CON.txt');
+    expect(safeFileName('  ')).toBe('file');
+    expect(safeFileName('Lab_04 (Student version).pdf')).toBe('Lab_04 (Student version).pdf');
   });
 });

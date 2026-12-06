@@ -30,8 +30,8 @@ import {
   type Relay,
 } from './lib/offline.ts';
 import { startPake } from './lib/pake.ts';
-import { storage } from './lib/storage.ts';
-import { Incoming, chunkSize, chunks, type FileOffer } from './lib/transfer.ts';
+import { hashFile, storage } from './lib/storage.ts';
+import { Incoming, chunkSize, chunks, displayName, type FileOffer } from './lib/transfer.ts';
 import type { Device } from './lib/people.ts';
 import {
   addTransferError,
@@ -433,7 +433,7 @@ export class Mesh {
     for (const file of files) {
       let hash: string;
       try {
-        hash = await storage.hashFile(file);
+        hash = await hashFile(file);
       } catch (e) {
         const id = crypto.randomUUID();
         const why = reasonFor(e);
@@ -630,7 +630,7 @@ export class Mesh {
         clearTransferError(m.id, 'receive');
         p.incoming = new Incoming(m, storage, store);
         const file = {
-          name: m.name,
+          name: displayName(m.name),
           size: m.size,
           mime: m.mime,
           store,
@@ -644,6 +644,15 @@ export class Mesh {
               : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
           );
         try {
+          // Refuse up front, with a clear reason, a file the browser's storage can't hold.
+          const q = await storage.quota().catch(() => null);
+          if (q && q.quota && m.size > q.quota - q.usage) {
+            const err = new Error(
+              `No space available: file is ${m.size} bytes, browser storage has ${q.quota - q.usage} left`,
+            );
+            err.name = 'QuotaExceededError';
+            throw err;
+          }
           p.lastProgress = await p.incoming.start();
         } catch (e) {
           show();

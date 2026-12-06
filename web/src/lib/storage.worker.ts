@@ -11,6 +11,7 @@ interface SyncHandle {
   close(): void;
 }
 
+const hashers = new Map<string, Awaited<ReturnType<typeof createBLAKE3>>>();
 const handles = new Map<string, Promise<SyncHandle>>();
 const dir = () => navigator.storage.getDirectory();
 
@@ -63,13 +64,25 @@ const api = {
     if (h) (await h).close();
     await (await dir()).removeEntry(name).catch(() => {});
   },
-  /** Sender side: BLAKE3 of a picked file, read from disk in 1 MB blocks. */
-  async hashFile(file: Blob) {
-    return digest(async (buf, at) => {
-      const b = new Uint8Array(await file.slice(at, at + buf.length).arrayBuffer());
-      buf.set(b);
-      return b.length;
-    }, file.size);
+  /** Sender side: the main thread reads the file and streams blocks in, so a File never enters the worker. */
+  async hashStart(id: string) {
+    hashers.set(id, await createBLAKE3());
+  },
+  hashPart(id: string, bytes: Uint8Array) {
+    hashers.get(id)!.update(bytes);
+  },
+  hashEnd(id: string) {
+    const h = hashers.get(id)!;
+    hashers.delete(id);
+    return h.digest();
+  },
+  hashAbort(id: string) {
+    hashers.delete(id);
+  },
+  /** What the browser will let us store, so a too-big file can be refused up front with a clear reason. */
+  async quota() {
+    const e = await navigator.storage.estimate();
+    return { quota: e.quota ?? 0, usage: e.usage ?? 0 };
   },
 };
 

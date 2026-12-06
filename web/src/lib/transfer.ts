@@ -17,17 +17,77 @@ export interface Sink {
 }
 
 export const MAX_CHUNK = 64 * 1024;
-const BLOCK = 1024 * 1024;
 
 /** Chunk size the connection can carry: 64 KB, or less if the browser's SCTP limit is smaller. */
 export const chunkSize = (maxMessageSize?: number | null) =>
   Math.min(MAX_CHUNK, maxMessageSize || 16 * 1024);
 
-/** Reads 1 MB at a time from disk and yields chunks, starting at `from` (for resume). */
+/**
+ * Reads the file as one sequential stream (no repeated slice() calls on a possibly stale File)
+ * and yields chunks of `size`, starting at `from` (for resume).
+ */
 export async function* chunks(file: Blob, from: number, size: number): AsyncGenerator<Uint8Array> {
-  for (let off = from; off < file.size; off += BLOCK) {
-    const block = new Uint8Array(await file.slice(off, off + BLOCK).arrayBuffer());
-    for (let i = 0; i < block.length; i += size) yield block.slice(i, i + size);
+  if (from >= file.size) return;
+  const reader = (from ? file.slice(from) : file).stream().getReader();
+  let rest = new Uint8Array(0);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (value?.length) {
+        if (rest.length) {
+          const joined = new Uint8Array(rest.length + value.length);
+          joined.set(rest);
+          joined.set(value, rest.length);
+          rest = joined;
+        } else rest = value;
+        let i = 0;
+        for (; i + size <= rest.length; i += size) yield rest.slice(i, i + size);
+        rest = rest.slice(i);
+      }
+      if (done) break;
+    }
+    if (rest.length) yield rest;
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+/** Reads a whole file in order on the calling thread, so the File never crosses into a worker. */
+export async function* blocks(file: Blob): AsyncGenerator<Uint8Array> {
+  const reader = file.stream().getReader();
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (value?.length) yield value;
+      if (done) return;
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}
+
+/** A name safe to save under on any OS: no path parts, no reserved characters, no trailing dots/spaces. */
+export function safeFileName(name: string): string {
+  let n = name.normalize('NFC');
+  // eslint-disable-next-line no-control-regex
+  n = n.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_');
+  n = n.replace(/^[.\s]+|[.\s]+$/g, '');
+  if (/^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$/i.test(n)) n = `_${n}`;
+  if (n.length > 180) {
+    const dot = n.lastIndexOf('.');
+    const ext = dot > 0 && n.length - dot <= 12 ? n.slice(dot) : '';
+    n = n.slice(0, 180 - ext.length) + ext;
+  }
+  return n || 'file';
+}
+
+/** The name to show: undoes URL-style %XX escaping that some apps leave in a filename. */
+export function displayName(name: string): string {
+  if (!/%[0-9a-f]{2}/i.test(name)) return name;
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
   }
 }
 

@@ -65,7 +65,14 @@ async function failures(p: Page): Promise<string[]> {
 /** Sends one picked file from `from` to `to` and waits until it is saved-ready, or fails with the raw details. */
 async function transfer(p: Pair, from: Page, to: Page, f: Fixture, timeout = 120_000) {
   await from.getByTestId('file-input').setInputFiles(f.path);
-  const card = to.getByTestId('inbox-file').filter({ hasText: f.name });
+  // The card shows the decoded name (A2): "Lab%20(x).pdf" is displayed as "Lab (x).pdf".
+  let shown = f.name;
+  try {
+    shown = decodeURIComponent(f.name);
+  } catch {
+    /* not URL-escaped: show as is */
+  }
+  const card = to.getByTestId('inbox-file').filter({ hasText: shown });
   const done = card.getByRole('button', { name: /Save/ });
   const failed = (page: Page) => page.getByTestId('transfer-error').first();
   const winner = await Promise.race([
