@@ -2,11 +2,8 @@ import { useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { AnimatePresence, motion } from 'motion/react';
 import { Paperclip, Send } from 'lucide-react';
-import { isIOS } from '../lib/env.ts';
 import { current, useTargets } from './hooks.ts';
-import { formatSize } from './bits.tsx';
-
-const BIG_FOR_IPHONE = 1024 ** 3;
+import { sendFilesTo } from './send.ts';
 
 export function SendBox() {
   const targets = useTargets();
@@ -15,18 +12,8 @@ export function SendBox() {
   const none = targets.length === 0;
 
   const sendFiles = (files: File[]) => {
-    if (none || !files.length) return;
-    const big = files.find((f) => f.size > BIG_FOR_IPHONE);
-    if (
-      big &&
-      targets.some((t) => isIOS(t.kind)) &&
-      !confirm(
-        `${big.name} is ${formatSize(big.size)}. iPhones and iPads may run out of browser storage for files this big. Send anyway?`,
-      )
-    )
-      return;
-    current.mesh?.sendFiles(files);
-    setWhoosh((n) => n + 1);
+    if (none) return;
+    if (sendFilesTo(files, targets.map((t) => t.key))) setWhoosh((n) => n + 1);
   };
   const sendText = () => {
     if (none || !text.trim()) return;
@@ -34,29 +21,26 @@ export function SendBox() {
     setText('');
     setWhoosh((n) => n + 1);
   };
-  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+  const { getRootProps, getInputProps, open } = useDropzone({
     onDrop: sendFiles,
     noClick: true,
     noKeyboard: true,
+    // Dropping is handled for the whole window (DropAnywhere), so the box only opens the picker.
+    noDrag: true,
+    // Its default marks every drop as handled, which would hide orb drops from the window handler.
+    preventDropOnDocument: false,
   });
 
   return (
     <section
       {...getRootProps()}
       aria-label="Send files or text"
-      className={`relative overflow-hidden rounded-[1.75rem] border-[3px] border-dashed p-4 text-text shadow-[var(--elev)] transition-colors sm:p-6 ${isDragActive ? 'border-lime bg-[color-mix(in_srgb,var(--c-lime)_30%,var(--card))]' : 'border-violet bg-card'}`}
+      className={`relative overflow-hidden rounded-[1.75rem] border-[3px] border-dashed p-4 text-text shadow-[var(--elev)] sm:p-6 border-violet bg-card`}
     >
       <input {...getInputProps()} data-testid="file-input" />
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        onPaste={(e) => {
-          const files = [...e.clipboardData.files];
-          if (files.length) {
-            e.preventDefault();
-            sendFiles(files);
-          }
-        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();

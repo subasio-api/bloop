@@ -47,6 +47,7 @@ import {
 import { Orb, ProgressRing, useNow } from './bits.tsx';
 import { SafetyCode } from './Fruit.tsx';
 import { useDevices } from './hooks.ts';
+import { sendFilesTo } from './send.ts';
 
 /** The card's spot is saved under its first device key, so it follows the person across reloads. */
 const keyOf = (c: Card) => c.group?.members[0] ?? c.devices[0].key;
@@ -315,6 +316,7 @@ function PersonOrb({
   const drag = useDraggable({ id: card.id, data: { size: at.size } });
   const drop = useDroppable({ id: card.id });
   const [editing, setEditing] = useState(false);
+  const [fileOver, setFileOver] = useState(false);
   const keys = card.devices.map((d) => d.key);
   const selected = keys.every((k) => !excluded.includes(k));
   const progress = Math.max(0, ...keys.map((k) => sending[k] ?? 0));
@@ -347,6 +349,22 @@ function PersonOrb({
       data-name={card.name}
       data-key={keyOf(card)}
       data-ring={at.ring}
+      data-file-over={fileOver || undefined}
+      onDragOver={(e) => {
+        if (![...e.dataTransfer.types].includes('Files')) return;
+        e.preventDefault();
+        setFileOver(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileOver(false);
+      }}
+      onDrop={(e) => {
+        setFileOver(false);
+        if (!e.dataTransfer.files.length) return;
+        // Marks the drop as handled here, so the window-wide drop doesn't send it again.
+        e.preventDefault();
+        sendFilesTo([...e.dataTransfer.files], keys);
+      }}
       className="absolute"
       style={{
         left: at.x - lw / 2,
@@ -360,9 +378,10 @@ function PersonOrb({
       }}
     >
       <Arrival geo={geo} at={at} color={card.color} skip={!!calm} />
+      {progress > 0 && <Beam geo={geo} at={at} color={card.color} />}
       <motion.div
         initial={calm ? false : { x: geo.cx - at.x, y: geo.cy - at.y, scale: 0.3, opacity: 0 }}
-        animate={{ x: 0, y: 0, scale: dragging ? 1.12 : 1, opacity: 1 }}
+        animate={{ x: 0, y: 0, scale: dragging ? 1.12 : fileOver ? 1.25 : 1, opacity: 1 }}
         exit={{ scale: 0.4, opacity: 0 }}
         transition={{ type: 'spring', stiffness: 320, damping: 22 }}
         className="flex flex-col items-center gap-0.5"
@@ -383,7 +402,9 @@ function PersonOrb({
               height: at.size,
               opacity: selected ? 1 : 0.55,
               filter: selected ? undefined : 'saturate(0.5)',
-              boxShadow: armed
+              boxShadow: fileOver
+                ? `0 0 0 5px var(--card), 0 0 0 8px ${card.color}, 0 0 34px 12px ${card.color}`
+                : armed
                 ? `0 0 0 5px var(--text), 0 0 28px 8px ${card.color}`
                 : hovered
                   ? `0 0 0 4px ${card.color}`
@@ -654,6 +675,37 @@ function OrbMenu({
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
+  );
+}
+
+/** A beam of light from you to this orb for as long as a transfer to them is running. */
+function Beam({ geo, at, color }: { geo: Geo; at: Placed; color: string }) {
+  const lw = labelWidth(geo);
+  const dx = geo.cx - at.x;
+  const dy = geo.cy - at.y;
+  return (
+    <svg
+      data-testid="beam"
+      className="pointer-events-none absolute overflow-visible"
+      style={{ left: lw / 2, top: at.size / 2 + 6, zIndex: -1 }}
+      width={1}
+      height={1}
+      aria-hidden
+    >
+      <line x1={0} y1={0} x2={dx} y2={dy} stroke={color} strokeWidth={8} opacity={0.25} strokeLinecap="round" />
+      <motion.line
+        x1={0}
+        y1={0}
+        x2={dx}
+        y2={dy}
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+        strokeDasharray="6 14"
+        animate={{ strokeDashoffset: [0, 20] }}
+        transition={{ duration: 0.5, repeat: Infinity, ease: 'linear' }}
+      />
+    </svg>
   );
 }
 

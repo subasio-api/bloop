@@ -17,6 +17,7 @@ import { Chat } from './Chat.tsx';
 import { JoinToast } from './JoinToast.tsx';
 import { QrDialog } from './QrDialog.tsx';
 import { CopyButton } from './CopyButton.tsx';
+import { DropAnywhere } from './DropAnywhere.tsx';
 import { OfflinePair } from './Offline.tsx';
 
 const ERRORS: Record<RoomError, string> = {
@@ -179,6 +180,7 @@ export function Room({
       </main>
       <Chat />
       <JoinToast />
+      <DropAnywhere />
     </div>
   );
 }
