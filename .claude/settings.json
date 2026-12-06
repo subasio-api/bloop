@@ -22,7 +22,12 @@
       "Bash(where:*)",
       "Bash(java:*)",
       "WebSearch",
-      "WebFetch"
+      "WebFetch",
+      "Skill",
+      "Task",
+      "Agent",
+      "Bash(git tag:*)",
+      "Bash(git merge:*)"
     ],
     "deny": [
       "Bash(git push:*)",
@@ -36,7 +41,9 @@
       "Bash(npm run deploy:*)",
       "Bash(npm publish:*)",
       "Read(./.dev.vars)",
-      "Read(./**/.dev.vars)"
+      "Read(./**/.dev.vars)",
+      "Bash(git tag -d:*)",
+      "Read(~/.bloop-keys/**)"
     ]
   },
   "enabledPlugins": {
