@@ -1,96 +1,137 @@
-# Bloop: overnight run
+# Bloop: run 2 (room, fruit codes, games, fixes)
 
-You are running unattended. Nobody can answer questions until morning.
+You are running unattended. Nobody can answer questions until the owner returns.
+Run 1 is finished and merged (see git history for its OVERNIGHT.md, PROGRESS.md and MORNING.md). The app works: rooms, PAKE, chat, text, offline pairing, light/dark themes.
 
 ## How to run (read this every time)
 
 1. Read this file, then `PROGRESS.md`.
 2. Pick the **first task below that isn't marked DONE or BLOCKED** in `PROGRESS.md`. Do only that task.
-3. Do the task, then run its **Check**. Fix failures until the check passes. Never weaken or delete a test just to make it pass.
-4. Run `npm run test` and `npm run build`, so you don't break earlier work.
-5. Commit on the `overnight` branch with a clear message (e.g. `T2: vibrant theme`). Never push. Never commit secrets, `.dev.vars`, certificates, `node_modules` or `overnight-log.txt` (add it to `.gitignore` if it isn't there).
-6. Update `PROGRESS.md`: mark the task `DONE` with 1–3 lines of notes, or `BLOCKED: <reason>` if it needs a login, hardware or a decision from the owner. Then stop. The next run picks up the next task.
-7. If every task is DONE or BLOCKED, write `MORNING.md` (task T12), then put `ALL DONE` on the last line of `PROGRESS.md`.
+3. Do the task, then run its **Check**. Fix failures until it passes. Never weaken or delete a test to make it pass.
+4. Run `npm run lint`, `npm run test`, `npm run build` and `npx playwright test --project=chromium --project=firefox`, so earlier work doesn't break.
+5. Commit on the `overnight-2` branch with a clear message (e.g. `R4: spatial room`). Never push. Never commit secrets, `.dev.vars`, `*.local` env files, certificates, `node_modules` or `overnight-log.txt`.
+6. Update `PROGRESS.md`: `DONE` with 1–3 lines of notes, or `BLOCKED: <reason>`. Then stop.
+7. When every task is DONE or BLOCKED, do R12, then put `ALL DONE` on the last line of `PROGRESS.md`.
 
 Rules:
-- Plugins: for UI and design work (T2 especially) use the **impeccable**, **ui-ux-pro-max** and **emil** skills; for motion and animation, emil first. In T12, run the **pr-review-toolkit** reviewers on the overnight changes and fix real issues they find. Don't use any skill that asks the owner questions or waits for approval: decide yourself and note it.
-- Don't deploy, push, log in to anything, or create accounts. Don't ask questions: make the sensible choice and note it in PROGRESS.md.
-- Keep everything in the existing security model: the server sees only the nameplate, PAKE before SDP, the secret stays in the URL `#` fragment, no plaintext through signaling.
-- If a task will clearly take more than one run, do a solid chunk, commit, note exactly where you stopped under the task in PROGRESS.md, and leave it unmarked so the next run continues it.
+- Don't deploy, push, log in, create accounts, or wait for answers. Make the sensible choice and note it.
+- **Security model is fixed:** the server sees only the nameplate, PAKE runs before SDP, the secret stays in the `#` fragment, and nothing in plaintext goes through signaling. That includes games and decorations: every new message type goes over the encrypted data channel. Extend the e2e "never through the server" assertion to cover them.
+- **Design skills:** you may read and apply the **impeccable**, **ui-ux-pro-max** and **emil** skills (emil first for motion), but never stop for their questions. Decide and note it. In R12, use **pr-review-toolkit**.
+- **Product feel, every task:** fast, clearly secure, fun, and zero learning curve. A first-time user should understand each screen in 3 seconds without reading instructions. One primary action per screen.
+- If a task needs more than one run, commit a solid chunk, write exactly where you stopped under the task in PROGRESS.md, and leave it unmarked.
 
 ---
 
 ## Tasks
 
-### T1: Rename to Bloop
-Rename the app from Beam to **Bloop** everywhere users or tools see it: page titles, PWA manifest (`name: "Bloop"`, `short_name: "Bloop"`), README, package names (`@bloop/web`, `@bloop/signal`, etc.), wrangler worker name (`bloop-signal`), UI text, log prefixes, IndexedDB/OPFS database names. For storage names, migrate or keep the old keys readable so existing data isn't lost. Don't rename the folder `C:\Dev\Beam`.
-**Check:** a case-insensitive search for `\bbeam\b` finds only intended uses (like the verb "beam" in copy). Tests and build pass.
+### R1: Fix file sending (a PDF failed)
+The owner opened the app in two **incognito windows of the same browser**. Chat and text worked, but **sending a PDF failed**. The e2e tests pass because each test peer uses its own browser context (separate storage). Two windows or tabs of one profile, including one incognito session, **share** localStorage, IndexedDB and OPFS.
 
-### T2: Vibrant visual overhaul (light + dark mode)
-Make the app feel bold, colourful and fun, with the energy of a bright party game like Fall Guys, but **not** a candy-coated copy. Colour should dominate the screen, balanced by real darks and lights so the hierarchy stays clear. Don't use any Fall Guys characters, bean shapes, logo, fonts, sounds or assets.
+1. Reproduce it first. Add an e2e test with **two pages in the same browser context**, sending a real PDF fixture (generate a small valid PDF), through each of: the file picker, drag-and-drop onto the drop box, and paste. Also test a filename with spaces and unicode, a 0-byte file and a 120 MB file.
+2. Likely causes to check: both tabs using the same device identity or key, OPFS name clashes, `createSyncAccessHandle` exclusive locks, startup cleanup deleting another tab's in-progress files, MIME or `accept` filters in react-dropzone, and Save/download failing for `application/pdf`.
+3. Fix the root cause:
+   - Each tab must behave as a separate device. Use Web Locks or BroadcastChannel to detect a second tab holding the stored identity, and give that tab its own session identity.
+   - Namespace OPFS files per tab and transfer, and never delete files another tab owns.
+4. **Never fail silently.** Any send or receive failure shows a clear message on both sides ("Couldn't send report.pdf: <plain reason>. Try again") with a Retry button.
 
-- **Two themes:** light and dark, both vibrant. Follow the system setting (`prefers-color-scheme`) by default, plus a sun/moon toggle in the header. Remember the choice in localStorage and apply it before first paint, so there's no flash.
-  - **Light:** a soft off-white base (`#F7F5FF`), with a big saturated gradient band or blobs behind the main areas (violet to cyan, coral to sunny). White cards with deep ink text (`#16133A`).
-  - **Dark:** a deep indigo-black base (`#0F0C29` to `#1B1650`), with glowing saturated accents and colour-tinted cards (`#221C5C`). Off-white text (`#F4F2FF`).
-  - In both themes, colour should cover most of the screen: gradient bands, coloured device cards, coloured buttons. Neutrals are for text, panels and breathing room.
-- **Accent palette** (device colours and buttons, tuned slightly per theme for contrast): electric violet `#7C4DFF`, hot pink `#FF3D8B`, coral `#FF6B4A`, sunny `#FFC83D`, lime `#6EE04A`, cyan `#22C7F0`, mint `#2EE6B8`. Every text/background pair must meet WCAG AA in both themes (4.5:1 for body text, 3:1 for large text and UI). Write a small contrast-check script.
-- **Shapes:** rounded corners (16–24px), chunky buttons with a solid darker bottom edge that presses down when tapped, bold 2–3px outlines on key elements only (not everywhere). Clear elevation: shadows in light mode, glows in dark mode.
-- **Type:** self-hosted Fontsource fonts so they work offline. A chunky rounded display font (**Lilita One** or **Titan One**) for headings, room codes and names. **Nunito** or **Fredoka** for body text.
-- **Avatars:** an original round "bloop" blob mascot per device, in its colour, with simple eyes and a device badge (laptop, phone, desktop), drawn as SVG. A small wobble on hover or when it receives something.
-- **Motion (motion/react):** snappy springs on cards and buttons. Cards pop in when someone joins. A colour streak when sending. Confetti in palette colours when a transfer finishes. A bouncing-dot "typing…". Keep it fast, not floaty. Respect `prefers-reduced-motion`.
-- **Room code:** shown as three chunky tiles (word, number, word) in different accent colours, with Copy and the QR code.
-- **Hierarchy:** keep Home as two giant buttons, and the Room as people on top, the drop box in the middle, chat on the side (a drawer on phones). The primary action on each screen is the biggest, most saturated thing. Secondary actions are quieter.
-- Update the PWA icons, favicon and theme colour (light and dark) to a bloop blob mark.
+**Check:** the new same-context tests pass on chromium and firefox, including the PDF, drag-drop, paste, unicode, 0-byte and 120 MB cases, plus a forced-failure test that shows the error message and recovers with Retry.
 
-**Check:** Playwright screenshots in **both light and dark mode** of Home, Join, Room (2 and 3 peers), the join popup, a transfer in progress and chat, at desktop 1440×900 and phone 390×844. Save them in `screenshots/light/` and `screenshots/dark/`. Look at each one and fix overlaps, cut-off text, dull or washed-out areas and crowding. The contrast script passes for both themes. The theme toggle works and persists after a reload. All existing e2e tests still pass (update selectors only if labels changed).
+### R2: Remove every emoji
+Remove all emoji from the product: UI text, badges (the Direct/Relay lightning and globe), the safety code, the logo, avatars, toasts, the manifest, page titles and README screenshots and captions. Use **lucide-react** icons or original SVG instead. Delete the 256-emoji table.
+Add a unit test that scans `web/src`, `web/index.html`, `web/public/*.webmanifest` and `shared/src` for any `\p{Extended_Pictographic}` character and fails if it finds one. Exclude the test file itself.
+**Check:** the emoji scan test passes, and screenshots show no emoji anywhere.
 
-### T3: Fix rename/merge being lost on a quick reload
-Make people edits durable: update state first, then write to IndexedDB at once; queue writes in order; flush on `visibilitychange` (hidden) and `pagehide`. Optionally mirror to `localStorage` as a synchronous backup and reconcile on load.
-**Check:** an e2e test that renames and reloads **immediately** (no pause) passes 20 times in a row (`--repeat-each=20`).
+### R3: Fruit safety code + fiber-optic identity
+**Safety code (replaces the emojis):**
+- Same derivation as now: BLAKE3(PAKE key ‖ both DTLS fingerprints, sorted). Map 4 bytes to **4 fruit tokens**, each one of **32 fruits × 8 colours = 256 tokens**, so the security stays at 32 bits.
+- Draw 32 original flat SVG fruits/produce in a consistent style: apple, pear, cherry, banana, grape, lemon, orange, strawberry, watermelon, pineapple, kiwi, peach, plum, coconut, mango, blueberry, lime, fig, pomegranate, raspberry, apricot, papaya, avocado, melon, dragonfruit, lychee, passionfruit, starfruit, persimmon, blackberry, cranberry, guava.
+- Use 8 easy-to-name colours: red, orange, yellow, green, teal, blue, purple, pink.
+- Always show a text label under each token ("Blue Kiwi"), so it works for colour-blind users and can be read aloud.
+- Update the e2e emoji-matching test to compare fruit codes.
 
-### T4: Lock down the relay credentials endpoint
-`/ice` currently hands out relay credentials to anyone. Change it so only a device in a live room gets them: the room's Durable Object issues a short-lived signed token (HMAC, about 5 minutes) to connected members, and `/ice` requires a valid, unexpired token for a room that exists. Add a per-room rate limit. Without a TURN key configured, it still returns STUN only.
-**Check:** unit/integration tests: no token gives 401, an expired token 401, a token for a closed room 401, a valid token 200. The e2e suite passes.
+**Identity (logo and avatars, no faces):**
+- New Bloop mark: glowing **fiber-optic strands** that converge into a bright dot. Make it an SVG wordmark plus an icon, and regenerate the PWA icons, favicon, theme colour and desktop app icon.
+- Device avatars become **glowing fiber-optic orbs** in the device's colour, with soft light strands and a lucide device icon (laptop, phone, monitor, tablet) in the centre.
 
-### T5: Real linting
-Add ESLint (flat config, typescript-eslint, react-hooks, jsx-a11y) and Prettier. `npm run lint` runs ESLint plus typecheck, and `npm run format` runs Prettier. Fix all errors. Fix warnings where it's quick, otherwise note them.
-**Check:** `npm run lint` exits 0.
+**Check:** unit tests show the mapping is deterministic and covers all 256 tokens. Both devices show identical fruit codes in e2e. Screenshots show the new mark and orbs in both themes.
 
-### T6: Firefox and Safari engine testing
-Add Playwright projects for `firefox` and `webkit` (WebKit is the closest we can get to iPhone Safari on Windows). Run the full e2e suite on all three. Fix real app bugs. Where an engine truly lacks a feature in Playwright (for example a file picker), skip that test on that engine with a comment explaining why, and make sure the app has a working fallback.
-**Check:** the suite passes on chromium, firefox and webkit. Document any skipped tests in PROGRESS.md.
+### R4: The room as a real space (PairDrop-style, more fun)
+Replace the card row with a **spatial room scene**:
+- **You** sit at the bottom centre as your orb, with soft concentric **light rings** (fiber-optic glow) radiating out. Everyone else floats as orbs placed around the rings, with their name and a small connection badge (Direct/Relay icon and a lock).
+- **Arrange people:**
+  - Drag an orb to move it **closer (front row)** or **further back**. The front row is for people you send to most, and is bigger and easier to hit.
+  - Positions are saved locally per device public key and restored when they rejoin.
+  - A "Tidy up" button auto-arranges everyone.
+- **Selecting:** tap an orb to select or deselect it as a send target (glowing ring when selected). Keep Select all / Clear. A merged person is one orb, and tapping its small expand chip fans out its device orbs.
+- **Rename/merge** stay available from a small menu on each orb, and drag-orb-onto-orb still merges. Make "move" and "merge" drags clearly different (for example, a merge target highlights after hovering 400 ms).
+- New arrivals fly in along a light strand, with a short pop and their colour.
+- **Phones:** the same scene scales down. Orbs stay at least 56px, and chat stays a swipe-up drawer.
+- Keep the drop box/composer below the scene, and chat on the side.
 
-### T7: Offline QR pairing (no server)
-Add "Pair offline" for two devices on the same Wi-Fi with no internet or signaling server. Device A shows a QR code with its PAKE message and encrypted SDP offer. Device B scans it and shows a QR code with its answer, which A scans. Keep the same room-code PAKE and encryption, so pairing still needs the code words. Compress the SDP (strip unneeded lines, deflate, base45/base64url) so it fits in a scannable QR code; use an animated multi-part QR code only if needed. The app shell must load offline (PWA cache).
-**Check:** unit tests for SDP compress/decompress round-trip. An e2e test that does the exchange by passing the QR payload strings between two contexts with signaling turned off, then sends a file.
+**Check:** e2e tests with 3 peers: drag to the front row, reload and rejoin, and the position is kept. Tap selects. Expanding a merged person works. Merge by drag still works. Desktop and phone screenshots in both themes look clean, with no overlaps.
 
-### T8: Windows desktop app (Tauri 2)
-Add a `desktop/` workspace that wraps the web app with Tauri 2. Use `tauri-plugin-dialog` for native save dialogs and `tauri-plugin-notification` for transfer-finished notifications. Turn the service worker off inside Tauri. App name Bloop, using the T2 icon. Build an unsigned Windows installer. Mac and Linux builds can't be done on this PC; note them as follow-ups.
-**Check:** `npm run desktop:build` produces an `.msi` or `.exe` under `desktop/src-tauri/target/release/bundle/`. Launch the built app once to confirm it opens (screenshot if possible). Write the install steps, including the SmartScreen warning, in README.
+### R5: Drop on a person, drop anywhere
+- Drag a file **onto an orb** to send it to just that person or device right away. The orb swells, and a light beam travels from you to them during the transfer, with a progress ring around their orb.
+- Drag a file **anywhere in the window** to show a full-screen "Drop to send to N selected" overlay.
+- Paste anywhere sends to the current selection, after a one-line confirm toast with Undo (3 seconds).
 
-### T9: Bluetooth spike (research only)
-In `desktop/src-tauri`, add a Rust module that uses `btleplug` to scan for nearby devices advertising a Bloop service UUID, plus a short `docs/bluetooth.md`. That doc covers: the peripheral (advertising) options on Windows, macOS and Linux and which crates or APIs work, the planned GATT layout (control + data characteristics, chunking, PAKE over BLE) and expected speed. Don't try to finish the transfer path: it needs two physical devices.
-**Check:** it compiles. `docs/bluetooth.md` exists. Mark the rest `BLOCKED: needs two devices to test`.
+**Check:** e2e tests for drop-on-orb (only that device receives it), window-wide drop and paste with undo.
 
-### T10: Android APK (optional, last)
-Only if the Android SDK, NDK and a JDK are already installed (check; **don't install them**): add Tauri Android support and build a debug APK. Otherwise mark it `BLOCKED: Android SDK not installed` and add the setup steps to README.
+### R6: Zero learning curve
+- **Empty room:** a big, friendly state: "Share this code to bring someone in", with the code tiles, Copy link and QR. Nothing else competes with it.
+- **First visit only:** a 3-step hint (one line each, dismissible, never shown again): "Share the code", "Tap someone to pick them", "Drop a file or type to send".
+- **Plain words:** rename "This session" to "Sent and received". Turn technical messages into plain ones.
+- **Disabled Send:** show why ("Pick someone first" or "Add a file or message").
+- **Join screen:** accepts a pasted link or code in any format (spaces, dashes, capitals) and joins on Enter.
+- Every button has a visible label or tooltip. Keyboard: Enter sends, Esc closes dialogs, and you can tab through everything.
+- Add a `docs/screens.md` listing each screen with its single primary action.
 
-### T11: Deploy preparation (don't deploy)
-Prepare everything so deploying is a few commands in the morning:
-- wrangler config for the signal Worker (`bloop-signal`) and a Pages project name placeholder (`bloop-<something>`; plain `bloop` is likely taken).
-- Document every secret and variable (`TURN_KEY_ID`, `TURN_KEY_API_TOKEN`, the HMAC secret, etc.).
-- Production build settings, plus `npm run deploy:signal` and `npm run deploy:web` scripts that the owner runs.
-- `DEPLOY.md`: a numbered checklist that includes creating a Cloudflare Realtime TURN key in the dashboard.
+**Check:** e2e tests for the first-visit hint (shown once), join with a messy pasted code, and the disabled Send reason. Screenshots reviewed.
 
-**Check:** `npm run build` makes a production bundle that points at a configurable signal URL. `DEPLOY.md` exists.
+### R7: Feels secure (and is)
+- **Per-person security panel** (tap the lock on an orb): "End-to-end encrypted", "Direct" or "Through relay (still encrypted)", and the 4-fruit safety code, with **"They match"** and **"They don't match"** buttons.
+  - "They match" marks that device **Verified** (saved locally per device key) and shows a shield on its orb.
+  - "They don't match" disconnects that device immediately and shows a plain warning.
+- **Host lock:** the room creator can **lock the room** so no new devices can join. Do it in the Durable Object with a creator token issued at room creation (only the token holder can lock or unlock). Joiners see "This room is locked".
+- A small header status: a lock icon plus "Encrypted · 3 connected".
 
-### T12: Final check and morning summary
-Run everything: `npm run lint`, `npm run test`, `npm run build`, and the full Playwright suite on all browsers, twice. Write `MORNING.md` for the owner in plain language:
-- What got done
-- What's blocked and why
-- Test results
-- How to try it now: `npm run dev` and `npm run dev:phone`
-- The exact morning steps: phone test, deploy, eduroam test
-- Any risks
+**Check:** e2e tests: verify persists after reload, mismatch disconnects, a locked room refuses a new joiner, and a non-host can't lock. Signal unit tests cover the lock token.
 
-Then put `ALL DONE` as the last line of `PROGRESS.md`.
+### R8: Make it fast
+- **Code-split:** lazy-load the games, decor editor, QR scanner, offline pairing, confetti and desktop-only code. Target **initial JS under 150 kB gzipped**, and print a size report in the build.
+- **Fonts:** precache only the Latin subsets (drop the Cyrillic and Vietnamese files from the precache).
+- Start loading the PAKE wasm as soon as the user is on the Join or Create screen.
+- Add timing marks: page load to room shown, join to connected, and transfer throughput. Log them in dev, and add an e2e test that fails if join-to-connected takes over 3 s locally.
+
+**Check:** the build report shows initial JS under 150 kB gzipped, and the timing test passes.
+
+### R9: Decorate the room
+- A **Decorate** button opens a small editor. It's lazy-loaded and never blocks sending.
+- **Wallpapers:** 8 original CSS/SVG scenes behind the room: space, sunset, ocean, neon grid, forest, cloud sky, retro arcade, paper craft. Each works in light and dark.
+- **Ring colour:** choose the colour of the light rings.
+- **Stickers and props:** 16 original SVG items (plant, lamp, rug, poster, beanbag, arcade cabinet, disco ball, bookshelf, fairy lights, cactus, record player, fish tank, neon sign that says "bloop", balloon, pizza box, trophy). Drag them into the scene, then resize, rotate or delete them. They sit behind the orbs and never block taps on orbs.
+- The **host's room style syncs to everyone** over the encrypted data channel. Each user's own style is saved locally and used whenever they host.
+- Add a "Reduce decorations" option, which also turns on automatically with `prefers-reduced-motion`.
+
+**Check:** e2e tests: the host places a sticker and changes the wallpaper, and the guest sees both. The decor survives the host reloading. Taps on orbs still work over stickers. The decor message goes only through the data channel (no server). Screenshots.
+
+### R10: Minigames
+- A **Games** button opens a menu (lazy-loaded). You **challenge** someone (they get an Accept/Decline popup), or start a room-wide game.
+- **Tic-tac-toe** (2 players).
+- **Rock paper scissors** (2 players), cheat-proof with commit-reveal: each player sends BLAKE3(move‖salt) first, then reveals.
+- **Reaction race** (2–8 players): everyone waits for the room to glow, then taps. The host picks a random delay, sends a commitment and reveals it afterwards. Each device measures its own reaction time, and false starts lose.
+- **Doodle board** (everyone): a shared canvas with colours and an eraser, synced as strokes.
+- All game state goes over the encrypted data channel as a separate `game` message type. Scores show as small badges in the room. Leaving or disconnecting mid-game ends that game cleanly.
+
+**Check:** unit tests for the game rules (tic-tac-toe wins and draws, RPS commit-reveal rejects a changed move). e2e tests: a full tic-tac-toe game between 2 peers, an RPS round, a reaction race with 3 peers, and doodle strokes reaching a second peer. Game messages never go through the server.
+
+### R11: Polish pass
+- Snappy motion everywhere (emil skill). Optional soft sounds (join, send, receive, win) with a mute toggle, off by default on first visit. Respect `prefers-reduced-motion`.
+- Re-run `npm run contrast`, adding any new colours, for both themes.
+- Update `npm run shots` to capture: home, join, empty room, room with 3 peers, a merged person expanded, a transfer in progress, the security panel, the decor editor, each game, and chat. Desktop and phone, light and dark. Review **every** screenshot and fix overlaps, clutter, unclear hierarchy and anything that needs explaining.
+
+**Check:** the contrast script passes. Screenshots have been regenerated and reviewed, with fixes noted in PROGRESS.md.
+
+### R12: Final check and summary
+Run `npm run lint`, `npm run test`, `npm run build` (with the size report) and the full Playwright suite on all browsers, twice. Run the **pr-review-toolkit** reviewers on everything since `main`, and fix real issues. Rebuild the desktop app (`npm run desktop:build`).
+Write `MORNING.md` in plain language: what got done, what's blocked, test results, the bundle size, how to try it, the owner's manual test list (two different browsers, phone, iPhone Safari, desktop app launch, eduroam after deploy), and risks. Then put `ALL DONE` as the last line of `PROGRESS.md`.

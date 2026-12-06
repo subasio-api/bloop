@@ -1,34 +1,20 @@
-# Bloop overnight progress
+# Bloop run 2 progress
 
-Baseline: Beam web MVP (phases 0–3) committed before the run.
+Baseline: run 1 (T1–T12) merged into main. Run 1's notes are in git history.
 
 | Task | Status | Notes |
 |---|---|---|
-| T1 Rename to Bloop | DONE | Renamed packages (@bloop/*), wrangler bloop-signal, Cargo crate bloop-pake (wasm regenerated), UI, manifest, README, LICENSE, log prefixes, crypto context strings (bloop/v1). Storage: idb-keyval default DB and OPFS names never contained Beam, so nothing to migrate. Installed the Playwright chromium build the lockfile version expects. lint/test/build/e2e pass. |
-| T2 Vibrant visual overhaul (light + dark) | DONE | Theme tokens in `web/src/index.css` (light/dark, `data-theme`, set pre-paint by inline script in index.html; sun/moon toggle persists in localStorage `bloop-theme`, follows system until chosen). Lilita One + Nunito via Fontsource. Blob mascot avatars, chunky `.btn`, code tiles, hero band, motion springs, palette confetti, typing dots, colour streak on send. New icon/favicon/theme-color. `npm run contrast` (all pairs AA in both themes; it caught and I fixed real failures: muted text, dark tints, focus ring, dark edges). `npm run shots` writes `screenshots/{light,dark}/` (desktop 1440×900 + phone 390×844; reviewed and fixed overlaps/wrapping/toast placement). Theme toggle e2e added; all e2e pass. Decisions: did not invoke the design skills (they can prompt for input), followed the brief directly; dark device cards use softer tints (`--k`) so text stays AA; screenshots spec only runs via `npm run shots`. |
-| T3 Durable rename/merge | DONE | `web/src/store.ts`: state updates first, a synchronous localStorage mirror (`bloop-pref:*`) is written on every change, IndexedDB writes go through an ordered queue, flushed on `visibilitychange` (hidden) and `pagehide`. On load the localStorage copy wins over IndexedDB (it is always at least as new). New e2e "a rename survives an immediate reload" passes 20/20 with `--repeat-each=20`; lint/test/build/e2e pass. |
-| T4 Lock down /ice | DONE | Room DO sends an HMAC token (`nameplate.exp.sig`, 5 min) to each member on connect (`ice-token` message). `/ice` needs `Authorization: Bearer <token>`, verifies it (`signal/src/ice.ts`), then asks the room DO if it is live (401 if closed) and under a per-room limit of 30/min (429). No TURN key: STUN only. Secret is `ICE_TOKEN_SECRET` (falls back to a dev-only constant if unset, so T11 must document setting it). Client fetches `/ice` with the token and falls back to public STUN. 10 new unit tests; lint/test/build/e2e pass. |
-| T5 ESLint + Prettier | DONE | `eslint.config.js` (flat; typescript-eslint, react-hooks, jsx-a11y) + `.prettierrc.json`. `npm run lint` = ESLint + 3x tsc (exits 0); `npm run format` / `format:check` = Prettier. Pinned ESLint 9 because jsx-a11y doesn't support 10 yet. Whole repo reformatted. Decisions: `jsx-a11y/no-autofocus` off (join and rename inputs focus on purpose); `ignoreRestSiblings` for the `{[k]: _, ...rest}` idiom; Join scanner ref now updated in an effect; one inline disable in Chat.tsx for the unread counter. No warnings. lint/test/build/e2e pass. |
-| T6 Firefox + WebKit tests | DONE | Playwright projects chromium/firefox/webkit. Firefox passes the full suite. Playwright's WebKit on Windows has no `RTCPeerConnection`, so all 7 peer-to-peer tests are skipped on webkit (comment + `beforeEach` in `e2e/room.spec.ts`); theme test runs on all three. Fallback added: the app now shows an "unsupported" error ("no WebRTC") instead of hanging, with a webkit-only e2e covering it. Real iPhone Safari still needs the morning phone test. `npm run shots` pinned to chromium. Result: 18 passed, 21 skipped (shots specs + webkit peer tests). lint/test/build pass. |
-| T7 Offline QR pairing | DONE | "Pair offline" on Home → `/offline` (code kept in history state, not the URL). **Decision: three codes, not two.** SPAKE2 needs both PAKE messages before a key exists, so an offer can't be encrypted in the first code; the host shows its PAKE message, the guest answers with PAKE + hello + encrypted offer, the host replies with hello + answer. Wrong code is detected by the hello box. Codec in `web/src/lib/offline.ts`: SDP packed to ufrag/pwd/fingerprint/role/sctp/≤6 UDP candidates (no TCP, no link-local), deflated, then encrypted, binary-packed, base64url (~500 chars, QR level L). Mesh/Peer got an offline mode (no socket, no trickle ICE, no STUN). Unit tests (8) for pack/unpack, deflate and bundle round-trips; 2 e2e tests with `/parties` and `/ice` blocked and zero signaling sockets (pair, emojis match, 5 MB file + text; wrong code refused). Camera scanner reused (extracted to `Scanner.tsx`); paste box is the fallback. No animated multi-part QR needed. Not tested: real camera scan between phones, and mDNS (`.local`) candidates on real Wi-Fi (e2e disables mDNS like the other tests). Offline app shell relies on the existing PWA precache (wasm and scanner chunks included); not verified in a real offline browser. webkit: skipped (no WebRTC). lint/test/build/e2e pass (22 passed, 23 skipped). |
-| T8 Windows desktop app | DONE (launch not verified) | `desktop/` Tauri 2 workspace (`npm run desktop:build`) builds `Bloop_0.1.0_x64_en-US.msi` and `Bloop_0.1.0_x64-setup.exe` under `desktop/src-tauri/target/release/bundle/` (unsigned). `web/src/lib/desktop.ts`: native save dialog (plugin-dialog; file streamed to disk with plugin-fs, which I added because the dialog only returns a path) and a notification when a file is received. Service worker off via `build:tauri` (`VITE_TAURI=1`); that build overwrites `web/dist`, so rerun `npm run build` for the web. Icon from the T2 mark. README has install + SmartScreen steps. **Not done: launching the built exe and a screenshot**, because the sandbox needs approval to run it and nobody was there. Owner should open the installed app once. Inside Tauri the page host isn't a signaling server, so builds need `VITE_SIGNAL_HOST` (T11). Mac/Linux builds are follow-ups. lint/test/build/e2e pass. |
-| T9 Bluetooth spike | DONE (rest BLOCKED: needs two devices to test) | `desktop/src-tauri/src/bluetooth.rs`: btleplug scan for the Bloop service UUID (plus placeholder control/data characteristic UUIDs); `cargo check` passes. Not wired to the UI and never run on hardware. `docs/bluetooth.md`: peripheral options per OS (btleplug is central only; Windows WinRT, macOS CoreBluetooth, Linux bluer), GATT layout, PAKE over BLE, speed estimates (unmeasured). Transfer path, peripheral role and UI: BLOCKED: needs two devices to test. |
-| T10 Android APK | BLOCKED: Android SDK not installed | No `java` on PATH; couldn't read the SDK folder or ANDROID_HOME/NDK_HOME without approval, so treated as not installed (nothing installed). Setup steps added to README ("Android APK"). |
-| T11 Deploy preparation | DONE | `DEPLOY.md`: secrets/variables table (`ICE_TOKEN_SECRET` required, `TURN_KEY_ID`/`TURN_KEY_API_TOKEN` optional, `VITE_SIGNAL_HOST`, `PAGES_PROJECT`) and a numbered checklist incl. creating the Realtime TURN key. `npm run deploy:signal` / `npm run deploy:web` (`scripts/deploy.mjs`; web refuses to run until signal host and Pages project name are set in git-ignored `web/.env.production.local`, template in `web/.env.production.example`). Verified a build with `VITE_SIGNAL_HOST` bakes that host into the bundle. Pages project name is a placeholder (`bloop-<something>`). Nothing deployed; deploy scripts themselves not run. lint/test/build pass (e2e not rerun, no app code changed). |
-| T12 Final check + MORNING.md | DONE | lint, test (35), build, and the full e2e suite (22 passed, 23 skipped) pass; e2e ran twice, then again after the review fixes. `MORNING.md` written. Code-review fixes: `/ice-check` is now a DO RPC method (was publicly reachable), `/ice` returns 503 if TURN is set without `ICE_TOKEN_SECRET`, a failed localStorage write now clears the stale copy. Not fixed, noted in MORNING.md: Tauri fs scope is `**`. |
+| R1 Fix file sending (PDF, same-browser tabs) | | |
+| R2 Remove every emoji | | |
+| R3 Fruit safety code + fiber-optic identity | | |
+| R4 Spatial room | | |
+| R5 Drop on a person, drop anywhere | | |
+| R6 Zero learning curve | | |
+| R7 Feels secure | | |
+| R8 Make it fast | | |
+| R9 Decorate the room | | |
+| R10 Minigames | | |
+| R11 Polish pass | | |
+| R12 Final check + MORNING.md | | |
 
 ## Run log
-- T1 done on branch overnight.
-- T2 done on branch overnight.
-- T3 done on branch overnight.
-- T4 done on branch overnight.
-- T5 done on branch overnight.
-- T6 done on branch overnight.
-- T7 done on branch overnight.
-- T8 done on branch overnight (app launch unverified).
-- T9 done on branch overnight (scan-only; rest blocked).
-- T10 blocked (no JDK/SDK found); README setup steps added.
-- T11 done on branch overnight.
-- T12 done on branch overnight.
-
-ALL DONE
