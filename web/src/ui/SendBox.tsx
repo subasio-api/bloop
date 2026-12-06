@@ -10,6 +10,9 @@ export function SendBox() {
   const [text, setText] = useState('');
   const [whoosh, setWhoosh] = useState(0);
   const none = targets.length === 0;
+  const empty = !text.trim();
+  // Why Send is greyed out, in plain words.
+  const why = none ? 'Pick someone first' : empty ? 'Add a file or message' : '';
 
   const sendFiles = (files: File[]) => {
     if (none) return;
@@ -50,21 +53,32 @@ export function SendBox() {
         rows={2}
         aria-label="Message or text to send"
         placeholder={
-          none ? 'Tick someone above to send to them' : 'Drop files here, paste, or type text…'
+          none ? 'Tap someone above to pick them' : 'Drop files here, paste, or type text…'
         }
         className="w-full resize-none bg-transparent text-lg text-text outline-none placeholder:text-muted"
       />
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button onClick={open} disabled={none} className="btn btn-quiet">
+        <button
+          onClick={open}
+          disabled={none}
+          title={none ? 'Pick someone first' : 'Choose files to send'}
+          className="btn btn-quiet"
+        >
           <Paperclip size={18} /> Pick files
         </button>
         <span className="text-sm font-bold text-muted">
-          {none ? 'Nobody selected' : `To ${targets.length} device${targets.length > 1 ? 's' : ''}`}
+          {none ? 'Nobody picked' : `To ${targets.length} device${targets.length > 1 ? 's' : ''}`}
         </span>
+        {why && (
+          <span data-testid="send-why" role="status" className="ml-auto text-sm font-bold text-muted">
+            {why}
+          </span>
+        )}
         <button
           onClick={sendText}
-          disabled={none || !text.trim()}
-          className="btn tone-pink ml-auto px-7 py-2.5 text-2xl"
+          disabled={!!why}
+          title={why || 'Send (Enter)'}
+          className={`btn tone-pink px-7 py-2.5 text-2xl ${why ? '' : 'ml-auto'}`}
         >
           <Send size={22} /> Send
         </button>

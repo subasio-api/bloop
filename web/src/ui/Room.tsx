@@ -29,9 +29,9 @@ const ERRORS: Record<RoomError, string> = {
   'wrong-code': 'That code doesn’t match this room. Check the two words.',
   idle: 'This room closed after 30 minutes with no activity.',
   offline: 'You’re offline. Joining a room needs the internet.',
-  tampered: 'A device failed the security check, so Bloop stopped connecting to it.',
+  tampered: 'Bloop couldn’t confirm one device is safe, so it didn’t connect to it.',
   unsupported:
-    'This browser can’t make direct connections (no WebRTC). Try a current Chrome, Edge, Firefox or Safari.',
+    'This browser can’t connect devices directly. Try a current Chrome, Edge, Firefox or Safari.',
 };
 
 export function Room({
@@ -79,6 +79,7 @@ export function Room({
   const others = Object.values(peers);
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
   const [w1, num, w2] = formatCode(code).split('-');
+  const empty = status === 'open' && others.length === 0 && !offline;
 
   return (
     <div className="flex min-h-full flex-col lg:h-full lg:flex-row">
@@ -102,17 +103,19 @@ export function Room({
             <div className="mb-1 w-fit rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-widest text-text">
               Room code
             </div>
-            <div className="flex items-center gap-1.5 sm:gap-2" aria-hidden>
-              <CodeTile tone="pink" text={w1} />
-              <CodeTile tone="sunny" text={num} />
-              <CodeTile tone="lime" text={w2} />
-            </div>
+            {!empty && (
+              <div className="flex items-center gap-1.5 sm:gap-2" aria-hidden>
+                <CodeTile tone="pink" text={w1} />
+                <CodeTile tone="sunny" text={num} />
+                <CodeTile tone="lime" text={w2} />
+              </div>
+            )}
             <span data-testid="room-code" className="sr-only">
               {formatCode(code)}
             </span>
           </div>
           <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
-            {!offline && (
+            {!offline && !empty && (
               <>
                 <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />
                 <QrDialog link={link}>
@@ -156,9 +159,6 @@ export function Room({
             </p>
           )}
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
-          {status === 'open' && others.length === 0 && !offline && (
-            <Pulse text="Waiting for someone to join. Share the code, link or QR code." />
-          )}
           {busy && isIOS(deviceKind()) && (
             <p className="flex items-center gap-2 rounded-2xl bg-lime p-4 font-bold text-on-lime">
               <Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.
@@ -169,8 +169,15 @@ export function Room({
         {offline && mesh && status === 'open' && !others.some((p) => p.state === 'connected') && (
           <OfflinePair mesh={mesh} role={offline} />
         )}
-        <People />
-        <SendBox />
+        {empty ? (
+          <EmptyRoom link={link} tiles={[w1, num, w2]} />
+        ) : (
+          <>
+            {others.length > 0 && <FirstVisitHint />}
+            <People />
+            <SendBox />
+          </>
+        )}
         <TransferErrors />
         <Inbox />
         <p className="mt-auto flex items-center gap-2 text-xs text-muted">
@@ -208,5 +215,77 @@ function Pulse({ text }: { text: string }) {
     >
       {text}
     </motion.p>
+  );
+}
+
+/** Nobody else is here yet: the code is the only thing on screen. */
+function EmptyRoom({ link, tiles }: { link: string; tiles: string[] }) {
+  return (
+    <section
+      aria-label="Invite someone"
+      className="surface mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-5 border-[3px] border-edge p-6 text-center sm:p-10"
+    >
+      <h1 className="font-display text-3xl sm:text-5xl">Share this code to bring someone in</h1>
+      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3" aria-hidden>
+        <CodeTile tone="pink" text={tiles[0]} />
+        <CodeTile tone="sunny" text={tiles[1]} />
+        <CodeTile tone="lime" text={tiles[2]} />
+      </div>
+      <div className="flex flex-wrap justify-center gap-3">
+        <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />
+        <QrDialog link={link}>
+          <button className="btn btn-quiet">
+            <QrCode size={18} /> QR
+          </button>
+        </QrDialog>
+      </div>
+      <Pulse text="Waiting for someone to join…" />
+    </section>
+  );
+}
+
+const HINT_KEY = 'bloop-hint-seen';
+const seenHint = () => {
+  try {
+    return localStorage.getItem(HINT_KEY) === '1';
+  } catch {
+    return true;
+  }
+};
+
+/** Three short steps, shown on the very first visit only. */
+function FirstVisitHint() {
+  const [show, setShow] = useState(() => !seenHint());
+  useEffect(() => {
+    // Seen as soon as it appears, so it never comes back after a reload.
+    if (show)
+      try {
+        localStorage.setItem(HINT_KEY, '1');
+      } catch {
+        /* blocked: it just won't be remembered */
+      }
+  }, [show]);
+  if (!show) return null;
+  const steps = ['Share the code', 'Tap someone to pick them', 'Drop a file or type to send'];
+  return (
+    <aside
+      aria-label="How it works"
+      data-testid="first-hint"
+      className="surface flex flex-wrap items-center gap-x-5 gap-y-2 border-2 border-dashed border-violet p-3 text-sm font-bold"
+    >
+      <ol className="flex flex-1 flex-wrap gap-x-5 gap-y-1">
+        {steps.map((s, i) => (
+          <li key={s} className="flex items-center gap-2">
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-violet text-xs text-on-violet">
+              {i + 1}
+            </span>
+            {s}
+          </li>
+        ))}
+      </ol>
+      <button onClick={() => setShow(false)} className="btn btn-quiet !py-1">
+        Got it
+      </button>
+    </aside>
   );
 }

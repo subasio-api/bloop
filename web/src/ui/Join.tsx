@@ -7,12 +7,17 @@ import { Scanner } from './Scanner.tsx';
 
 /** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Bloop link. */
 function readInput(text: string): RoomCode | null {
-  try {
-    const u = new URL(text.trim());
-    return codeFromLocation(u.pathname, u.hash);
-  } catch {
-    return parseCode(text);
+  const t = text.trim();
+  for (const candidate of [t, `https://${t}`]) {
+    try {
+      const u = new URL(candidate);
+      const c = codeFromLocation(u.pathname, u.hash);
+      if (c) return c;
+    } catch {
+      /* not a link */
+    }
   }
+  return parseCode(t);
 }
 
 export function Join({ hint }: { hint?: string }) {

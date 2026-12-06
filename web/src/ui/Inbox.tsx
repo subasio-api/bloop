@@ -13,7 +13,7 @@ export function Inbox() {
   if (!inbox.length) return null;
   return (
     <section aria-label="Received and sent" className="flex flex-col gap-3">
-      <h2 className="font-display text-2xl">This session</h2>
+      <h2 className="font-display text-2xl">Sent and received</h2>
       <AnimatePresence initial={false}>
         {inbox.map((i) => (
           <Item key={i.id} item={i} />
