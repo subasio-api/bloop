@@ -6,7 +6,7 @@ import { Mesh } from '../mesh.ts';
 import { identity } from '../lib/identity.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
 import { patch, useBloop, type RoomError } from '../store.ts';
-import { Logo } from './bits.tsx';
+import { Logo, ThemeToggle } from './bits.tsx';
 import { current } from './hooks.ts';
 import { go, roomPath } from './nav.ts';
 import { People } from './People.tsx';
@@ -61,40 +61,50 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
 
   const others = Object.values(peers);
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
+  const [w1, num, w2] = formatCode(code).split('-');
 
   return (
     <div className="flex min-h-full flex-col lg:h-full lg:flex-row">
-      <main className="flex flex-1 flex-col gap-6 overflow-y-auto p-4 pb-24 sm:p-8 lg:pb-8">
-        <header className="flex flex-wrap items-center gap-4">
-          <button onClick={() => go('/')} aria-label="Home"><Logo size={40} /></button>
-          <div>
-            <div className="text-xs font-medium uppercase tracking-widest text-muted">Room code</div>
-            <div data-testid="room-code" className="font-display text-3xl font-bold tracking-tight sm:text-4xl">{formatCode(code)}</div>
+      <main className="flex flex-1 flex-col gap-5 overflow-y-auto p-3 pb-24 sm:p-6 lg:pb-6">
+        <header
+          className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[1.75rem] border-[3px] border-edge p-3 sm:p-4"
+          style={{ background: 'linear-gradient(120deg, var(--band-from), var(--band-to))', boxShadow: 'var(--elev-lg)' }}
+        >
+          <button onClick={() => go('/')} aria-label="Home" className="order-1 rounded-2xl bg-card p-1"><Logo size={44} /></button>
+          <ThemeToggle className="order-2 ml-auto sm:order-4 sm:ml-0" />
+          <div className="order-3 w-full sm:order-2 sm:w-auto">
+            <div className="mb-1 w-fit rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-widest text-text">Room code</div>
+            <div className="flex items-center gap-1.5 sm:gap-2" aria-hidden>
+              <CodeTile tone="pink" text={w1} />
+              <CodeTile tone="sunny" text={num} />
+              <CodeTile tone="lime" text={w2} />
+            </div>
+            <span data-testid="room-code" className="sr-only">{formatCode(code)}</span>
           </div>
-          <div className="ml-auto flex flex-wrap gap-2">
+          <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
             <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />
             <QrDialog link={link}>
-              <button className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 hover:border-cyan"><QrCode size={18} /> QR</button>
+              <button className="btn btn-quiet"><QrCode size={18} /> QR</button>
             </QrDialog>
-            <button onClick={() => go('/')} className="flex items-center gap-2 rounded-xl border border-line px-3 py-2 hover:border-coral"><LogOut size={18} /> Leave</button>
+            <button onClick={() => go('/')} className="btn btn-quiet"><LogOut size={18} /> Leave</button>
           </div>
         </header>
 
         <AnimatePresence>
           {status === 'error' && error && (
-            <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} role="alert" className="rounded-2xl border border-coral/60 bg-coral/10 p-5">
-              <p className="text-lg">{ERRORS[error]}</p>
+            <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} role="alert" className="surface border-[3px] border-coral p-5">
+              <p className="text-lg font-bold">{ERRORS[error]}</p>
               <div className="mt-3 flex gap-3">
-                <button onClick={() => go(roomPath(newCode()), { create: true })} className="rounded-xl bg-violet px-4 py-2 font-semibold">Create a room</button>
-                <button onClick={() => go('/join')} className="rounded-xl border border-line px-4 py-2">Join another</button>
+                <button onClick={() => go(roomPath(newCode()), { create: true })} className="btn tone-violet">Create a room</button>
+                <button onClick={() => go('/join')} className="btn btn-quiet">Join another</button>
               </div>
             </motion.div>
           )}
-          {status !== 'error' && error === 'tampered' && <p role="alert" className="rounded-2xl bg-coral/10 p-4 text-coral">{ERRORS.tampered}</p>}
+          {status !== 'error' && error === 'tampered' && <p role="alert" className="surface border-[3px] border-coral p-4 font-bold">{ERRORS.tampered}</p>}
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
           {status === 'open' && others.length === 0 && <Pulse text="Waiting for someone to join. Share the code, link or QR code." />}
           {busy && isIOS(deviceKind()) && (
-            <p className="flex items-center gap-2 rounded-2xl bg-lime/15 p-4 text-lime"><Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.</p>
+            <p className="flex items-center gap-2 rounded-2xl bg-lime p-4 font-bold text-on-lime"><Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.</p>
           )}
         </AnimatePresence>
 
@@ -102,7 +112,7 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
         <SendBox />
         <Inbox />
         <p className="mt-auto flex items-center gap-2 text-xs text-muted">
-          <ShieldCheck size={14} /> End-to-end encrypted. If the four emojis on a card match the ones on that device, the connection is verified.
+          <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four emojis on a card match the ones on that device, the connection is verified.
         </p>
       </main>
       <Chat />
@@ -111,9 +121,22 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
   );
 }
 
+function CodeTile({ tone, text }: { tone: string; text: string }) {
+  return (
+    <motion.span
+      initial={{ y: -14, opacity: 0, rotate: -6 }}
+      animate={{ y: 0, opacity: 1, rotate: 0 }}
+      transition={{ type: 'spring', stiffness: 500, damping: 18 }}
+      className={`tone-${tone} rounded-2xl border-[3px] border-edge bg-[var(--tone)] px-3 py-1 font-display text-2xl text-[var(--on)] shadow-[0_4px_0_var(--outline)] sm:px-4 sm:text-4xl`}
+    >
+      {text}
+    </motion.span>
+  );
+}
+
 function Pulse({ text }: { text: string }) {
   return (
-    <motion.p initial={{ opacity: 0 }} animate={{ opacity: [0.5, 1, 0.5] }} transition={{ duration: 2, repeat: Infinity }} className="rounded-2xl border border-line bg-panel/60 p-4 text-muted">
+    <motion.p initial={{ opacity: 0 }} animate={{ opacity: [0.6, 1, 0.6] }} transition={{ duration: 2, repeat: Infinity }} className="surface border-2 border-dashed border-line p-4 font-bold text-muted">
       {text}
     </motion.p>
   );

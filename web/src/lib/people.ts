@@ -5,13 +5,21 @@ export interface Group { id: string; name: string; members: string[] }
 export type Renames = Record<string, string>;
 export interface Card { id: string; name: string; color: string; devices: Device[]; group?: Group }
 
-export const PALETTE = ['#8b5cf6', '#ff5e6c', '#a3e635', '#22d3ee', '#fbbf24', '#f472b6', '#60a5fa', '#34d399'];
+/** Accent names; the actual colours come from the theme (--c-*), so they adapt to light and dark. */
+export const PALETTE = ['violet', 'pink', 'coral', 'sunny', 'lime', 'cyan', 'mint'] as const;
 
+/** A CSS colour for this device key. Use `tint()` for translucent versions. */
 export function colorFor(key: string): string {
   let h = 0;
   for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return PALETTE[h % PALETTE.length];
+  return `var(--c-${PALETTE[h % PALETTE.length]})`;
 }
+
+/** The text colour that is readable on `colorFor`'s colour. */
+export const onColor = (color: string) => color.replace('--c-', '--on-');
+
+/** `color` mixed into `base` at `pct`%, scaled by the theme's --k so dark tints stay soft enough for light text. */
+export const tint = (color: string, pct: number, base = 'var(--card)') => `color-mix(in srgb, ${color} calc(${pct}% * var(--k)), ${base})`;
 
 export const deviceName = (d: Device, renames: Renames) => renames[d.key] ?? d.name;
 

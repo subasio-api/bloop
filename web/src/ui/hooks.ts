@@ -21,7 +21,7 @@ export function useTargets(): Device[] {
 export function usePersonOf() {
   const { groups, renames, known, me } = useBloop();
   return (key: string): { name: string; color: string } => {
-    if (key === me?.key) return { name: 'You', color: '#ffffff' };
+    if (key === me?.key) return { name: 'You', color: 'var(--c-violet)' };
     const g = groups.find((x) => x.members.includes(key));
     if (g) return { name: g.name, color: colorFor(g.members[0]) };
     const d = known[key];

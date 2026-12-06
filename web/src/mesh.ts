@@ -1,5 +1,5 @@
 import PartySocket from 'partysocket';
-import confetti from 'canvas-confetti';
+import { celebrate } from './lib/confetti.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, type Kind } from './lib/env.ts';
 import { b64, fingerprint, open, safetyEmojis, seal, sessionHash, signalKey, unb64, type Box } from './lib/crypto.ts';
@@ -220,7 +220,7 @@ export class Mesh {
       const result = await p.wait(job.offer.id, 'result');
       this.outbox.get(key)!.shift();
       patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
-      if (result.t === 'ok') confetti({ particleCount: 80, spread: 70, origin: { y: 0.3 } });
+      if (result.t === 'ok') celebrate();
       setTimeout(() => patch((s) => {
         const { [key]: _, ...sending } = s.sending;
         return { sending };
@@ -294,7 +294,7 @@ export class Mesh {
     p.incoming = undefined;
     p.send({ t: r === 'done' ? 'ok' : 'bad', id });
     updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: inc.offer.size, status: r === 'done' ? 'done' : 'bad' } }));
-    if (r === 'done') confetti({ particleCount: 80, spread: 70, origin: { y: 0.3 } });
+    if (r === 'done') celebrate();
   }
 }
 

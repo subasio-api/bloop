@@ -1,16 +1,107 @@
 @import 'tailwindcss';
 
-@theme {
-  --color-ink: #0b0d1a;
-  --color-panel: #151834;
-  --color-line: #272b55;
-  --color-muted: #9aa0c7;
-  --color-violet: #8b5cf6;
-  --color-coral: #ff5e6c;
-  --color-lime: #a3e635;
-  --color-cyan: #22d3ee;
-  --font-display: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif;
-  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+/*
+ * Bloop design tokens. Two themes, both vibrant. `data-theme` on <html> is set before first paint
+ * by the inline script in index.html. `scripts/contrast.mjs` reads the blocks below and checks WCAG AA.
+ */
+:root {
+  color-scheme: light;
+  --bg: #f7f5ff;
+  --bg2: #ece7ff;
+  --card: #ffffff;
+  --text: #16133a;
+  --muted: #4b4673;
+  --line: #cfc7f3;
+  --edge: #16133a;
+  --focus: #7c4dff;
+  /* Strength of colour tints: dark cards need softer tints so light text stays readable. */
+  --k: 1;
+  --c-violet: #7c4dff;
+  --c-pink: #ff3d8b;
+  --c-coral: #ff6b4a;
+  --c-sunny: #ffc83d;
+  --c-lime: #6ee04a;
+  --c-cyan: #22c7f0;
+  --c-mint: #2ee6b8;
+  --on-violet: #ffffff;
+  --on-pink: #16133a;
+  --on-coral: #16133a;
+  --on-sunny: #16133a;
+  --on-lime: #16133a;
+  --on-cyan: #16133a;
+  --on-mint: #16133a;
+  --outline: #16133a;
+  --elev: 0 10px 28px -10px rgb(60 30 160 / 0.35);
+  --elev-lg: 0 24px 50px -16px rgb(60 30 160 / 0.45);
+  --blob-a: rgb(124 77 255 / 0.55);
+  --blob-b: rgb(34 199 240 / 0.5);
+  --blob-c: rgb(255 107 74 / 0.4);
+  --blob-d: rgb(255 200 61 / 0.45);
+  --band-from: #7c4dff;
+  --band-to: #22c7f0;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f0c29;
+  --bg2: #1b1650;
+  --card: #221c5c;
+  --text: #f4f2ff;
+  --muted: #dedaf9;
+  --line: #4a40a8;
+  --edge: #8b7dff;
+  --focus: #3ad0f5;
+  --k: 0.6;
+  --c-violet: #9b7bff;
+  --c-pink: #ff5fa2;
+  --c-coral: #ff7f63;
+  --c-sunny: #ffd04d;
+  --c-lime: #7be858;
+  --c-cyan: #3ad0f5;
+  --c-mint: #3eebc0;
+  --on-violet: #0f0c29;
+  --on-pink: #0f0c29;
+  --on-coral: #0f0c29;
+  --on-sunny: #0f0c29;
+  --on-lime: #0f0c29;
+  --on-cyan: #0f0c29;
+  --on-mint: #0f0c29;
+  --outline: #0f0c29;
+  --elev: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 28px -6px rgb(155 123 255 / 0.55);
+  --elev-lg: 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 56px -8px rgb(155 123 255 / 0.65);
+  --blob-a: rgb(155 123 255 / 0.4);
+  --blob-b: rgb(58 208 245 / 0.28);
+  --blob-c: rgb(255 95 162 / 0.3);
+  --blob-d: rgb(255 208 77 / 0.16);
+  --band-from: #4a2fd0;
+  --band-to: #0f8fb8;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg2: var(--bg2);
+  --color-card: var(--card);
+  --color-text: var(--text);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-outline: var(--outline);
+  --color-edge: var(--edge);
+  --color-violet: var(--c-violet);
+  --color-pink: var(--c-pink);
+  --color-coral: var(--c-coral);
+  --color-sunny: var(--c-sunny);
+  --color-lime: var(--c-lime);
+  --color-cyan: var(--c-cyan);
+  --color-mint: var(--c-mint);
+  --color-on-violet: var(--on-violet);
+  --color-on-pink: var(--on-pink);
+  --color-on-coral: var(--on-coral);
+  --color-on-sunny: var(--on-sunny);
+  --color-on-lime: var(--on-lime);
+  --color-on-cyan: var(--on-cyan);
+  --color-on-mint: var(--on-mint);
+  --font-display: 'Lilita One', 'Titan One', ui-rounded, system-ui, sans-serif;
+  --font-sans: 'Nunito', ui-rounded, system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 html,
@@ -20,16 +111,111 @@ body,
 }
 
 body {
-  background: radial-gradient(1200px 600px at 10% -10%, #1d1546 0%, transparent 60%), var(--color-ink);
-  color: white;
+  background: var(--bg);
+  color: var(--text);
   font-family: var(--font-sans);
+  font-weight: 600;
   -webkit-font-smoothing: antialiased;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
+/* Colour blobs and a bold band behind the whole app. Fixed, so it never scrolls or crowds the content. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -20;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 28rem at 8% -6%, var(--blob-a), transparent 70%),
+    radial-gradient(50rem 26rem at 100% 4%, var(--blob-b), transparent 70%),
+    radial-gradient(44rem 30rem at 0% 108%, var(--blob-c), transparent 70%),
+    radial-gradient(40rem 26rem at 104% 100%, var(--blob-d), transparent 70%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%);
+}
+
 :focus-visible {
-  outline: 2px solid var(--color-cyan);
+  outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+.font-display {
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+/* Chunky buttons: a solid darker bottom edge that presses down. Set the colour with .tone-*. */
+.tone-violet { --tone: var(--c-violet); --on: var(--on-violet); }
+.tone-pink { --tone: var(--c-pink); --on: var(--on-pink); }
+.tone-coral { --tone: var(--c-coral); --on: var(--on-coral); }
+.tone-sunny { --tone: var(--c-sunny); --on: var(--on-sunny); }
+.tone-lime { --tone: var(--c-lime); --on: var(--on-lime); }
+.tone-cyan { --tone: var(--c-cyan); --on: var(--on-cyan); }
+.tone-mint { --tone: var(--c-mint); --on: var(--on-mint); }
+
+.btn {
+  --depth: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 1rem;
+  background: var(--tone, var(--c-violet));
+  color: var(--on, var(--on-violet));
+  border: 2.5px solid color-mix(in srgb, var(--tone, var(--c-violet)) 55%, black);
+  box-shadow: 0 var(--depth) 0 color-mix(in srgb, var(--tone, var(--c-violet)) 55%, black);
+  font-family: var(--font-display);
+  letter-spacing: 0.02em;
+  padding: 0.6rem 1.2rem;
+  cursor: pointer;
+  transition: transform 90ms ease-out, box-shadow 90ms ease-out;
+}
+.btn:active:not(:disabled) {
+  transform: translateY(var(--depth));
+  box-shadow: 0 0 0 color-mix(in srgb, var(--tone, var(--c-violet)) 55%, black);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+/* Quiet secondary buttons. */
+.btn-quiet {
+  --depth: 3px;
+  background: var(--card);
+  color: var(--text);
+  border: 2px solid var(--line);
+  box-shadow: 0 var(--depth) 0 var(--line);
+  font-family: var(--font-sans);
+  font-weight: 800;
+  letter-spacing: 0;
+  padding: 0.45rem 0.9rem;
+  border-radius: 0.9rem;
+}
+.btn-quiet:active:not(:disabled) {
+  box-shadow: 0 0 0 var(--line);
+}
+.btn-quiet:hover:not(:disabled) {
+  border-color: var(--c-violet);
+}
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: 0.75rem;
+  padding: 0.3rem 0.6rem;
+  color: var(--muted);
+  font-weight: 800;
+  cursor: pointer;
+}
+.btn-ghost:hover {
+  background: color-mix(in srgb, var(--c-violet) 16%, transparent);
+  color: var(--text);
+}
+
+.surface {
+  background: var(--card);
+  border-radius: 1.25rem;
+  box-shadow: var(--elev);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -37,6 +223,7 @@ body {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

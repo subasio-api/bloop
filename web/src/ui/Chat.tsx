@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Send } from 'lucide-react';
 import { useBloop } from '../store.ts';
 import { current, usePersonOf } from './hooks.ts';
-import { useNow } from './bits.tsx';
+import { TypingDots, useNow } from './bits.tsx';
+import { tint } from '../lib/people.ts';
 
 /** Side panel on desktop, swipe-up drawer on phones. Messages go peer to peer and vanish with the room. */
 export function Chat() {
@@ -31,7 +32,7 @@ export function Chat() {
   return (
     <aside
       aria-label="Room chat"
-      className={`fixed inset-x-0 bottom-0 z-30 flex h-[75vh] flex-col rounded-t-3xl border-t border-line bg-panel shadow-2xl transition-transform duration-300 lg:static lg:z-auto lg:h-auto lg:w-96 lg:translate-y-0 lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none ${open ? 'translate-y-0' : 'translate-y-[calc(100%-3.75rem)]'}`}
+      className={`fixed inset-x-0 bottom-0 z-30 flex h-[75vh] flex-col rounded-t-[2rem] border-[3px] border-b-0 border-edge bg-card text-text shadow-[var(--elev-lg)] transition-transform duration-300 lg:static lg:z-auto lg:h-auto lg:w-96 lg:translate-y-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none ${open ? 'translate-y-0' : 'translate-y-[calc(100%-3.75rem)]'}`}
     >
       <button
         onClick={() => setOpen((o) => !o)}
@@ -45,9 +46,9 @@ export function Chat() {
         aria-expanded={open}
         className="flex h-[3.75rem] shrink-0 items-center gap-2 px-5 font-display text-lg font-bold lg:pointer-events-none"
       >
-        <span className="absolute left-1/2 top-2 h-1 w-10 -translate-x-1/2 rounded-full bg-line lg:hidden" />
-        <MessageCircle size={20} /> Chat
-        {unread > 0 && <span className="rounded-full bg-coral px-2 text-sm text-ink lg:hidden">{unread}</span>}
+        <span className="absolute left-1/2 top-2 h-1.5 w-12 -translate-x-1/2 rounded-full bg-line lg:hidden" />
+        <MessageCircle size={22} /> Chat
+        {unread > 0 && <span className="rounded-full border-2 border-edge bg-coral px-2 text-sm text-on-coral lg:hidden">{unread}</span>}
       </button>
       <div ref={list} data-testid="chat-list" className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 pb-3">
         {chat.length === 0 && <p className="text-sm text-muted">Messages go straight to everyone in the room and disappear when it closes.</p>}
@@ -55,8 +56,12 @@ export function Chat() {
           const p = personOf(m.from);
           const mine = m.from === me?.key;
           return (
-            <div key={m.id} className={`max-w-[85%] rounded-2xl px-4 py-2 ${mine ? 'self-end bg-violet/30' : 'self-start'}`} style={mine ? undefined : { background: `${p.color}26` }}>
-              <div className="text-xs" style={{ color: mine ? undefined : p.color }}>
+            <div
+              key={m.id}
+              className={`max-w-[85%] rounded-2xl border-2 px-4 py-2 ${mine ? 'self-end rounded-br-md' : 'self-start rounded-bl-md'}`}
+              style={{ background: tint(p.color, mine ? 45 : 28), borderColor: p.color }}
+            >
+              <div className="text-xs font-extrabold text-text">
                 {p.name} · {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </div>
               <p className="whitespace-pre-wrap break-words">{m.body}</p>
@@ -64,7 +69,10 @@ export function Chat() {
           );
         })}
       </div>
-      <p className="h-5 px-5 text-xs text-muted" aria-live="polite">{typers.length ? `${typers.join(', ')} ${typers.length > 1 ? 'are' : 'is'} typing…` : ''}</p>
+      <p className="flex h-6 items-center gap-2 px-5 text-xs font-bold text-muted" aria-live="polite">
+        {typers.length > 0 && <TypingDots />}
+        {typers.length ? `${typers.join(', ')} ${typers.length > 1 ? 'are' : 'is'} typing…` : ''}
+      </p>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -80,9 +88,9 @@ export function Chat() {
           }}
           aria-label="Chat message"
           placeholder="Message the room"
-          className="min-w-0 flex-1 rounded-xl bg-ink px-4 py-3 outline-none focus:ring-2 focus:ring-cyan"
+          className="min-w-0 flex-1 rounded-2xl border-2 border-line bg-bg px-4 py-3 text-text outline-none placeholder:text-muted focus:border-violet"
         />
-        <button aria-label="Send chat message" className="rounded-xl bg-violet px-4"><Send size={18} /></button>
+        <button aria-label="Send chat message" className="btn tone-violet !px-4"><Send size={20} /></button>
       </form>
     </aside>
   );

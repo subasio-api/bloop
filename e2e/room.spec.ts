@@ -38,6 +38,21 @@ async function createRoom(page: Page) {
 
 const cards = (p: Page) => p.getByTestId('person-card');
 
+test('theme follows the system, toggles and persists across reload', async ({ browser }) => {
+  const ctx = await browser.newContext({ colorScheme: 'dark' });
+  open.push(ctx);
+  const p = await ctx.newPage();
+  await p.goto('/');
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await p.getByTestId('theme-toggle').click();
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
+  await p.reload();
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'light');
+  await p.getByTestId('theme-toggle').click();
+  await p.reload();
+  await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
+});
+
 test('two devices connect with matching safety emojis', async ({ browser }) => {
   const a = await device(browser);
   const b = await device(browser);

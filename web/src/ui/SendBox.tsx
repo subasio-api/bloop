@@ -33,7 +33,7 @@ export function SendBox() {
     <section
       {...getRootProps()}
       aria-label="Send files or text"
-      className={`relative overflow-hidden rounded-3xl border-2 border-dashed p-4 transition-colors sm:p-6 ${isDragActive ? 'border-lime bg-lime/10' : 'border-line bg-panel/60'}`}
+      className={`relative overflow-hidden rounded-[1.75rem] border-[3px] border-dashed p-4 text-text shadow-[var(--elev)] transition-colors sm:p-6 ${isDragActive ? 'border-lime bg-[color-mix(in_srgb,var(--c-lime)_30%,var(--card))]' : 'border-violet bg-card'}`}
     >
       <input {...getInputProps()} data-testid="file-input" />
       <textarea
@@ -55,27 +55,26 @@ export function SendBox() {
         rows={2}
         aria-label="Message or text to send"
         placeholder={none ? 'Tick someone above to send to them' : 'Drop files here, paste, or type text…'}
-        className="w-full resize-none bg-transparent text-lg outline-none placeholder:text-muted"
+        className="w-full resize-none bg-transparent text-lg text-text outline-none placeholder:text-muted"
       />
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button onClick={open} disabled={none} className="flex items-center gap-2 rounded-xl border border-line px-4 py-2 disabled:opacity-40"><Paperclip size={18} /> Pick files</button>
-        <span className="text-sm text-muted">{none ? 'Nobody selected' : `To ${targets.length} device${targets.length > 1 ? 's' : ''}`}</span>
-        <button onClick={sendText} disabled={none || !text.trim()} className="ml-auto flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet to-coral px-5 py-2 font-semibold disabled:opacity-40">
-          <Send size={18} /> Send
+        <button onClick={open} disabled={none} className="btn btn-quiet"><Paperclip size={18} /> Pick files</button>
+        <span className="text-sm font-bold text-muted">{none ? 'Nobody selected' : `To ${targets.length} device${targets.length > 1 ? 's' : ''}`}</span>
+        <button onClick={sendText} disabled={none || !text.trim()} className="btn tone-pink ml-auto px-7 py-2.5 text-2xl">
+          <Send size={22} /> Send
         </button>
       </div>
       <AnimatePresence>
         {whoosh > 0 && (
           <motion.div
             key={whoosh}
-            initial={{ opacity: 1, y: 0, scale: 1 }}
-            animate={{ opacity: 0, y: -160, scale: 0.4 }}
-            transition={{ duration: 0.6, ease: 'easeIn' }}
-            className="pointer-events-none absolute bottom-6 right-10 text-coral"
+            initial={{ x: '-40%', opacity: 1 }}
+            animate={{ x: '420%', opacity: [1, 1, 0] }}
+            transition={{ duration: 0.5, ease: 'easeOut' }}
+            className="pointer-events-none absolute inset-y-0 left-0 w-1/4 -skew-x-12"
+            style={{ background: 'linear-gradient(90deg, transparent, var(--c-violet), var(--c-pink), var(--c-sunny), transparent)', opacity: 0.75 }}
             aria-hidden
-          >
-            <Send size={36} />
-          </motion.div>
+          />
         )}
       </AnimatePresence>
     </section>

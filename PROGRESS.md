@@ -5,7 +5,7 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 | Task | Status | Notes |
 |---|---|---|
 | T1 Rename to Bloop | DONE | Renamed packages (@bloop/*), wrangler bloop-signal, Cargo crate bloop-pake (wasm regenerated), UI, manifest, README, LICENSE, log prefixes, crypto context strings (bloop/v1). Storage: idb-keyval default DB and OPFS names never contained Beam, so nothing to migrate. Installed the Playwright chromium build the lockfile version expects. lint/test/build/e2e pass. |
-| T2 Vibrant visual overhaul (light + dark) | | |
+| T2 Vibrant visual overhaul (light + dark) | DONE | Theme tokens in `web/src/index.css` (light/dark, `data-theme`, set pre-paint by inline script in index.html; sun/moon toggle persists in localStorage `bloop-theme`, follows system until chosen). Lilita One + Nunito via Fontsource. Blob mascot avatars, chunky `.btn`, code tiles, hero band, motion springs, palette confetti, typing dots, colour streak on send. New icon/favicon/theme-color. `npm run contrast` (all pairs AA in both themes; it caught and I fixed real failures: muted text, dark tints, focus ring, dark edges). `npm run shots` writes `screenshots/{light,dark}/` (desktop 1440×900 + phone 390×844; reviewed and fixed overlaps/wrapping/toast placement). Theme toggle e2e added; all e2e pass. Decisions: did not invoke the design skills (they can prompt for input), followed the brief directly; dark device cards use softer tints (`--k`) so text stays AA; screenshots spec only runs via `npm run shots`. |
 | T3 Durable rename/merge | | |
 | T4 Lock down /ice | | |
 | T5 ESLint + Prettier | | |
@@ -19,3 +19,4 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 
 ## Run log
 - T1 done on branch overnight.
+- T2 done on branch overnight.

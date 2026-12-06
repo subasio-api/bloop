@@ -10,7 +10,7 @@ export function CopyButton({ text, label, icon, className = '' }: { text: string
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}
-      className={`flex items-center gap-2 rounded-xl border border-line px-3 py-2 hover:border-cyan ${className}`}
+      className={`btn btn-quiet ${className}`}
     >
       {done ? <Check size={18} /> : icon}
       <span aria-live="polite">{done ? 'Copied' : label}</span>

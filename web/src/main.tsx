@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client';
-import '@fontsource/space-grotesk/500.css';
-import '@fontsource/space-grotesk/700.css';
+import '@fontsource/lilita-one/400.css';
+import '@fontsource/nunito/600.css';
+import '@fontsource/nunito/800.css';
 import './index.css';
 import { App } from './ui/App.tsx';
 

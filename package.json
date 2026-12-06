@@ -14,6 +14,8 @@
     "test": "vitest run",
     "lint": "tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
     "e2e": "playwright test",
+    "contrast": "node scripts/contrast.mjs",
+    "shots": "node scripts/shots.mjs",
     "pake": "wasm-pack build pake --target web --out-dir ../web/src/pake/pkg --release"
   },
   "devDependencies": {

@@ -4,8 +4,8 @@ import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSe
 import { Checkbox, DropdownMenu } from 'radix-ui';
 import { Check, ChevronDown, Combine, Pencil, Split } from 'lucide-react';
 import { patch, useBloop, type PeerView } from '../store.ts';
-import { buildCards, deviceName, merge, rename, split, type Card, type Device } from '../lib/people.ts';
-import { KindIcon, ProgressRing, useNow } from './bits.tsx';
+import { buildCards, deviceName, merge, onColor, rename, split, tint, type Card, type Device } from '../lib/people.ts';
+import { Blob, KindIcon, ProgressRing, useNow } from './bits.tsx';
 import { useDevices } from './hooks.ts';
 
 export function People() {
@@ -25,10 +25,10 @@ export function People() {
   if (!cards.length && !pending.length) return null;
   return (
     <section aria-label="People in this room" className="flex flex-col gap-3">
-      <div className="flex items-center gap-3 text-sm text-muted">
-        <span>Send to</span>
-        <button className="rounded-lg px-2 py-1 hover:bg-panel hover:text-white" onClick={() => patch({ excluded: excluded.filter((k) => !keys.includes(k)) })}>Select all</button>
-        <button className="rounded-lg px-2 py-1 hover:bg-panel hover:text-white" onClick={() => patch({ excluded: [...new Set([...excluded, ...keys])] })}>Clear</button>
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+        <span className="font-display text-xl text-text">Send to</span>
+        <button className="btn-ghost" onClick={() => patch({ excluded: excluded.filter((k) => !keys.includes(k)) })}>Select all</button>
+        <button className="btn-ghost" onClick={() => patch({ excluded: [...new Set([...excluded, ...keys])] })}>Clear</button>
         {cards.length > 1 && <span className="hidden sm:inline">· Drag one card onto another to merge them into one person</span>}
       </div>
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
@@ -86,16 +86,17 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
       data-name={card.name}
       style={{
         borderColor: card.color,
+        background: `linear-gradient(160deg, ${tint(card.color, 38)}, ${tint(card.color, 18)})`,
         transform: drag.transform ? `translate(${drag.transform.x}px, ${drag.transform.y}px)` : undefined,
         zIndex: drag.isDragging ? 20 : undefined,
-        boxShadow: drop.isOver && !drag.isDragging ? `0 0 0 4px ${card.color}` : `0 10px 40px -12px ${card.color}66`,
+        boxShadow: drop.isOver && !drag.isDragging ? `0 0 0 5px ${card.color}` : `var(--elev), 0 5px 0 ${card.color}`,
       }}
-      className={`relative flex w-full flex-col gap-3 rounded-3xl border-2 bg-panel p-4 sm:w-72 ${selected ? '' : 'opacity-60'}`}
+      className={`relative flex w-full flex-col gap-3 rounded-3xl border-[3px] p-4 text-text sm:w-80 ${selected ? '' : 'opacity-70 saturate-50'}`}
     >
       <div className="flex items-start gap-3">
-        <div {...drag.listeners} {...drag.attributes} aria-label={`Drag ${card.name} onto another card to merge`} className="relative grid size-[76px] shrink-0 cursor-grab place-items-center rounded-full" style={{ background: `${card.color}22`, color: card.color }}>
-          {progress > 0 && <ProgressRing value={progress} color={card.color} />}
-          {single ? <KindIcon kind={single.kind} size={32} /> : <span className="font-display text-3xl font-bold">{card.name.slice(0, 1).toUpperCase()}</span>}
+        <div {...drag.listeners} {...drag.attributes} aria-label={`Drag ${card.name} onto another card to merge`} className="relative grid size-[84px] shrink-0 cursor-grab place-items-center touch-none">
+          {progress > 0 && <ProgressRing value={progress} color="var(--text)" size={84} />}
+          <Blob color={card.color} kind={single?.kind} size={64} active={progress > 0} seed={card.id.charCodeAt(0)} />
         </div>
         <div className="min-w-0 flex-1">
           {editing ? (
@@ -108,10 +109,10 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
                 if (e.key === 'Enter') save(e.currentTarget.value);
                 if (e.key === 'Escape') setEditing(false);
               }}
-              className="w-full rounded-lg bg-ink px-2 py-1 font-display text-xl font-bold outline-none"
+              className="w-full rounded-lg border-2 border-edge bg-card px-2 py-1 font-display text-xl text-text outline-none"
             />
           ) : (
-            <h3 onDoubleClick={() => setEditing(true)} className="truncate font-display text-xl font-bold" title="Double-click to rename">{card.name}</h3>
+            <h3 onDoubleClick={() => setEditing(true)} className="truncate font-display text-xl" title="Double-click to rename">{card.name}</h3>
           )}
           {(!single || card.name !== single.name) && <p className="text-sm text-muted">{single ? single.name : `${card.devices.length} devices`}</p>}
           {view && <ConnectionBadge view={view} />}
@@ -120,18 +121,18 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
           checked={selected}
           onCheckedChange={(v) => toggle(v === true)}
           aria-label={`Send to ${card.name}`}
-          className="grid size-7 shrink-0 place-items-center rounded-lg border-2 data-[state=checked]:border-transparent"
-          style={{ background: selected ? card.color : undefined, borderColor: selected ? undefined : card.color }}
+          className="grid size-8 shrink-0 place-items-center rounded-xl border-[3px] border-edge bg-card"
+          style={{ background: selected ? card.color : undefined, color: onColor(card.color) }}
         >
-          <Checkbox.Indicator><Check size={18} className="text-ink" strokeWidth={3} /></Checkbox.Indicator>
+          <Checkbox.Indicator><Check size={20} strokeWidth={4} /></Checkbox.Indicator>
         </Checkbox.Root>
       </div>
 
       <div className="flex flex-wrap items-center gap-1 text-sm">
-        <button onClick={() => setEditing(true)} className="flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:bg-ink hover:text-white"><Pencil size={14} /> Rename</button>
+        <button onClick={() => setEditing(true)} className="btn-ghost !text-text"><Pencil size={14} /> Rename</button>
         {cards.length > 1 && <MergeMenu card={card} cards={cards} />}
         {card.group && (
-          <button onClick={() => setExpanded((e) => !e)} aria-expanded={expanded} className="ml-auto flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:bg-ink hover:text-white">
+          <button onClick={() => setExpanded((e) => !e)} aria-expanded={expanded} className="btn-ghost ml-auto !text-text">
             Devices <ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
           </button>
         )}
@@ -144,7 +145,7 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
               const v = views(d);
               const on = !excluded.includes(d.key);
               return (
-                <li key={d.key} className="flex items-center gap-2 rounded-xl bg-ink/60 p-2">
+                <li key={d.key} className="flex items-center gap-2 rounded-xl bg-card p-2">
                   <KindIcon kind={d.kind} size={18} />
                   <span className="flex-1 truncate">{deviceName(d, renames)}</span>
                   {v && <ConnectionBadge view={v} compact />}
@@ -153,7 +154,7 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
               );
             })}
             <li>
-              <button onClick={() => patch({ groups: split(groups, card.group!.id) })} className="flex items-center gap-1 text-sm text-muted hover:text-white"><Split size={14} /> Split into separate devices</button>
+              <button onClick={() => patch({ groups: split(groups, card.group!.id) })} className="btn-ghost text-sm !text-text"><Split size={14} /> Split into separate devices</button>
             </li>
           </motion.ul>
         )}
@@ -166,10 +167,10 @@ export function MergeMenu({ card, cards, onDone }: { card: Card; cards: Card[]; 
   const groups = useBloop((s) => s.groups);
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:bg-ink hover:text-white"><Combine size={14} /> Merge</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger className="btn-ghost !text-text"><Combine size={14} /> Merge</DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content sideOffset={6} className="z-50 min-w-48 rounded-xl border border-line bg-panel p-1 shadow-xl">
-          <DropdownMenu.Label className="px-3 py-1 text-xs text-muted">Merge {card.name} into…</DropdownMenu.Label>
+        <DropdownMenu.Content sideOffset={6} className="z-50 min-w-48 rounded-2xl border-[3px] border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]">
+          <DropdownMenu.Label className="px-3 py-1 text-xs font-extrabold text-muted">Merge {card.name} into…</DropdownMenu.Label>
           {cards.filter((c) => c.id !== card.id).map((c) => (
             <DropdownMenu.Item
               key={c.id}
@@ -177,9 +178,9 @@ export function MergeMenu({ card, cards, onDone }: { card: Card; cards: Card[]; 
                 patch({ groups: merge(groups, card, c) });
                 onDone?.();
               }}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 outline-none data-[highlighted]:bg-ink"
+              className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 outline-none data-[highlighted]:bg-bg2"
             >
-              <span className="size-3 rounded-full" style={{ background: c.color }} /> {c.name}
+              <span className="size-4 rounded-full border-2 border-edge" style={{ background: c.color }} /> {c.name}
             </DropdownMenu.Item>
           ))}
         </DropdownMenu.Content>
@@ -192,7 +193,7 @@ function ConnectionBadge({ view, compact }: { view: PeerView; compact?: boolean 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
       {view.via && (
-        <span data-testid="via" className={`rounded-full px-2 py-0.5 text-xs font-semibold ${view.via === 'direct' ? 'bg-lime/15 text-lime' : 'bg-cyan/15 text-cyan'}`}>
+        <span data-testid="via" className={`rounded-full border-2 border-edge px-2 py-0.5 text-xs font-extrabold ${view.via === 'direct' ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}>
           {view.via === 'direct' ? '⚡ Direct' : '🌐 Relay'}
         </span>
       )}
@@ -212,10 +213,12 @@ function PendingCard({ peer }: { peer: PeerView }) {
       initial={{ opacity: 0, scale: 0.6 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.6 }}
-      className="flex w-full items-center gap-3 rounded-3xl border-2 border-dashed border-line bg-panel/50 p-4 sm:w-72"
+      className="flex w-full items-center gap-3 rounded-3xl border-[3px] border-dashed border-violet bg-card p-4 text-text sm:w-80"
     >
-      <motion.div animate={{ scale: [1, 1.12, 1] }} transition={{ duration: 1.6, repeat: Infinity }} className="size-12 shrink-0 rounded-full bg-violet/30" />
-      <p className="text-sm text-muted">
+      <motion.div animate={{ scale: [1, 1.12, 1] }} transition={{ duration: 1.6, repeat: Infinity }} className="shrink-0">
+        <Blob color="var(--c-violet)" size={48} seed={2} />
+      </motion.div>
+      <p className="text-sm font-bold text-muted">
         {stuck ? 'Can’t reach this device. Your network may be blocking transfers. Try another network.' : peer.state === 'verifying' ? 'Checking the room code…' : 'Connecting…'}
       </p>
     </motion.article>
