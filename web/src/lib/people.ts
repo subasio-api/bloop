@@ -71,6 +71,23 @@ export function merge(groups: Group[], from: Card, onto: Card): Group[] {
 
 export const split = (groups: Group[], id: string) => groups.filter((g) => g.id !== id);
 
+/** Move one device onto another person's desk: it leaves its old person and joins `onto`. */
+export function moveDevice(groups: Group[], key: string, onto: Card): Group[] {
+  const members = [...new Set([...keysOf(onto), key])];
+  const id = onto.group?.id ?? crypto.randomUUID();
+  const rest = groups
+    .filter((g) => g.id !== onto.group?.id)
+    .map((g) => ({ ...g, members: g.members.filter((k) => !members.includes(k)) }))
+    .filter((g) => g.members.length > 1);
+  return [...rest, { id, name: onto.name, members }];
+}
+
+/** Drag one device off onto the floor: it becomes its own person again (a group of one dissolves). */
+export const splitOut = (groups: Group[], key: string): Group[] =>
+  groups
+    .map((g) => ({ ...g, members: g.members.filter((k) => k !== key) }))
+    .filter((g) => g.members.length > 1);
+
 export function rename(
   groups: Group[],
   renames: Renames,

@@ -10,7 +10,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A4 App-layer encryption + key-change protection | DONE | AES-256-GCM on every control message and file chunk, HKDF keys, counter nonces, per-transfer keys, safety fruits + 6-digit number, key-change block. See run log. |
 | A5 Join approval, lock, rate limits | DONE | Server-enforced host approval (Allow/Deny), per-IP join limit, empty-room grace. See run log. |
 | A6 Design system + "bloop" wordmark | DONE | Neutral tokens + brand gradient, Inter, 12-px radius, flat 44-px buttons, text wordmark, b-lettermark icons, Reduce effects, contrast + keyboard e2e. See run log. |
-| A7 Top-down room | in progress | Chunk 1 done: desks, avatars, devices, cables, snap drag. Decorate furniture and device merge-by-drag remain. |
+| A7 Top-down room | in progress | Chunks 1-2 done: desks, avatars, devices, cables, snap drag, device merge/split by drag, closer/back. Decorate furniture, game table, pinch/pan remain. |
 | A8 People, devices, recipients | | |
 | A9 Files vs Chat, accept, request, pause/resume | | |
 | A10 Fits on one screen | | |
@@ -114,3 +114,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - New top-down room replaces the ring scene: wood floor, wall with window and door, desks on a snap grid (3x2 cells, `web/src/lib/scene.ts`), you at the bottom centre, avatars (head and shoulders, no face) with name tags, device items on each desk with a connection light (green direct, blue relay), one `Cables` component for the lines (`web/src/ui/RoomParts.tsx`). Drag a desk: it snaps and never overlaps; positions saved locally as cells (old ring layouts dropped); Tidy up resets; new arrivals walk in from the door (400 ms, instant with Reduce effects).
 - Tests: 124 unit (scene.test.ts rewritten), scene.spec.ts rewritten for desks; chromium + firefox Playwright 124 passed, 12 skipped; lint, build (111.0 kB), contrast pass. e2e:real not re-run this chunk.
 - Still to do for A7: Decorate mode with ~14 furniture items (snap, rotate, delete, starter layout, host sync; old stickers/wallpapers still in place), dragging a device onto another desk to merge / onto the floor to split, Bring closer / Move to back menu items, phone pinch/pan, game table item, screenshots (empty, 2/4/8 people, decorate, phone, both themes), remaining e2e.
+
+### A7 chunk 2 (in progress: stopped here)
+- Devices on a desk are draggable: dropped on another desk they merge at once (`moveDevice`); dropped on the empty floor they split off to the nearest free spot (`splitOut`; a group of one dissolves, the person keeps their desk). "Bring closer" / "Move to back" added to each desk menu (`closerSpot`/`backSpot` in scene.ts).
+- Tests: 128 unit, 2 new scene e2e (device merge/split, closer/back). Checks: lint, build (111.1 kB), contrast, chromium + firefox Playwright (128 passed, 12 skipped). e2e:real not re-run (no transfer changes).
+- Still to do for A7: Decorate mode with ~14 furniture items (snap, rotate 90, delete, starter layout, host sync; old stickers still in place), game-table item, phone pinch/pan, decorate e2e, screenshots (empty, 2/4/8 people, decorate, phone, both themes).

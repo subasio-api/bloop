@@ -152,5 +152,12 @@ export function place(
   return out;
 }
 
+/** "Bring closer": the free desk spot nearest to yours. */
+export const closerSpot = (g: Geo, taken: Spot[]) => nearestFree(g, g.you, taken);
+
+/** "Move to back": the free spot nearest the wall, keeping the desk's column. */
+export const backSpot = (g: Geo, from: Spot, taken: Spot[]) =>
+  nearestFree(g, { c: from.c, r: WALL_ROWS }, taken);
+
 /** Where a new arrival walks in from: the door, at the top-left of the wall. */
 export const doorAt = (g: Geo) => ({ x: g.cell * 0.9, y: g.cell * 0.5 });

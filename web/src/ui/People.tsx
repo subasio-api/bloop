@@ -14,6 +14,8 @@ import {
 } from '@dnd-kit/core';
 import { DropdownMenu, Popover } from 'radix-ui';
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   Combine,
   Gamepad2,
@@ -33,12 +35,16 @@ import {
   buildCards,
   deviceName,
   merge,
+  moveDevice,
   rename,
   split,
+  splitOut,
   type Card,
   type Device,
 } from '../lib/people.ts';
 import {
+  backSpot,
+  closerSpot,
   doorAt,
   geometry,
   nearestFree,
@@ -82,6 +88,10 @@ function useWidth() {
   }, [el]);
   return [el, setEl, w] as const;
 }
+
+/** Draggable devices have ids of their own, so they never collide with a desk's id. */
+const DEVICE_PREFIX = 'dev:';
+const isDevice = (id: unknown) => String(id).startsWith(DEVICE_PREFIX);
 
 // Moving an orb should only be fooled by an orb under the pointer, never by the orb itself.
 const overOthers: CollisionDetection = (args) =>
@@ -141,18 +151,61 @@ export function People() {
     setArmed(undefined);
   };
 
-  const onDragOver = ({ over }: DragOverEvent) => {
+  const onDragOver = ({ active, over }: DragOverEvent) => {
     window.clearTimeout(hold.current);
     setArmed(undefined);
     setHover(over ? String(over.id) : undefined);
-    if (over) hold.current = window.setTimeout(() => setArmed(String(over.id)), MERGE_HOLD_MS);
+    // A single device merges the moment it lands; a whole desk must rest on the target first.
+    if (over && !isDevice(active.id))
+      hold.current = window.setTimeout(() => setArmed(String(over.id)), MERGE_HOLD_MS);
   };
 
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
+  /** A device dropped on another person's desk joins them; dropped on the floor it splits off. */
+  const dropDevice = ({ active, over }: DragEndEvent) => {
+    const key = String(active.id).slice(DEVICE_PREFIX.length);
+    const from = cards.find((c) => c.devices.some((d) => d.key === key));
+    if (!from || !geo) return;
+    const onto = over ? cards.find((c) => c.id === over.id) : undefined;
+    if (onto) {
+      if (onto !== from) patch({ groups: moveDevice(groups, key, onto) });
+      return;
+    }
+    if (!from.group) return; // a lone device has nothing to split from
+    const next = splitOut(groups, key);
+    const box = scene?.getBoundingClientRect();
+    const rect = active.rect.current.translated;
+    const nextLayout = { ...layout };
+    // The person keeps their desk even if the device that named their spot just left.
+    const remaining = next.find((g) => g.id === from.group!.id);
+    if (remaining && layout[keyOf(from)]) nextLayout[remaining.members[0]] = layout[keyOf(from)];
+    if (box && rect) {
+      const want = snap(geo, rect.left - box.left - geo.cell, rect.top - box.top - geo.cell * 0.4);
+      const others = [geo.you, ...Object.values(placed)];
+      const spot = nearestFree(geo, want, others);
+      if (spot) nextLayout[key] = { c: spot.c, r: spot.r };
+    }
+    patch({ groups: next, layout: nextLayout });
+  };
+
+  /** "Bring closer" / "Move to back": the desk goes to the nearest free spot there. */
+  const shove = (card: Card, how: 'closer' | 'back') => {
+    if (!geo || !placed[card.id]) return;
+    const from = placed[card.id];
+    const others = [geo.you, ...Object.entries(placed).filter(([id]) => id !== card.id).map(([, p]) => p)];
+    const spot = how === 'closer' ? closerSpot(geo, others) : backSpot(geo, from, others);
+    if (spot) patch({ layout: { ...layout, [keyOf(card)]: { c: spot.c, r: spot.r } } });
+  };
+
+  const onDragEnd = (e: DragEndEvent) => {
+    const { active, over } = e;
     const wasArmed = armed;
     stopHold();
     setDragging(undefined);
     lastDrag.current = Date.now();
+    if (isDevice(active.id)) {
+      dropDevice(e);
+      return;
+    }
     const from = cards.find((c) => c.id === active.id);
     if (!from || !geo) return;
     const onto = over && over.id === wasArmed ? cards.find((c) => c.id === over.id) : undefined;
@@ -299,6 +352,12 @@ export function People() {
                         setExpanded={(on) => setExpanded(on ? c.id : undefined)}
                         justDragged={() => Date.now() - lastDrag.current < 250}
                         mergeMode={dragging !== undefined}
+                        deviceDragging={
+                          !!dragging &&
+                          isDevice(dragging) &&
+                          c.devices.some((d) => dragging === DEVICE_PREFIX + d.key)
+                        }
+                        onShove={(how) => shove(c, how)}
                       />
                     )
                   );
@@ -394,6 +453,8 @@ function PersonDesk({
   setExpanded,
   justDragged,
   mergeMode,
+  deviceDragging,
+  onShove,
 }: {
   card: Card;
   cards: Card[];
@@ -406,6 +467,8 @@ function PersonDesk({
   setExpanded: (on: boolean) => void;
   justDragged: () => boolean;
   mergeMode: boolean;
+  deviceDragging: boolean;
+  onShove: (how: 'closer' | 'back') => void;
 }) {
   const { peers, excluded, sending, groups, renames, verified, game } = useBloop();
   const calm = useReducedMotion();
@@ -482,7 +545,7 @@ function PersonDesk({
         top: at.y,
         width: at.w,
         height: at.h,
-        zIndex: dragging ? 40 : expanded ? 30 : 10,
+        zIndex: dragging || deviceDragging ? 40 : expanded ? 30 : 10,
         transform: drag.transform
           ? `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`
           : undefined,
@@ -523,18 +586,16 @@ function PersonDesk({
             const v = viewOf(d);
             const on = !excluded.includes(d.key);
             return (
-              <button
+              <DeskDevice
                 key={d.key}
-                data-testid="desk-device"
-                aria-pressed={on}
-                aria-label={`Device ${deviceName(d, renames)}: ${on ? 'picked' : 'not picked'}`}
-                title={deviceName(d, renames)}
-                onClick={() => toggle(!on, [d.key])}
-                className="grid min-h-9 min-w-9 place-items-center rounded-md"
-                style={{ opacity: on ? 1 : 0.45 }}
-              >
-                <DeskItem kind={d.kind} light={!v?.via ? 'none' : v.via === 'relay' ? 'relay' : 'direct'} />
-              </button>
+                device={d}
+                label={deviceName(d, renames)}
+                on={on}
+                light={!v?.via ? 'none' : v.via === 'relay' ? 'relay' : 'direct'}
+                onToggle={() => {
+                  if (!justDragged()) toggle(!on, [d.key]);
+                }}
+              />
             );
           })}
         </div>
@@ -568,7 +629,12 @@ function PersonDesk({
         )}
         {!mergeMode && (
           <span className="absolute right-0 top-0 size-6">
-            <OrbMenu card={card} cards={cards} onRename={() => setEditing(true)} />
+            <OrbMenu
+              card={card}
+              cards={cards}
+              onRename={() => setEditing(true)}
+              onShove={onShove}
+            />
           </span>
         )}
 
@@ -649,6 +715,46 @@ function PersonDesk({
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+/** One device on a desk: tap to pick it, drag it onto another desk to merge or onto the floor to split. */
+function DeskDevice({
+  device,
+  label,
+  on,
+  light,
+  onToggle,
+}: {
+  device: Device;
+  label: string;
+  on: boolean;
+  light: 'direct' | 'relay' | 'none';
+  onToggle: () => void;
+}) {
+  const drag = useDraggable({ id: DEVICE_PREFIX + device.key });
+  return (
+    <button
+      ref={(n) => drag.setNodeRef(n)}
+      {...drag.listeners}
+      {...drag.attributes}
+      data-testid="desk-device"
+      aria-pressed={on}
+      aria-label={`Device ${label}: ${on ? 'picked' : 'not picked'}. Press to ${on ? 'unpick' : 'pick'}, or drag to another desk to merge`}
+      title={label}
+      onClick={onToggle}
+      className="grid min-h-9 min-w-9 cursor-grab touch-none place-items-center rounded-md active:cursor-grabbing"
+      style={{
+        opacity: on ? 1 : 0.45,
+        position: 'relative',
+        zIndex: drag.isDragging ? 50 : undefined,
+        transform: drag.transform
+          ? `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`
+          : undefined,
+      }}
+    >
+      <DeskItem kind={device.kind} light={light} />
+    </button>
   );
 }
 
@@ -779,7 +885,17 @@ export function MergeMenu({
   );
 }
 
-function OrbMenu({ card, cards, onRename }: { card: Card; cards: Card[]; onRename: () => void }) {
+function OrbMenu({
+  card,
+  cards,
+  onRename,
+  onShove,
+}: {
+  card: Card;
+  cards: Card[];
+  onRename: () => void;
+  onShove: (how: 'closer' | 'back') => void;
+}) {
   const { groups } = useBloop();
   const others = cards.filter((c) => c.id !== card.id);
   const item =
@@ -800,6 +916,12 @@ function OrbMenu({ card, cards, onRename }: { card: Card; cards: Card[]; onRenam
         >
           <DropdownMenu.Item onSelect={onRename} className={item}>
             <Pencil size={14} /> Rename
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => onShove('closer')} className={item}>
+            <ArrowDown size={14} /> Bring closer
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={() => onShove('back')} className={item}>
+            <ArrowUp size={14} /> Move to back
           </DropdownMenu.Item>
           {others.length > 0 && (
             <DropdownMenu.Label className="px-3 pt-2 text-xs font-extrabold text-muted">

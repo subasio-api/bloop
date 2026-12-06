@@ -156,3 +156,34 @@ test('holding one orb over another merges them; passing over does not', async ({
   await expect(orbs(a)).toHaveCount(1);
   await expect(orbs(a).first().getByRole('button', { name: /devices of/ })).toBeVisible();
 });
+
+test('dragging a device onto another desk merges it; dragging it onto the floor splits it off', async ({
+  browser,
+}) => {
+  const { a } = await room(browser);
+  const [one, two] = [orbs(a).nth(0), orbs(a).nth(1)];
+  await drag(a, one.getByTestId('desk-device'), await centre(button(two)));
+  await expect(orbs(a)).toHaveCount(1);
+  await expect(orbs(a).first().getByTestId('desk-device')).toHaveCount(2);
+  await expect(orbs(a).first().getByRole('button', { name: /devices of/ })).toBeVisible();
+
+  // Out onto the empty floor, away from every desk.
+  const scene = (await a.getByTestId('scene').boundingBox())!;
+  await drag(a, orbs(a).first().getByTestId('desk-device').first(), {
+    x: scene.x + 90,
+    y: scene.y + scene.height * 0.45,
+  });
+  await expect(orbs(a)).toHaveCount(2);
+  await expect(a.getByTestId('desk-device')).toHaveCount(2);
+});
+
+test('Bring closer and Move to back move a desk to the nearest free spot', async ({ browser }) => {
+  const { a } = await room(browser);
+  const card = orbs(a).first();
+  await card.getByRole('button', { name: /^More for/ }).click();
+  await a.getByRole('menuitem', { name: 'Move to back' }).click();
+  await expect.poll(async () => (await cellOf(card)).r).toBe(1);
+  await card.getByRole('button', { name: /^More for/ }).click();
+  await a.getByRole('menuitem', { name: 'Bring closer' }).click();
+  await expect.poll(async () => (await cellOf(card)).r).toBeGreaterThan(1);
+});

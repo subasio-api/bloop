@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { buildCards, merge, rename, split, type Device } from './people.ts';
+import {
+  buildCards,
+  merge,
+  moveDevice,
+  rename,
+  split,
+  splitOut,
+  type Device,
+  type Group,
+} from './people.ts';
 
 const mac: Device = { key: 'k-mac', name: 'Mac', kind: 'mac' };
 const phone: Device = { key: 'k-phone', name: 'iPhone', kind: 'iphone' };
@@ -32,6 +41,22 @@ describe('people', () => {
     expect(groups).toHaveLength(1);
     expect(groups[0].members).toHaveLength(3);
     expect(c.id).toBe('k-pc');
+  });
+  it('moves one device onto another person, and drags it back out', () => {
+    const [a, b, c] = buildCards([mac, phone, pc], [], {});
+    let groups = moveDevice([], c.id, a);
+    expect(groups[0].members.sort()).toEqual(['k-mac', 'k-pc']);
+    // Onto a third person: it leaves the first, whose group of one dissolves.
+    const cards = buildCards([mac, phone, pc], groups, {});
+    const phoneCard = cards.find((x) => x.id === b.id)!;
+    groups = moveDevice(groups, 'k-pc', phoneCard);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].members.sort()).toEqual(['k-pc', 'k-phone']);
+    expect(buildCards([mac, phone, pc], splitOut(groups, 'k-pc'), {})).toHaveLength(3);
+  });
+  it('keeps a group of three together when one device leaves', () => {
+    const groups: Group[] = [{ id: 'g', name: 'Maya', members: ['k-mac', 'k-phone', 'k-pc'] }];
+    expect(splitOut(groups, 'k-pc')[0].members).toEqual(['k-mac', 'k-phone']);
   });
   it('renames a single device and splits a group', () => {
     const [a, b] = buildCards([mac, phone], [], {});

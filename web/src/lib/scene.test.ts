@@ -2,13 +2,31 @@ import { describe, expect, it } from 'vitest';
 import {
   DESK_COLS,
   WALL_ROWS,
+  backSpot,
   cleanLayout,
+  closerSpot,
   geometry,
   nearestFree,
   overlaps,
   place,
   snap,
 } from './scene.ts';
+
+describe('bring closer / move to back', () => {
+  const g = geometry(1200, 4);
+  it('closer is the free spot nearest you; back is in the top row', () => {
+    const taken = [g.you];
+    const near = closerSpot(g, taken)!;
+    expect(overlaps(near, g.you)).toBe(false);
+    const back = backSpot(g, { c: 0, r: g.you.r }, taken)!;
+    expect(back.r).toBe(WALL_ROWS);
+    expect(back.c).toBe(0);
+  });
+  it('back slides sideways when the spot behind is taken', () => {
+    const back = backSpot(g, { c: 0, r: 5 }, [g.you, { c: 0, r: WALL_ROWS }])!;
+    expect(overlaps(back, { c: 0, r: WALL_ROWS })).toBe(false);
+  });
+});
 
 describe('top-down room geometry', () => {
   for (const W of [360, 390, 800, 1200]) {
