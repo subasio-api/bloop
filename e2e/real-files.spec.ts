@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import {
   AWKWARD_NAMES,
   bigFile,
@@ -147,4 +147,88 @@ test('2 GB file (real chromium-family browsers, needs 10 GB free)', async ({ bro
   const size = 2 * 1024 ** 3;
   await bigFile(path, size);
   await transfer(p, p.a, p.b, { name: 'two-gb.bin', path, size }, 25 * 60_000);
+});
+
+// ---- Other send paths (A2): drop anywhere, drop on a person, paste. The File is a real path-backed file
+// from disk, handed to the page through a throwaway <input type=file>, then wrapped in a DataTransfer.
+
+type Picked = Window & { __picked: File };
+
+/** A real, path-backed File from disk, held on `window.__picked` so events can carry it. */
+async function pickFromDisk(page: Page, path: string) {
+  await page.evaluate(() => {
+    document.getElementById('__pick')?.remove();
+    const i = document.createElement('input');
+    i.type = 'file';
+    i.id = '__pick';
+    i.style.display = 'none';
+    document.body.append(i);
+  });
+  await page.locator('#__pick').setInputFiles(path);
+  await page.evaluate(() => {
+    const i = document.getElementById('__pick') as HTMLInputElement;
+    (window as unknown as Picked).__picked = i.files![0];
+  });
+}
+
+async function dropPicked(target: Locator) {
+  await target.evaluate((el) => {
+    const dt = new DataTransfer();
+    dt.items.add((window as unknown as Picked).__picked);
+    for (const type of ['dragenter', 'dragover', 'drop'])
+      el.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+}
+
+async function pastePicked(page: Page) {
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.items.add((window as unknown as Picked).__picked);
+    const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'clipboardData', { value: dt });
+    document.body.dispatchEvent(ev);
+  });
+}
+
+async function arrives(p: Pair, to: Page, f: Fixture, timeout = 60_000) {
+  const card = to.getByTestId('inbox-file').filter({ hasText: f.name });
+  const winner = await Promise.race([
+    card.getByRole('button', { name: /Save/ }).waitFor({ timeout }).then(() => 'ok' as const),
+    p.a.getByTestId('transfer-error').first().waitFor({ timeout }).then(() => 'send-failed' as const),
+    to.getByTestId('transfer-error').first().waitFor({ timeout }).then(() => 'receive-failed' as const),
+  ]).catch((e) => `timeout: ${e}`);
+  if (winner !== 'ok') {
+    const info = [...(await failures(p.a)), ...(await failures(to))];
+    throw new Error(`${f.name} -> ${winner}\n${info.join('\n')}\nconsole:\n${p.consoleErrors.join('\n')}`);
+  }
+}
+
+test('drop anywhere sends a real 2 MB PDF and a 20 MB PDF', async ({ browser }) => {
+  const p = await pair(browser);
+  for (const [name, mb] of [
+    ['dropped-2mb.pdf', 2],
+    ['dropped-20mb.pdf', 20],
+  ] as const) {
+    const f = writeSmall(dir, name, pdfBytes(mb * 1024 * 1024));
+    await pickFromDisk(p.a, f.path);
+    await dropPicked(p.a.locator('main'));
+    await arrives(p, p.b, f);
+  }
+});
+
+test('drop on a person sends a real PNG to them', async ({ browser }) => {
+  const p = await pair(browser);
+  const f = writeSmall(dir, 'dropped-on-person.png', pngBytes());
+  await pickFromDisk(p.a, f.path);
+  await dropPicked(p.a.getByTestId('person-card').first().getByRole('button', { name: /Tap to/ }));
+  await arrives(p, p.b, f);
+});
+
+test('paste sends a real JPG after the Undo window', async ({ browser }) => {
+  const p = await pair(browser);
+  const f = writeSmall(dir, 'pasted-photo.jpg', jpgBytes());
+  await pickFromDisk(p.a, f.path);
+  await pastePicked(p.a);
+  await expect(p.a.getByTestId('notice')).toContainText('Sending pasted-photo.jpg');
+  await arrives(p, p.b, f, 30_000);
 });

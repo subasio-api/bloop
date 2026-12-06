@@ -5,7 +5,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | Task | Status | Notes |
 |---|---|---|
 | A1 Real-browser test set + error details | DONE | `npm run e2e:real` runs Edge + Brave (Chrome not installed here, skipped automatically). Failure cards have Details + Copy debug info. See run log. |
-| A2 File transfers work everywhere | in progress | Chunks 1-2 done (save-method fallback + tests); chunk 1: (stream reads, main-thread hashing, clean names, quota precheck). Still to do: 2 GB / service-worker streamed download, drop/paste paths in e2e:real, Safari fallback test. See run log. |
+| A2 File transfers work everywhere | in progress | Chunks 1-2 done (save-method fallback + tests); chunk 1: (stream reads, main-thread hashing, clean names, quota precheck). Chunk 3 done (drop/drop-on-person/paste in e2e:real). Still to do: 2 GB / service-worker streamed download. See run log. |
 | A3 Connections + ladder + DO relay | | |
 | A4 App-layer encryption + key-change protection | | |
 | A5 Join approval, lock, rate limits | | |
@@ -49,3 +49,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Save-path choice extracted to web/src/lib/saveMethod.ts (chooseSaveMethod: native, picker, share, download) with 5 unit tests simulating Chrome/Edge, Brave/Firefox and iOS Safari (86 unit tests). saveFile uses it. Save only appears after the BLAKE3 check (status done is set after verification).
 - Checks: lint, unit, build (110.8 kB), Playwright all projects 101 passed. One chromium scene test failed once under load and passed on rerun (chromium + firefox). A webkit WebRTC test also failed in the full run (webkit is not a required project).
 - Still to do for A2: the 2 GB case (OPFS quota; needs save-at-accept streaming or a service-worker download, test still test.fail), drop / drop-on-person / paste paths in e2e:real, service-worker streamed download for Brave/Firefox/Safari.
+
+### A2 chunk 3 (in progress: stopped here)
+- Added real-browser tests for the other send paths: drop anywhere (real 2 MB and 20 MB PDFs), drop on a person (PNG), paste (JPG, after the Undo window). Files are path-backed (setInputFiles on a throwaway input, then wrapped in a DataTransfer). All 6 pass in Edge and Brave. So every send path works in the installed browsers; the owner's "couldn't be read" is still not reproduced here (likely iPhone Safari or their setup).
+- Checks: lint, 86 unit tests, build (110.8 kB), chromium + firefox Playwright (91 passed, 11 skipped), e2e:real drop/paste (6 passed).
+- Still to do for A2: the 2 GB case (OPFS quota; needs a service-worker streamed download or save-at-accept streaming; test still test.fail), then write the plain-words root cause and mark DONE.
