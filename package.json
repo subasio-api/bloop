@@ -12,15 +12,25 @@
     "dev:phone": "node scripts/dev.mjs phone",
     "build": "npm run build -w web",
     "test": "vitest run",
-    "lint": "tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
+    "lint": "eslint . && tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "e2e": "playwright test",
     "contrast": "node scripts/contrast.mjs",
     "shots": "node scripts/shots.mjs",
     "pake": "wasm-pack build pake --target web --out-dir ../web/src/pake/pkg --release"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@playwright/test": "^1.65.2",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "typescript": "~5.9.3",
+    "typescript-eslint": "^8.74.0",
     "vitest": "^5.1.2"
   },
   "allowScripts": {

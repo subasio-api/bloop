@@ -16,7 +16,13 @@ export function deviceKind(ua = navigator.userAgent): Kind {
 }
 
 export const KIND_NAMES: Record<Kind, string> = {
-  iphone: 'iPhone', ipad: 'iPad', android: 'Android', mac: 'Mac', windows: 'Windows PC', linux: 'Linux PC', other: 'Device',
+  iphone: 'iPhone',
+  ipad: 'iPad',
+  android: 'Android',
+  mac: 'Mac',
+  windows: 'Windows PC',
+  linux: 'Linux PC',
+  other: 'Device',
 };
 
 export const isIOS = (k: Kind) => k === 'iphone' || k === 'ipad';

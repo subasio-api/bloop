@@ -2,7 +2,17 @@ import PartySocket from 'partysocket';
 import { celebrate } from './lib/confetti.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, type Kind } from './lib/env.ts';
-import { b64, fingerprint, open, safetyEmojis, seal, sessionHash, signalKey, unb64, type Box } from './lib/crypto.ts';
+import {
+  b64,
+  fingerprint,
+  open,
+  safetyEmojis,
+  seal,
+  sessionHash,
+  signalKey,
+  unb64,
+  type Box,
+} from './lib/crypto.ts';
 import { sign, verify, type Identity } from './lib/identity.ts';
 import { startPake } from './lib/pake.ts';
 import { storage } from './lib/storage.ts';
@@ -24,7 +34,10 @@ type Ctrl =
   | { t: 'prog'; id: string; bytes: number }
   | { t: 'ok' | 'bad'; id: string };
 
-interface Job { offer: FileOffer; file: Blob }
+interface Job {
+  offer: FileOffer;
+  file: Blob;
+}
 
 const HIGH_WATER = 4 * 1024 * 1024;
 const PROGRESS_STEP = 1024 * 1024;
@@ -46,14 +59,29 @@ export class Mesh {
   private lastTyping = 0;
   private mode: 'create' | 'join' | 'rejoin';
 
-  constructor(readonly code: RoomCode, create: boolean, readonly id: Identity, readonly me: { name: string; kind: Kind }) {
+  constructor(
+    readonly code: RoomCode,
+    create: boolean,
+    readonly id: Identity,
+    readonly me: { name: string; kind: Kind },
+  ) {
     this.mode = create ? 'create' : 'join';
     // Relay credentials need the token the room hands to its members; without one, fall back to public STUN.
     this.iceServers = new Promise((resolve) => {
       this.resolveIce = resolve;
       setTimeout(() => resolve(FALLBACK_ICE), 15_000);
     });
-    patch({ status: 'connecting', error: undefined, code, me: { key: id.key, ...me }, peers: {}, inbox: [], chat: [], sending: {}, joined: [] });
+    patch({
+      status: 'connecting',
+      error: undefined,
+      code,
+      me: { key: id.key, ...me },
+      peers: {},
+      inbox: [],
+      chat: [],
+      sending: {},
+      joined: [],
+    });
     this.socket = new PartySocket({
       host: SIGNAL_HOST,
       protocol: location.protocol === 'https:' ? 'wss' : 'ws',
@@ -117,7 +145,13 @@ export class Mesh {
     this.peers.get(id)?.close();
     const p = new Peer(this, id);
     this.peers.set(id, p);
-    patchPeer(id, { state: 'verifying', since: Date.now(), device: undefined, via: undefined, emojis: undefined });
+    patchPeer(id, {
+      state: 'verifying',
+      since: Date.now(),
+      device: undefined,
+      via: undefined,
+      emojis: undefined,
+    });
     return p;
   }
 
@@ -170,7 +204,10 @@ export class Mesh {
 
   ready(p: Peer) {
     const key = p.device!.key;
-    patch((s) => ({ joined: [...s.joined.filter((k) => k !== key), key], known: { ...s.known, [key]: p.device! } }));
+    patch((s) => ({
+      joined: [...s.joined.filter((k) => k !== key), key],
+      known: { ...s.known, [key]: p.device! },
+    }));
     this.pump(key);
   }
 
@@ -184,12 +221,15 @@ export class Mesh {
 
   targets(): string[] {
     const { excluded } = useBloop.getState();
-    return [...new Set(this.connected().map((p) => p.device!.key))].filter((k) => !excluded.includes(k));
+    return [...new Set(this.connected().map((p) => p.device!.key))].filter(
+      (k) => !excluded.includes(k),
+    );
   }
 
   sendText(body: string, keys = this.targets()) {
     const id = crypto.randomUUID();
-    for (const p of this.connected()) if (keys.includes(p.device!.key)) p.send({ t: 'text', id, body });
+    for (const p of this.connected())
+      if (keys.includes(p.device!.key)) p.send({ t: 'text', id, body });
     patch((s) => ({ inbox: [{ id, from: this.id.key, at: Date.now(), text: body }, ...s.inbox] }));
   }
 
@@ -207,7 +247,14 @@ export class Mesh {
 
   async sendFiles(files: File[], keys = this.targets()) {
     for (const file of files) {
-      const offer: FileOffer = { t: 'file', id: crypto.randomUUID(), name: file.name, size: file.size, mime: file.type, hash: await storage.hashFile(file) };
+      const offer: FileOffer = {
+        t: 'file',
+        id: crypto.randomUUID(),
+        name: file.name,
+        size: file.size,
+        mime: file.type,
+        hash: await storage.hashFile(file),
+      };
       for (const k of keys) this.outbox.set(k, [...(this.outbox.get(k) ?? []), { offer, file }]);
     }
     keys.forEach((k) => this.pump(k));
@@ -232,10 +279,14 @@ export class Mesh {
       this.outbox.get(key)!.shift();
       patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
       if (result.t === 'ok') celebrate();
-      setTimeout(() => patch((s) => {
-        const { [key]: _, ...sending } = s.sending;
-        return { sending };
-      }), 1200);
+      setTimeout(
+        () =>
+          patch((s) => {
+            const { [key]: _, ...sending } = s.sending;
+            return { sending };
+          }),
+        1200,
+      );
     } catch {
       return; // connection dropped: the job stays queued and resumes when the device reconnects
     } finally {
@@ -266,7 +317,14 @@ export class Mesh {
         p.incoming = new Incoming(m, storage, store);
         p.lastProgress = await p.incoming.start();
         if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
-        const file = { name: m.name, size: m.size, mime: m.mime, store, received: p.lastProgress, status: 'receiving' as const };
+        const file = {
+          name: m.name,
+          size: m.size,
+          mime: m.mime,
+          store,
+          received: p.lastProgress,
+          status: 'receiving' as const,
+        };
         patch((s) =>
           s.inbox.some((i) => i.id === m.id)
             ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
@@ -277,7 +335,12 @@ export class Mesh {
         break;
       }
       case 'prog':
-        patch((s) => ({ sending: { ...s.sending, [from]: m.bytes / Math.max(1, this.outbox.get(from)?.[0]?.offer.size ?? 1) } }));
+        patch((s) => ({
+          sending: {
+            ...s.sending,
+            [from]: m.bytes / Math.max(1, this.outbox.get(from)?.[0]?.offer.size ?? 1),
+          },
+        }));
         break;
       case 'accept':
         p.resolve(m.id, 'accept', m);
@@ -304,7 +367,10 @@ export class Mesh {
     }
     p.incoming = undefined;
     p.send({ t: r === 'done' ? 'ok' : 'bad', id });
-    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: inc.offer.size, status: r === 'done' ? 'done' : 'bad' } }));
+    updateInbox(id, (i) => ({
+      ...i,
+      file: { ...i.file!, received: inc.offer.size, status: r === 'done' ? 'done' : 'bad' },
+    }));
     if (r === 'done') celebrate();
   }
 }
@@ -330,7 +396,10 @@ class Peer {
   private onClose: (() => void)[] = [];
   private waiters = new Map<string, { resolve: (m: Ctrl) => void; reject: (e: Error) => void }>();
 
-  constructor(private mesh: Mesh, readonly id: string) {
+  constructor(
+    private mesh: Mesh,
+    readonly id: string,
+  ) {
     this.initiator = mesh.myId < id;
     this.run(async () => {
       const pair = [mesh.myId, id].sort().join(':');
@@ -341,7 +410,9 @@ class Peer {
 
   /** Handles everything for this peer in order, one step at a time. */
   private run(f: () => unknown) {
-    this.chain = this.chain.then(() => (this.closed ? undefined : f())).catch((e) => console.warn('bloop peer', e));
+    this.chain = this.chain
+      .then(() => (this.closed ? undefined : f()))
+      .catch((e) => console.warn('bloop peer', e));
   }
 
   handle(d: Relay) {
@@ -364,7 +435,13 @@ class Peer {
     if (!this.key) return;
     if (d.k === 'hello') {
       // The only check that counts as a wrong code: later boxes may be stale leftovers from a restart.
-      if (!(await open(this.key, d.box).then(() => true, () => false))) return this.mesh.wrongCode(this);
+      if (
+        !(await open(this.key, d.box).then(
+          () => true,
+          () => false,
+        ))
+      )
+        return this.mesh.wrongCode(this);
       patchPeer(this.id, { state: 'connecting' });
       if (this.initiator) {
         const pc = await this.makePc();
@@ -373,7 +450,10 @@ class Peer {
       }
       return;
     }
-    const value = await open<RTCSessionDescriptionInit & RTCIceCandidateInit>(this.key, d.box).catch(() => null);
+    const value = await open<RTCSessionDescriptionInit & RTCIceCandidateInit>(
+      this.key,
+      d.box,
+    ).catch(() => null);
     if (!value) return;
     if (d.k === 'sdp') {
       const pc = this.pc ?? (await this.makePc());
@@ -398,26 +478,34 @@ class Peer {
     this.data.binaryType = 'arraybuffer';
     this.data.bufferedAmountLowThreshold = 1024 * 1024;
     pc.onicecandidate = async (e) => {
-      if (e.candidate && this.key) this.relay({ k: 'ice', box: await seal(this.key, e.candidate.toJSON()) });
+      if (e.candidate && this.key)
+        this.relay({ k: 'ice', box: await seal(this.key, e.candidate.toJSON()) });
     };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
       if (s === 'connected') this.updateVia();
       if (s === 'failed' || s === 'closed') this.mesh.gone(this);
-      if (s === 'disconnected') setTimeout(() => pc.connectionState !== 'connected' && this.mesh.gone(this), 8000);
+      if (s === 'disconnected')
+        setTimeout(() => pc.connectionState !== 'connected' && this.mesh.gone(this), 8000);
     };
     this.ctrl.onopen = () => this.run(() => this.sayHi());
     this.ctrl.onmessage = (e) => this.run(() => this.mesh.onCtrl(this, JSON.parse(e.data)));
     this.ctrl.onclose = () => this.mesh.gone(this);
     this.data.onmessage = (e) => {
-      this.writes = this.writes.then(() => this.mesh.onChunk(this, new Uint8Array(e.data))).catch((err) => console.warn('bloop write', err));
+      this.writes = this.writes
+        .then(() => this.mesh.onChunk(this, new Uint8Array(e.data)))
+        .catch((err) => console.warn('bloop write', err));
     };
     return pc;
   }
 
   private sayHi() {
     const pc = this.pc!;
-    this.hash = sessionHash(this.pakeKey!, fingerprint(pc.localDescription!.sdp), fingerprint(pc.remoteDescription!.sdp));
+    this.hash = sessionHash(
+      this.pakeKey!,
+      fingerprint(pc.localDescription!.sdp),
+      fingerprint(pc.remoteDescription!.sdp),
+    );
     const { key, secret } = this.mesh.id;
     this.send({ t: 'hi', key, ...this.mesh.me, sig: b64(sign(this.hash, secret)) });
   }
@@ -430,7 +518,11 @@ class Peer {
     }
     this.device = { key: m.key, name: String(m.name).slice(0, 40), kind: m.kind };
     this.connected = true;
-    patchPeer(this.id, { state: 'connected', device: this.device, emojis: safetyEmojis(this.hash) });
+    patchPeer(this.id, {
+      state: 'connected',
+      device: this.device,
+      emojis: safetyEmojis(this.hash),
+    });
     this.mesh.ready(this);
   }
 
@@ -441,10 +533,13 @@ class Peer {
       if (s.type === 'transport' && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId;
     });
     stats.forEach((s) => {
-      if (!pairId && s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded') pairId = s.id;
+      if (!pairId && s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded')
+        pairId = s.id;
     });
     const pair = pairId ? stats.get(pairId) : undefined;
-    const relayed = [pair?.localCandidateId, pair?.remoteCandidateId].some((id) => id && stats.get(id)?.candidateType === 'relay');
+    const relayed = [pair?.localCandidateId, pair?.remoteCandidateId].some(
+      (id) => id && stats.get(id)?.candidateType === 'relay',
+    );
     patchPeer(this.id, { via: pair ? (relayed ? 'relay' : 'direct') : undefined });
   }
 

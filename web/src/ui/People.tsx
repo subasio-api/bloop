@@ -1,10 +1,28 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
+import {
+  DndContext,
+  PointerSensor,
+  useDraggable,
+  useDroppable,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
 import { Checkbox, DropdownMenu } from 'radix-ui';
 import { Check, ChevronDown, Combine, Pencil, Split } from 'lucide-react';
 import { patch, useBloop, type PeerView } from '../store.ts';
-import { buildCards, deviceName, merge, onColor, rename, split, tint, type Card, type Device } from '../lib/people.ts';
+import {
+  buildCards,
+  deviceName,
+  merge,
+  onColor,
+  rename,
+  split,
+  tint,
+  type Card,
+  type Device,
+} from '../lib/people.ts';
 import { Blob, KindIcon, ProgressRing, useNow } from './bits.tsx';
 import { useDevices } from './hooks.ts';
 
@@ -27,15 +45,33 @@ export function People() {
     <section aria-label="People in this room" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
         <span className="font-display text-xl text-text">Send to</span>
-        <button className="btn-ghost" onClick={() => patch({ excluded: excluded.filter((k) => !keys.includes(k)) })}>Select all</button>
-        <button className="btn-ghost" onClick={() => patch({ excluded: [...new Set([...excluded, ...keys])] })}>Clear</button>
-        {cards.length > 1 && <span className="hidden sm:inline">· Drag one card onto another to merge them into one person</span>}
+        <button
+          className="btn-ghost"
+          onClick={() => patch({ excluded: excluded.filter((k) => !keys.includes(k)) })}
+        >
+          Select all
+        </button>
+        <button
+          className="btn-ghost"
+          onClick={() => patch({ excluded: [...new Set([...excluded, ...keys])] })}
+        >
+          Clear
+        </button>
+        {cards.length > 1 && (
+          <span className="hidden sm:inline">
+            · Drag one card onto another to merge them into one person
+          </span>
+        )}
       </div>
       <DndContext sensors={sensors} onDragEnd={onDragEnd}>
         <div className="flex flex-wrap gap-4">
           <AnimatePresence>
-            {cards.map((c) => <PersonCard key={c.id} card={c} cards={cards} />)}
-            {pending.map((p) => <PendingCard key={p.id} peer={p} />)}
+            {cards.map((c) => (
+              <PersonCard key={c.id} card={c} cards={cards} />
+            ))}
+            {pending.map((p) => (
+              <PendingCard key={p.id} peer={p} />
+            ))}
           </AnimatePresence>
         </div>
       </DndContext>
@@ -49,7 +85,11 @@ function useCardState(card: Card) {
   const keys = card.devices.map((d) => d.key);
   const selected = keys.every((k) => !excluded.includes(k));
   const toggle = (on: boolean, which = keys) =>
-    patch({ excluded: on ? excluded.filter((k) => !which.includes(k)) : [...new Set([...excluded, ...which])] });
+    patch({
+      excluded: on
+        ? excluded.filter((k) => !which.includes(k))
+        : [...new Set([...excluded, ...which])],
+    });
   const progress = Math.max(0, ...keys.map((k) => sending[k] ?? 0));
   return { views, selected, toggle, progress, excluded };
 }
@@ -87,16 +127,32 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
       style={{
         borderColor: card.color,
         background: `linear-gradient(160deg, ${tint(card.color, 38)}, ${tint(card.color, 18)})`,
-        transform: drag.transform ? `translate(${drag.transform.x}px, ${drag.transform.y}px)` : undefined,
+        transform: drag.transform
+          ? `translate(${drag.transform.x}px, ${drag.transform.y}px)`
+          : undefined,
         zIndex: drag.isDragging ? 20 : undefined,
-        boxShadow: drop.isOver && !drag.isDragging ? `0 0 0 5px ${card.color}` : `var(--elev), 0 5px 0 ${card.color}`,
+        boxShadow:
+          drop.isOver && !drag.isDragging
+            ? `0 0 0 5px ${card.color}`
+            : `var(--elev), 0 5px 0 ${card.color}`,
       }}
       className={`relative flex w-full flex-col gap-3 rounded-3xl border-[3px] p-4 text-text sm:w-80 ${selected ? '' : 'opacity-70 saturate-50'}`}
     >
       <div className="flex items-start gap-3">
-        <div {...drag.listeners} {...drag.attributes} aria-label={`Drag ${card.name} onto another card to merge`} className="relative grid size-[84px] shrink-0 cursor-grab place-items-center touch-none">
+        <div
+          {...drag.listeners}
+          {...drag.attributes}
+          aria-label={`Drag ${card.name} onto another card to merge`}
+          className="relative grid size-[84px] shrink-0 cursor-grab place-items-center touch-none"
+        >
           {progress > 0 && <ProgressRing value={progress} color="var(--text)" size={84} />}
-          <Blob color={card.color} kind={single?.kind} size={64} active={progress > 0} seed={card.id.charCodeAt(0)} />
+          <Blob
+            color={card.color}
+            kind={single?.kind}
+            size={64}
+            active={progress > 0}
+            seed={card.id.charCodeAt(0)}
+          />
         </div>
         <div className="min-w-0 flex-1">
           {editing ? (
@@ -112,9 +168,19 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
               className="w-full rounded-lg border-2 border-edge bg-card px-2 py-1 font-display text-xl text-text outline-none"
             />
           ) : (
-            <h3 onDoubleClick={() => setEditing(true)} className="truncate font-display text-xl" title="Double-click to rename">{card.name}</h3>
+            <h3
+              onDoubleClick={() => setEditing(true)}
+              className="truncate font-display text-xl"
+              title="Double-click to rename"
+            >
+              {card.name}
+            </h3>
           )}
-          {(!single || card.name !== single.name) && <p className="text-sm text-muted">{single ? single.name : `${card.devices.length} devices`}</p>}
+          {(!single || card.name !== single.name) && (
+            <p className="text-sm text-muted">
+              {single ? single.name : `${card.devices.length} devices`}
+            </p>
+          )}
           {view && <ConnectionBadge view={view} />}
         </div>
         <Checkbox.Root
@@ -124,15 +190,23 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
           className="grid size-8 shrink-0 place-items-center rounded-xl border-[3px] border-edge bg-card"
           style={{ background: selected ? card.color : undefined, color: onColor(card.color) }}
         >
-          <Checkbox.Indicator><Check size={20} strokeWidth={4} /></Checkbox.Indicator>
+          <Checkbox.Indicator>
+            <Check size={20} strokeWidth={4} />
+          </Checkbox.Indicator>
         </Checkbox.Root>
       </div>
 
       <div className="flex flex-wrap items-center gap-1 text-sm">
-        <button onClick={() => setEditing(true)} className="btn-ghost !text-text"><Pencil size={14} /> Rename</button>
+        <button onClick={() => setEditing(true)} className="btn-ghost !text-text">
+          <Pencil size={14} /> Rename
+        </button>
         {cards.length > 1 && <MergeMenu card={card} cards={cards} />}
         {card.group && (
-          <button onClick={() => setExpanded((e) => !e)} aria-expanded={expanded} className="btn-ghost ml-auto !text-text">
+          <button
+            onClick={() => setExpanded((e) => !e)}
+            aria-expanded={expanded}
+            className="btn-ghost ml-auto !text-text"
+          >
             Devices <ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
           </button>
         )}
@@ -140,7 +214,12 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
 
       <AnimatePresence>
         {expanded && card.group && (
-          <motion.ul initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="flex flex-col gap-2 overflow-hidden">
+          <motion.ul
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="flex flex-col gap-2 overflow-hidden"
+          >
             {card.devices.map((d) => {
               const v = views(d);
               const on = !excluded.includes(d.key);
@@ -149,12 +228,24 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
                   <KindIcon kind={d.kind} size={18} />
                   <span className="flex-1 truncate">{deviceName(d, renames)}</span>
                   {v && <ConnectionBadge view={v} compact />}
-                  <input type="checkbox" checked={on} onChange={(e) => toggle(e.target.checked, [d.key])} aria-label={`Send to ${deviceName(d, renames)}`} className="size-5 accent-current" style={{ color: card.color }} />
+                  <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={(e) => toggle(e.target.checked, [d.key])}
+                    aria-label={`Send to ${deviceName(d, renames)}`}
+                    className="size-5 accent-current"
+                    style={{ color: card.color }}
+                  />
                 </li>
               );
             })}
             <li>
-              <button onClick={() => patch({ groups: split(groups, card.group!.id) })} className="btn-ghost text-sm !text-text"><Split size={14} /> Split into separate devices</button>
+              <button
+                onClick={() => patch({ groups: split(groups, card.group!.id) })}
+                className="btn-ghost text-sm !text-text"
+              >
+                <Split size={14} /> Split into separate devices
+              </button>
             </li>
           </motion.ul>
         )}
@@ -163,26 +254,47 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
   );
 }
 
-export function MergeMenu({ card, cards, onDone }: { card: Card; cards: Card[]; onDone?: () => void }) {
+export function MergeMenu({
+  card,
+  cards,
+  onDone,
+}: {
+  card: Card;
+  cards: Card[];
+  onDone?: () => void;
+}) {
   const groups = useBloop((s) => s.groups);
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger className="btn-ghost !text-text"><Combine size={14} /> Merge</DropdownMenu.Trigger>
+      <DropdownMenu.Trigger className="btn-ghost !text-text">
+        <Combine size={14} /> Merge
+      </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content sideOffset={6} className="z-50 min-w-48 rounded-2xl border-[3px] border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]">
-          <DropdownMenu.Label className="px-3 py-1 text-xs font-extrabold text-muted">Merge {card.name} into…</DropdownMenu.Label>
-          {cards.filter((c) => c.id !== card.id).map((c) => (
-            <DropdownMenu.Item
-              key={c.id}
-              onSelect={() => {
-                patch({ groups: merge(groups, card, c) });
-                onDone?.();
-              }}
-              className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 outline-none data-[highlighted]:bg-bg2"
-            >
-              <span className="size-4 rounded-full border-2 border-edge" style={{ background: c.color }} /> {c.name}
-            </DropdownMenu.Item>
-          ))}
+        <DropdownMenu.Content
+          sideOffset={6}
+          className="z-50 min-w-48 rounded-2xl border-[3px] border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]"
+        >
+          <DropdownMenu.Label className="px-3 py-1 text-xs font-extrabold text-muted">
+            Merge {card.name} into…
+          </DropdownMenu.Label>
+          {cards
+            .filter((c) => c.id !== card.id)
+            .map((c) => (
+              <DropdownMenu.Item
+                key={c.id}
+                onSelect={() => {
+                  patch({ groups: merge(groups, card, c) });
+                  onDone?.();
+                }}
+                className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 outline-none data-[highlighted]:bg-bg2"
+              >
+                <span
+                  className="size-4 rounded-full border-2 border-edge"
+                  style={{ background: c.color }}
+                />{' '}
+                {c.name}
+              </DropdownMenu.Item>
+            ))}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -193,12 +305,21 @@ function ConnectionBadge({ view, compact }: { view: PeerView; compact?: boolean 
   return (
     <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
       {view.via && (
-        <span data-testid="via" className={`rounded-full border-2 border-edge px-2 py-0.5 text-xs font-extrabold ${view.via === 'direct' ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}>
+        <span
+          data-testid="via"
+          className={`rounded-full border-2 border-edge px-2 py-0.5 text-xs font-extrabold ${view.via === 'direct' ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
+        >
           {view.via === 'direct' ? '⚡ Direct' : '🌐 Relay'}
         </span>
       )}
       {!compact && view.emojis && (
-        <span data-testid="emojis" title="Safety emojis: check they match on the other device" className="text-lg tracking-widest">{view.emojis.join('')}</span>
+        <span
+          data-testid="emojis"
+          title="Safety emojis: check they match on the other device"
+          className="text-lg tracking-widest"
+        >
+          {view.emojis.join('')}
+        </span>
       )}
     </div>
   );
@@ -215,11 +336,19 @@ function PendingCard({ peer }: { peer: PeerView }) {
       exit={{ opacity: 0, scale: 0.6 }}
       className="flex w-full items-center gap-3 rounded-3xl border-[3px] border-dashed border-violet bg-card p-4 text-text sm:w-80"
     >
-      <motion.div animate={{ scale: [1, 1.12, 1] }} transition={{ duration: 1.6, repeat: Infinity }} className="shrink-0">
+      <motion.div
+        animate={{ scale: [1, 1.12, 1] }}
+        transition={{ duration: 1.6, repeat: Infinity }}
+        className="shrink-0"
+      >
         <Blob color="var(--c-violet)" size={48} seed={2} />
       </motion.div>
       <p className="text-sm font-bold text-muted">
-        {stuck ? 'Can’t reach this device. Your network may be blocking transfers. Try another network.' : peer.state === 'verifying' ? 'Checking the room code…' : 'Connecting…'}
+        {stuck
+          ? 'Can’t reach this device. Your network may be blocking transfers. Try another network.'
+          : peer.state === 'verifying'
+            ? 'Checking the room code…'
+            : 'Connecting…'}
       </p>
     </motion.article>
   );

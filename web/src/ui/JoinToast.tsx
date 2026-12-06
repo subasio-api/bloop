@@ -44,7 +44,11 @@ export function JoinToast() {
             onMouseLeave={() => setHover(false)}
             role="status"
             className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-3xl border-[3px] p-4 text-text"
-            style={{ borderColor: card.color, background: tint(card.color, 30), boxShadow: `var(--elev-lg), 0 5px 0 ${card.color}` }}
+            style={{
+              borderColor: card.color,
+              background: tint(card.color, 30),
+              boxShadow: `var(--elev-lg), 0 5px 0 ${card.color}`,
+            }}
           >
             <Blob color={card.color} kind={device.kind} size={52} seed={1} active />
             <div className="min-w-0 flex-1">
@@ -55,7 +59,12 @@ export function JoinToast() {
                   aria-label="Name for this device"
                   onKeyDown={(e) => {
                     if (e.key !== 'Enter') return;
-                    const [g, r] = rename(groups, renames, card, e.currentTarget.value.trim().slice(0, 40) || card.name);
+                    const [g, r] = rename(
+                      groups,
+                      renames,
+                      card,
+                      e.currentTarget.value.trim().slice(0, 40) || card.name,
+                    );
                     patch({ groups: g, renames: r });
                     dismiss();
                   }}
@@ -63,14 +72,26 @@ export function JoinToast() {
                   className="w-full rounded-lg border-2 border-edge bg-card px-2 py-1 font-display text-lg text-text outline-none"
                 />
               ) : (
-                <p className="truncate font-display text-2xl">{inGroup ? card.name : deviceName(device, renames)} joined</p>
+                <p className="truncate font-display text-2xl">
+                  {inGroup ? card.name : deviceName(device, renames)} joined
+                </p>
               )}
               <div className="mt-1 flex gap-1 text-sm">
-                <button onClick={() => setEditing(true)} className="btn-ghost !text-text"><Pencil size={14} /> Rename</button>
-                {!inGroup && cards.length > 1 && <MergeMenu card={card} cards={cards} onDone={dismiss} />}
+                <button onClick={() => setEditing(true)} className="btn-ghost !text-text">
+                  <Pencil size={14} /> Rename
+                </button>
+                {!inGroup && cards.length > 1 && (
+                  <MergeMenu card={card} cards={cards} onDone={dismiss} />
+                )}
               </div>
             </div>
-            <button onClick={dismiss} aria-label="Dismiss" className="btn-ghost self-start !p-1 !text-text"><X size={18} /></button>
+            <button
+              onClick={dismiss}
+              aria-label="Dismiss"
+              className="btn-ghost self-start !p-1 !text-text"
+            >
+              <X size={18} />
+            </button>
           </motion.div>
         )}
       </AnimatePresence>

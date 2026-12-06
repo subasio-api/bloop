@@ -6,7 +6,10 @@
     <meta name="theme-color" content="#f7f5ff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f0c29" media="(prefers-color-scheme: dark)" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="description" content="Send files, text and chat between your devices. End-to-end encrypted." />
+    <meta
+      name="description"
+      content="Send files, text and chat between your devices. End-to-end encrypted."
+    />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
@@ -16,7 +19,9 @@
       // Apply the saved or system theme before first paint, so there is no flash. Keep in sync with src/lib/theme.ts.
       (function () {
         var saved = null;
-        try { saved = localStorage.getItem('bloop-theme'); } catch (e) {}
+        try {
+          saved = localStorage.getItem('bloop-theme');
+        } catch (e) {}
         var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         if (saved) {

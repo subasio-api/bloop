@@ -1,5 +1,12 @@
 /** File offer sent on the control channel before any bytes. */
-export interface FileOffer { t: 'file'; id: string; name: string; size: number; mime: string; hash: string }
+export interface FileOffer {
+  t: 'file';
+  id: string;
+  name: string;
+  size: number;
+  mime: string;
+  hash: string;
+}
 
 /** Where incoming bytes go. In the app this is OPFS in a worker; in tests, memory. */
 export interface Sink {
@@ -13,7 +20,8 @@ export const MAX_CHUNK = 64 * 1024;
 const BLOCK = 1024 * 1024;
 
 /** Chunk size the connection can carry: 64 KB, or less if the browser's SCTP limit is smaller. */
-export const chunkSize = (maxMessageSize?: number | null) => Math.min(MAX_CHUNK, maxMessageSize || 16 * 1024);
+export const chunkSize = (maxMessageSize?: number | null) =>
+  Math.min(MAX_CHUNK, maxMessageSize || 16 * 1024);
 
 /** Reads 1 MB at a time from disk and yields chunks, starting at `from` (for resume). */
 export async function* chunks(file: Blob, from: number, size: number): AsyncGenerator<Uint8Array> {
@@ -26,7 +34,11 @@ export async function* chunks(file: Blob, from: number, size: number): AsyncGene
 /** Receiving side of one file. Bytes already in the sink are kept, which is what makes resume work. */
 export class Incoming {
   received = 0;
-  constructor(readonly offer: FileOffer, private sink: Sink, readonly store: string) {}
+  constructor(
+    readonly offer: FileOffer,
+    private sink: Sink,
+    readonly store: string,
+  ) {}
 
   /** Returns the offset to ask the sender to start from. */
   async start(): Promise<number> {

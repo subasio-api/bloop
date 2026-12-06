@@ -4,7 +4,9 @@ import { Laptop, Monitor, Moon, Smartphone, Sun, Tablet } from 'lucide-react';
 import type { Kind } from '../lib/env.ts';
 import { useTheme } from '../lib/theme.ts';
 
-export const Logo = ({ size = 44 }: { size?: number }) => <img src="/icon.svg" width={size} height={size} alt="" />;
+export const Logo = ({ size = 44 }: { size?: number }) => (
+  <img src="/icon.svg" width={size} height={size} alt="" />
+);
 
 export function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
   if (kind === 'iphone' || kind === 'android') return <Smartphone size={size} />;
@@ -20,23 +22,60 @@ const BLOBS = [
 ];
 
 /** The original round "bloop" mascot: a blob in the device's colour, with eyes and a device badge. */
-export function Blob({ color, kind, size = 72, active = false, seed = 0 }: { color: string; kind?: Kind; size?: number; active?: boolean; seed?: number }) {
+export function Blob({
+  color,
+  kind,
+  size = 72,
+  active = false,
+  seed = 0,
+}: {
+  color: string;
+  kind?: Kind;
+  size?: number;
+  active?: boolean;
+  seed?: number;
+}) {
   return (
     <motion.div
       className="relative shrink-0"
       style={{ width: size, height: size }}
       whileHover={{ rotate: [0, -8, 8, -4, 0], scale: 1.06, transition: { duration: 0.45 } }}
-      animate={active ? { rotate: [0, -10, 10, -8, 8, 0], scale: [1, 1.1, 1] } : { rotate: 0, scale: 1 }}
-      transition={active ? { duration: 0.8, repeat: Infinity } : { type: 'spring', stiffness: 400, damping: 18 }}
+      animate={
+        active ? { rotate: [0, -10, 10, -8, 8, 0], scale: [1, 1.1, 1] } : { rotate: 0, scale: 1 }
+      }
+      transition={
+        active
+          ? { duration: 0.8, repeat: Infinity }
+          : { type: 'spring', stiffness: 400, damping: 18 }
+      }
     >
       <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden>
-        <path d={BLOBS[seed % BLOBS.length]} fill={color} stroke="var(--outline)" strokeWidth="3.5" strokeLinejoin="round" />
-        <path d="M22 28c6-10 16-14 26-14" fill="none" stroke="#fff" strokeOpacity="0.55" strokeWidth="5" strokeLinecap="round" />
+        <path
+          d={BLOBS[seed % BLOBS.length]}
+          fill={color}
+          stroke="var(--outline)"
+          strokeWidth="3.5"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M22 28c6-10 16-14 26-14"
+          fill="none"
+          stroke="#fff"
+          strokeOpacity="0.55"
+          strokeWidth="5"
+          strokeLinecap="round"
+        />
         <ellipse cx="37" cy="46" rx="9" ry="11" fill="#fff" stroke="#16133a" strokeWidth="2.5" />
         <ellipse cx="63" cy="46" rx="9" ry="11" fill="#fff" stroke="#16133a" strokeWidth="2.5" />
         <circle cx="39" cy="49" r="4.5" fill="#16133a" />
         <circle cx="65" cy="49" r="4.5" fill="#16133a" />
-        <path d="M40 68c6 6 14 6 20 0" fill="none" stroke="#16133a" strokeWidth="3.5" strokeLinecap="round" />
+        <path
+          d="M40 68c6 6 14 6 20 0"
+          fill="none"
+          stroke="#16133a"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+        />
       </svg>
       {kind && (
         <span
@@ -55,8 +94,20 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
   const [theme, toggle] = useTheme();
   const dark = theme === 'dark';
   return (
-    <button onClick={toggle} aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={dark} data-testid="theme-toggle" className={`btn btn-quiet !p-2.5 ${className}`}>
-      <motion.span key={theme} initial={{ rotate: -90, scale: 0.4, opacity: 0 }} animate={{ rotate: 0, scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 500, damping: 20 }} className="grid">
+    <button
+      onClick={toggle}
+      aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+      aria-pressed={dark}
+      data-testid="theme-toggle"
+      className={`btn btn-quiet !p-2.5 ${className}`}
+    >
+      <motion.span
+        key={theme}
+        initial={{ rotate: -90, scale: 0.4, opacity: 0 }}
+        animate={{ rotate: 0, scale: 1, opacity: 1 }}
+        transition={{ type: 'spring', stiffness: 500, damping: 20 }}
+        className="grid"
+      >
         {dark ? <Moon size={20} /> : <Sun size={20} />}
       </motion.span>
     </button>
@@ -85,12 +136,33 @@ export function formatSize(n: number) {
 }
 
 /** Ring drawn around a blob while a file is going to that device. */
-export function ProgressRing({ value, color, size = 76 }: { value: number; color: string; size?: number }) {
+export function ProgressRing({
+  value,
+  color,
+  size = 76,
+}: {
+  value: number;
+  color: string;
+  size?: number;
+}) {
   const r = size / 2 - 3;
   const c = 2 * Math.PI * r;
   return (
-    <svg width={size} height={size} className="pointer-events-none absolute inset-0 -rotate-90" aria-hidden>
-      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--text)" strokeOpacity={0.15} strokeWidth={5} />
+    <svg
+      width={size}
+      height={size}
+      className="pointer-events-none absolute inset-0 -rotate-90"
+      aria-hidden
+    >
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        r={r}
+        fill="none"
+        stroke="var(--text)"
+        strokeOpacity={0.15}
+        strokeWidth={5}
+      />
       <circle
         cx={size / 2}
         cy={size / 2}
@@ -112,7 +184,12 @@ export function TypingDots() {
   return (
     <span className="inline-flex items-end gap-0.5" aria-hidden>
       {[0, 1, 2].map((i) => (
-        <motion.span key={i} className="size-1.5 rounded-full bg-violet" animate={{ y: [0, -4, 0] }} transition={{ duration: 0.6, repeat: Infinity, delay: i * 0.12 }} />
+        <motion.span
+          key={i}
+          className="size-1.5 rounded-full bg-violet"
+          animate={{ y: [0, -4, 0] }}
+          transition={{ duration: 0.6, repeat: Infinity, delay: i * 0.12 }}
+        />
       ))}
     </span>
   );

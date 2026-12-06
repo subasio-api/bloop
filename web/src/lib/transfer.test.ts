@@ -4,7 +4,9 @@ import { Incoming, chunks, chunkSize, type FileOffer, type Sink } from './transf
 
 class MemSink implements Sink {
   files = new Map<string, Uint8Array>();
-  async size(n: string) { return this.files.get(n)?.length ?? 0; }
+  async size(n: string) {
+    return this.files.get(n)?.length ?? 0;
+  }
   async write(n: string, off: number, bytes: Uint8Array) {
     const old = this.files.get(n) ?? new Uint8Array();
     const next = new Uint8Array(Math.max(old.length, off + bytes.length));
@@ -12,13 +14,24 @@ class MemSink implements Sink {
     next.set(bytes, off);
     this.files.set(n, next);
   }
-  async hash(n: string) { return blake3(this.files.get(n)!); }
-  async remove(n: string) { this.files.delete(n); }
+  async hash(n: string) {
+    return blake3(this.files.get(n)!);
+  }
+  async remove(n: string) {
+    this.files.delete(n);
+  }
 }
 
 const data = Uint8Array.from({ length: 3 * 1024 * 1024 + 123 }, (_, i) => (i * 7) & 255);
 const blob = new Blob([data]);
-const offer = async (): Promise<FileOffer> => ({ t: 'file', id: '1', name: 'a.bin', size: data.length, mime: '', hash: await blake3(data) });
+const offer = async (): Promise<FileOffer> => ({
+  t: 'file',
+  id: '1',
+  name: 'a.bin',
+  size: data.length,
+  mime: '',
+  hash: await blake3(data),
+});
 
 describe('transfer', () => {
   it('caps chunk size at 64 KB and respects smaller SCTP limits', () => {
@@ -41,7 +54,10 @@ describe('transfer', () => {
     const first = new Incoming(o, sink, 's');
     await first.start();
     let n = 0;
-    for await (const c of chunks(blob, 0, 65536)) { await first.push(c); if (++n === 20) break; }
+    for await (const c of chunks(blob, 0, 65536)) {
+      await first.push(c);
+      if (++n === 20) break;
+    }
     const second = new Incoming(o, sink, 's');
     const from = await second.start();
     expect(from).toBe(20 * 65536);

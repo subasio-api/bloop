@@ -19,7 +19,11 @@ function handle(name: string): Promise<SyncHandle> {
   if (!h) {
     h = dir()
       .then((d) => d.getFileHandle(name, { create: true }))
-      .then((f) => (f as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }).createSyncAccessHandle());
+      .then((f) =>
+        (
+          f as unknown as { createSyncAccessHandle(): Promise<SyncHandle> }
+        ).createSyncAccessHandle(),
+      );
     handles.set(name, h);
   }
   return h;
@@ -28,7 +32,7 @@ function handle(name: string): Promise<SyncHandle> {
 async function digest(read: (buf: Uint8Array, at: number) => Promise<number>, size: number) {
   const b3 = await createBLAKE3();
   const buf = new Uint8Array(1 << 20);
-  for (let at = 0; at < size; ) {
+  for (let at = 0; at < size;) {
     const n = await read(buf, at);
     if (!n) break;
     b3.update(buf.subarray(0, n));

@@ -13,7 +13,10 @@ export default defineConfig(({ mode }) => ({
     tailwind(),
     VitePWA({
       registerType: 'autoUpdate',
-      workbox: { globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png}'], navigateFallback: '/index.html' },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png}'],
+        navigateFallback: '/index.html',
+      },
       manifest: {
         name: 'Bloop',
         short_name: 'Bloop',
@@ -32,7 +35,12 @@ export default defineConfig(({ mode }) => ({
     }),
   ],
   // Signaling goes through the dev server, so the page and the room share one origin and one certificate.
-  server: { proxy: { '/parties': { target: 'http://localhost:8787', ws: true }, '/ice': 'http://localhost:8787' } },
+  server: {
+    proxy: {
+      '/parties': { target: 'http://localhost:8787', ws: true },
+      '/ice': 'http://localhost:8787',
+    },
+  },
   worker: { format: 'es' },
   build: { target: 'es2022' },
 }));

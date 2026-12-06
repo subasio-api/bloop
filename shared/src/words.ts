@@ -16,4 +16,6 @@ pilot pine pixel planet plum polar pony poppy prism pudding puffin pumpkin quart
 radish raven reef rhino ribbon river robin rocket ruby saffron salmon sapphire saturn scarlet shadow shark
 sherbet silver sketch sloth snow sonic sparrow spice spruce squid star storm sugar summit sunset swan
 tango thistle thunder tiger timber toast topaz tornado tulip tundra turtle velvet violet walnut yeti zebra
-`.trim().split(/\s+/);
+`
+  .trim()
+  .split(/\s+/);

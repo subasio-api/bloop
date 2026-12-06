@@ -25,7 +25,9 @@ export function applyTheme(t: Theme, explicit: boolean) {
 
 /** Current theme plus a toggle. Follows the system until the user picks one; the choice is remembered. */
 export function useTheme(): [Theme, () => void] {
-  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'));
+  const [theme, setTheme] = useState<Theme>(() =>
+    document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+  );
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)');
     const f = () => {

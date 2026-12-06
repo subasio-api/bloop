@@ -118,7 +118,10 @@ test('a 50 MB file reaches two devices intact', async ({ browser }) => {
   await expect(c.page.getByTestId('save')).toBeVisible({ timeout: 90_000 });
   const size = await b.page.evaluate(async () => {
     const dir = await navigator.storage.getDirectory();
-    for await (const [, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) return (await h.getFile()).size;
+    for await (const [, h] of (
+      dir as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }
+    ).entries())
+      return (await h.getFile()).size;
   });
   expect(size).toBe(50 * 1024 * 1024);
 });
@@ -129,7 +132,18 @@ test('an interrupted transfer resumes where it stopped', async ({ browser }) => 
   await b.page.goto(await createRoom(a.page));
   await expect(cards(a.page)).toHaveCount(1);
   await a.page.getByTestId('file-input').setInputFiles(bigFile('resume.bin', 60));
-  await expect.poll(async () => Number(await b.page.getByRole('progressbar').getAttribute('aria-valuenow').catch(() => 0)), { timeout: 60_000 }).toBeGreaterThan(10);
+  await expect
+    .poll(
+      async () =>
+        Number(
+          await b.page
+            .getByRole('progressbar')
+            .getAttribute('aria-valuenow')
+            .catch(() => 0),
+        ),
+      { timeout: 60_000 },
+    )
+    .toBeGreaterThan(10);
   await a.page.evaluate(() => (window as unknown as { __bloop: { drop(): void } }).__bloop.drop());
   await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 90_000 });
   expect(b.logs.some((l) => l.startsWith('bloop: resuming resume.bin at'))).toBe(true);

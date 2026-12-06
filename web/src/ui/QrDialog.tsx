@@ -7,7 +7,11 @@ export function QrDialog({ link, children }: { link: string; children: React.Rea
   const [src, setSrc] = useState('');
   useEffect(() => {
     // QR codes stay dark-on-white in both themes: scanners need the contrast.
-    QRCode.toDataURL(link, { width: 480, margin: 2, color: { dark: '#16133a', light: '#ffffff' } }).then(setSrc);
+    QRCode.toDataURL(link, {
+      width: 480,
+      margin: 2,
+      color: { dark: '#16133a', light: '#ffffff' },
+    }).then(setSrc);
   }, [link]);
   return (
     <Dialog.Root>
@@ -19,8 +23,16 @@ export function QrDialog({ link, children }: { link: string; children: React.Rea
             <Blob color="var(--c-pink)" size={44} seed={1} />
             <Dialog.Title className="font-display text-3xl">Scan to join</Dialog.Title>
           </div>
-          <Dialog.Description className="mt-1 text-sm text-muted">Point the other device’s camera at this code.</Dialog.Description>
-          {src && <img src={src} alt="QR code for this room" className="mx-auto mt-4 w-full rounded-2xl border-[3px] border-edge" />}
+          <Dialog.Description className="mt-1 text-sm text-muted">
+            Point the other device’s camera at this code.
+          </Dialog.Description>
+          {src && (
+            <img
+              src={src}
+              alt="QR code for this room"
+              className="mx-auto mt-4 w-full rounded-2xl border-[3px] border-edge"
+            />
+          )}
           <Dialog.Close className="btn tone-violet mt-5">Done</Dialog.Close>
         </Dialog.Content>
       </Dialog.Portal>

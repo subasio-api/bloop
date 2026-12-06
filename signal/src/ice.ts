@@ -7,10 +7,19 @@ export const ICE_RATE_WINDOW_MS = 60 * 1000;
 const enc = new TextEncoder();
 
 const b64url = (buf: ArrayBuffer) =>
-  btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  btoa(String.fromCharCode(...new Uint8Array(buf)))
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
 
 async function hmac(secret: string, data: string): Promise<string> {
-  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
   return b64url(await crypto.subtle.sign('HMAC', key, enc.encode(data)));
 }
 
@@ -22,13 +31,21 @@ function same(a: string, b: string): boolean {
 }
 
 /** Token format: `<nameplate>.<expiry ms>.<hmac>`. */
-export async function signToken(secret: string, nameplate: string, now = Date.now()): Promise<{ token: string; exp: number }> {
+export async function signToken(
+  secret: string,
+  nameplate: string,
+  now = Date.now(),
+): Promise<{ token: string; exp: number }> {
   const exp = now + TOKEN_TTL_MS;
   return { token: `${nameplate}.${exp}.${await hmac(secret, `${nameplate}.${exp}`)}`, exp };
 }
 
 /** Returns the nameplate if the token is genuine and unexpired, otherwise null. */
-export async function verifyToken(secret: string, token: string, now = Date.now()): Promise<string | null> {
+export async function verifyToken(
+  secret: string,
+  token: string,
+  now = Date.now(),
+): Promise<string | null> {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const [nameplate, expStr, sig] = parts;
@@ -41,7 +58,10 @@ export async function verifyToken(secret: string, token: string, now = Date.now(
 export class RateLimiter {
   private start = 0;
   private count = 0;
-  constructor(private limit = ICE_RATE_LIMIT, private windowMs = ICE_RATE_WINDOW_MS) {}
+  constructor(
+    private limit = ICE_RATE_LIMIT,
+    private windowMs = ICE_RATE_WINDOW_MS,
+  ) {}
   allow(now = Date.now()): boolean {
     if (now - this.start >= this.windowMs) {
       this.start = now;
@@ -67,11 +87,17 @@ export const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.goog
 
 export async function turnServers(env: IceEnv, fetcher: typeof fetch = fetch): Promise<unknown[]> {
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return STUN;
-  const r = await fetcher(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ ttl: 4 * 3600 }),
-  }).catch(() => null);
+  const r = await fetcher(
+    `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
+    {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ ttl: 4 * 3600 }),
+    },
+  ).catch(() => null);
   if (!r?.ok) return STUN;
   const { iceServers } = (await r.json()) as { iceServers: unknown[] };
   return [...STUN, ...iceServers];
@@ -84,10 +110,18 @@ const cors = {
 };
 
 const json = (body: unknown, status = 200) =>
-  new Response(JSON.stringify(body), { status, headers: { ...cors, 'content-type': 'application/json' } });
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors, 'content-type': 'application/json' },
+  });
 
 /** GET /ice with `Authorization: Bearer <token>`. */
-export async function handleIce(req: Request, env: IceEnv, checkRoom: RoomCheck, fetcher: typeof fetch = fetch): Promise<Response> {
+export async function handleIce(
+  req: Request,
+  env: IceEnv,
+  checkRoom: RoomCheck,
+  fetcher: typeof fetch = fetch,
+): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';

@@ -116,7 +116,8 @@ body {
   font-family: var(--font-sans);
   font-weight: 600;
   -webkit-font-smoothing: antialiased;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 
 /* Colour blobs and a bold band behind the whole app. Fixed, so it never scrolls or crowds the content. */
@@ -145,13 +146,34 @@ body {
 }
 
 /* Chunky buttons: a solid darker bottom edge that presses down. Set the colour with .tone-*. */
-.tone-violet { --tone: var(--c-violet); --on: var(--on-violet); }
-.tone-pink { --tone: var(--c-pink); --on: var(--on-pink); }
-.tone-coral { --tone: var(--c-coral); --on: var(--on-coral); }
-.tone-sunny { --tone: var(--c-sunny); --on: var(--on-sunny); }
-.tone-lime { --tone: var(--c-lime); --on: var(--on-lime); }
-.tone-cyan { --tone: var(--c-cyan); --on: var(--on-cyan); }
-.tone-mint { --tone: var(--c-mint); --on: var(--on-mint); }
+.tone-violet {
+  --tone: var(--c-violet);
+  --on: var(--on-violet);
+}
+.tone-pink {
+  --tone: var(--c-pink);
+  --on: var(--on-pink);
+}
+.tone-coral {
+  --tone: var(--c-coral);
+  --on: var(--on-coral);
+}
+.tone-sunny {
+  --tone: var(--c-sunny);
+  --on: var(--on-sunny);
+}
+.tone-lime {
+  --tone: var(--c-lime);
+  --on: var(--on-lime);
+}
+.tone-cyan {
+  --tone: var(--c-cyan);
+  --on: var(--on-cyan);
+}
+.tone-mint {
+  --tone: var(--c-mint);
+  --on: var(--on-mint);
+}
 
 .btn {
   --depth: 5px;
@@ -168,7 +190,9 @@ body {
   letter-spacing: 0.02em;
   padding: 0.6rem 1.2rem;
   cursor: pointer;
-  transition: transform 90ms ease-out, box-shadow 90ms ease-out;
+  transition:
+    transform 90ms ease-out,
+    box-shadow 90ms ease-out;
 }
 .btn:active:not(:disabled) {
   transform: translateY(var(--depth));

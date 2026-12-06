@@ -15,7 +15,14 @@ export function App() {
     return () => removeEventListener('popstate', f);
   }, []);
   if (!loaded) return null;
-  if (route.page === 'room') return <Room key={route.code.nameplate + route.code.password} code={route.code} create={route.create} />;
+  if (route.page === 'room')
+    return (
+      <Room
+        key={route.code.nameplate + route.code.password}
+        code={route.code}
+        create={route.create}
+      />
+    );
   if (route.page === 'join') return <Join hint={route.hint} />;
   return <Home />;
 }

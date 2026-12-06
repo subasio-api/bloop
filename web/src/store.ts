@@ -18,11 +18,32 @@ export interface InboxItem {
   from: string;
   at: number;
   text?: string;
-  file?: { name: string; size: number; mime: string; store: string; received: number; status: 'receiving' | 'done' | 'bad' };
+  file?: {
+    name: string;
+    size: number;
+    mime: string;
+    store: string;
+    received: number;
+    status: 'receiving' | 'done' | 'bad';
+  };
 }
-export interface ChatMsg { id: string; from: string; body: string; at: number }
+export interface ChatMsg {
+  id: string;
+  from: string;
+  body: string;
+  at: number;
+}
 
-export type RoomError = 'no-room' | 'taken' | 'locked' | 'full' | 'kicked' | 'idle' | 'wrong-code' | 'offline' | 'tampered';
+export type RoomError =
+  | 'no-room'
+  | 'taken'
+  | 'locked'
+  | 'full'
+  | 'kicked'
+  | 'idle'
+  | 'wrong-code'
+  | 'offline'
+  | 'tampered';
 
 interface State {
   code?: RoomCode;
@@ -64,7 +85,12 @@ export const useBloop = create<State>(() => ({
 export const patch = useBloop.setState;
 
 export function patchPeer(id: string, p: Partial<PeerView>) {
-  useBloop.setState((s) => ({ peers: { ...s.peers, [id]: { ...(s.peers[id] ?? { id, state: 'verifying', since: Date.now() }), ...p } } }));
+  useBloop.setState((s) => ({
+    peers: {
+      ...s.peers,
+      [id]: { ...(s.peers[id] ?? { id, state: 'verifying', since: Date.now() }), ...p },
+    },
+  }));
 }
 
 export function removePeer(id: string) {
@@ -111,8 +137,17 @@ function flushPrefs(): Promise<unknown> {
 export async function loadPrefs() {
   const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
   // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
-  const [groups, renames, excluded] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [Group[]?, Renames?, string[]?];
-  useBloop.setState({ groups: groups ?? [], renames: renames ?? {}, excluded: excluded ?? [], prefsLoaded: true });
+  const [groups, renames, excluded] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
+    Group[]?,
+    Renames?,
+    string[]?,
+  ];
+  useBloop.setState({
+    groups: groups ?? [],
+    renames: renames ?? {},
+    excluded: excluded ?? [],
+    prefsLoaded: true,
+  });
   useBloop.subscribe((s, prev) => {
     for (const key of PREF_KEYS) {
       if (s[key] === prev[key]) continue;

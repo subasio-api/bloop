@@ -41,13 +41,13 @@ cd pake && cargo test
 
 ## Layout
 
-| Folder | What |
-|---|---|
-| `web/` | React + TypeScript + Vite PWA |
+| Folder    | What                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `web/`    | React + TypeScript + Vite PWA                                                                  |
 | `signal/` | Cloudflare Worker + Durable Object per room (`partyserver`), plus `/ice` for STUN/TURN servers |
-| `shared/` | Room codes, word list and signaling protocol, used by both |
-| `pake/` | Rust SPAKE2 (the `spake2` crate) compiled to WebAssembly |
-| `e2e/` | Playwright tests |
+| `shared/` | Room codes, word list and signaling protocol, used by both                                     |
+| `pake/`   | Rust SPAKE2 (the `spake2` crate) compiled to WebAssembly                                       |
+| `e2e/`    | Playwright tests                                                                               |
 
 ## Deploying (later)
 

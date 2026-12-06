@@ -60,7 +60,19 @@ for (const theme of ['light', 'dark'] as const) {
       mkdirSync(test.info().outputDir, { recursive: true });
       writeFileSync(big, randomBytes(150 * 1024 * 1024));
       await a.getByTestId('file-input').setInputFiles(big);
-      await expect.poll(async () => Number(await c.getByRole('progressbar').first().getAttribute('aria-valuenow').catch(() => 0)), { timeout: 60_000 }).toBeGreaterThan(5);
+      await expect
+        .poll(
+          async () =>
+            Number(
+              await c
+                .getByRole('progressbar')
+                .first()
+                .getAttribute('aria-valuenow')
+                .catch(() => 0),
+            ),
+          { timeout: 60_000 },
+        )
+        .toBeGreaterThan(5);
       await shot(a, 'transfer', 0);
       await shot(c, 'transfer-receiver', 0);
       await expect(c.getByTestId('save')).toBeVisible({ timeout: 120_000 });

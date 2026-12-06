@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import { Check } from 'lucide-react';
 
-export function CopyButton({ text, label, icon, className = '' }: { text: string; label: string; icon?: React.ReactNode; className?: string }) {
+export function CopyButton({
+  text,
+  label,
+  icon,
+  className = '',
+}: {
+  text: string;
+  label: string;
+  icon?: React.ReactNode;
+  className?: string;
+}) {
   const [done, setDone] = useState(false);
   return (
     <button

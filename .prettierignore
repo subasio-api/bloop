@@ -1,0 +1,14 @@
+node_modules
+dist
+target
+.wrangler
+web/src/pake/pkg
+pake
+screenshots
+test-results
+playwright-report
+package-lock.json
+worker-configuration.d.ts
+OVERNIGHT.md
+PROGRESS.md
+overnight-log.txt

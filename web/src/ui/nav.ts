@@ -1,13 +1,19 @@
 import { codeFromLocation, type RoomCode } from '@bloop/shared';
 
-export type Route = { page: 'home' } | { page: 'join'; hint?: string } | { page: 'room'; code: RoomCode; create: boolean };
+export type Route =
+  | { page: 'home' }
+  | { page: 'join'; hint?: string }
+  | { page: 'room'; code: RoomCode; create: boolean };
 
 export function readRoute(): Route {
   const { pathname, hash } = location;
   if (pathname.startsWith('/r/')) {
     const code = codeFromLocation(pathname, hash);
     if (code) return { page: 'room', code, create: Boolean(history.state?.create) };
-    return { page: 'join', hint: 'That link is missing part of the code. Type the whole code instead.' };
+    return {
+      page: 'join',
+      hint: 'That link is missing part of the code. Type the whole code instead.',
+    };
   }
   if (pathname === '/join') return { page: 'join' };
   return { page: 'home' };

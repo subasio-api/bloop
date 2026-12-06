@@ -11,16 +11,37 @@ export function Home() {
       <div
         aria-hidden
         className="fixed inset-x-0 top-0 -z-10 h-[40vh] rounded-b-[3rem] border-b-[3px] border-edge"
-        style={{ background: 'linear-gradient(120deg, var(--band-from), var(--band-to))', boxShadow: 'var(--elev-lg)' }}
+        style={{
+          background: 'linear-gradient(120deg, var(--band-from), var(--band-to))',
+          boxShadow: 'var(--elev-lg)',
+        }}
       />
       <ThemeToggle className="fixed right-4 top-4" />
-      <motion.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 400, damping: 22 }} className="flex items-center gap-3 rounded-full border-[3px] border-edge bg-card px-5 py-2 shadow-[var(--elev)]">
+      <motion.div
+        initial={{ opacity: 0, y: -16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: 'spring', stiffness: 400, damping: 22 }}
+        className="flex items-center gap-3 rounded-full border-[3px] border-edge bg-card px-5 py-2 shadow-[var(--elev)]"
+      >
         <Logo size={48} />
         <h1 className="font-display text-5xl text-text">Bloop</h1>
       </motion.div>
       <div className="grid w-full gap-5 sm:grid-cols-[1.25fr_1fr] sm:items-stretch">
-        <BigButton tone="violet" icon={<Plus size={56} strokeWidth={3} />} label="Create Room" hint="Get a code to share" primary onClick={() => go(roomPath(newCode()), { create: true })} />
-        <BigButton tone="cyan" icon={<LogIn size={44} strokeWidth={3} />} label="Join Room" hint="Type or scan a code" onClick={() => go('/join')} />
+        <BigButton
+          tone="violet"
+          icon={<Plus size={56} strokeWidth={3} />}
+          label="Create Room"
+          hint="Get a code to share"
+          primary
+          onClick={() => go(roomPath(newCode()), { create: true })}
+        />
+        <BigButton
+          tone="cyan"
+          icon={<LogIn size={44} strokeWidth={3} />}
+          label="Join Room"
+          hint="Type or scan a code"
+          onClick={() => go('/join')}
+        />
       </div>
       <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 text-center text-sm text-muted shadow-[var(--elev)]">
         <Blob color="var(--c-mint)" size={36} seed={1} />
@@ -30,7 +51,14 @@ export function Home() {
   );
 }
 
-function BigButton(p: { tone: string; icon: React.ReactNode; label: string; hint: string; primary?: boolean; onClick: () => void }) {
+function BigButton(p: {
+  tone: string;
+  icon: React.ReactNode;
+  label: string;
+  hint: string;
+  primary?: boolean;
+  onClick: () => void;
+}) {
   return (
     <motion.button
       whileHover={{ scale: 1.03, rotate: p.primary ? -1 : 1 }}
@@ -42,7 +70,9 @@ function BigButton(p: { tone: string; icon: React.ReactNode; label: string; hint
     >
       {p.icon}
       <span>{p.label}</span>
-      <span className="font-sans text-base font-extrabold tracking-normal opacity-90">{p.hint}</span>
+      <span className="font-sans text-base font-extrabold tracking-normal opacity-90">
+        {p.hint}
+      </span>
     </motion.button>
   );
 }

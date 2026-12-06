@@ -9,7 +9,9 @@ export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt
 
 /** AES-GCM key for this pair's signaling messages, derived from the SPAKE2 output. */
 export async function signalKey(pakeKey: Uint8Array): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey('raw', pakeKey as BufferSource, 'HKDF', false, ['deriveKey']);
+  const base = await crypto.subtle.importKey('raw', pakeKey as BufferSource, 'HKDF', false, [
+    'deriveKey',
+  ]);
   return crypto.subtle.deriveKey(
     { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: enc.encode('bloop/v1/signal') },
     base,
@@ -21,17 +23,26 @@ export async function signalKey(pakeKey: Uint8Array): Promise<CryptoKey> {
 
 export async function seal(key: CryptoKey, value: unknown): Promise<Box> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify(value)));
+  const ct = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    enc.encode(JSON.stringify(value)),
+  );
   return { iv: b64(iv), ct: b64(new Uint8Array(ct)) };
 }
 
 /** Throws if the box was sealed with a different key, i.e. the other side used another room code. */
 export async function open<T>(key: CryptoKey, box: Box): Promise<T> {
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(box.iv) as BufferSource }, key, unb64(box.ct) as BufferSource);
+  const pt = await crypto.subtle.decrypt(
+    { name: 'AES-GCM', iv: unb64(box.iv) as BufferSource },
+    key,
+    unb64(box.ct) as BufferSource,
+  );
   return JSON.parse(new TextDecoder().decode(pt));
 }
 
-export const fingerprint = (sdp: string) => sdp.match(/a=fingerprint:(\S+ \S+)/i)?.[1].toLowerCase() ?? '';
+export const fingerprint = (sdp: string) =>
+  sdp.match(/a=fingerprint:(\S+ \S+)/i)?.[1].toLowerCase() ?? '';
 
 /** Binds the room code (PAKE key) to both DTLS certificates. Same on both sides. */
 export function sessionHash(pakeKey: Uint8Array, fpA: string, fpB: string): Uint8Array {

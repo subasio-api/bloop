@@ -20,7 +20,11 @@ export function formatCode({ nameplate, password }: RoomCode): string {
 
 /** Accepts "tiger-42-moon", spaces, capitals and stray punctuation. Returns null if it can't be a code. */
 export function parseCode(input: string): RoomCode | null {
-  const parts = input.toLowerCase().trim().split(/[^a-z0-9]+/).filter(Boolean);
+  const parts = input
+    .toLowerCase()
+    .trim()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
   if (parts.length !== 3) return null;
   const [a, n, b] = parts;
   if (!/^\d{1,4}$/.test(n) || !WORDS.includes(a) || !WORDS.includes(b)) return null;

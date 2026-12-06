@@ -68,43 +68,80 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
       <main className="flex flex-1 flex-col gap-5 overflow-y-auto p-3 pb-24 sm:p-6 lg:pb-6">
         <header
           className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[1.75rem] border-[3px] border-edge p-3 sm:p-4"
-          style={{ background: 'linear-gradient(120deg, var(--band-from), var(--band-to))', boxShadow: 'var(--elev-lg)' }}
+          style={{
+            background: 'linear-gradient(120deg, var(--band-from), var(--band-to))',
+            boxShadow: 'var(--elev-lg)',
+          }}
         >
-          <button onClick={() => go('/')} aria-label="Home" className="order-1 rounded-2xl bg-card p-1"><Logo size={44} /></button>
+          <button
+            onClick={() => go('/')}
+            aria-label="Home"
+            className="order-1 rounded-2xl bg-card p-1"
+          >
+            <Logo size={44} />
+          </button>
           <ThemeToggle className="order-2 ml-auto sm:order-4 sm:ml-0" />
           <div className="order-3 w-full sm:order-2 sm:w-auto">
-            <div className="mb-1 w-fit rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-widest text-text">Room code</div>
+            <div className="mb-1 w-fit rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-widest text-text">
+              Room code
+            </div>
             <div className="flex items-center gap-1.5 sm:gap-2" aria-hidden>
               <CodeTile tone="pink" text={w1} />
               <CodeTile tone="sunny" text={num} />
               <CodeTile tone="lime" text={w2} />
             </div>
-            <span data-testid="room-code" className="sr-only">{formatCode(code)}</span>
+            <span data-testid="room-code" className="sr-only">
+              {formatCode(code)}
+            </span>
           </div>
           <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
             <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />
             <QrDialog link={link}>
-              <button className="btn btn-quiet"><QrCode size={18} /> QR</button>
+              <button className="btn btn-quiet">
+                <QrCode size={18} /> QR
+              </button>
             </QrDialog>
-            <button onClick={() => go('/')} className="btn btn-quiet"><LogOut size={18} /> Leave</button>
+            <button onClick={() => go('/')} className="btn btn-quiet">
+              <LogOut size={18} /> Leave
+            </button>
           </div>
         </header>
 
         <AnimatePresence>
           {status === 'error' && error && (
-            <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} role="alert" className="surface border-[3px] border-coral p-5">
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              role="alert"
+              className="surface border-[3px] border-coral p-5"
+            >
               <p className="text-lg font-bold">{ERRORS[error]}</p>
               <div className="mt-3 flex gap-3">
-                <button onClick={() => go(roomPath(newCode()), { create: true })} className="btn tone-violet">Create a room</button>
-                <button onClick={() => go('/join')} className="btn btn-quiet">Join another</button>
+                <button
+                  onClick={() => go(roomPath(newCode()), { create: true })}
+                  className="btn tone-violet"
+                >
+                  Create a room
+                </button>
+                <button onClick={() => go('/join')} className="btn btn-quiet">
+                  Join another
+                </button>
               </div>
             </motion.div>
           )}
-          {status !== 'error' && error === 'tampered' && <p role="alert" className="surface border-[3px] border-coral p-4 font-bold">{ERRORS.tampered}</p>}
+          {status !== 'error' && error === 'tampered' && (
+            <p role="alert" className="surface border-[3px] border-coral p-4 font-bold">
+              {ERRORS.tampered}
+            </p>
+          )}
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
-          {status === 'open' && others.length === 0 && <Pulse text="Waiting for someone to join. Share the code, link or QR code." />}
+          {status === 'open' && others.length === 0 && (
+            <Pulse text="Waiting for someone to join. Share the code, link or QR code." />
+          )}
           {busy && isIOS(deviceKind()) && (
-            <p className="flex items-center gap-2 rounded-2xl bg-lime p-4 font-bold text-on-lime"><Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.</p>
+            <p className="flex items-center gap-2 rounded-2xl bg-lime p-4 font-bold text-on-lime">
+              <Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.
+            </p>
           )}
         </AnimatePresence>
 
@@ -112,7 +149,8 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
         <SendBox />
         <Inbox />
         <p className="mt-auto flex items-center gap-2 text-xs text-muted">
-          <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four emojis on a card match the ones on that device, the connection is verified.
+          <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four emojis on
+          a card match the ones on that device, the connection is verified.
         </p>
       </main>
       <Chat />
@@ -136,7 +174,12 @@ function CodeTile({ tone, text }: { tone: string; text: string }) {
 
 function Pulse({ text }: { text: string }) {
   return (
-    <motion.p initial={{ opacity: 0 }} animate={{ opacity: [0.6, 1, 0.6] }} transition={{ duration: 2, repeat: Infinity }} className="surface border-2 border-dashed border-line p-4 font-bold text-muted">
+    <motion.p
+      initial={{ opacity: 0 }}
+      animate={{ opacity: [0.6, 1, 0.6] }}
+      transition={{ duration: 2, repeat: Infinity }}
+      className="surface border-2 border-dashed border-line p-4 font-bold text-muted"
+    >
       {text}
     </motion.p>
   );

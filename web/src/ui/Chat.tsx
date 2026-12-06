@@ -15,11 +15,15 @@ export function Chat() {
   const [seen, setSeen] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const startY = useRef<number | null>(null);
-  const typers = Object.entries(typing).filter(([, t]) => now - t < 3500).map(([k]) => personOf(k).name);
+  const typers = Object.entries(typing)
+    .filter(([, t]) => now - t < 3500)
+    .map(([k]) => personOf(k).name);
   const unread = open ? 0 : chat.filter((m) => m.from !== me?.key).length - seen;
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: 'smooth' });
+    // Syncs the unread counter with the visible list while the drawer is open.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     if (open) setSeen(chat.filter((m) => m.from !== me?.key).length);
   }, [chat, open, me]);
 
@@ -48,10 +52,22 @@ export function Chat() {
       >
         <span className="absolute left-1/2 top-2 h-1.5 w-12 -translate-x-1/2 rounded-full bg-line lg:hidden" />
         <MessageCircle size={22} /> Chat
-        {unread > 0 && <span className="rounded-full border-2 border-edge bg-coral px-2 text-sm text-on-coral lg:hidden">{unread}</span>}
+        {unread > 0 && (
+          <span className="rounded-full border-2 border-edge bg-coral px-2 text-sm text-on-coral lg:hidden">
+            {unread}
+          </span>
+        )}
       </button>
-      <div ref={list} data-testid="chat-list" className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 pb-3">
-        {chat.length === 0 && <p className="text-sm text-muted">Messages go straight to everyone in the room and disappear when it closes.</p>}
+      <div
+        ref={list}
+        data-testid="chat-list"
+        className="flex flex-1 flex-col gap-3 overflow-y-auto px-5 pb-3"
+      >
+        {chat.length === 0 && (
+          <p className="text-sm text-muted">
+            Messages go straight to everyone in the room and disappear when it closes.
+          </p>
+        )}
         {chat.map((m) => {
           const p = personOf(m.from);
           const mine = m.from === me?.key;
@@ -62,14 +78,18 @@ export function Chat() {
               style={{ background: tint(p.color, mine ? 45 : 28), borderColor: p.color }}
             >
               <div className="text-xs font-extrabold text-text">
-                {p.name} · {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {p.name} ·{' '}
+                {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </div>
               <p className="whitespace-pre-wrap break-words">{m.body}</p>
             </div>
           );
         })}
       </div>
-      <p className="flex h-6 items-center gap-2 px-5 text-xs font-bold text-muted" aria-live="polite">
+      <p
+        className="flex h-6 items-center gap-2 px-5 text-xs font-bold text-muted"
+        aria-live="polite"
+      >
         {typers.length > 0 && <TypingDots />}
         {typers.length ? `${typers.join(', ')} ${typers.length > 1 ? 'are' : 'is'} typing…` : ''}
       </p>
@@ -90,7 +110,9 @@ export function Chat() {
           placeholder="Message the room"
           className="min-w-0 flex-1 rounded-2xl border-2 border-line bg-bg px-4 py-3 text-text outline-none placeholder:text-muted focus:border-violet"
         />
-        <button aria-label="Send chat message" className="btn tone-violet !px-4"><Send size={20} /></button>
+        <button aria-label="Send chat message" className="btn tone-violet !px-4">
+          <Send size={20} />
+        </button>
       </form>
     </aside>
   );

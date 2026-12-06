@@ -1,9 +1,23 @@
 import type { Kind } from './env.ts';
 
-export interface Device { key: string; name: string; kind: Kind }
-export interface Group { id: string; name: string; members: string[] }
+export interface Device {
+  key: string;
+  name: string;
+  kind: Kind;
+}
+export interface Group {
+  id: string;
+  name: string;
+  members: string[];
+}
 export type Renames = Record<string, string>;
-export interface Card { id: string; name: string; color: string; devices: Device[]; group?: Group }
+export interface Card {
+  id: string;
+  name: string;
+  color: string;
+  devices: Device[];
+  group?: Group;
+}
 
 /** Accent names; the actual colours come from the theme (--c-*), so they adapt to light and dark. */
 export const PALETTE = ['violet', 'pink', 'coral', 'sunny', 'lime', 'cyan', 'mint'] as const;
@@ -19,7 +33,8 @@ export function colorFor(key: string): string {
 export const onColor = (color: string) => color.replace('--c-', '--on-');
 
 /** `color` mixed into `base` at `pct`%, scaled by the theme's --k so dark tints stay soft enough for light text. */
-export const tint = (color: string, pct: number, base = 'var(--card)') => `color-mix(in srgb, ${color} calc(${pct}% * var(--k)), ${base})`;
+export const tint = (color: string, pct: number, base = 'var(--card)') =>
+  `color-mix(in srgb, ${color} calc(${pct}% * var(--k)), ${base})`;
 
 export const deviceName = (d: Device, renames: Renames) => renames[d.key] ?? d.name;
 
@@ -34,7 +49,8 @@ export function buildCards(present: Device[], groups: Group[], renames: Renames)
     cards.push({ id: g.id, name: g.name, color: colorFor(g.members[0]), devices, group: g });
   }
   for (const d of present) {
-    if (!used.has(d.key)) cards.push({ id: d.key, name: deviceName(d, renames), color: colorFor(d.key), devices: [d] });
+    if (!used.has(d.key))
+      cards.push({ id: d.key, name: deviceName(d, renames), color: colorFor(d.key), devices: [d] });
   }
   return cards;
 }
@@ -47,13 +63,21 @@ export function merge(groups: Group[], from: Card, onto: Card): Group[] {
   const rest = groups.filter((g) => g.id !== from.group?.id && g.id !== onto.group?.id);
   const id = onto.group?.id ?? crypto.randomUUID();
   // A device belongs to one person only.
-  const cleaned = rest.map((g) => ({ ...g, members: g.members.filter((k) => !members.includes(k)) })).filter((g) => g.members.length > 1);
+  const cleaned = rest
+    .map((g) => ({ ...g, members: g.members.filter((k) => !members.includes(k)) }))
+    .filter((g) => g.members.length > 1);
   return [...cleaned, { id, name: onto.name, members }];
 }
 
 export const split = (groups: Group[], id: string) => groups.filter((g) => g.id !== id);
 
-export function rename(groups: Group[], renames: Renames, card: Card, name: string): [Group[], Renames] {
-  if (card.group) return [groups.map((g) => (g.id === card.group!.id ? { ...g, name } : g)), renames];
+export function rename(
+  groups: Group[],
+  renames: Renames,
+  card: Card,
+  name: string,
+): [Group[], Renames] {
+  if (card.group)
+    return [groups.map((g) => (g.id === card.group!.id ? { ...g, name } : g)), renames];
   return [groups, { ...renames, [card.devices[0].key]: name }];
 }

@@ -1,4 +1,10 @@
-import { Server, getServerByName, routePartykitRequest, type Connection, type ConnectionContext } from 'partyserver';
+import {
+  Server,
+  getServerByName,
+  routePartykitRequest,
+  type Connection,
+  type ConnectionContext,
+} from 'partyserver';
 import { IDLE_MS, MAX_FAILS, MAX_PEERS, type ClientMsg, type ServerMsg } from '@bloop/shared';
 import { RateLimiter, handleIce, secretOf, signToken, type RoomCheck } from './ice.ts';
 
@@ -23,7 +29,10 @@ export class Room extends Server {
     if (others.length >= MAX_PEERS) return reject('full');
 
     // Members get a short-lived token to fetch relay credentials from /ice.
-    send(conn, { t: 'ice-token', ...(await signToken(secretOf(this.env as Cloudflare.Env), this.name)) });
+    send(conn, {
+      t: 'ice-token',
+      ...(await signToken(secretOf(this.env as Cloudflare.Env), this.name)),
+    });
     send(conn, { t: 'peers', ids: others });
     this.broadcast(JSON.stringify({ t: 'join', id: conn.id } satisfies ServerMsg), [conn.id]);
     await this.touch();
@@ -65,7 +74,8 @@ export class Room extends Server {
   async onClose(conn: Connection) {
     this.broadcast(JSON.stringify({ t: 'leave', id: conn.id } satisfies ServerMsg), [conn.id]);
     // Room is gone when the last device leaves: forget the failure count too.
-    if (![...this.getConnections()].some((c) => c.id !== conn.id)) await this.ctx.storage.deleteAll();
+    if (![...this.getConnections()].some((c) => c.id !== conn.id))
+      await this.ctx.storage.deleteAll();
   }
 
   async onAlarm() {
@@ -81,11 +91,13 @@ export class Room extends Server {
   }
 }
 
-const checkRoom = (env: Cloudflare.Env): RoomCheck => async (nameplate) => {
-  const stub = await getServerByName(env.Room, nameplate);
-  const r = await stub.fetch('https://room/ice-check');
-  return ((await r.json()) as { status: 'ok' | 'closed' | 'limited' }).status;
-};
+const checkRoom =
+  (env: Cloudflare.Env): RoomCheck =>
+  async (nameplate) => {
+    const stub = await getServerByName(env.Room, nameplate);
+    const r = await stub.fetch('https://room/ice-check');
+    return ((await r.json()) as { status: 'ok' | 'closed' | 'limited' }).status;
+  };
 
 export default {
   async fetch(req: Request, env: Cloudflare.Env): Promise<Response> {

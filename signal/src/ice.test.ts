@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { RateLimiter, TOKEN_TTL_MS, handleIce, signToken, verifyToken, type RoomCheck } from './ice.ts';
+import {
+  RateLimiter,
+  TOKEN_TTL_MS,
+  handleIce,
+  signToken,
+  verifyToken,
+  type RoomCheck,
+} from './ice.ts';
 
 const env = { ICE_TOKEN_SECRET: 'test-secret' };
 const live: RoomCheck = async () => 'ok';
@@ -45,8 +52,15 @@ describe('/ice access', () => {
   it('adds relay credentials when a TURN key is configured', async () => {
     const { token } = await signToken(env.ICE_TOKEN_SECRET, '7');
     const fetcher = (async () =>
-      Response.json({ iceServers: [{ urls: ['turn:t'], username: 'u', credential: 'c' }] })) as unknown as typeof fetch;
-    const res = await handleIce(ask(token), { ...env, TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' }, live, fetcher);
+      Response.json({
+        iceServers: [{ urls: ['turn:t'], username: 'u', credential: 'c' }],
+      })) as unknown as typeof fetch;
+    const res = await handleIce(
+      ask(token),
+      { ...env, TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' },
+      live,
+      fetcher,
+    );
     expect(((await res.json()) as unknown[]).length).toBe(2);
   });
 

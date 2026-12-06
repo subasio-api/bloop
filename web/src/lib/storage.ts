@@ -24,7 +24,9 @@ export async function saveFile(file: File) {
   if (picker) {
     try {
       const handle = await picker({ suggestedName: file.name });
-      const w = await (handle as unknown as { createWritable(): Promise<WritableStream> }).createWritable();
+      const w = await (
+        handle as unknown as { createWritable(): Promise<WritableStream> }
+      ).createWritable();
       await file.stream().pipeTo(w);
       return;
     } catch (e) {

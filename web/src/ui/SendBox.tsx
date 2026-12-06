@@ -17,7 +17,14 @@ export function SendBox() {
   const sendFiles = (files: File[]) => {
     if (none || !files.length) return;
     const big = files.find((f) => f.size > BIG_FOR_IPHONE);
-    if (big && targets.some((t) => isIOS(t.kind)) && !confirm(`${big.name} is ${formatSize(big.size)}. iPhones and iPads may run out of browser storage for files this big. Send anyway?`)) return;
+    if (
+      big &&
+      targets.some((t) => isIOS(t.kind)) &&
+      !confirm(
+        `${big.name} is ${formatSize(big.size)}. iPhones and iPads may run out of browser storage for files this big. Send anyway?`,
+      )
+    )
+      return;
     current.mesh?.sendFiles(files);
     setWhoosh((n) => n + 1);
   };
@@ -27,7 +34,11 @@ export function SendBox() {
     setText('');
     setWhoosh((n) => n + 1);
   };
-  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({ onDrop: sendFiles, noClick: true, noKeyboard: true });
+  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
+    onDrop: sendFiles,
+    noClick: true,
+    noKeyboard: true,
+  });
 
   return (
     <section
@@ -54,13 +65,23 @@ export function SendBox() {
         }}
         rows={2}
         aria-label="Message or text to send"
-        placeholder={none ? 'Tick someone above to send to them' : 'Drop files here, paste, or type text…'}
+        placeholder={
+          none ? 'Tick someone above to send to them' : 'Drop files here, paste, or type text…'
+        }
         className="w-full resize-none bg-transparent text-lg text-text outline-none placeholder:text-muted"
       />
       <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button onClick={open} disabled={none} className="btn btn-quiet"><Paperclip size={18} /> Pick files</button>
-        <span className="text-sm font-bold text-muted">{none ? 'Nobody selected' : `To ${targets.length} device${targets.length > 1 ? 's' : ''}`}</span>
-        <button onClick={sendText} disabled={none || !text.trim()} className="btn tone-pink ml-auto px-7 py-2.5 text-2xl">
+        <button onClick={open} disabled={none} className="btn btn-quiet">
+          <Paperclip size={18} /> Pick files
+        </button>
+        <span className="text-sm font-bold text-muted">
+          {none ? 'Nobody selected' : `To ${targets.length} device${targets.length > 1 ? 's' : ''}`}
+        </span>
+        <button
+          onClick={sendText}
+          disabled={none || !text.trim()}
+          className="btn tone-pink ml-auto px-7 py-2.5 text-2xl"
+        >
           <Send size={22} /> Send
         </button>
       </div>
@@ -72,7 +93,11 @@ export function SendBox() {
             animate={{ x: '420%', opacity: [1, 1, 0] }}
             transition={{ duration: 0.5, ease: 'easeOut' }}
             className="pointer-events-none absolute inset-y-0 left-0 w-1/4 -skew-x-12"
-            style={{ background: 'linear-gradient(90deg, transparent, var(--c-violet), var(--c-pink), var(--c-sunny), transparent)', opacity: 0.75 }}
+            style={{
+              background:
+                'linear-gradient(90deg, transparent, var(--c-violet), var(--c-pink), var(--c-sunny), transparent)',
+              opacity: 0.75,
+            }}
             aria-hidden
           />
         )}

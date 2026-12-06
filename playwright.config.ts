@@ -14,6 +14,10 @@ export default defineConfig({
   },
   webServer: [
     { command: 'npm run dev -w signal', port: 8787, reuseExistingServer: true, timeout: 120_000 },
-    { command: 'npm run dev -w web -- --port 5173 --strictPort', port: 5173, reuseExistingServer: true },
+    {
+      command: 'npm run dev -w web -- --port 5173 --strictPort',
+      port: 5173,
+      reuseExistingServer: true,
+    },
   ],
 });

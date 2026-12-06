@@ -7,16 +7,21 @@ const css = readFileSync(new URL('../web/src/index.css', import.meta.url), 'utf8
 function tokens(selector) {
   const start = css.indexOf(selector + ' {');
   const body = css.slice(start, css.indexOf('}', start));
-  return Object.fromEntries([...body.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6}|[\d.]+)\s*;/gi)].map((m) => [m[1], m[2]]));
+  return Object.fromEntries(
+    [...body.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6}|[\d.]+)\s*;/gi)].map((m) => [m[1], m[2]]),
+  );
 }
 const light = tokens(':root');
 const dark = { ...light, ...tokens(":root[data-theme='dark']") };
 
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const hex = (c) => '#' + c.map((v) => Math.round(v).toString(16).padStart(2, '0')).join('');
-const mix = (a, b, pct) => hex(rgb(a).map((v, i) => (v * pct) / 100 + (rgb(b)[i] * (100 - pct)) / 100));
+const mix = (a, b, pct) =>
+  hex(rgb(a).map((v, i) => (v * pct) / 100 + (rgb(b)[i] * (100 - pct)) / 100));
 const lum = (h) => {
-  const [r, g, b] = rgb(h).map((v) => ((v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  const [r, g, b] = rgb(h).map((v) =>
+    (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4,
+  );
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 const ratio = (a, b) => {
@@ -26,7 +31,10 @@ const ratio = (a, b) => {
 
 const ACCENTS = ['violet', 'pink', 'coral', 'sunny', 'lime', 'cyan', 'mint'];
 let failed = 0;
-for (const [name, t] of [['light', light], ['dark', dark]]) {
+for (const [name, t] of [
+  ['light', light],
+  ['dark', dark],
+]) {
   const checks = []; // [label, fg, bg, minimum]
   const k = Number(t.k ?? 1);
   const tint = (c, pct, base) => mix(c, base, pct * k);
@@ -41,7 +49,11 @@ for (const [name, t] of [['light', light], ['dark', dark]]) {
     add(`text on ${a} 38% tint of card (device cards)`, t.text, tint(c, 38, t.card));
     add(`muted on ${a} 38% tint of card`, t.muted, tint(c, 38, t.card));
     add(`text on ${a} 45% tint (own chat bubble)`, t.text, tint(c, 45, t.card));
-    add(`text on ${a} 55% tint of bg (page blob worst case)`, t.text, mix(c, t.bg, name === 'dark' ? 40 : 55));
+    add(
+      `text on ${a} 55% tint of bg (page blob worst case)`,
+      t.text,
+      mix(c, t.bg, name === 'dark' ? 40 : 55),
+    );
     add(`${a} UI edge on card (non-text, 3:1)`, t['outline'], c, 3);
   }
   add('focus ring on bg (UI, 3:1)', t.focus, t.bg, 3);
@@ -55,7 +67,10 @@ for (const [name, t] of [['light', light], ['dark', dark]]) {
     const r = ratio(fg, bg);
     const ok = r >= min;
     if (!ok) failed++;
-    if (!ok || process.env.VERBOSE) console.log(`  ${ok ? 'ok  ' : 'FAIL'} ${r.toFixed(2)} (need ${min}) ${label}  ${fg} on ${bg}`);
+    if (!ok || process.env.VERBOSE)
+      console.log(
+        `  ${ok ? 'ok  ' : 'FAIL'} ${r.toFixed(2)} (need ${min}) ${label}  ${fg} on ${bg}`,
+      );
   }
   console.log(`  ${checks.length} pairs checked`);
 }

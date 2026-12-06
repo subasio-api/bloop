@@ -8,7 +8,8 @@ export const current: { mesh?: Mesh } = {};
 export function useDevices(): Device[] {
   const peers = useBloop((s) => s.peers);
   const seen = new Map<string, Device>();
-  for (const p of Object.values(peers)) if (p.device && p.state === 'connected') seen.set(p.device.key, p.device);
+  for (const p of Object.values(peers))
+    if (p.device && p.state === 'connected') seen.set(p.device.key, p.device);
   return [...seen.values()];
 }
 
