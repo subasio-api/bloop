@@ -22,9 +22,8 @@
   --brand-from: #6a35f0;
   --brand-to: #2563eb;
   --on-brand: #ffffff;
-  /* The wordmark is text on a surface, so it gets its own ends (lighter in dark mode). */
+  /* The wordmark is text on a surface, so it gets its own colour (lighter in dark mode). */
   --word-from: #6a35f0;
-  --word-to: #2563eb;
   --brand: linear-gradient(120deg, var(--brand-from), var(--brand-to));
   --c-violet: #7c4dff;
   --c-pink: #ff3d8b;
@@ -65,7 +64,6 @@
   --focus: #8ea2ff;
   --k: 0.6;
   --word-from: #a58bff;
-  --word-to: #7aa5ff;
   --c-violet: #9b7bff;
   --c-pink: #ff5fa2;
   --c-coral: #ff7f63;
@@ -156,14 +154,11 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* The wordmark: the word "bloop" set in type, in the brand gradient. */
+/* The wordmark: the word "bloop" set in type, in solid brand violet (the gradient is for actions). */
 .wordmark {
   font-weight: 700;
   letter-spacing: -0.04em;
-  background: linear-gradient(120deg, var(--word-from), var(--word-to));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  color: var(--word-from);
 }
 
 /* Buttons: flat, 12-px radius, 44-px touch target. Violet-toned buttons are the primary action

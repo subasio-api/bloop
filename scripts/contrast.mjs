@@ -59,8 +59,7 @@ for (const [name, t] of [
   // The brand gradient carries white text (primary buttons, wordmark on cards), at both ends.
   add('on-brand on brand-from (primary button)', t['on-brand'], t['brand-from']);
   add('on-brand on brand-to (primary button)', t['on-brand'], t['brand-to']);
-  add('wordmark start on card (large text, 3:1)', t['word-from'], t.card, 3);
-  add('wordmark end on card (large text, 3:1)', t['word-to'], t.card, 3);
+  add('wordmark on card (large text, 3:1)', t['word-from'], t.card, 3);
   add('text on bg2 (code chips)', t.text, t.bg2);
   add('focus ring on bg (UI, 3:1)', t.focus, t.bg, 3);
   add('focus ring on card (UI, 3:1)', t.focus, t.card, 3);
