@@ -28,7 +28,7 @@ import {
   Wand2,
   Zap,
 } from 'lucide-react';
-import { patch, useBloop, type PeerView } from '../store.ts';
+import { markVerified, patch, useBloop, type PeerView } from '../store.ts';
 import {
   buildCards,
   deviceName,
@@ -910,6 +910,7 @@ function ConnectionBadge({ view }: { view: PeerView }) {
 /** The lock on an orb opens what protects the connection, with the four-fruit code to compare. */
 function SecurityLock({ view, name }: { view: PeerView; name: string }) {
   const verified = useBloop((s) => s.verified);
+  const changed = useBloop((s) => (view.device ? s.keyChanged[view.device.key] : undefined));
   const [open, setOpen] = useState(false);
   const key = view.device?.key;
   const isVerified = !!key && verified.includes(key);
@@ -941,7 +942,31 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
               <div className="mt-2">
                 <SafetyCode code={view.code} size={36} />
               </div>
-              {isVerified ? (
+              {view.number && (
+                <p className="mt-2 text-sm text-muted">
+                  Or read the number:{' '}
+                  <span data-testid="safety-number" className="font-mono font-bold tracking-widest text-text">
+                    {view.number}
+                  </span>
+                </p>
+              )}
+              {changed ? (
+                <div data-testid="key-changed" className="mt-3 rounded-xl border-2 border-edge p-3 text-sm">
+                  <p className="font-bold">This device’s key changed since you verified it.</p>
+                  <p className="text-muted">
+                    bloop is not sending anything to it. If the fruits and number match on its screen, you can trust the new key.
+                  </p>
+                  <button
+                    className="btn tone-lime mt-2"
+                    onClick={() => {
+                      if (key && view.device) current.mesh?.trust(key, view.device.name);
+                      setOpen(false);
+                    }}
+                  >
+                    They match, trust it
+                  </button>
+                </div>
+              ) : isVerified ? (
                 <p className="mt-3 flex items-center gap-2 text-sm font-extrabold">
                   <ShieldCheck size={16} /> Verified
                 </p>
@@ -950,7 +975,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
                   <button
                     className="btn tone-lime"
                     onClick={() => {
-                      if (key) patch({ verified: [...new Set([...verified, key])] });
+                      if (key && view.device) markVerified(key, view.device.name);
                       setOpen(false);
                     }}
                   >

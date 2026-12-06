@@ -6,6 +6,8 @@ export interface FileOffer {
   size: number;
   mime: string;
   hash: string;
+  /** Fresh random salt (base64, 16 bytes) for this transfer attempt's own encryption key. Added when sending. */
+  ks?: string;
 }
 
 /** Where incoming bytes go. In the app this is OPFS in a worker; in tests, memory. */

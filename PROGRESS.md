@@ -7,7 +7,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A1 Real-browser test set + error details | DONE | `npm run e2e:real` runs Edge + Brave (Chrome not installed here, skipped automatically). Failure cards have Details + Copy debug info. See run log. |
 | A2 File transfers work everywhere | DONE | Stream reads, main-thread hashing, clean names, save-method fallback, all send paths, 2 GB in Edge + Brave. Root cause in run log (chunk 5). |
 | A3 Connections + ladder + DO relay | DONE | Free-port dev, ghost replacement, ICE restart + Retry, TURN url order, RELAY_MODE, encrypted DO relay fallback, route chip, Direct only. Server-side stale-presence expiry not added. |
-| A4 App-layer encryption + key-change protection | | |
+| A4 App-layer encryption + key-change protection | DONE | AES-256-GCM on every control message and file chunk, HKDF keys, counter nonces, per-transfer keys, safety fruits + 6-digit number, key-change block. See run log. |
 | A5 Join approval, lock, rate limits | | |
 | A6 Design system + "bloop" wordmark | | |
 | A7 Top-down room | | |
@@ -86,3 +86,10 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Used when `/ice` reports `RELAY_MODE=do-relay`, or when WebRTC fails outright (a `relay-on` message makes the other side switch); never when Direct only is on (warning shown). Chip shows `Encrypted relay`. Test switch: `globalThis.__bloopForceRelay`.
 - Tests: 103 unit (relayChannel.test.ts), `e2e/relay.spec.ts` (file crosses relay with WebRTC forced off, captured wire has no plaintext marker or filename, frames within 256 KB; Direct only refuses the relay). Checks: lint, unit, build, chromium + firefox Playwright (100 passed, 12 skipped).
 - Not done: server-side stale-presence expiry (relies on WebSocket close events). Real TURN needs a deploy: owner's manual test. Relay sessions bind the identity signature to the PAKE key only (no DTLS certs); A4 reworks key derivation.
+
+### A4 (DONE)
+- `web/src/lib/appCrypto.ts`: HKDF (from the PAKE key + both identity keys) gives an app key; every transfer attempt gets its own key from a fresh random salt carried in the (already encrypted) offer. Nonces are counters (direction + stream + 64-bit counter), so they never repeat; receivers refuse replayed, reordered, truncated or tampered frames. Our first message (`hi`) is sealed with the room key; everything after with the app key; file chunks with the transfer key. Group chat is pairwise because every message is sent per peer under that pair's key. This sits inside the relay's own frame encryption.
+- Safety code is now derived from both identity keys (stable across sessions): 4 labelled fruits + a 6-digit number, shown in the lock panel.
+- Key change: verified devices are remembered with their name. A new key under the same name while the verified key is absent gives a warning; nothing is sent to it or accepted from it until "They match, trust it". Limitation: detection is name-based, so a different device with an identical default name triggers the same one-tap warning.
+- The spec's "tamper with signaling to swap keys" can't literally work (signaling only carries PAKE-sealed data), so the e2e uses a same-named device with a fresh identity and checks that no data arrives.
+- Checks: lint, 112 unit tests, build (110.9 kB), chromium + firefox Playwright (104 passed, 12 skipped), e2e:real 15 passed (Brave 2 GB skipped this run, not failed; Edge 2 GB passed).

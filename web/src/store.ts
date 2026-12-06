@@ -17,6 +17,8 @@ export interface PeerView {
   device?: Device;
   via?: Via;
   code?: FruitToken[];
+  /** Six digits to read aloud, from the same hash as the fruits. */
+  number?: string;
   /** Still not connected after 20 s. */
   stalled?: boolean;
 }
@@ -89,6 +91,10 @@ interface State {
   layout: Layout;
   /** Device keys whose safety code this person confirmed matches. Saved on this device only. */
   verified: string[];
+  /** The name each verified device had when it was verified. A new key under the same name means its key changed. */
+  verifiedNames: Record<string, string>;
+  /** This session: new device key -> the verified key it seems to replace. Nothing is sent to or accepted from these. */
+  keyChanged: Record<string, string>;
   /** This device's own room style: shown (and sent to everyone) whenever this device hosts. Saved on this device only. */
   decor: Decor;
   /** The style the host sent us. Only used while we are not the host. */
@@ -127,6 +133,8 @@ export const useBloop = create<State>(() => ({
   excluded: [],
   layout: {},
   verified: [],
+  verifiedNames: {},
+  keyChanged: {},
   decor: DEFAULT_DECOR,
   reduceDecor: false,
   directOnly: false,
@@ -172,7 +180,40 @@ export function updateInbox(id: string, f: (i: InboxItem) => InboxItem) {
   useBloop.setState((s) => ({ inbox: s.inbox.map((i) => (i.id === id ? f(i) : i)) }));
 }
 
-const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout', 'verified', 'decor', 'reduceDecor', 'directOnly'] as const;
+/** The person confirmed this device's safety code. Remembered with its name so a changed key can be spotted. */
+export function markVerified(key: string, name: string) {
+  useBloop.setState((s) => ({
+    verified: [...new Set([...s.verified, key])],
+    verifiedNames: { ...s.verifiedNames, [key]: name },
+  }));
+}
+
+/** After checking the new safety code: trust the new key and forget the old one. */
+export function trustNewKey(newKey: string, name: string) {
+  useBloop.setState((s) => {
+    const old = s.keyChanged[newKey];
+    const { [newKey]: _, ...keyChanged } = s.keyChanged;
+    const { [old]: __, ...verifiedNames } = s.verifiedNames;
+    return {
+      keyChanged,
+      verified: [...new Set([...s.verified.filter((k) => k !== old), newKey])],
+      verifiedNames: { ...verifiedNames, [newKey]: name },
+      warning: undefined,
+    };
+  });
+}
+
+const PREF_KEYS = [
+  'groups',
+  'renames',
+  'excluded',
+  'layout',
+  'verified',
+  'verifiedNames',
+  'decor',
+  'reduceDecor',
+  'directOnly',
+] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
 
@@ -205,15 +246,25 @@ function flushPrefs(): Promise<unknown> {
 export async function loadPrefs() {
   const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
   // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
-  const [groups, renames, excluded, layout, verified, decor, reduceDecor, directOnly] = PREF_KEYS.map(
-    (k, i) => readBackup(k) ?? idb[i],
-  ) as [Group[]?, Renames?, string[]?, Layout?, string[]?, unknown?, boolean?, boolean?];
+  const [groups, renames, excluded, layout, verified, verifiedNames, decor, reduceDecor, directOnly] =
+    PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
+      Group[]?,
+      Renames?,
+      string[]?,
+      Layout?,
+      string[]?,
+      Record<string, string>?,
+      unknown?,
+      boolean?,
+      boolean?,
+    ];
   useBloop.setState({
     groups: groups ?? [],
     renames: renames ?? {},
     excluded: excluded ?? [],
     layout: layout ?? {},
     verified: verified ?? [],
+    verifiedNames: verifiedNames ?? {},
     decor: cleanDecor(decor),
     reduceDecor: reduceDecor === true,
     directOnly: directOnly === true,

@@ -67,6 +67,53 @@ test('saying the codes do not match disconnects that device and warns', async ({
   await expect(a.getByTestId('person-card')).toHaveCount(0);
 });
 
+test('the safety code has four fruits and a six-digit number, the same on both devices', async ({ browser }) => {
+  const { a, b } = await pair(browser);
+  const read = async (p: Page) => {
+    await lock(p).click();
+    const panel = p.getByTestId('security-panel');
+    return {
+      fruits: await panel.getByTestId('safety-code').locator('li').allInnerTexts(),
+      number: await panel.getByTestId('safety-number').innerText(),
+    };
+  };
+  const ra = await read(a);
+  const rb = await read(b);
+  expect(ra.number).toMatch(/^\d{6}$/);
+  expect(rb).toEqual(ra);
+});
+
+test('a verified device whose key changes is blocked until it is re-verified', async ({ browser }) => {
+  const { a, b } = await pair(browser);
+  await lock(a).click();
+  await a.getByTestId('security-panel').getByRole('button', { name: 'They match' }).click();
+  await expect(a.getByTestId('verified')).toBeVisible();
+
+  // The same-named device (device names come from the browser) comes back with a different identity key:
+  // a fresh browser profile.
+  await b.context().close();
+  await expect(a.getByTestId('person-card')).toHaveCount(0);
+  const b2 = await device(browser);
+  await b2.goto(a.url());
+  await expect(a.getByTestId('warning')).toContainText('security key changed');
+
+  // Nothing is sent to it, and a send attempt delivers nothing.
+  await a.getByLabel('Message or text to send').fill('must not arrive');
+  await a.getByRole('button', { name: 'Send', exact: true }).click();
+  await b2.waitForTimeout(1500);
+  await expect(b2.getByTestId('inbox-text')).toHaveCount(0);
+
+  // Re-verifying with the new safety code lifts the block.
+  await lock(a).click();
+  await expect(a.getByTestId('key-changed')).toBeVisible();
+  await a.getByRole('button', { name: 'They match, trust it' }).click();
+  await expect(a.getByTestId('warning')).toHaveCount(0);
+  await a.getByLabel('Message or text to send').fill('now it may arrive');
+  await a.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(b2.getByTestId('inbox-text')).toContainText('now it may arrive');
+  await expect(b2.getByTestId('inbox-text')).not.toContainText('must not arrive');
+});
+
 test('a locked room refuses a new joiner until it is unlocked', async ({ browser }) => {
   const { a } = await pair(browser);
   await a.getByRole('button', { name: 'Lock room' }).click();

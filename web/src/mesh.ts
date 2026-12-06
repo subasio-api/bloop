@@ -10,7 +10,6 @@ import {
   fingerprint,
   open,
   openRaw,
-  safetyCode,
   seal,
   sealRaw,
   sessionHash,
@@ -19,6 +18,19 @@ import {
   type Box,
 } from './lib/crypto.ts';
 import { sign, verify, type Identity } from './lib/identity.ts';
+import {
+  DATA_OVERHEAD,
+  Opener,
+  Sealer,
+  Stream,
+  appBase,
+  deriveAppKey,
+  deriveTransferKey,
+  safetyFruits,
+  safetyHash,
+  safetyNumber,
+  type StreamId,
+} from './lib/appCrypto.ts';
 import {
   decodeBundle,
   deflate,
@@ -39,6 +51,7 @@ import {
   patch,
   patchPeer,
   removePeer,
+  trustNewKey,
   updateInbox,
   useBloop,
   type RoomError,
@@ -180,6 +193,7 @@ export class Mesh {
       host: false,
       locked: false,
       warning: undefined,
+      keyChanged: {},
       roomDecor: undefined,
       decorating: false,
       game: undefined,
@@ -421,8 +435,32 @@ export class Mesh {
     if (this.present.has(id)) this.connect(id);
   }
 
+  /**
+   * A device with a new key but the same name as one the person verified, which is not here now: its key
+   * changed (or someone is posing as it). Nothing is sent to it or accepted from it until it's re-verified.
+   */
+  private checkKeyChange(p: Peer) {
+    const d = p.device!;
+    const s = useBloop.getState();
+    if (s.verified.includes(d.key) || s.keyChanged[d.key]) return;
+    const norm = (n: string) => n.trim().toLowerCase();
+    const old = s.verified.find(
+      (k) =>
+        k !== d.key &&
+        s.verifiedNames[k] !== undefined &&
+        norm(s.verifiedNames[k]) === norm(d.name) &&
+        !this.peerFor(k),
+    );
+    if (!old) return;
+    patch((st) => ({
+      keyChanged: { ...st.keyChanged, [d.key]: old },
+      warning: `${d.name}’s security key changed since you verified it, so bloop won’t send anything to it until you check its new safety code. Tap the lock on its card.`,
+    }));
+  }
+
   ready(p: Peer) {
     this.dropGhosts(p);
+    this.checkKeyChange(p);
     const key = p.device!.key;
     patch((s) => ({
       joined: [...s.joined.filter((k) => k !== key), key],
@@ -431,7 +469,8 @@ export class Mesh {
     play('join');
     this.pump(key);
     // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
-    if (useBloop.getState().host) p.send({ t: 'decor', d: useBloop.getState().decor });
+    if (useBloop.getState().host && !useBloop.getState().keyChanged[key])
+      p.send({ t: 'decor', d: useBloop.getState().decor });
   }
 
   /** Host only: change the room's look here and for everyone connected. */
@@ -442,8 +481,10 @@ export class Mesh {
     for (const p of this.connected()) p.send({ t: 'decor', d: clean });
   }
 
+  /** Peers we may talk to: connected, and not a device whose key changed since it was verified. */
   private connected(): Peer[] {
-    return [...this.peers.values()].filter((p) => p.connected);
+    const { keyChanged } = useBloop.getState();
+    return [...this.peers.values()].filter((p) => p.connected && !keyChanged[p.device!.key]);
   }
 
   private peerFor(key: string) {
@@ -524,16 +565,18 @@ export class Mesh {
     const startedAt = performance.now();
     let failed = false;
     try {
-      p.offer(job.offer);
+      // Every attempt gets a fresh transfer key, so a resume never reuses a nonce.
+      p.offer(await p.startSend(job.offer));
       const accepted = await p.wait(job.offer.id, 'accept');
       let result = accepted;
       if (accepted.t === 'accept') {
-        const size = p.relayed ? RELAY_CHUNK : chunkSize(p.pc?.sctp?.maxMessageSize);
+        const size =
+          (p.relayed ? RELAY_CHUNK : chunkSize(p.pc?.sctp?.maxMessageSize)) - DATA_OVERHEAD;
         for await (const c of chunks(job.file, accepted.offset, size)) {
           if (p.closed) throw new Error('peer gone');
           if (p.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
           if (p.data!.bufferedAmount > HIGH_WATER) await p.drained();
-          (p.data as { send(d: Uint8Array<ArrayBuffer>): void }).send(c as Uint8Array<ArrayBuffer>);
+          await p.sendChunk(c);
         }
         result = await p.wait(job.offer.id, 'result');
       }
@@ -650,6 +693,8 @@ export class Mesh {
     if (m.t === 'hi') return p.verifyHi(m);
     if (!p.device) return;
     const from = p.device.key;
+    // A device whose key changed since it was verified is ignored until the person re-verifies it.
+    if (useBloop.getState().keyChanged[from]) return;
     switch (m.t) {
       case 'text':
         patch((s) => ({ inbox: [{ id: m.id, from, at: Date.now(), text: m.body }, ...s.inbox] }));
@@ -700,6 +745,7 @@ export class Mesh {
             err.name = 'QuotaExceededError';
             throw err;
           }
+          await p.startReceive(m);
           p.lastProgress = await p.incoming.start();
         } catch (e) {
           show();
@@ -755,6 +801,18 @@ export class Mesh {
     }
   }
 
+  /** After re-checking the safety code of a device whose key changed: talk to it again. */
+  trust(deviceKey: string, name: string) {
+    trustNewKey(deviceKey, name);
+    void this.pump(deviceKey);
+  }
+
+  /** A data frame failed its integrity check: the file can't be trusted. */
+  chunkBad(p: Peer) {
+    const inc = p.incoming;
+    if (inc) this.receiveFailed(p, inc.offer, inc.store, 'damaged');
+  }
+
   async onChunk(p: Peer, chunk: Uint8Array) {
     const inc = p.incoming;
     if (!inc) return;
@@ -807,6 +865,15 @@ class Peer {
   private pake?: Awaited<ReturnType<typeof startPake>>;
   private pakeKey?: Uint8Array;
   private key?: CryptoKey;
+  /** HKDF base from the PAKE key: app keys and per-transfer keys come from it. */
+  private base?: CryptoKey;
+  private hiTx?: Sealer;
+  private hiRx?: Opener;
+  private tx?: Sealer;
+  private rx?: Opener;
+  private xferTx?: { tag: Uint8Array; s: Sealer };
+  private xferRx?: { tag: Uint8Array; o: Opener };
+  private ctrlTail: Promise<unknown> = Promise.resolve();
   private hash?: Uint8Array;
   private iceQueue: RTCIceCandidateInit[] = [];
   private chain: Promise<unknown> = Promise.resolve();
@@ -825,6 +892,14 @@ class Peer {
       this.pake = await startPake(mesh.code.password, `bloop/v1/${mesh.code.nameplate}/${pair}`);
       this.relay({ k: 'pake', m: b64(this.pake.message()) });
     });
+  }
+
+  /** Direction bits for nonces: the initiator is 0, the other side 1. */
+  private get dir(): 0 | 1 {
+    return this.initiator ? 0 : 1;
+  }
+  private get other(): 0 | 1 {
+    return this.initiator ? 1 : 0;
   }
 
   /** Offline: messages waiting to be shown to the other device as a code. */
@@ -867,6 +942,10 @@ class Peer {
       this.pake!.free();
       this.pakeDone = true;
       this.key = await signalKey(this.pakeKey);
+      this.base = await appBase(this.pakeKey);
+      // The first message each way (who we are) is sealed with the room key; everything after, with the app key.
+      this.hiTx = new Sealer(this.key, this.dir, Stream.hi);
+      this.hiRx = new Opener(this.key, this.other, Stream.hi);
       this.relay({ k: 'hello', box: await seal(this.key, 'bloop') });
       if (this.mesh.offline && this.initiator) {
         // No round trip to wait for: the offer travels in the same code as our PAKE message.
@@ -954,13 +1033,9 @@ class Peer {
     };
     this.armTimers(pc);
     this.ctrl.onopen = () => this.run(() => this.sayHi());
-    this.ctrl.onmessage = (e) => this.run(() => this.mesh.onCtrl(this, JSON.parse(e.data)));
+    this.ctrl.onmessage = (e) => this.run(() => this.onCtrlWire(e.data));
     this.ctrl.onclose = () => this.mesh.gone(this);
-    this.data.onmessage = (e) => {
-      this.writes = this.writes
-        .then(() => this.mesh.onChunk(this, new Uint8Array(e.data)))
-        .catch((err) => console.warn('bloop write', err));
-    };
+    this.data.onmessage = (e) => this.onDataWire(e.data);
     return pc;
   }
 
@@ -989,13 +1064,9 @@ class Peer {
     this.ctrl = ctrl;
     this.data = data;
     ctrl.onopen = () => this.run(() => this.sayHi());
-    ctrl.onmessage = (e) => this.run(() => this.mesh.onCtrl(this, JSON.parse(e.data)));
+    ctrl.onmessage = (e) => this.run(() => this.onCtrlWire(e.data));
     ctrl.onclose = () => this.mesh.gone(this);
-    data.onmessage = (e) => {
-      this.writes = this.writes
-        .then(() => this.mesh.onChunk(this, new Uint8Array(e.data)))
-        .catch((err) => console.warn('bloop write', err));
-    };
+    data.onmessage = (e) => this.onDataWire(e.data);
     patchPeer(this.id, { via: 'relay', stalled: false });
     // Both sides are ready (the key exists on each): the channels are open at once.
     ctrl.onopen();
@@ -1050,20 +1121,88 @@ class Peer {
   }
 
   /** The device proves it holds its key, over this exact connection. */
-  verifyHi(m: Extract<Ctrl, { t: 'hi' }>) {
-    if (!this.hash || !verify(unb64(m.sig), this.hash, m.key)) {
+  async verifyHi(m: Extract<Ctrl, { t: 'hi' }>) {
+    if (!this.hash || !this.base || !verify(unb64(m.sig), this.hash, m.key)) {
       patch({ error: 'tampered' });
       return this.mesh.gone(this, false);
     }
+    // From here on every message is sealed with a key from the PAKE key plus both identity keys.
+    const appKey = await deriveAppKey(this.base, this.mesh.id.key, m.key);
+    this.tx = new Sealer(appKey, this.dir, Stream.ctrl);
+    this.rx = new Opener(appKey, this.other, Stream.ctrl);
     this.device = { key: m.key, name: String(m.name).slice(0, 40), kind: m.kind };
     this.connected = true;
     perf.connected();
+    const safety = safetyHash(this.mesh.id.key, m.key);
     patchPeer(this.id, {
       state: 'connected',
       device: this.device,
-      code: safetyCode(this.hash),
+      code: safetyFruits(safety),
+      number: safetyNumber(safety),
     });
     this.mesh.ready(this);
+  }
+
+  /** Opens one control message from the wire. Anything that doesn't authenticate is dropped. */
+  private async onCtrlWire(wire: string) {
+    let m: Ctrl;
+    try {
+      const f = unb64(wire);
+      const hi = f[0] === Stream.hi;
+      if (!hi && f[0] !== Stream.ctrl) return;
+      const opener = hi ? this.hiRx : this.rx;
+      if (!opener || (hi && this.device)) return;
+      m = JSON.parse(new TextDecoder().decode(await opener.open(f.subarray(1))));
+      if ((m.t === 'hi') !== hi) return;
+    } catch (e) {
+      console.warn('bloop: dropped a control message that failed its check', String(e));
+      return;
+    }
+    await this.mesh.onCtrl(this, m);
+  }
+
+  /** Opens one data frame: [4-byte transfer tag][counter][ciphertext]. Frames of an older transfer are skipped. */
+  private onDataWire(raw: ArrayBuffer) {
+    this.writes = this.writes
+      .then(async () => {
+        const x = this.xferRx;
+        const buf = new Uint8Array(raw);
+        if (!x || !this.incoming || buf.length < 4 || x.tag.some((b, i) => b !== buf[i])) return;
+        let plain: Uint8Array;
+        try {
+          plain = await x.o.open(buf.subarray(4));
+        } catch {
+          return this.mesh.chunkBad(this);
+        }
+        await this.mesh.onChunk(this, plain);
+      })
+      .catch((err) => console.warn('bloop write', err));
+  }
+
+  /** Sender: a fresh key for this attempt. Returns the offer with the key's salt added. */
+  async startSend(offer: FileOffer): Promise<FileOffer> {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const key = await deriveTransferKey(this.base!, this.mesh.id.key, this.device!.key, salt);
+    this.xferTx = { tag: salt.slice(0, 4), s: new Sealer(key, this.dir, Stream.data) };
+    return { ...offer, ks: b64(salt) };
+  }
+
+  /** Sender: seals one chunk and puts it on the data channel. */
+  async sendChunk(chunk: Uint8Array) {
+    const x = this.xferTx!;
+    const frame = await x.s.seal(chunk);
+    const out = new Uint8Array(4 + frame.length);
+    out.set(x.tag);
+    out.set(frame, 4);
+    (this.data as { send(d: Uint8Array): void }).send(out);
+  }
+
+  /** Receiver: the key for the incoming file, from the salt in its offer. */
+  async startReceive(offer: FileOffer) {
+    const salt = offer.ks ? unb64(offer.ks) : undefined;
+    if (!salt || salt.length !== 16) throw new Error('the offer carries no transfer key');
+    const key = await deriveTransferKey(this.base!, this.mesh.id.key, this.device!.key, salt);
+    this.xferRx = { tag: salt.slice(0, 4), o: new Opener(key, this.other, Stream.data) };
   }
 
   private async updateVia() {
@@ -1088,8 +1227,21 @@ class Peer {
     patchPeer(this.id, { via });
   }
 
+  /** Seals and sends a control message, strictly in order. Only our `hi` goes under the room key. */
   send(m: Ctrl) {
-    if (this.ctrl?.readyState === 'open') this.ctrl.send(JSON.stringify(m));
+    this.ctrlTail = this.ctrlTail
+      .then(async () => {
+        const ch = this.ctrl;
+        const stream: StreamId = m.t === 'hi' ? Stream.hi : Stream.ctrl;
+        const sealer = m.t === 'hi' ? this.hiTx : this.tx;
+        if (ch?.readyState !== 'open' || !sealer) return;
+        const frame = await sealer.seal(textEnc.encode(JSON.stringify(m)));
+        const out = new Uint8Array(1 + frame.length);
+        out[0] = stream;
+        out.set(frame, 1);
+        ch.send(b64(out));
+      })
+      .catch((e) => console.warn('bloop send', String(e)));
   }
 
   /** Answers that arrived before anyone waited for them (a receiver can give up mid-transfer). */
