@@ -47,6 +47,7 @@ import { cleanDecor, type Decor } from './lib/decor.ts';
 import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
 import { deviceName } from './lib/people.ts';
 import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
+import { definitelyTooBig } from './lib/storageFit.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 
 /** The only peer an offline pairing ever has. */
@@ -646,7 +647,7 @@ export class Mesh {
         try {
           // Refuse up front, with a clear reason, a file the browser's storage can't hold.
           const q = await storage.quota().catch(() => null);
-          if (q && q.quota && m.size > q.quota - q.usage) {
+          if (q && definitelyTooBig(m.size, q.quota, q.usage)) {
             const err = new Error(
               `No space available: file is ${m.size} bytes, browser storage has ${q.quota - q.usage} left`,
             );

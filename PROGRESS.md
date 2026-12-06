@@ -5,7 +5,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | Task | Status | Notes |
 |---|---|---|
 | A1 Real-browser test set + error details | DONE | `npm run e2e:real` runs Edge + Brave (Chrome not installed here, skipped automatically). Failure cards have Details + Copy debug info. See run log. |
-| A2 File transfers work everywhere | in progress | Chunks 1-2 done (save-method fallback + tests); chunk 1: (stream reads, main-thread hashing, clean names, quota precheck). Chunk 3 done (drop/drop-on-person/paste in e2e:real). Still to do: 2 GB / service-worker streamed download. See run log. |
+| A2 File transfers work everywhere | DONE | Stream reads, main-thread hashing, clean names, save-method fallback, all send paths, 2 GB in Edge + Brave. Root cause in run log (chunk 5). |
 | A3 Connections + ladder + DO relay | | |
 | A4 App-layer encryption + key-change protection | | |
 | A5 Join approval, lock, rate limits | | |
@@ -60,3 +60,9 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - The 2 GB e2e test now uses on-disk profiles (normal browsing) and no longer has `test.fail`. **Edge: passes. Brave: still fails** (`ReceiverReported: storage` at write). Not yet diagnosed: I couldn't locate brave.exe from the sandbox to probe it directly (Brave may cap OPFS differently). Next: run the probe against Brave (BRAVE_PATH), and if Brave caps OPFS, fall back to a service-worker streamed download for large files.
 - Saving a big file from OPFS uses a blob download of a disk-backed File (not loaded into memory), so a service worker is only needed if Brave's OPFS cap is the problem.
 - Checks: lint, 86 unit tests passed. Full Playwright suite not re-run this chunk (only e2e changed, real-* specs only).
+
+### A2 chunk 5 (DONE)
+- **Brave 2 GB failure diagnosed:** Brave reports a privacy-capped storage estimate (exactly 2 GiB minus ~1.8 KB), but real OPFS writes go far past it (`node scripts/probe-opfs.mjs brave`: on-disk 2.2 GB write ok, private context fails like Edge). Our own up-front check trusted the estimate and refused the 2 GiB file with a fake "out of storage". Fix: `web/src/lib/storageFit.ts` (`definitelyTooBig`) ignores a whole-GiB capped quota; the real write error still maps to the clear "out of storage" message. 4 new unit tests.
+- **A2 plain-words root cause:** (1) Large files failed because browsers' private/ephemeral contexts keep OPFS in memory (and Brave's quota estimate is capped), so size checks and writes disagreed with reality. (2) The owner's small-file "couldn't be read" did not reproduce in Edge/Brave on any send path (pick, drop, drop on person, paste); the likely suspects (File handed to the worker/stale File reference, iOS Safari worker slicing) were removed by main-thread `file.stream()` reads and hashing, and Safari-style fallback is unit tested. Still needs the owner's iPhone Safari check.
+- Service-worker streamed download was not needed: Save uses a blob download of the disk-backed OPFS File (not held in memory), and 2 GB passes. Revisit only if the owner sees Save fail on a large file in Firefox/Safari.
+- Checks: lint, 90 unit tests, build (110.7 kB), chromium + firefox Playwright (91 passed, 11 skipped), e2e:real 2 GB passes in Edge and Brave (Chrome not installed).

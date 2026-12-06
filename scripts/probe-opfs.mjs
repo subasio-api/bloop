@@ -1,11 +1,15 @@
 // Tries to write 2.2 GB into OPFS in (a) an ephemeral context and (b) a persistent profile, to see which one hits the quota.
 import { chromium } from '@playwright/test';
 import http from 'node:http';
-import { mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const srv = http.createServer((_, r) => r.end('<p>q')).listen(0);
+// BRAVE_PATH=<brave.exe> probes Brave instead of Edge.
+// `node scripts/probe-opfs.mjs brave` finds Brave in the standard install folders.
+const bravePath = [process.env.BRAVE_PATH, `${process.env.ProgramFiles}/BraveSoftware/Brave-Browser/Application/brave.exe`, `${process.env.LOCALAPPDATA}/BraveSoftware/Brave-Browser/Application/brave.exe`].find((p) => p && existsSync(p));
+const LAUNCH = process.argv[2] === 'brave' ? { executablePath: bravePath } : { channel: 'msedge' };
+const srv =http.createServer((_, r) => r.end('<p>q')).listen(0);
 const url = `http://localhost:${srv.address().port}/`;
 
 async function tryWrite(page) {
@@ -25,11 +29,11 @@ async function tryWrite(page) {
   });
 }
 
-const b = await chromium.launch({ channel: 'msedge' });
+const b = await chromium.launch(LAUNCH);
 console.log('ephemeral:', await tryWrite(await (await b.newContext()).newPage().then(async (p) => (await p.goto(url), p))));
 await b.close();
 
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'probe-')), { channel: 'msedge' });
+const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'probe-')), LAUNCH);
 const p = await ctx.newPage();
 await p.goto(url);
 console.log('persistent:', await tryWrite(p));
