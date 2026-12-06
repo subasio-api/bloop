@@ -155,7 +155,12 @@ export async function loadPrefs() {
       try {
         localStorage.setItem(LS_PREFIX + key, JSON.stringify(s[key]));
       } catch {
-        /* storage full or blocked: IndexedDB still gets it */
+        // Storage full or blocked: drop the stale copy so IndexedDB (which gets the new value) wins on load.
+        try {
+          localStorage.removeItem(LS_PREFIX + key);
+        } catch {
+          /* blocked entirely */
+        }
       }
       dirty.add(key);
     }

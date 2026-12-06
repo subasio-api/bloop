@@ -15,7 +15,7 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 | T9 Bluetooth spike | DONE (rest BLOCKED: needs two devices to test) | `desktop/src-tauri/src/bluetooth.rs`: btleplug scan for the Bloop service UUID (plus placeholder control/data characteristic UUIDs); `cargo check` passes. Not wired to the UI and never run on hardware. `docs/bluetooth.md`: peripheral options per OS (btleplug is central only; Windows WinRT, macOS CoreBluetooth, Linux bluer), GATT layout, PAKE over BLE, speed estimates (unmeasured). Transfer path, peripheral role and UI: BLOCKED: needs two devices to test. |
 | T10 Android APK | BLOCKED: Android SDK not installed | No `java` on PATH; couldn't read the SDK folder or ANDROID_HOME/NDK_HOME without approval, so treated as not installed (nothing installed). Setup steps added to README ("Android APK"). |
 | T11 Deploy preparation | DONE | `DEPLOY.md`: secrets/variables table (`ICE_TOKEN_SECRET` required, `TURN_KEY_ID`/`TURN_KEY_API_TOKEN` optional, `VITE_SIGNAL_HOST`, `PAGES_PROJECT`) and a numbered checklist incl. creating the Realtime TURN key. `npm run deploy:signal` / `npm run deploy:web` (`scripts/deploy.mjs`; web refuses to run until signal host and Pages project name are set in git-ignored `web/.env.production.local`, template in `web/.env.production.example`). Verified a build with `VITE_SIGNAL_HOST` bakes that host into the bundle. Pages project name is a placeholder (`bloop-<something>`). Nothing deployed; deploy scripts themselves not run. lint/test/build pass (e2e not rerun, no app code changed). |
-| T12 Final check + MORNING.md | | |
+| T12 Final check + MORNING.md | DONE | lint, test (35), build, and the full e2e suite (22 passed, 23 skipped) pass; e2e ran twice, then again after the review fixes. `MORNING.md` written. Code-review fixes: `/ice-check` is now a DO RPC method (was publicly reachable), `/ice` returns 503 if TURN is set without `ICE_TOKEN_SECRET`, a failed localStorage write now clears the stale copy. Not fixed, noted in MORNING.md: Tauri fs scope is `**`. |
 
 ## Run log
 - T1 done on branch overnight.
@@ -29,3 +29,6 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 - T9 done on branch overnight (scan-only; rest blocked).
 - T10 blocked (no JDK/SDK found); README setup steps added.
 - T11 done on branch overnight.
+- T12 done on branch overnight.
+
+ALL DONE

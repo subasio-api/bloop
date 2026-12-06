@@ -40,13 +40,13 @@ export class Room extends Server {
 
   private iceLimit = new RateLimiter();
 
-  /** Internal: the Worker asks whether this room is live and under its /ice rate limit. */
-  async onRequest(req: Request): Promise<Response> {
-    if (new URL(req.url).pathname.endsWith('/ice-check')) {
-      const live = [...this.getConnections()].length > 0;
-      const status = !live ? 'closed' : this.iceLimit.allow() ? 'ok' : 'limited';
-      return Response.json({ status });
-    }
+  /** Internal RPC (not reachable over HTTP): is this room live, and under its /ice rate limit? */
+  async iceCheck(): Promise<'ok' | 'closed' | 'limited'> {
+    const live = [...this.getConnections()].length > 0;
+    return !live ? 'closed' : this.iceLimit.allow() ? 'ok' : 'limited';
+  }
+
+  async onRequest(): Promise<Response> {
     return new Response('Not found', { status: 404 });
   }
 
@@ -95,8 +95,7 @@ const checkRoom =
   (env: Cloudflare.Env): RoomCheck =>
   async (nameplate) => {
     const stub = await getServerByName(env.Room, nameplate);
-    const r = await stub.fetch('https://room/ice-check');
-    return ((await r.json()) as { status: 'ok' | 'closed' | 'limited' }).status;
+    return stub.iceCheck();
   };
 
 export default {

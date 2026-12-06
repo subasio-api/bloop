@@ -64,6 +64,11 @@ describe('/ice access', () => {
     expect(((await res.json()) as unknown[]).length).toBe(2);
   });
 
+  it('refuses with 503 when TURN is configured but no signing secret is set', async () => {
+    const res = await handleIce(ask('x'), { TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' }, live);
+    expect(res.status).toBe(503);
+  });
+
   it('answers 429 when the room is over its rate limit', async () => {
     const { token } = await signToken(env.ICE_TOKEN_SECRET, '7');
     expect((await handleIce(ask(token), env, async () => 'limited')).status).toBe(429);

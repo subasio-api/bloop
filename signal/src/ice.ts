@@ -123,6 +123,8 @@ export async function handleIce(
   fetcher: typeof fetch = fetch,
 ): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+  // TURN is configured but the signing secret isn't: refuse rather than accept tokens forged with the public dev key.
+  if (env.TURN_KEY_ID && !env.ICE_TOKEN_SECRET) return json({ error: 'misconfigured' }, 503);
   const auth = req.headers.get('authorization') ?? '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
   const nameplate = token ? await verifyToken(secretOf(env), token) : null;
