@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { useBloop } from '../store.ts';
 import { failureText } from '../lib/transferErrors.ts';
+import { debugText } from '../lib/debugInfo.ts';
+import { CopyButton } from './CopyButton.tsx';
 
 /** Every failed send, receive or save, in plain words, each with a Retry. Never fails silently. */
 export function TransferErrors() {
@@ -28,6 +30,20 @@ export function TransferErrors() {
             <button onClick={e.retry} className="btn tone-violet !py-1.5">
               <RotateCcw size={16} /> Retry
             </button>
+            {e.detail && (
+              <details data-testid="error-details" className="w-full text-sm font-normal">
+                <summary className="cursor-pointer font-bold">Details</summary>
+                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 break-all">
+                  <dt>Step</dt>
+                  <dd data-testid="error-step">{e.detail.step}</dd>
+                  <dt>Error</dt>
+                  <dd data-testid="error-raw">
+                    {e.detail.errorName}: {e.detail.errorMessage}
+                  </dd>
+                </dl>
+                <CopyButton text={debugText(e.detail)} label="Copy debug info" className="mt-2" />
+              </details>
+            )}
           </motion.div>
         ))}
       </AnimatePresence>

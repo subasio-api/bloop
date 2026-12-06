@@ -1,4 +1,42 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
+
+/** First path that exists, for browsers Playwright doesn't ship (Brave). */
+const firstExisting = (paths: (string | undefined)[]) => paths.find((p) => p && existsSync(p));
+const PF = process.env.ProgramFiles ?? 'C:/Program Files';
+const PF86 = process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)';
+const LOCAL = process.env.LOCALAPPDATA;
+const under = (root: string | undefined, ...rest: string[]) => root && join(root, ...rest);
+const BRAVE = firstExisting([
+  process.env.BRAVE_PATH,
+  under(PF, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+  under(PF86, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+  under(LOCAL, 'BraveSoftware', 'Brave-Browser', 'Application', 'brave.exe'),
+  '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+  '/usr/bin/brave-browser',
+]);
+const CHROME = firstExisting([
+  under(PF, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  under(PF86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  under(LOCAL, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome',
+]);
+const EDGE = firstExisting([
+  under(PF86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  under(PF, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+  '/usr/bin/microsoft-edge',
+]);
+const realArgs = ['--disable-features=WebRtcHideLocalIpsWithMdns'];
+// Real installed browsers, used only by `npm run e2e:real` (the specs named real-*.spec.ts).
+const realProjects = [
+  CHROME && { name: 'real-chrome', use: { ...devices['Desktop Chrome'], channel: 'chrome', launchOptions: { args: realArgs } } },
+  EDGE && { name: 'real-msedge', use: { ...devices['Desktop Edge'], channel: 'msedge', launchOptions: { args: realArgs } } },
+  BRAVE && { name: 'real-brave', use: { ...devices['Desktop Chrome'], launchOptions: { executablePath: BRAVE, args: realArgs } } },
+].filter(Boolean) as NonNullable<Parameters<typeof defineConfig>[0]['projects']>;
+if (!BRAVE) console.warn('bloop e2e: Brave not found, skipping real-brave');
+if (!CHROME) console.warn('bloop e2e: Chrome not found, skipping real-chrome');
 
 // Ports can be overridden (E2E_WEB_PORT, SIGNAL_PORT) when a stale dev server is squatting on the defaults.
 const WEB = process.env.E2E_WEB_PORT ?? '5173';
@@ -6,6 +44,7 @@ const SIGNAL = process.env.SIGNAL_PORT ?? '8787';
 
 export default defineConfig({
   testDir: 'e2e',
+  // The default projects skip real-*.spec.ts; the real-* projects run only those.
   timeout: 120_000,
   expect: { timeout: 20_000 },
   workers: 1,
@@ -16,14 +55,16 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
+      testIgnore: /real-.*.spec.ts/,
       use: {
         ...devices['Desktop Chrome'],
         // Headless Chromium can't resolve its own mDNS host candidates between contexts.
         launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] },
       },
     },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+    { name: 'firefox', testIgnore: /real-.*.spec.ts/, use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', testIgnore: /real-.*.spec.ts/, use: { ...devices['Desktop Safari'] } },
+    ...realProjects.map((p) => ({ ...p, testMatch: /real-.*.spec.ts/ })),
   ],
   webServer: [
     {

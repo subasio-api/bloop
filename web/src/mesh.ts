@@ -46,6 +46,7 @@ import {
 import { cleanDecor, type Decor } from './lib/decor.ts';
 import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
 import { deviceName } from './lib/people.ts';
+import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 
 /** The only peer an offline pairing ever has. */
@@ -441,6 +442,7 @@ export class Mesh {
           dir: 'send',
           name: file.name,
           reason: sayReason(why === 'other' ? 'read' : why, 'send'),
+          detail: detailOf(e, 'hash', file),
           retry: () => {
             clearTransferError(id, 'send');
             void this.sendFiles([file], keys);
@@ -491,7 +493,13 @@ export class Mesh {
       this.outbox.get(key)!.shift();
       if (result.t === 'bad') {
         failed = true;
-        this.sendFailed(key, job, result.reason ?? 'other');
+        this.sendFailed(key, job, result.reason ?? 'other', {
+          step: 'write',
+          errorName: 'ReceiverReported',
+          errorMessage: `the other device reported: ${result.reason ?? 'other'}`,
+          size: job.offer.size,
+          type: job.offer.mime || undefined,
+        });
       } else {
         patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
         if (result.t === 'ok') {
@@ -514,7 +522,12 @@ export class Mesh {
       // Anything else is a real failure (the file can't be read): say so instead of retrying forever.
       this.outbox.get(key)?.shift();
       failed = true;
-      this.sendFailed(key, job, reasonFor(e) === 'other' ? 'read' : reasonFor(e));
+      this.sendFailed(
+        key,
+        job,
+        reasonFor(e) === 'other' ? 'read' : reasonFor(e),
+        detailOf(e, 'read', job.file),
+      );
     } finally {
       this.busy.delete(key);
     }
@@ -523,7 +536,7 @@ export class Mesh {
     void this.pump(key);
   }
 
-  private sendFailed(key: string, job: Job, reason: FailReason) {
+  private sendFailed(key: string, job: Job, reason: FailReason, detail?: FailDetail) {
     const id = `${job.offer.id}:${key}`;
     patch((s) => {
       const { [key]: _, ...sending } = s.sending;
@@ -534,6 +547,7 @@ export class Mesh {
       dir: 'send',
       name: job.offer.name,
       reason: sayReason(reason, 'send'),
+      detail,
       retry: () => {
         clearTransferError(id, 'send');
         this.enqueue(key, job);
@@ -559,7 +573,14 @@ export class Mesh {
     p.send({ t: 'retry', id });
   }
 
-  private receiveFailed(p: Peer, offer: FileOffer, store: string, reason: FailReason) {
+  private receiveFailed(
+    p: Peer,
+    offer: FileOffer,
+    store: string,
+    reason: FailReason,
+    cause?: unknown,
+    step: Step = 'write',
+  ) {
     p.incoming = undefined;
     void storage.remove(store).catch(() => {});
     p.send({ t: 'bad', id: offer.id, reason });
@@ -570,6 +591,10 @@ export class Mesh {
       dir: 'receive',
       name: offer.name,
       reason: sayReason(reason, 'receive'),
+      detail: detailOf(cause ?? new Error(`transfer failed: ${reason}`), step, {
+        size: offer.size,
+        type: offer.mime,
+      }),
       retry: () => key && this.retryReceive(key, offer.id, offer.name),
     });
   }
@@ -622,7 +647,7 @@ export class Mesh {
           p.lastProgress = await p.incoming.start();
         } catch (e) {
           show();
-          this.receiveFailed(p, m, store, reasonFor(e));
+          this.receiveFailed(p, m, store, reasonFor(e), e, 'worker');
           break;
         }
         if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
@@ -685,7 +710,7 @@ export class Mesh {
       }
       r = await inc.push(chunk);
     } catch (e) {
-      return this.receiveFailed(p, inc.offer, inc.store, reasonFor(e));
+      return this.receiveFailed(p, inc.offer, inc.store, reasonFor(e), e, 'write');
     }
     const id = inc.offer.id;
     if (r === 'bad') return this.receiveFailed(p, inc.offer, inc.store, 'damaged');

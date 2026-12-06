@@ -1,3 +1,4 @@
+import { logFailure, type FailDetail } from './lib/debugInfo.ts';
 import { create } from 'zustand';
 import { get, set } from 'idb-keyval';
 import type { RoomCode } from '@bloop/shared';
@@ -39,6 +40,8 @@ export interface TransferError {
   /** Plain-language reason, already worded for the person reading it. */
   reason: string;
   retry: () => void;
+  /** Raw error and the failed step, for the Details expander and Copy debug info. */
+  detail?: FailDetail;
 }
 export interface ChatMsg {
   id: string;
@@ -148,6 +151,7 @@ export function removePeer(id: string) {
 }
 
 export function addTransferError(e: TransferError) {
+  if (e.detail) logFailure(e.name, e.detail);
   useBloop.setState((s) => ({
     transferErrors: [...s.transferErrors.filter((x) => !(x.id === e.id && x.dir === e.dir)), e],
   }));

@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Copy, Download, FileIcon, X } from 'lucide-react';
 import { addTransferError, clearTransferError, patch, useBloop, type InboxItem } from '../store.ts';
+import { detailOf } from '../lib/debugInfo.ts';
 import { reasonFor, sayReason } from '../lib/transferErrors.ts';
 import { forget, saveFile, storedFile } from '../lib/storage.ts';
 import { formatSize } from './bits.tsx';
@@ -43,6 +44,7 @@ function Item({ item }: { item: InboxItem }) {
         dir: 'save',
         name: f.name,
         reason: sayReason(reasonFor(e) === 'read' ? 'read' : 'other', 'save'),
+        detail: detailOf(e, 'save', { size: f.size, type: f.mime }),
         retry: () => void save(),
       });
     }

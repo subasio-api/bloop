@@ -21,6 +21,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "e2e": "playwright test",
+    "e2e:real": "playwright test --project=real-*",
     "contrast": "node scripts/contrast.mjs",
     "shots": "node scripts/shots.mjs",
     "pake": "wasm-pack build pake --target web --out-dir ../web/src/pake/pkg --release"
