@@ -78,13 +78,55 @@ export function updateInbox(id: string, f: (i: InboxItem) => InboxItem) {
   useBloop.setState((s) => ({ inbox: s.inbox.map((i) => (i.id === id ? f(i) : i)) }));
 }
 
-/** Renames, merges and the send selection stay on this device only. */
+const PREF_KEYS = ['groups', 'renames', 'excluded'] as const;
+type PrefKey = (typeof PREF_KEYS)[number];
+const LS_PREFIX = 'bloop-pref:';
+
+function readBackup(key: PrefKey): unknown {
+  try {
+    const raw = localStorage.getItem(LS_PREFIX + key);
+    return raw === null ? undefined : JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
+
+/** Writes go to IndexedDB strictly in order, one at a time, always with the latest value. */
+let queue: Promise<unknown> = Promise.resolve();
+const dirty = new Set<PrefKey>();
+
+function flushPrefs(): Promise<unknown> {
+  for (const key of [...dirty]) {
+    dirty.delete(key);
+    queue = queue.then(() => set(key, useBloop.getState()[key])).catch(() => {});
+  }
+  return queue;
+}
+
+/**
+ * Renames, merges and the send selection stay on this device only.
+ * State updates first. A synchronous localStorage copy is written at once, so a reload
+ * right after an edit can't lose it; IndexedDB follows through the ordered queue.
+ */
 export async function loadPrefs() {
-  const [groups, renames, excluded] = await Promise.all([get('groups'), get('renames'), get('excluded')]);
+  const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
+  // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
+  const [groups, renames, excluded] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [Group[]?, Renames?, string[]?];
   useBloop.setState({ groups: groups ?? [], renames: renames ?? {}, excluded: excluded ?? [], prefsLoaded: true });
   useBloop.subscribe((s, prev) => {
-    if (s.groups !== prev.groups) set('groups', s.groups);
-    if (s.renames !== prev.renames) set('renames', s.renames);
-    if (s.excluded !== prev.excluded) set('excluded', s.excluded);
+    for (const key of PREF_KEYS) {
+      if (s[key] === prev[key]) continue;
+      try {
+        localStorage.setItem(LS_PREFIX + key, JSON.stringify(s[key]));
+      } catch {
+        /* storage full or blocked: IndexedDB still gets it */
+      }
+      dirty.add(key);
+    }
+    void flushPrefs();
   });
+  addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') void flushPrefs();
+  });
+  addEventListener('pagehide', () => void flushPrefs());
 }

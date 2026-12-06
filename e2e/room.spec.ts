@@ -158,3 +158,17 @@ test('a merge is remembered after reload and rejoin', async ({ browser }) => {
   await cards(a.page).first().getByRole('button', { name: 'Devices' }).click();
   await expect(cards(a.page).first().getByRole('listitem')).toHaveCount(3);
 });
+
+test('a rename survives an immediate reload', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  const link = await createRoom(a.page);
+  await b.page.goto(link);
+  await expect(cards(a.page)).toHaveCount(1);
+  await cards(a.page).first().getByRole('button', { name: 'Rename', exact: true }).click();
+  await a.page.getByLabel('New name').fill('Maya');
+  await a.page.getByLabel('New name').press('Enter');
+  await a.page.reload(); // no pause on purpose
+  await expect(cards(a.page)).toHaveCount(1);
+  await expect(cards(a.page).first()).toHaveAttribute('data-name', 'Maya');
+});
