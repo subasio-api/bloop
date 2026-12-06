@@ -1,0 +1,22 @@
+[package]
+name = "beam-pake"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "SPAKE2 (symmetric) for Beam, compiled to WebAssembly"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+spake2 = "0.4"
+wasm-bindgen = "0.2"
+# spake2 0.4 pulls rand_core 0.6 -> getrandom 0.2, which needs the "js" backend in browsers.
+getrandom = { version = "0.2", features = ["js"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

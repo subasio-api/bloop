@@ -1,0 +1,13 @@
+name = "beam-signal"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[durable_objects.bindings]]
+name = "Room"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+# Optional relay: set with `wrangler secret put TURN_KEY_ID` and `TURN_KEY_API_TOKEN`.

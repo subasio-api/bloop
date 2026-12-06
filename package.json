@@ -1,0 +1,28 @@
+{
+  "name": "beam",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "signal",
+    "web"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:phone": "node scripts/dev.mjs phone",
+    "build": "npm run build -w web",
+    "test": "vitest run",
+    "lint": "tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
+    "e2e": "playwright test",
+    "pake": "wasm-pack build pake --target web --out-dir ../web/src/pake/pkg --release"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261201.1": true
+  }
+}

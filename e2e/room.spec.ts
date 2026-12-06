@@ -1,0 +1,145 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+function bigFile(name: string, mb: number) {
+  const path = join(test.info().outputDir, name);
+  mkdirSync(test.info().outputDir, { recursive: true });
+  writeFileSync(path, randomBytes(mb * 1024 * 1024));
+  return path;
+}
+
+const open: { close(): Promise<void> }[] = [];
+test.afterEach(async () => {
+  await Promise.all(open.splice(0).map((c) => c.close()));
+});
+
+async function device(browser: Browser) {
+  const ctx = await browser.newContext();
+  open.push(ctx);
+  const page = await ctx.newPage();
+  const frames: string[] = [];
+  const logs: string[] = [];
+  page.on('websocket', (ws) => {
+    ws.on('framesent', (f) => frames.push(String(f.payload)));
+    ws.on('framereceived', (f) => frames.push(String(f.payload)));
+  });
+  page.on('console', (m) => logs.push(m.text()));
+  return { page, frames, logs };
+}
+
+async function createRoom(page: Page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Create Room' }).click();
+  await expect(page.getByText('Waiting for someone to join')).toBeVisible();
+  return page.url();
+}
+
+const cards = (p: Page) => p.getByTestId('person-card');
+
+test('two devices connect with matching safety emojis', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  const link = await createRoom(a.page);
+  expect(new URL(link).pathname).toMatch(/^\/r\/\d+$/);
+  await b.page.goto(link);
+  await expect(cards(a.page)).toHaveCount(1);
+  await expect(cards(b.page)).toHaveCount(1);
+  const ea = await a.page.getByTestId('emojis').textContent();
+  const eb = await b.page.getByTestId('emojis').textContent();
+  expect([...new Intl.Segmenter().segment(ea!)]).toHaveLength(4);
+  expect(ea).toBe(eb);
+  await expect(a.page.getByTestId('via')).toHaveText('⚡ Direct');
+  // The server never saw the password.
+  const password = new URL(link).hash.slice(1);
+  expect(a.frames.concat(b.frames).some((f) => f.includes(password))).toBe(false);
+});
+
+test('a wrong code is refused and never connects', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  const link = new URL(await createRoom(a.page));
+  const [w1, w2] = link.hash.slice(1).split('-');
+  const wrong = w1 === 'tiger' ? 'zebra' : 'tiger';
+  await b.page.goto('/join');
+  await b.page.getByLabel('Room code').fill(`${wrong}-${link.pathname.split('/')[2]}-${w2}`);
+  await b.page.getByRole('button', { name: 'Join', exact: true }).click();
+  await expect(b.page.getByRole('alert')).toContainText('doesn’t match');
+  await expect(cards(a.page)).toHaveCount(0);
+});
+
+test('text, chat and typing go peer to peer, never through the server', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  await b.page.goto(await createRoom(a.page));
+  await expect(cards(a.page)).toHaveCount(1);
+
+  await a.page.getByLabel('Message or text to send').fill('secret clipboard text 123');
+  await a.page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(b.page.getByTestId('inbox-text')).toContainText('secret clipboard text 123');
+
+  await b.page.getByLabel('Chat message', { exact: true }).pressSequentially('hello from b');
+  await expect(a.page.getByText('is typing…')).toBeVisible();
+  await b.page.getByLabel('Chat message', { exact: true }).press('Enter');
+  await expect(a.page.getByTestId('chat-list')).toContainText('hello from b');
+
+  const all = a.frames.concat(b.frames).join('\n');
+  expect(all).not.toContain('secret clipboard');
+  expect(all).not.toContain('hello from b');
+});
+
+test('a 50 MB file reaches two devices intact', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  const c = await device(browser);
+  const link = await createRoom(a.page);
+  await b.page.goto(link);
+  await c.page.goto(link);
+  await expect(cards(a.page)).toHaveCount(2);
+  await a.page.getByTestId('file-input').setInputFiles(bigFile('big.bin', 50));
+  // "Save" only appears after the BLAKE3 hash matched.
+  await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 90_000 });
+  await expect(c.page.getByTestId('save')).toBeVisible({ timeout: 90_000 });
+  const size = await b.page.evaluate(async () => {
+    const dir = await navigator.storage.getDirectory();
+    for await (const [, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemFileHandle]> }).entries()) return (await h.getFile()).size;
+  });
+  expect(size).toBe(50 * 1024 * 1024);
+});
+
+test('an interrupted transfer resumes where it stopped', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  await b.page.goto(await createRoom(a.page));
+  await expect(cards(a.page)).toHaveCount(1);
+  await a.page.getByTestId('file-input').setInputFiles(bigFile('resume.bin', 60));
+  await expect.poll(async () => Number(await b.page.getByRole('progressbar').getAttribute('aria-valuenow').catch(() => 0)), { timeout: 60_000 }).toBeGreaterThan(10);
+  await a.page.evaluate(() => (window as unknown as { __beam: { drop(): void } }).__beam.drop());
+  await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 90_000 });
+  expect(b.logs.some((l) => l.startsWith('beam: resuming resume.bin at'))).toBe(true);
+});
+
+test('a merge is remembered after reload and rejoin', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  const c = await device(browser);
+  const link = await createRoom(a.page);
+  await b.page.goto(link);
+  await c.page.goto(link);
+  await expect(cards(a.page)).toHaveCount(2);
+
+  await cards(a.page).first().getByRole('button', { name: 'Merge', exact: true }).click();
+  await a.page.getByRole('menuitem').first().click();
+  await expect(cards(a.page)).toHaveCount(1);
+  await cards(a.page).first().getByRole('button', { name: 'Rename', exact: true }).click();
+  await a.page.getByLabel('New name').fill('Maya');
+  await a.page.getByLabel('New name').press('Enter');
+  await expect(cards(a.page).first()).toHaveAttribute('data-name', 'Maya');
+
+  await a.page.reload();
+  await expect(cards(a.page)).toHaveCount(1);
+  await expect(cards(a.page).first()).toHaveAttribute('data-name', 'Maya');
+  await cards(a.page).first().getByRole('button', { name: 'Devices' }).click();
+  await expect(cards(a.page).first().getByRole('listitem')).toHaveCount(3);
+});

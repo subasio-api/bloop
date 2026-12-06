@@ -1,0 +1,30 @@
+import { useBeam } from '../store.ts';
+import { colorFor, deviceName, type Device } from '../lib/people.ts';
+import type { Mesh } from '../mesh.ts';
+
+export const current: { mesh?: Mesh } = {};
+
+/** Connected devices by key (one entry per device even if it has two tabs open). */
+export function useDevices(): Device[] {
+  const peers = useBeam((s) => s.peers);
+  const seen = new Map<string, Device>();
+  for (const p of Object.values(peers)) if (p.device && p.state === 'connected') seen.set(p.device.key, p.device);
+  return [...seen.values()];
+}
+
+export function useTargets(): Device[] {
+  const excluded = useBeam((s) => s.excluded);
+  return useDevices().filter((d) => !excluded.includes(d.key));
+}
+
+/** Name and color for whoever owns a device key: their merged person if any, else the device. */
+export function usePersonOf() {
+  const { groups, renames, known, me } = useBeam();
+  return (key: string): { name: string; color: string } => {
+    if (key === me?.key) return { name: 'You', color: '#ffffff' };
+    const g = groups.find((x) => x.members.includes(key));
+    if (g) return { name: g.name, color: colorFor(g.members[0]) };
+    const d = known[key];
+    return { name: d ? deviceName(d, renames) : 'Someone', color: colorFor(key) };
+  };
+}

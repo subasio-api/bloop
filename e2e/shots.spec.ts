@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test';
+const out = process.env.SHOTS ?? 'test-results/shots';
+test('screenshots', async ({ browser }) => {
+  const a = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+  const m = await (await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })).newPage();
+  await a.goto('/');
+  await a.screenshot({ path: `${out}/home.png` });
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  await expect(a.getByText('Waiting for someone')).toBeVisible();
+  await a.screenshot({ path: `${out}/room-empty.png` });
+  await m.goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+  await a.getByLabel('Message or text to send').fill('Hello there');
+  await a.getByRole('button', { name: 'Send', exact: true }).click();
+  await m.getByLabel('Chat message', { exact: true }).fill('hi!');
+  await m.getByLabel('Chat message', { exact: true }).press('Enter');
+  await a.waitForTimeout(800);
+  await a.screenshot({ path: `${out}/room-desktop.png` });
+  await m.screenshot({ path: `${out}/room-mobile.png` });
+});

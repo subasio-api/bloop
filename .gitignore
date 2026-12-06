@@ -1,0 +1,7 @@
+node_modules/
+dist/
+.wrangler/
+target/
+test-results/
+playwright-report/
+.dev.vars

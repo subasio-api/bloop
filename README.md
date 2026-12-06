@@ -1,0 +1,59 @@
+# Beam
+
+Send files, text and chat between your devices. Free, open source and end-to-end encrypted. The web app is the product: it runs in any modern browser and installs to the home screen or dock as a PWA. Servers only introduce devices to each other; files and messages go directly between devices.
+
+## Status
+
+Web MVP (phases 0–3): rooms, verified encrypted connections, text and file sending with resume, people cards with rename and merge, and room chat. **Not built yet:** TURN relay setup and deploy (needs your Cloudflare account), the Tauri desktop app, Android APK, Bluetooth, and offline QR pairing.
+
+## Run it locally
+
+Needs Node 20+. Rust and wasm-pack are only needed to rebuild `pake/`; the compiled WebAssembly is checked in.
+
+```sh
+npm install
+npm run dev          # signaling on :8787, web app on http://localhost:5173
+```
+
+Open two browser windows (or a normal and a private window) on http://localhost:5173, then create a room in one and join from the other.
+
+**On a phone on the same Wi-Fi:** run `npm run dev:phone` and open the `https://<your computer's IP>:5173` address it prints. Accept the self-signed certificate warning once. It needs HTTPS because browsers only allow encryption, storage and service workers on secure pages.
+
+## Checks
+
+```sh
+npm test             # unit tests: room codes, crypto, merges, chunking, resume, hash checks
+npm run lint         # TypeScript typecheck of all packages
+npm run build        # production PWA build
+npm run e2e          # Playwright: 2- and 3-device rooms, wrong code, 50 MB transfer, resume, merge, chat
+npm run pake         # rebuild the SPAKE2 WebAssembly (needs Rust + wasm-pack)
+cd pake && cargo test
+```
+
+## How the security works
+
+- **Room code `tiger-42-moon`.** The server only ever sees the number (`42`, the "nameplate"). The two words are a password that never leaves the devices. The share link keeps them after `#` (`/r/42#tiger-moon`), which browsers don't send to servers.
+- **PAKE (SPAKE2).** Each pair of devices runs a SPAKE2 exchange keyed by the two words, so a wrong code produces a different key. Everything after that (WebRTC offers, answers and ICE candidates) is encrypted with AES-GCM under that key. Even someone running the signaling server can't swap in their own DTLS certificate without knowing the code, and each guess costs one live attempt. After 3 failed joins the room locks.
+- **Safety emojis.** Four emojis derived from BLAKE3(PAKE key ‖ both DTLS certificate fingerprints). If they match on both screens, you're connected to the right device over the exact connection you see.
+- **Device keys.** Each browser makes an Ed25519 key once and signs the session with it, so renames and merges stay tied to the right devices. They're stored only on your device.
+- **Transfers.** WebRTC data channels (DTLS-encrypted, including through a relay). 64 KB chunks with flow control. Files are written to the browser's private file storage (OPFS) and checked with BLAKE3 before "Save" appears. Interrupted transfers resume from the last byte stored.
+- **Nothing on servers.** The signaling Durable Object relays opaque messages and forgets the room when the last device leaves or after 30 idle minutes.
+
+## Layout
+
+| Folder | What |
+|---|---|
+| `web/` | React + TypeScript + Vite PWA |
+| `signal/` | Cloudflare Worker + Durable Object per room (`partyserver`), plus `/ice` for STUN/TURN servers |
+| `shared/` | Room codes, word list and signaling protocol, used by both |
+| `pake/` | Rust SPAKE2 (the `spake2` crate) compiled to WebAssembly |
+| `e2e/` | Playwright tests |
+
+## Deploying (later)
+
+1. `cd signal && npx wrangler deploy`. Optional relay: `wrangler secret put TURN_KEY_ID` and `TURN_KEY_API_TOKEN` from Cloudflare Realtime TURN. Before going public, tie relay credentials to a live room (see the shortcut note in `signal/src/index.ts`).
+2. Build the web app with `VITE_SIGNAL_HOST=<your worker host> npm run build` and deploy `web/dist` to Cloudflare Pages.
+
+## License
+
+MIT
