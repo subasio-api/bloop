@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { newCode, parseCode, type RoomCode } from '@bloop/shared';
 import type { Mesh } from '../mesh.ts';
 import { go } from './nav.ts';
-import { Blob, ThemeToggle } from './bits.tsx';
+import { Orb, ThemeToggle } from './bits.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { Scanner } from './Scanner.tsx';
 
@@ -29,7 +29,7 @@ export function OfflineStart() {
       </div>
       <div className="surface flex flex-col gap-4 border-[3px] border-edge p-5 sm:p-7">
         <div className="flex items-center gap-3">
-          <Blob color="var(--c-mint)" size={56} seed={3} />
+          <Orb color="var(--c-mint)" size={56} />
           <h1 className="font-display text-4xl sm:text-5xl">Pair offline</h1>
         </div>
         <p className="text-muted">

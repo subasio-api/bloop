@@ -2,7 +2,7 @@ import { motion } from 'motion/react';
 import { LogIn, Plus, WifiOff } from 'lucide-react';
 import { newCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
-import { Blob, Logo, ThemeToggle } from './bits.tsx';
+import { Orb, Logo, ThemeToggle } from './bits.tsx';
 
 export function Home() {
   return (
@@ -47,7 +47,7 @@ export function Home() {
         <WifiOff size={18} /> Pair offline
       </button>
       <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3 text-center text-sm text-muted shadow-[var(--elev)]">
-        <Blob color="var(--c-mint)" size={36} seed={1} />
+        <Orb color="var(--c-mint)" size={36} />
         <p>Files and messages go straight between devices, end-to-end encrypted.</p>
       </div>
     </main>

@@ -5,6 +5,12 @@ import { spawnSync } from 'node:child_process';
 const r = spawnSync('npx', ['playwright', 'test', ...process.argv.slice(2)], {
   stdio: 'inherit',
   shell: true,
-  env: { ...process.env, SIGNAL_PORT: '8788', E2E_WEB_PORT: '5174' },
+  env: {
+    ...process.env,
+    SIGNAL_PORT: '8788',
+    E2E_WEB_PORT: '5174',
+    // `shots` needs an output folder; default it so the screenshots spec runs here too.
+    ...(process.argv.includes('shots') ? { SHOTS: process.env.SHOTS ?? 'screenshots' } : {}),
+  },
 });
 process.exit(r.status ?? 1);

@@ -27,8 +27,8 @@ export default defineConfig(({ mode }) => ({
         short_name: 'Bloop',
         description: 'Send files, text and chat between your devices. End-to-end encrypted.',
         // The manifest has one theme colour; the page's <meta name="theme-color"> tags switch per theme.
-        theme_color: '#7c4dff',
-        background_color: '#f7f5ff',
+        theme_color: '#0f0c29',
+        background_color: '#0f0c29',
         display: 'standalone',
         start_url: '/',
         icons: [

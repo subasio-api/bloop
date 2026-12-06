@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import QRCode from 'qrcode';
-import { Blob } from './bits.tsx';
+import { Orb } from './bits.tsx';
 
 export function QrDialog({ link, children }: { link: string; children: React.ReactNode }) {
   const [src, setSrc] = useState('');
@@ -20,7 +20,7 @@ export function QrDialog({ link, children }: { link: string; children: React.Rea
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[#0f0c29]/75" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(90vw,26rem)] -translate-x-1/2 -translate-y-1/2 rounded-[2rem] border-[3px] border-edge bg-card p-6 text-center text-text shadow-[var(--elev-lg)]">
           <div className="flex items-center justify-center gap-3">
-            <Blob color="var(--c-pink)" size={44} seed={1} />
+            <Orb color="var(--c-pink)" size={44} />
             <Dialog.Title className="font-display text-3xl">Scan to join</Dialog.Title>
           </div>
           <Dialog.Description className="mt-1 text-sm text-muted">

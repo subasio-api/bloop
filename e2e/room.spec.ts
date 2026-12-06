@@ -81,10 +81,12 @@ test('two devices connect with matching safety codes', async ({ browser }) => {
   await b.page.goto(link);
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(b.page)).toHaveCount(1);
-  const ea = await a.page.getByTestId('safety-code').textContent();
-  const eb = await b.page.getByTestId('safety-code').textContent();
-  expect(ea!.split(', ')).toHaveLength(4);
-  expect(ea).toBe(eb);
+  const fruits = (p: typeof a.page) => p.getByTestId('safety-code').locator('li').allInnerTexts();
+  const ea = await fruits(a.page);
+  expect(ea).toHaveLength(4);
+  for (const label of ea) expect(label).toMatch(/^(Red|Orange|Yellow|Green|Teal|Blue|Purple|Pink) \w+$/);
+  await expect(a.page.getByTestId('safety-code').locator('li svg')).toHaveCount(4);
+  expect(ea).toEqual(await fruits(b.page));
   await expect(a.page.getByTestId('via')).toHaveText('Direct');
   // The server never saw the password.
   const password = new URL(link).hash.slice(1);
@@ -250,9 +252,9 @@ test('two devices pair offline by trading codes, with no server, then send a fil
 
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(b.page)).toHaveCount(1);
-  const ea = await a.page.getByTestId('safety-code').textContent();
-  expect(ea).toBe(await b.page.getByTestId('safety-code').textContent());
-  expect(ea!.split(', ')).toHaveLength(4);
+  const ea = await a.page.getByTestId('safety-code').locator('li').allInnerTexts();
+  expect(ea).toHaveLength(4);
+  expect(ea).toEqual(await b.page.getByTestId('safety-code').locator('li').allInnerTexts());
 
   await a.page.getByTestId('file-input').setInputFiles(bigFile('offline.bin', 5));
   await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 60_000 });

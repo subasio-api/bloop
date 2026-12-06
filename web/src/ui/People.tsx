@@ -23,7 +23,8 @@ import {
   type Card,
   type Device,
 } from '../lib/people.ts';
-import { Blob, KindIcon, ProgressRing, useNow } from './bits.tsx';
+import { Orb, KindIcon, ProgressRing, useNow } from './bits.tsx';
+import { SafetyCode } from './Fruit.tsx';
 import { useDevices } from './hooks.ts';
 
 export function People() {
@@ -146,12 +147,11 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
           className="relative grid size-[84px] shrink-0 cursor-grab place-items-center touch-none"
         >
           {progress > 0 && <ProgressRing value={progress} color="var(--text)" size={84} />}
-          <Blob
+          <Orb
             color={card.color}
             kind={single?.kind}
             size={64}
             active={progress > 0}
-            seed={card.id.charCodeAt(0)}
           />
         </div>
         <div className="min-w-0 flex-1">
@@ -317,15 +317,7 @@ function ConnectionBadge({ view, compact }: { view: PeerView; compact?: boolean 
           {view.via === 'direct' ? 'Direct' : 'Relay'}
         </span>
       )}
-      {!compact && view.code && (
-        <span
-          data-testid="safety-code"
-          title="Safety code: check it matches on the other device"
-          className="text-sm font-bold"
-        >
-          {view.code.map((t) => t.label).join(', ')}
-        </span>
-      )}
+      {!compact && view.code && <SafetyCode code={view.code} size={32} />}
     </div>
   );
 }
@@ -346,7 +338,7 @@ function PendingCard({ peer }: { peer: PeerView }) {
         transition={{ duration: 1.6, repeat: Infinity }}
         className="shrink-0"
       >
-        <Blob color="var(--c-violet)" size={48} seed={2} />
+        <Orb color="var(--c-violet)" size={48} />
       </motion.div>
       <p className="text-sm font-bold text-muted">
         {stuck

@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Pencil, X } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
 import { buildCards, deviceName, rename, tint } from '../lib/people.ts';
-import { Blob } from './bits.tsx';
+import { Orb } from './bits.tsx';
 import { useDevices } from './hooks.ts';
 import { MergeMenu } from './People.tsx';
 
@@ -50,7 +50,7 @@ export function JoinToast() {
               boxShadow: `var(--elev-lg), 0 5px 0 ${card.color}`,
             }}
           >
-            <Blob color={card.color} kind={device.kind} size={52} seed={1} active />
+            <Orb color={card.color} kind={device.kind} size={52} active />
             <div className="min-w-0 flex-1">
               {editing ? (
                 <input

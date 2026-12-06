@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Camera } from 'lucide-react';
 import { codeFromLocation, parseCode, type RoomCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
-import { Blob, ThemeToggle } from './bits.tsx';
+import { Orb, ThemeToggle } from './bits.tsx';
 import { Scanner } from './Scanner.tsx';
 
 /** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Bloop link. */
@@ -42,7 +42,7 @@ export function Join({ hint }: { hint?: string }) {
       </div>
       <div className="surface flex flex-col gap-5 border-[3px] border-edge p-5 sm:p-7">
         <div className="flex items-center gap-3">
-          <Blob color="var(--c-cyan)" size={56} seed={2} />
+          <Orb color="var(--c-cyan)" size={56} />
           <h1 className="font-display text-4xl sm:text-5xl">Join a room</h1>
         </div>
         <form

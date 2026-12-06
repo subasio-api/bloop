@@ -1,12 +1,49 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { motion } from 'motion/react';
 import { Laptop, Monitor, Moon, Smartphone, Sun, Tablet } from 'lucide-react';
 import type { Kind } from '../lib/env.ts';
 import { useTheme } from '../lib/theme.ts';
 
-export const Logo = ({ size = 44 }: { size?: number }) => (
-  <img src="/icon.svg" width={size} height={size} alt="" />
-);
+// Fiber-optic strands: soft curves that converge into one bright dot. Shared by the mark, the orbs
+// and (as a static copy) public/icon.svg.
+const STRANDS = [
+  'M2 10C20 10 28 26 44 32',
+  'M2 22C18 22 28 30 44 32',
+  'M2 42C18 42 28 34 44 32',
+  'M2 54C20 54 28 38 44 32',
+  'M2 32C16 32 30 32 44 32',
+];
+
+/** The Bloop mark: glowing light strands that converge into a bright dot. */
+export function LogoMark({ size = 44 }: { size?: number }) {
+  const id = useId();
+  return (
+    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden>
+      <defs>
+        <linearGradient id={`${id}s`} x1="0" x2="1">
+          <stop offset="0" stopColor="#7c4dff" stopOpacity="0.2" />
+          <stop offset="0.6" stopColor="#22c7f0" />
+          <stop offset="1" stopColor="#2ee6b8" />
+        </linearGradient>
+        <radialGradient id={`${id}d`}>
+          <stop offset="0" stopColor="#fff" />
+          <stop offset="0.45" stopColor="#bff6ff" />
+          <stop offset="1" stopColor="#22c7f0" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <g fill="none" stroke={`url(#${id}s)`} strokeWidth="3" strokeLinecap="round">
+        {STRANDS.map((d) => (
+          <path key={d} d={d} />
+        ))}
+      </g>
+      <circle cx="46" cy="32" r="15" fill={`url(#${id}d)`} />
+      <circle cx="46" cy="32" r="6.5" fill="#fff" />
+    </svg>
+  );
+}
+
+/** The mark on its own; screens that need the word set it next to this. */
+export const Logo = LogoMark;
 
 export function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
   if (kind === 'iphone' || kind === 'android') return <Smartphone size={size} />;
@@ -15,74 +52,59 @@ export function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
   return <Monitor size={size} />;
 }
 
-const BLOBS = [
-  'M50 6c24 0 42 16 42 42 0 28-16 46-42 46S8 76 8 48C8 22 26 6 50 6z',
-  'M52 5c26 2 41 20 40 44-1 27-17 45-43 45C23 94 8 74 9 49 10 24 28 3 52 5z',
-  'M48 7c25-3 44 14 44 40 0 29-18 47-43 47S6 74 8 47C10 24 26 10 48 7z',
-];
-
-/** The original round "bloop" mascot: a blob in the device's colour, with eyes and a device badge. */
-export function Blob({
+/** A device avatar: a glowing fiber-optic orb in the device's colour with a device icon in the centre. */
+export function Orb({
   color,
   kind,
   size = 72,
   active = false,
-  seed = 0,
 }: {
   color: string;
   kind?: Kind;
   size?: number;
   active?: boolean;
-  seed?: number;
 }) {
+  const id = useId();
   return (
     <motion.div
       className="relative shrink-0"
       style={{ width: size, height: size }}
-      whileHover={{ rotate: [0, -8, 8, -4, 0], scale: 1.06, transition: { duration: 0.45 } }}
-      animate={
-        active ? { rotate: [0, -10, 10, -8, 8, 0], scale: [1, 1.1, 1] } : { rotate: 0, scale: 1 }
-      }
+      whileHover={{ scale: 1.06, transition: { duration: 0.2 } }}
+      animate={active ? { scale: [1, 1.08, 1] } : { scale: 1 }}
       transition={
         active
-          ? { duration: 0.8, repeat: Infinity }
-          : { type: 'spring', stiffness: 400, damping: 18 }
+          ? { duration: 1.2, repeat: Infinity }
+          : { type: 'spring', stiffness: 400, damping: 20 }
       }
     >
       <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden>
-        <path
-          d={BLOBS[seed % BLOBS.length]}
-          fill={color}
-          stroke="var(--outline)"
-          strokeWidth="3.5"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M22 28c6-10 16-14 26-14"
-          fill="none"
-          stroke="#fff"
-          strokeOpacity="0.55"
-          strokeWidth="5"
-          strokeLinecap="round"
-        />
-        <ellipse cx="37" cy="46" rx="9" ry="11" fill="#fff" stroke="#16133a" strokeWidth="2.5" />
-        <ellipse cx="63" cy="46" rx="9" ry="11" fill="#fff" stroke="#16133a" strokeWidth="2.5" />
-        <circle cx="39" cy="49" r="4.5" fill="#16133a" />
-        <circle cx="65" cy="49" r="4.5" fill="#16133a" />
-        <path
-          d="M40 68c6 6 14 6 20 0"
-          fill="none"
-          stroke="#16133a"
-          strokeWidth="3.5"
-          strokeLinecap="round"
-        />
+        <defs>
+          <radialGradient id={`${id}g`} cx="50%" cy="40%" r="65%">
+            <stop offset="0" stopColor="#fff" stopOpacity="0.9" />
+            <stop offset="0.35" stopColor={color} />
+            <stop offset="1" stopColor={color} />
+          </radialGradient>
+          <radialGradient id={`${id}h`}>
+            <stop offset="0.6" stopColor={color} stopOpacity="0.45" />
+            <stop offset="1" stopColor={color} stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle cx="50" cy="50" r="49" fill={`url(#${id}h)`} />
+        <circle cx="50" cy="50" r="38" fill={`url(#${id}g)`} stroke="var(--outline)" strokeWidth="3" />
+        <g fill="none" stroke="#fff" strokeOpacity="0.6" strokeWidth="1.8" strokeLinecap="round">
+          <path d="M16 38C30 30 42 36 50 50" />
+          <path d="M14 56C30 56 42 54 50 50" />
+          <path d="M26 80C34 68 42 60 50 50" />
+          <path d="M84 36C70 32 58 38 50 50" />
+          <path d="M86 58C70 58 58 54 50 50" />
+        </g>
       </svg>
       {kind && (
         <span
-          className="absolute -bottom-1 -right-1 grid place-items-center rounded-full border-2 bg-card text-text"
-          style={{ width: size * 0.42, height: size * 0.42, borderColor: 'var(--outline)' }}
+          className="absolute inset-0 grid place-items-center"
+          style={{ color: 'var(--outline)' }}
         >
-          <KindIcon kind={kind} size={size * 0.24} />
+          <KindIcon kind={kind} size={size * 0.36} />
         </span>
       )}
     </motion.div>
@@ -135,7 +157,7 @@ export function formatSize(n: number) {
   return `${n.toFixed(n < 10 ? 1 : 0)} ${units[i]}`;
 }
 
-/** Ring drawn around a blob while a file is going to that device. */
+/** Ring drawn around an orb while a file is going to that device. */
 export function ProgressRing({
   value,
   color,
