@@ -42,6 +42,7 @@ import {
   useBloop,
   type RoomError,
 } from './store.ts';
+import { cleanDecor, type Decor } from './lib/decor.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 
 /** The only peer an offline pairing ever has. */
@@ -75,6 +76,8 @@ type Ctrl =
   | { t: 'text'; id: string; body: string }
   | { t: 'chat'; id: string; body: string; at: number }
   | { t: 'typing' }
+  /** The host's room style (wallpaper, ring colour, stickers). */
+  | { t: 'decor'; d: Decor }
   | FileOffer
   | { t: 'accept'; id: string; offset: number }
   | { t: 'prog'; id: string; bytes: number }
@@ -149,6 +152,8 @@ export class Mesh {
       host: false,
       locked: false,
       warning: undefined,
+      roomDecor: undefined,
+      decorating: false,
     });
     // Reloading the creator's tab keeps the right to lock (a tab, not a device, is the host).
     try {
@@ -352,6 +357,16 @@ export class Mesh {
       known: { ...s.known, [key]: p.device! },
     }));
     this.pump(key);
+    // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
+    if (useBloop.getState().host) p.send({ t: 'decor', d: useBloop.getState().decor });
+  }
+
+  /** Host only: change the room's look here and for everyone connected. */
+  setDecor(d: Decor) {
+    if (!useBloop.getState().host) return;
+    const clean = cleanDecor(d);
+    patch({ decor: clean });
+    for (const p of this.connected()) p.send({ t: 'decor', d: clean });
   }
 
   private connected(): Peer[] {
@@ -546,6 +561,10 @@ export class Mesh {
           const { [from]: _, ...typing } = s.typing;
           return { chat: [...s.chat, { id: m.id, from, body: m.body, at: m.at }], typing };
         });
+        break;
+      case 'decor':
+        // The host decides the look; our own saved style is only used when we host.
+        if (!useBloop.getState().host) patch({ roomDecor: cleanDecor(m.d) });
         break;
       case 'typing':
         patch((s) => ({ typing: { ...s.typing, [from]: Date.now() } }));

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   DndContext,
@@ -18,6 +18,7 @@ import {
   Combine,
   Globe,
   Lock,
+  Palette,
   ShieldCheck,
   MoreHorizontal,
   Pencil,
@@ -49,6 +50,11 @@ import { Orb, ProgressRing, useNow } from './bits.tsx';
 import { SafetyCode } from './Fruit.tsx';
 import { current, useDevices } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
+import { isDefault } from '../lib/decor.ts';
+
+// The decorate editor and the wallpapers are only fetched once someone uses them.
+const DecorLayer = lazy(() => import('./decor/Layer.tsx'));
+const DecorEditor = lazy(() => import('./decor/Editor.tsx'));
 
 /** The card's spot is saved under its first device key, so it follows the person across reloads. */
 const keyOf = (c: Card) => c.group?.members[0] ?? c.devices[0].key;
@@ -93,6 +99,13 @@ export function People() {
   const hold = useRef<number>(undefined);
   const lastDrag = useRef(0);
   const [expanded, setExpanded] = useState<string>();
+  const { host, decor, roomDecor, reduceDecor, decorating } = useBloop();
+  const calmMotion = useReducedMotion();
+  const [stickerId, setStickerId] = useState<string>();
+  // The host sees (and edits) their own style; everyone else sees what the host sent.
+  const look = host ? decor : roomDecor;
+  const calm = reduceDecor || !!calmMotion;
+  const editing = host && decorating;
 
   // `cards` is rebuilt every render, so the layout is recomputed only when who is here, or where, changes.
   const who = cards.map((c) => `${c.id}:${keyOf(c)}`).join();
@@ -166,6 +179,14 @@ export function People() {
         </button>
         <button
           className="btn-ghost ml-auto"
+          aria-pressed={decorating}
+          title="Change how the room looks"
+          onClick={() => patch({ decorating: !decorating })}
+        >
+          <Palette size={14} /> Decorate
+        </button>
+        <button
+          className="btn-ghost"
           title="Put everyone back in their default places"
           onClick={() => patch({ layout: {} })}
         >
@@ -191,14 +212,28 @@ export function People() {
         <div
           ref={sceneRef}
           data-testid="scene"
+          data-ring-color={look?.ring ?? 'cyan'}
           className="relative isolate w-full select-none rounded-[2rem] border-[3px] border-edge"
           style={{
             height: geo?.H ?? 480,
             background:
               'radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--c-violet) calc(22% * var(--k)), var(--card)), var(--card) 70%)',
             boxShadow: 'var(--elev)',
+            ['--ring-color' as string]: `var(--c-${look?.ring ?? 'cyan'})`,
           }}
         >
+          {look && (!isDefault(look) || editing) && (
+            <Suspense fallback={null}>
+              <DecorLayer
+                decor={look}
+                calm={calm}
+                editable={editing}
+                selected={stickerId}
+                onSelect={setStickerId}
+                onChange={(d) => current.mesh?.setDecor(d)}
+              />
+            </Suspense>
+          )}
           {geo && (
             <>
               <Rings geo={geo} />
@@ -230,6 +265,17 @@ export function People() {
           )}
         </div>
       </DndContext>
+
+      {decorating && (
+        <Suspense fallback={null}>
+          <DecorEditor
+            host={host}
+            selected={stickerId}
+            onSelect={setStickerId}
+            onClose={() => patch({ decorating: false })}
+          />
+        </Suspense>
+      )}
 
       {pending.length > 0 && (
         <div className="flex flex-wrap gap-3">

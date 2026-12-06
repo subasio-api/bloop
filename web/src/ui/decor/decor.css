@@ -1,0 +1,187 @@
+/* Room wallpapers: plain CSS and inline SVG, each with a light and a dark version. */
+.wall {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: calc(2rem - 3px);
+  pointer-events: none;
+  background-repeat: no-repeat;
+}
+.wall::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Space */
+.wall-space {
+  --sky-a: #dfe3ff;
+  --sky-b: #f4eaff;
+  --star: #7c4dff;
+  background:
+    radial-gradient(circle at 80% 18%, #fff 0 3.5%, transparent 3.7%),
+    radial-gradient(1.5px 1.5px at 20px 30px, var(--star) 50%, transparent 52%) 0 0 / 90px 70px,
+    radial-gradient(1px 1px at 60px 10px, var(--star) 50%, transparent 52%) 0 0 / 70px 90px,
+    linear-gradient(180deg, var(--sky-a), var(--sky-b));
+}
+:root[data-theme='dark'] .wall-space {
+  --sky-a: #0b0830;
+  --sky-b: #261a63;
+  --star: #fff;
+}
+.wall-space::after {
+  background: radial-gradient(1.5px 1.5px at 40px 50px, var(--star) 50%, transparent 52%) 0 0 / 120px 110px;
+  animation: twinkle 3.2s ease-in-out infinite alternate;
+}
+@keyframes twinkle {
+  from { opacity: 0.25; }
+  to { opacity: 1; }
+}
+
+/* Sunset */
+.wall-sunset {
+  background:
+    radial-gradient(circle at 50% 78%, #fff3b0 0 9%, #ffd04d 9.5% 14%, transparent 14.5%),
+    linear-gradient(180deg, #ffb48a 0%, #ff7fa8 55%, #b78cff 100%);
+}
+:root[data-theme='dark'] .wall-sunset {
+  background:
+    radial-gradient(circle at 50% 78%, #ffd9a0 0 8%, #ff9d5c 8.5% 13%, transparent 13.5%),
+    linear-gradient(180deg, #4a1d6b 0%, #a3306f 55%, #ff7a59 100%);
+}
+
+/* Ocean */
+.wall-ocean {
+  --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='24' viewBox='0 0 120 24'%3E%3Cpath d='M0 12c15-12 30 12 60 0s45 12 60 0v12H0Z' fill='%23ffffff' fill-opacity='.35'/%3E%3C/svg%3E");
+  background:
+    var(--wave) 0 62% / 120px 24px repeat-x,
+    var(--wave) 40px 78% / 120px 24px repeat-x,
+    linear-gradient(180deg, #bdeaff 0%, #5fc4ee 55%, #2a8fd0 100%);
+}
+:root[data-theme='dark'] .wall-ocean {
+  background:
+    var(--wave) 0 62% / 120px 24px repeat-x,
+    var(--wave) 40px 78% / 120px 24px repeat-x,
+    linear-gradient(180deg, #0a2a52 0%, #0d4f86 55%, #0a6aa8 100%);
+}
+.wall-ocean::after {
+  background: var(--wave) 0 70% / 120px 24px repeat-x;
+  animation: drift 7s linear infinite;
+}
+@keyframes drift {
+  to { background-position-x: 120px; }
+}
+
+/* Neon grid */
+.wall-neon {
+  --grid: #ff3d8b;
+  background:
+    repeating-linear-gradient(90deg, var(--grid) 0 1px, transparent 1px 44px) 0 0 / 100% 100%,
+    repeating-linear-gradient(0deg, var(--grid) 0 1px, transparent 1px 44px) 0 0 / 100% 100%,
+    linear-gradient(180deg, #ffe0f2, #ffc2e4);
+  background-blend-mode: normal;
+}
+:root[data-theme='dark'] .wall-neon {
+  --grid: #2ee6b8;
+  background:
+    repeating-linear-gradient(90deg, var(--grid) 0 1px, transparent 1px 44px),
+    repeating-linear-gradient(0deg, var(--grid) 0 1px, transparent 1px 44px),
+    linear-gradient(180deg, #120a3a, #2a0f58);
+}
+.wall-neon::after {
+  background: linear-gradient(180deg, transparent 40%, color-mix(in srgb, var(--grid) 35%, transparent));
+}
+
+/* Forest */
+.wall-forest {
+  --tree: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='90' viewBox='0 0 80 90'%3E%3Cpath d='M40 6 62 40H50l16 26H14l16-26H18Z' fill='%23155c35' fill-opacity='.55'/%3E%3Cpath d='M37 66h6v18h-6Z' fill='%23563a1e' fill-opacity='.7'/%3E%3C/svg%3E");
+  background:
+    var(--tree) 10px 100% / 80px 90px repeat-x,
+    var(--tree) 50px 105% / 100px 112px repeat-x,
+    linear-gradient(180deg, #e4f7c8, #9fdc8a);
+}
+:root[data-theme='dark'] .wall-forest {
+  background:
+    var(--tree) 10px 100% / 80px 90px repeat-x,
+    var(--tree) 50px 105% / 100px 112px repeat-x,
+    linear-gradient(180deg, #0f2e24, #14513a);
+}
+
+/* Cloud sky */
+.wall-sky {
+  background:
+    radial-gradient(ellipse 60px 22px at 20% 28%, #fff 60%, transparent 62%),
+    radial-gradient(ellipse 90px 28px at 70% 18%, #fff 60%, transparent 62%),
+    radial-gradient(ellipse 70px 24px at 55% 58%, #fff 60%, transparent 62%),
+    linear-gradient(180deg, #7cc8ff, #d6f0ff);
+}
+:root[data-theme='dark'] .wall-sky {
+  background:
+    radial-gradient(ellipse 60px 22px at 20% 28%, #6c78c9 60%, transparent 62%),
+    radial-gradient(ellipse 90px 28px at 70% 18%, #6c78c9 60%, transparent 62%),
+    radial-gradient(ellipse 70px 24px at 55% 58%, #6c78c9 60%, transparent 62%),
+    linear-gradient(180deg, #141a52, #2b3b86);
+}
+.wall-sky::after {
+  background: radial-gradient(ellipse 80px 26px at 30% 42%, rgb(255 255 255 / 0.85) 60%, transparent 62%);
+  animation: float-x 14s ease-in-out infinite alternate;
+}
+:root[data-theme='dark'] .wall-sky::after {
+  background: radial-gradient(ellipse 80px 26px at 30% 42%, #8792e0 60%, transparent 62%);
+}
+@keyframes float-x {
+  from { transform: translateX(-12%); }
+  to { transform: translateX(40%); }
+}
+
+/* Retro arcade */
+.wall-arcade {
+  --a: #ffd04d;
+  --b: #ff5fa2;
+  --c: #22c7f0;
+  background:
+    repeating-linear-gradient(135deg, transparent 0 24px, color-mix(in srgb, var(--b) 40%, transparent) 24px 30px, transparent 30px 54px, color-mix(in srgb, var(--c) 40%, transparent) 54px 60px),
+    conic-gradient(#fff4dc 25%, #ffe6b3 0 50%, #fff4dc 0 75%, #ffe6b3 0) 0 0 / 56px 56px;
+}
+:root[data-theme='dark'] .wall-arcade {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 24px, color-mix(in srgb, var(--b) 45%, transparent) 24px 30px, transparent 30px 54px, color-mix(in srgb, var(--c) 45%, transparent) 54px 60px),
+    conic-gradient(#1a1250 25%, #231a66 0 50%, #1a1250 0 75%, #231a66 0) 0 0 / 56px 56px;
+}
+.wall-arcade::after {
+  background: repeating-linear-gradient(0deg, rgb(0 0 0 / 0.06) 0 2px, transparent 2px 4px);
+}
+
+/* Paper craft */
+.wall-paper {
+  --p1: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='60' viewBox='0 0 200 60' preserveAspectRatio='none'%3E%3Cpath d='M0 30c30-24 60 24 100 0s70 24 100 0v30H0Z' fill='%23ff9d76'/%3E%3C/svg%3E");
+  --p2: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='60' viewBox='0 0 200 60' preserveAspectRatio='none'%3E%3Cpath d='M0 20c40 24 70-24 110 0s60 16 90 0v40H0Z' fill='%23ffc83d'/%3E%3C/svg%3E");
+  background:
+    var(--p1) 0 100% / 100% 36% no-repeat,
+    var(--p2) 0 70% / 100% 36% no-repeat,
+    linear-gradient(180deg, #fff1dc, #ffe2bd);
+  filter: drop-shadow(0 2px 0 rgb(0 0 0 / 0.12));
+}
+:root[data-theme='dark'] .wall-paper {
+  background:
+    var(--p1) 0 100% / 100% 36% no-repeat,
+    var(--p2) 0 70% / 100% 36% no-repeat,
+    linear-gradient(180deg, #3a2c4d, #4d3a5e);
+  filter: brightness(0.62) drop-shadow(0 2px 0 rgb(0 0 0 / 0.25));
+}
+
+/* Reduce decorations: nothing moves. */
+.decor-calm .wall::after,
+.decor-calm.wall::after {
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wall::after {
+    animation: none !important;
+  }
+}
+
+.sticker-handle {
+  touch-action: none;
+}

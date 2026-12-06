@@ -5,6 +5,7 @@ import type { Kind } from './lib/env.ts';
 import type { FruitToken } from './lib/fruit.ts';
 import type { Device, Group, Renames } from './lib/people.ts';
 import type { Layout } from './lib/scene.ts';
+import { cleanDecor, DEFAULT_DECOR, type Decor } from './lib/decor.ts';
 
 export type Via = 'direct' | 'relay';
 export interface PeerView {
@@ -82,6 +83,14 @@ interface State {
   layout: Layout;
   /** Device keys whose safety code this person confirmed matches. Saved on this device only. */
   verified: string[];
+  /** This device's own room style: shown (and sent to everyone) whenever this device hosts. Saved on this device only. */
+  decor: Decor;
+  /** The style the host sent us. Only used while we are not the host. */
+  roomDecor?: Decor;
+  /** Show the room plain: no wallpaper animation and no stickers. Saved on this device only. */
+  reduceDecor: boolean;
+  /** The decorate panel is open. */
+  decorating: boolean;
   /** This device created the room, so it can lock it. */
   host: boolean;
   /** The room refuses new devices. */
@@ -106,6 +115,9 @@ export const useBloop = create<State>(() => ({
   excluded: [],
   layout: {},
   verified: [],
+  decor: DEFAULT_DECOR,
+  reduceDecor: false,
+  decorating: false,
   host: false,
   locked: false,
   prefsLoaded: false,
@@ -145,7 +157,7 @@ export function updateInbox(id: string, f: (i: InboxItem) => InboxItem) {
   useBloop.setState((s) => ({ inbox: s.inbox.map((i) => (i.id === id ? f(i) : i)) }));
 }
 
-const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout', 'verified'] as const;
+const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout', 'verified', 'decor', 'reduceDecor'] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
 
@@ -178,15 +190,17 @@ function flushPrefs(): Promise<unknown> {
 export async function loadPrefs() {
   const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
   // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
-  const [groups, renames, excluded, layout, verified] = PREF_KEYS.map(
+  const [groups, renames, excluded, layout, verified, decor, reduceDecor] = PREF_KEYS.map(
     (k, i) => readBackup(k) ?? idb[i],
-  ) as [Group[]?, Renames?, string[]?, Layout?, string[]?];
+  ) as [Group[]?, Renames?, string[]?, Layout?, string[]?, unknown?, boolean?];
   useBloop.setState({
     groups: groups ?? [],
     renames: renames ?? {},
     excluded: excluded ?? [],
     layout: layout ?? {},
     verified: verified ?? [],
+    decor: cleanDecor(decor),
+    reduceDecor: reduceDecor === true,
     prefsLoaded: true,
   });
   useBloop.subscribe((s, prev) => {
