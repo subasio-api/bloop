@@ -45,6 +45,7 @@ import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 
 /** The only peer an offline pairing ever has. */
 const OFFLINE_PEER = 'offline';
+const HOST_KEY = 'bloop-host:';
 const textEnc = new TextEncoder();
 
 /** Offline there is no trickle ICE: wait until every candidate is in the local description. */
@@ -111,6 +112,10 @@ export class Mesh {
   private failWrite = false;
   private lastTyping = 0;
   private mode: 'create' | 'join' | 'rejoin';
+  /** Proof that this tab created the room; lets it lock the room. */
+  private hostToken?: string;
+  /** Signaling ids of devices whose safety code the person said didn't match: never reconnect to them. */
+  private blocked = new Set<string>();
 
   constructor(
     readonly code: RoomCode,
@@ -139,7 +144,16 @@ export class Mesh {
       sending: {},
       transferErrors: [],
       joined: [],
+      host: false,
+      locked: false,
+      warning: undefined,
     });
+    // Reloading the creator's tab keeps the right to lock (a tab, not a device, is the host).
+    try {
+      this.hostToken = sessionStorage.getItem(HOST_KEY + code.nameplate) ?? undefined;
+    } catch {
+      /* blocked: the host just can't lock after a reload */
+    }
     // Some engines (e.g. Playwright's WebKit on Windows) ship without WebRTC: say so instead of hanging.
     if (typeof RTCPeerConnection === 'undefined') {
       this.fail('unsupported');
@@ -153,7 +167,7 @@ export class Mesh {
         party: 'room',
         room: code.nameplate,
         id: this.myId,
-        query: () => ({ mode: this.mode }),
+        query: () => ({ mode: this.mode, ...(this.hostToken ? { host: this.hostToken } : {}) }),
       });
       this.socket.addEventListener('message', (e) => this.onSignal(JSON.parse(e.data)));
       this.socket.addEventListener('close', () => {
@@ -198,7 +212,20 @@ export class Mesh {
         patch({ status: 'open' });
         for (const id of m.ids) this.connect(id);
         break;
+      case 'host':
+        this.hostToken = m.token;
+        try {
+          sessionStorage.setItem(HOST_KEY + this.code.nameplate, m.token);
+        } catch {
+          /* blocked */
+        }
+        patch({ host: true });
+        break;
+      case 'lock':
+        patch({ locked: m.on, host: !!this.hostToken });
+        break;
       case 'join':
+        if (this.blocked.has(m.id)) return;
         this.newcomers.add(m.id);
         if (this.fails >= MAX_FAILS) return; // someone kept guessing codes: stop letting new devices in
         if (!this.peers.get(m.id)?.connected) this.connect(m.id);
@@ -211,6 +238,7 @@ export class Mesh {
         break;
       }
       case 'relay': {
+        if (this.blocked.has(m.from)) break;
         const d = m.data as Relay;
         let p = this.peers.get(m.from);
         // A fresh PAKE message on a finished peer means the other side restarted the connection.
@@ -247,6 +275,25 @@ export class Mesh {
     this.socket?.close();
     for (const p of this.peers.values()) p.close();
     this.peers.clear();
+  }
+
+  /** Host only: stop (or resume) letting new devices into the room. */
+  setLocked(on: boolean) {
+    if (this.hostToken) this.signal({ t: 'lock', token: this.hostToken, on });
+  }
+
+  /** The person says this device's safety code doesn't match: disconnect it now and don't talk to it again. */
+  reject(deviceKey: string) {
+    const name = useBloop.getState().known[deviceKey]?.name ?? 'That device';
+    for (const p of [...this.peers.values()]) {
+      if (p.device?.key !== deviceKey) continue;
+      this.blocked.add(p.id);
+      this.gone(p, false);
+    }
+    patch((s) => ({
+      verified: s.verified.filter((k) => k !== deviceKey),
+      warning: `The safety codes didn’t match, so ${name} was disconnected. Someone may be listening in. Make a new room and share the code another way.`,
+    }));
   }
 
   wrongCode(p: Peer) {

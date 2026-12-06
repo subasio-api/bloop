@@ -49,6 +49,7 @@ export type RoomError =
   | 'no-room'
   | 'taken'
   | 'locked'
+  | 'room-locked'
   | 'full'
   | 'kicked'
   | 'idle'
@@ -79,6 +80,14 @@ interface State {
   excluded: string[];
   /** Where each person floats in the room scene, by their first device key. Saved on this device only. */
   layout: Layout;
+  /** Device keys whose safety code this person confirmed matches. Saved on this device only. */
+  verified: string[];
+  /** This device created the room, so it can lock it. */
+  host: boolean;
+  /** The room refuses new devices. */
+  locked: boolean;
+  /** A plain-language warning to show above the room (for example after a code mismatch). */
+  warning?: string;
   prefsLoaded: boolean;
 }
 
@@ -96,6 +105,9 @@ export const useBloop = create<State>(() => ({
   renames: {},
   excluded: [],
   layout: {},
+  verified: [],
+  host: false,
+  locked: false,
   prefsLoaded: false,
 }));
 
@@ -133,7 +145,7 @@ export function updateInbox(id: string, f: (i: InboxItem) => InboxItem) {
   useBloop.setState((s) => ({ inbox: s.inbox.map((i) => (i.id === id ? f(i) : i)) }));
 }
 
-const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout'] as const;
+const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout', 'verified'] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
 
@@ -166,14 +178,15 @@ function flushPrefs(): Promise<unknown> {
 export async function loadPrefs() {
   const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
   // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
-  const [groups, renames, excluded, layout] = PREF_KEYS.map(
+  const [groups, renames, excluded, layout, verified] = PREF_KEYS.map(
     (k, i) => readBackup(k) ?? idb[i],
-  ) as [Group[]?, Renames?, string[]?, Layout?];
+  ) as [Group[]?, Renames?, string[]?, Layout?, string[]?];
   useBloop.setState({
     groups: groups ?? [],
     renames: renames ?? {},
     excluded: excluded ?? [],
     layout: layout ?? {},
+    verified: verified ?? [],
     prefsLoaded: true,
   });
   useBloop.subscribe((s, prev) => {

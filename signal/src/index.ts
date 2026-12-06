@@ -7,6 +7,7 @@ import {
 } from 'partyserver';
 import { IDLE_MS, MAX_FAILS, MAX_PEERS, type ClientMsg, type ServerMsg } from '@bloop/shared';
 import { RateLimiter, handleIce, secretOf, signToken, type RoomCheck } from './ice.ts';
+import { canLock, newHostToken } from './lock.ts';
 
 const MAX_RELAY_BYTES = 64 * 1024;
 const send = (c: Connection, m: ServerMsg) => c.send(JSON.stringify(m));
@@ -16,7 +17,8 @@ export class Room extends Server {
   static options = { hibernate: true };
 
   async onConnect(conn: Connection, ctx: ConnectionContext) {
-    const mode = new URL(ctx.request.url).searchParams.get('mode');
+    const params = new URL(ctx.request.url).searchParams;
+    const mode = params.get('mode');
     const others = [...this.getConnections()].filter((c) => c.id !== conn.id).map((c) => c.id);
     const fails = (await this.ctx.storage.get<number>('fails')) ?? 0;
     const reject = (code: Extract<ServerMsg, { t: 'error' }>['code']) => {
@@ -27,6 +29,16 @@ export class Room extends Server {
     if (mode === 'create' && others.length > 0) return reject('taken');
     if (mode !== 'create' && others.length === 0) return reject('no-room');
     if (others.length >= MAX_PEERS) return reject('full');
+    // A locked room only lets its creator back in (for example after a dropped connection).
+    const locked = (await this.ctx.storage.get<boolean>('locked')) ?? false;
+    const hostToken = await this.ctx.storage.get<string>('host');
+    if (locked && !canLock(hostToken, params.get('host'))) return reject('room-locked');
+    if (mode === 'create') {
+      const token = newHostToken();
+      await this.ctx.storage.put('host', token);
+      send(conn, { t: 'host', token });
+    }
+    send(conn, { t: 'lock', on: locked });
 
     // Members get a short-lived token to fetch relay credentials from /ice.
     send(conn, {
@@ -61,6 +73,12 @@ export class Room extends Server {
     if (msg.t === 'relay') {
       const to = this.getConnection(String(msg.to));
       if (to) send(to, { t: 'relay', from: conn.id, data: msg.data });
+    } else if (msg.t === 'lock') {
+      // Anyone else's lock request is ignored: it changes nothing and says nothing.
+      if (!canLock(await this.ctx.storage.get<string>('host'), msg.token)) return;
+      const on = msg.on === true;
+      await this.ctx.storage.put('locked', on);
+      this.broadcast(JSON.stringify({ t: 'lock', on } satisfies ServerMsg));
     } else if (msg.t === 'bad') {
       const bad = this.getConnection(String(msg.id));
       if (!bad) return;

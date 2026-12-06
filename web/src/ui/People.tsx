@@ -18,6 +18,7 @@ import {
   Combine,
   Globe,
   Lock,
+  ShieldCheck,
   MoreHorizontal,
   Pencil,
   Split,
@@ -46,7 +47,7 @@ import {
 } from '../lib/scene.ts';
 import { Orb, ProgressRing, useNow } from './bits.tsx';
 import { SafetyCode } from './Fruit.tsx';
-import { useDevices } from './hooks.ts';
+import { current, useDevices } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
 
 /** The card's spot is saved under its first device key, so it follows the person across reloads. */
@@ -311,7 +312,7 @@ function PersonOrb({
   justDragged: () => boolean;
   mergeMode: boolean;
 }) {
-  const { peers, excluded, sending, groups, renames } = useBloop();
+  const { peers, excluded, sending, groups, renames, verified } = useBloop();
   const calm = useReducedMotion();
   const drag = useDraggable({ id: card.id, data: { size: at.size } });
   const drop = useDroppable({ id: card.id });
@@ -463,6 +464,15 @@ function PersonOrb({
         <div className="flex items-center gap-1">
           {view && <ConnectionBadge view={view} />}
           {view && <SecurityLock view={view} name={card.name} />}
+          {view?.device && verified.includes(view.device.key) && (
+            <span
+              data-testid="verified"
+              title="Verified: you checked the safety code"
+              className="grid size-5 place-items-center rounded-full border-2 border-edge bg-lime text-on-lime"
+            >
+              <ShieldCheck size={11} aria-label="Verified" />
+            </span>
+          )}
           {card.group && (
             <button
               onClick={() => setExpanded(!expanded)}
@@ -755,8 +765,12 @@ function ConnectionBadge({ view }: { view: PeerView }) {
 
 /** The lock on an orb opens what protects the connection, with the four-fruit code to compare. */
 function SecurityLock({ view, name }: { view: PeerView; name: string }) {
+  const verified = useBloop((s) => s.verified);
+  const [open, setOpen] = useState(false);
+  const key = view.device?.key;
+  const isVerified = !!key && verified.includes(key);
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
         aria-label={`Security with ${name}`}
         title="Security"
@@ -766,6 +780,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          data-testid="security-panel"
           sideOffset={8}
           collisionPadding={12}
           className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border-[3px] border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
@@ -774,7 +789,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
           <p className="text-sm text-muted">
             {view.via === 'relay'
               ? 'Through a relay (still encrypted).'
-              : 'Straight to this device.'}
+              : 'Direct, straight to this device.'}
           </p>
           {view.code && (
             <>
@@ -784,6 +799,32 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
               <div className="mt-2">
                 <SafetyCode code={view.code} size={36} />
               </div>
+              {isVerified ? (
+                <p className="mt-3 flex items-center gap-2 text-sm font-extrabold">
+                  <ShieldCheck size={16} /> Verified
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    className="btn tone-lime"
+                    onClick={() => {
+                      if (key) patch({ verified: [...new Set([...verified, key])] });
+                      setOpen(false);
+                    }}
+                  >
+                    They match
+                  </button>
+                  <button
+                    className="btn btn-quiet"
+                    onClick={() => {
+                      setOpen(false);
+                      if (key) current.mesh?.reject(key);
+                    }}
+                  >
+                    They don’t match
+                  </button>
+                </div>
+              )}
             </>
           )}
         </Popover.Content>

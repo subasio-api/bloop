@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Copy, LogOut, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
+import { Copy, Lock, LockOpen, LogOut, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
 import { formatCode, newCode, roomLink, type RoomCode } from '@bloop/shared';
 import { Mesh } from '../mesh.ts';
 import { identity } from '../lib/identity.ts';
@@ -23,6 +23,7 @@ import { OfflinePair } from './Offline.tsx';
 const ERRORS: Record<RoomError, string> = {
   'no-room': 'There’s no room with that code. Check the number, or ask for a new code.',
   taken: 'That room is busy. Making a new one…',
+  'room-locked': 'This room is locked. Ask the person who made it to unlock it.',
   locked: 'This room is locked after too many wrong codes. Create a new room.',
   full: 'This room is full (10 devices).',
   kicked: 'That code doesn’t match this room.',
@@ -44,7 +45,7 @@ export function Room({
   /** Pairing over QR codes with no server; the value says which side of the exchange this device is. */
   offline?: 'host' | 'guest';
 }) {
-  const { status, error, peers, sending, inbox } = useBloop();
+  const { status, error, peers, sending, inbox, warning, host, locked } = useBloop();
   const [mesh, setMesh] = useState<Mesh>();
   const link = roomLink(location.origin, code);
 
@@ -77,6 +78,7 @@ export function Room({
   }, [create, error, status]);
 
   const others = Object.values(peers);
+  const connected = others.filter((p) => p.state === 'connected').length + 1;
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
   const [w1, num, w2] = formatCode(code).split('-');
   const empty = status === 'open' && others.length === 0 && !offline;
@@ -110,6 +112,13 @@ export function Room({
                 <CodeTile tone="lime" text={w2} />
               </div>
             )}
+            <p
+              data-testid="status"
+              className="mt-1 flex w-fit items-center gap-1.5 rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold text-text"
+            >
+              <Lock size={12} aria-hidden />
+              {locked ? 'Locked · ' : ''}Encrypted · {connected} connected
+            </p>
             <span data-testid="room-code" className="sr-only">
               {formatCode(code)}
             </span>
@@ -124,6 +133,17 @@ export function Room({
                   </button>
                 </QrDialog>
               </>
+            )}
+            {host && !offline && (
+              <button
+                onClick={() => mesh?.setLocked(!locked)}
+                aria-pressed={locked}
+                title={locked ? 'Let new devices join again' : 'Stop new devices from joining'}
+                className="btn btn-quiet"
+              >
+                {locked ? <LockOpen size={18} /> : <Lock size={18} />}{' '}
+                {locked ? 'Unlock room' : 'Lock room'}
+              </button>
             )}
             <button onClick={() => go('/')} className="btn btn-quiet">
               <LogOut size={18} /> Leave
@@ -157,6 +177,23 @@ export function Room({
             <p role="alert" className="surface border-[3px] border-coral p-4 font-bold">
               {ERRORS.tampered}
             </p>
+          )}
+          {warning && (
+            <motion.p
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              role="alert"
+              data-testid="warning"
+              className="surface border-[3px] border-coral p-4 font-bold"
+            >
+              {warning}
+              <button
+                className="btn btn-quiet ml-3 !py-1"
+                onClick={() => patch({ warning: undefined })}
+              >
+                Dismiss
+              </button>
+            </motion.p>
           )}
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
           {busy && isIOS(deviceKind()) && (

@@ -23,7 +23,7 @@ async function hmac(secret: string, data: string): Promise<string> {
   return b64url(await crypto.subtle.sign('HMAC', key, enc.encode(data)));
 }
 
-function same(a: string, b: string): boolean {
+export function same(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
   let d = 0;
   for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
