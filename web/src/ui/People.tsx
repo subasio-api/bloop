@@ -96,7 +96,10 @@ export function People() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
   const keys = devices.map((d) => d.key);
   const [scene, sceneRef, width] = useWidth();
-  const geo = useMemo(() => (width ? geometry(width, cards.length) : undefined), [width, cards.length]);
+  const geo = useMemo(
+    () => (width ? geometry(width, cards.length) : undefined),
+    [width, cards.length],
+  );
   const [dragging, setDragging] = useState<string>();
   const [hover, setHover] = useState<string>();
   const [armed, setArmed] = useState<string>();
@@ -334,8 +337,23 @@ function Rings({ geo }: { geo: Geo }) {
         const d = `M ${geo.cx + rx} ${geo.cy} A ${rx} ${ry} 0 0 0 ${geo.cx - rx} ${geo.cy}`;
         return (
           <g key={f} style={{ color: 'var(--ring-color, var(--c-cyan))' }}>
-            <path d={d} fill="none" stroke="currentColor" strokeWidth={7} opacity={0.18 - i * 0.03} filter="url(#ring-glow)" />
-            <path d={d} fill="none" stroke="currentColor" strokeWidth={1.5} opacity={0.55 - i * 0.12} strokeDasharray={i === 0 ? undefined : '2 7'} strokeLinecap="round" />
+            <path
+              d={d}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={7}
+              opacity={0.18 - i * 0.03}
+              filter="url(#ring-glow)"
+            />
+            <path
+              d={d}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.5}
+              opacity={0.55 - i * 0.12}
+              strokeDasharray={i === 0 ? undefined : '2 7'}
+              strokeLinecap="round"
+            />
           </g>
         );
       })}
@@ -399,9 +417,10 @@ function PersonOrb({
   const { peers, excluded, sending, groups, renames, verified, game } = useBloop();
   const calm = useReducedMotion();
   // Rounds won in the current game, shown as a small badge on the person's orb.
-  const score = game && game.phase !== 'invited' && card.devices.some((d) => game.players.includes(d.key))
-    ? card.devices.reduce((n, d) => n + (game.scores[d.key] ?? 0), 0)
-    : undefined;
+  const score =
+    game && game.phase !== 'invited' && card.devices.some((d) => game.players.includes(d.key))
+      ? card.devices.reduce((n, d) => n + (game.scores[d.key] ?? 0), 0)
+      : undefined;
   const drag = useDraggable({ id: card.id, data: { size: at.size } });
   const drop = useDroppable({ id: card.id });
   const [editing, setEditing] = useState(false);
@@ -463,7 +482,9 @@ function PersonOrb({
         transform: drag.transform
           ? `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`
           : undefined,
-        transition: dragging ? 'none' : 'left 320ms cubic-bezier(.2,.8,.2,1), top 320ms cubic-bezier(.2,.8,.2,1)',
+        transition: dragging
+          ? 'none'
+          : 'left 320ms cubic-bezier(.2,.8,.2,1), top 320ms cubic-bezier(.2,.8,.2,1)',
       }}
     >
       <Arrival geo={geo} at={at} color={card.color} skip={!!calm} />
@@ -494,12 +515,12 @@ function PersonOrb({
               boxShadow: fileOver
                 ? `0 0 0 5px var(--card), 0 0 0 8px ${card.color}, 0 0 34px 12px ${card.color}`
                 : armed
-                ? `0 0 0 5px var(--text), 0 0 28px 8px ${card.color}`
-                : hovered
-                  ? `0 0 0 4px ${card.color}`
-                  : selected
-                    ? `0 0 0 3px var(--card), 0 0 0 6px ${card.color}, 0 0 22px 4px ${card.color}`
-                    : undefined,
+                  ? `0 0 0 5px var(--text), 0 0 28px 8px ${card.color}`
+                  : hovered
+                    ? `0 0 0 4px ${card.color}`
+                    : selected
+                      ? `0 0 0 3px var(--card), 0 0 0 6px ${card.color}, 0 0 22px 4px ${card.color}`
+                      : undefined,
               transition: 'box-shadow 150ms, opacity 150ms',
             }}
           >
@@ -518,13 +539,7 @@ function PersonOrb({
               Merge
             </span>
           )}
-          {!mergeMode && (
-            <OrbMenu
-              card={card}
-              cards={cards}
-              onRename={() => setEditing(true)}
-            />
-          )}
+          {!mergeMode && <OrbMenu card={card} cards={cards} onRename={() => setEditing(true)} />}
         </div>
 
         {editing ? (
@@ -666,7 +681,9 @@ function Fan({
               >
                 <Orb color={card.color} kind={d.kind} size={small} />
               </span>
-              <span className="w-full truncate text-[11px] font-bold">{deviceName(d, renames)}</span>
+              <span className="w-full truncate text-[11px] font-bold">
+                {deviceName(d, renames)}
+              </span>
             </button>
           </li>
         );
@@ -728,15 +745,7 @@ export function MergeMenu({
   );
 }
 
-function OrbMenu({
-  card,
-  cards,
-  onRename,
-}: {
-  card: Card;
-  cards: Card[];
-  onRename: () => void;
-}) {
+function OrbMenu({ card, cards, onRename }: { card: Card; cards: Card[]; onRename: () => void }) {
   const { groups } = useBloop();
   const others = cards.filter((c) => c.id !== card.id);
   const item =
@@ -804,7 +813,16 @@ function Beam({ geo, at, color }: { geo: Geo; at: Placed; color: string }) {
       height={1}
       aria-hidden
     >
-      <line x1={0} y1={0} x2={dx} y2={dy} stroke={color} strokeWidth={8} opacity={0.25} strokeLinecap="round" />
+      <line
+        x1={0}
+        y1={0}
+        x2={dx}
+        y2={dy}
+        stroke={color}
+        strokeWidth={8}
+        opacity={0.25}
+        strokeLinecap="round"
+      />
       <motion.line
         x1={0}
         y1={0}
@@ -937,7 +955,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
 
 function PendingChip({ peer }: { peer: PeerView }) {
   const now = useNow(2000);
-  const stuck = now - peer.since > 20_000;
+  const stuck = peer.stalled || now - peer.since > 20_000;
   return (
     <motion.div
       layout
@@ -953,13 +971,24 @@ function PendingChip({ peer }: { peer: PeerView }) {
       >
         <Orb color="var(--c-violet)" size={44} />
       </motion.div>
-      <p className="text-sm font-bold text-muted">
-        {stuck
-          ? 'Can’t reach this device. Your network may be blocking transfers. Try another network.'
-          : peer.state === 'verifying'
-            ? 'Checking the room code…'
-            : 'Connecting…'}
-      </p>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm font-bold text-muted">
+          {stuck
+            ? 'Can’t reach this device. Your network may be blocking direct connections. Try again, or put one device on a phone hotspot.'
+            : peer.state === 'verifying'
+              ? 'Checking the room code…'
+              : 'Connecting…'}
+        </p>
+        {stuck && (
+          <button
+            type="button"
+            onClick={() => current.mesh?.retryPeer(peer.id)}
+            className="mt-2 min-h-11 rounded-xl border-2 border-violet px-4 text-sm font-bold text-text"
+          >
+            Retry
+          </button>
+        )}
+      </div>
     </motion.div>
   );
 }

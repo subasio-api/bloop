@@ -17,6 +17,8 @@ export interface PeerView {
   device?: Device;
   via?: Via;
   code?: FruitToken[];
+  /** Still not connected after 20 s. */
+  stalled?: boolean;
 }
 export interface InboxItem {
   id: string;

@@ -101,6 +101,9 @@ interface Job {
   file: Blob;
 }
 
+/** Not connected after ICE_RESTART_MS: restart ICE. After STALL_MS: show the plain "can't reach" message. */
+export const ICE_RESTART_MS = 8000;
+export const STALL_MS = 20_000;
 const HIGH_WATER = 4 * 1024 * 1024;
 const PROGRESS_STEP = 1024 * 1024;
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
@@ -291,6 +294,7 @@ export class Mesh {
     patchPeer(id, {
       state: 'verifying',
       since: Date.now(),
+      stalled: false,
       device: undefined,
       via: undefined,
       code: undefined,
@@ -376,7 +380,21 @@ export class Mesh {
     for (const p of [...this.peers.values()]) if (!id || p.id === id) this.gone(p);
   }
 
+  /** The same device came back under a new signaling id: drop its old, dead connection (a ghost). */
+  private dropGhosts(p: Peer) {
+    for (const o of [...this.peers.values()]) {
+      if (o === p || o.device?.key !== p.device!.key) continue;
+      if (!this.present.has(o.id) || o.pc?.connectionState !== 'connected') this.gone(o, false);
+    }
+  }
+
+  /** The person pressed Retry on a device that wouldn't connect: start that handshake over. */
+  retryPeer(id: string) {
+    if (this.present.has(id)) this.connect(id);
+  }
+
   ready(p: Peer) {
+    this.dropGhosts(p);
     const key = p.device!.key;
     patch((s) => ({
       joined: [...s.joined.filter((k) => k !== key), key],
@@ -879,11 +897,15 @@ class Peer {
     };
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
-      if (s === 'connected') this.updateVia();
+      if (s === 'connected') {
+        this.clearTimers();
+        this.updateVia();
+      }
       if (s === 'failed' || s === 'closed') this.mesh.gone(this);
       if (s === 'disconnected')
         setTimeout(() => pc.connectionState !== 'connected' && this.mesh.gone(this), 8000);
     };
+    this.armTimers(pc);
     this.ctrl.onopen = () => this.run(() => this.sayHi());
     this.ctrl.onmessage = (e) => this.run(() => this.mesh.onCtrl(this, JSON.parse(e.data)));
     this.ctrl.onclose = () => this.mesh.gone(this);
@@ -893,6 +915,30 @@ class Peer {
         .catch((err) => console.warn('bloop write', err));
     };
     return pc;
+  }
+
+  private timers: ReturnType<typeof setTimeout>[] = [];
+  private clearTimers() {
+    this.timers.forEach(clearTimeout);
+    this.timers = [];
+  }
+
+  /** Still not connected after 8 s: try fresh ICE paths. After 20 s: tell the person plainly, with a Retry. */
+  private armTimers(pc: RTCPeerConnection) {
+    this.onClose.push(() => this.clearTimers());
+    this.timers.push(
+      setTimeout(() => {
+        if (pc.connectionState === 'connected' || this.closed || !this.initiator) return;
+        this.run(async () => {
+          await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }));
+          await this.sendSdp(pc);
+        });
+      }, ICE_RESTART_MS),
+      setTimeout(() => {
+        if (pc.connectionState !== 'connected' && !this.closed)
+          patchPeer(this.id, { stalled: true });
+      }, STALL_MS),
+    );
   }
 
   private sayHi() {
@@ -973,9 +1019,10 @@ class Peer {
   resolve(id: string, kind: 'accept' | 'result', m: Ctrl) {
     const slot = `${id}:${kind}`;
     // A result that arrives while we still wait for "accept" means the receiver refused the file.
-    const key = !this.waiters.has(slot) && kind === 'result' && this.waiters.has(`${id}:accept`)
-      ? `${id}:accept`
-      : slot;
+    const key =
+      !this.waiters.has(slot) && kind === 'result' && this.waiters.has(`${id}:accept`)
+        ? `${id}:accept`
+        : slot;
     const w = this.waiters.get(key);
     if (!w) {
       this.early.set(slot, m);

@@ -66,3 +66,11 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - **A2 plain-words root cause:** (1) Large files failed because browsers' private/ephemeral contexts keep OPFS in memory (and Brave's quota estimate is capped), so size checks and writes disagreed with reality. (2) The owner's small-file "couldn't be read" did not reproduce in Edge/Brave on any send path (pick, drop, drop on person, paste); the likely suspects (File handed to the worker/stale File reference, iOS Safari worker slicing) were removed by main-thread `file.stream()` reads and hashing, and Safari-style fallback is unit tested. Still needs the owner's iPhone Safari check.
 - Service-worker streamed download was not needed: Save uses a blob download of the disk-backed OPFS File (not held in memory), and 2 GB passes. Revisit only if the owner sees Save fail on a large file in Firefox/Safari.
 - Checks: lint, 90 unit tests, build (110.7 kB), chromium + firefox Playwright (91 passed, 11 skipped), e2e:real 2 GB passes in Edge and Brave (Chrome not installed).
+
+### A3 chunk 1 (in progress: stopped here)
+- `npm run dev` / `dev:phone` now detect busy ports (8787, 5173), pick the next free ones and print them, or fail loudly (`scripts/dev.mjs`, 2 unit tests). The Worker port is passed to Vite's proxy.
+- Ghost peers: when a device reconnects under a new signaling id, its old dead connection is dropped (`dropGhosts`). Not-yet-connected peers now ICE-restart after 8 s; after 20 s the pending chip says why, suggests a phone hotspot, and has a **Retry** button.
+- e2e (`e2e/connect.spec.ts`): typed-code join, reload mid-connect leaves no ghost, stuck connection shows the message and Retry recovers (chromium only: Firefox puts candidates in the SDP so the stall trick can't block it).
+- Already existed from run 2: `/ice` with TURN credential minting (unit tested against a mocked API).
+- Checks: lint, 92 unit tests, build (110.7 kB), chromium + firefox Playwright (96 passed, 12 skipped).
+- Still to do for A3: TURN over UDP/TCP/TLS 443 ordering, `RELAY_MODE` + DO WebSocket relay (ciphertext only, test with WebRTC forced off), connection chip (`Direct · Local` / `Direct · Internet` / `Encrypted relay`) with explanation, "Direct only" setting, server-side stale presence expiry.
