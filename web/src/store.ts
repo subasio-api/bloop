@@ -27,6 +27,15 @@ export interface InboxItem {
     status: 'receiving' | 'done' | 'bad';
   };
 }
+/** A send, receive or save that failed. Shown on the side it happened with a Retry button. */
+export interface TransferError {
+  id: string;
+  dir: 'send' | 'receive' | 'save';
+  name: string;
+  /** Plain-language reason, already worded for the person reading it. */
+  reason: string;
+  retry: () => void;
+}
 export interface ChatMsg {
   id: string;
   from: string;
@@ -57,6 +66,7 @@ interface State {
   typing: Record<string, number>;
   /** deviceKey -> fraction of the file currently being sent to it. */
   sending: Record<string, number>;
+  transferErrors: TransferError[];
   /** Device keys that just said hi, for the join popup. */
   joined: string[];
   /** Every device seen this session, so names survive after it leaves. */
@@ -75,6 +85,7 @@ export const useBloop = create<State>(() => ({
   chat: [],
   typing: {},
   sending: {},
+  transferErrors: [],
   joined: [],
   known: {},
   groups: [],
@@ -99,6 +110,18 @@ export function removePeer(id: string) {
     const { [id]: _, ...rest } = s.peers;
     return { peers: rest };
   });
+}
+
+export function addTransferError(e: TransferError) {
+  useBloop.setState((s) => ({
+    transferErrors: [...s.transferErrors.filter((x) => !(x.id === e.id && x.dir === e.dir)), e],
+  }));
+}
+
+export function clearTransferError(id: string, dir: TransferError['dir']) {
+  useBloop.setState((s) => ({
+    transferErrors: s.transferErrors.filter((x) => !(x.id === id && x.dir === dir)),
+  }));
 }
 
 export function updateInbox(id: string, f: (i: InboxItem) => InboxItem) {

@@ -4,7 +4,7 @@ Baseline: run 1 (T1–T12) merged into main. Run 1's notes are in git history.
 
 | Task | Status | Notes |
 |---|---|---|
-| R1 Fix file sending (PDF, same-browser tabs) | | |
+| R1 Fix file sending (PDF, same-browser tabs) | DONE | Cause: tabs of one profile shared one device key, and OPFS names were `senderKey-contentHash`, so a second transfer of the same content (e.g. sending a PDF back) found a "complete" file, resumed at full size and hung silently. Fix: Web Lock gives only the first tab the stored identity (others get a session identity); OPFS names are now `ownKey-senderKey-offerId`; every send/receive/save failure shows "Couldn’t send X: reason. Try again" with Retry on both sides (receiver Retry asks the sender to resend). New `e2e/same-browser.spec.ts` (8 tests: picker, drag-drop, paste, unicode name, 0 byte, 120 MB, forced failure with sender Retry and receiver Retry) passes on chromium and firefox. |
 | R2 Remove every emoji | | |
 | R3 Fruit safety code + fiber-optic identity | | |
 | R4 Spatial room | | |
@@ -18,3 +18,7 @@ Baseline: run 1 (T1–T12) merged into main. Run 1's notes are in git history.
 | R12 Final check + MORNING.md | | |
 
 ## Run log
+
+- R1: the default ports 8787/5173 were held by stale dev servers from an earlier session (the signal one accepted TCP but never finished a WebSocket handshake, and Vite's project lock was held by PID 23072). I didn't kill them. Playwright and Vite now read `SIGNAL_PORT` and `E2E_WEB_PORT` (defaults unchanged), and `node scripts/e2e-alt-ports.mjs <args>` runs the suite on 8788/5174 with `--bypass-lock`. If the plain `npx playwright test` hangs on "Connecting to the room…", stop the stale `wrangler`/`vite` processes or use that script.
+- R1 known limit: after a failed file, the sender waits for in-flight bytes to drain (plus 300 ms) before the next offer, because chunks aren't tagged with a transfer id. Tagging chunks would remove that wait.
+- R1: the Firefox paste test attaches `clipboardData` directly, because Firefox empties it on a constructed ClipboardEvent.

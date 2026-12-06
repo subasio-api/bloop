@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Copy, Download, FileIcon, X } from 'lucide-react';
-import { patch, useBloop, type InboxItem } from '../store.ts';
+import { addTransferError, clearTransferError, patch, useBloop, type InboxItem } from '../store.ts';
+import { reasonFor, sayReason } from '../lib/transferErrors.ts';
 import { forget, saveFile, storedFile } from '../lib/storage.ts';
 import { formatSize } from './bits.tsx';
 import { tint } from '../lib/people.ts';
@@ -26,8 +27,25 @@ function Item({ item }: { item: InboxItem }) {
   const person = usePersonOf()(item.from);
   const f = item.file;
   const dismiss = async () => {
-    if (f) await forget(f.store);
+    if (f) await forget(f.store).catch(() => {});
+    clearTransferError(item.id, 'receive');
+    clearTransferError(item.id, 'save');
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== item.id) }));
+  };
+  const save = async () => {
+    if (!f) return;
+    clearTransferError(item.id, 'save');
+    try {
+      await saveFile(await storedFile(f.store, f.name, f.mime));
+    } catch (e) {
+      addTransferError({
+        id: item.id,
+        dir: 'save',
+        name: f.name,
+        reason: sayReason(reasonFor(e) === 'read' ? 'read' : 'other', 'save'),
+        retry: () => void save(),
+      });
+    }
   };
   return (
     <motion.div
@@ -77,9 +95,7 @@ function Item({ item }: { item: InboxItem }) {
               </div>
             )}
             {f.status === 'bad' && (
-              <p className="mt-1 text-sm font-bold">
-                The file arrived damaged and was discarded. Ask them to send it again.
-              </p>
+              <p className="mt-1 text-sm font-bold">Didn’t arrive. See the message above.</p>
             )}
           </div>
         )}
@@ -90,7 +106,7 @@ function Item({ item }: { item: InboxItem }) {
       {f?.status === 'done' && (
         <button
           data-testid="save"
-          onClick={async () => saveFile(await storedFile(f.store, f.name, f.mime))}
+          onClick={save}
           className="btn tone-lime !py-1.5"
         >
           <Download size={16} /> Save

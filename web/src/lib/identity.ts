@@ -8,17 +8,49 @@ export interface Identity {
   key: string;
 }
 
+const LOCK = 'bloop-device-identity';
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Only one tab of a browser profile may use the stored identity. Windows and tabs of one profile
+ * (an incognito session included) share IndexedDB, so without this they would all be the same device.
+ * The lock is held until the tab closes. A reload gets a few short retries while the old page lets go.
+ */
+async function claimStoredIdentity(): Promise<boolean> {
+  if (!navigator.locks) return true; // can't tell: keep the old one-identity-per-profile behaviour
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const got = await new Promise<boolean>((resolve) => {
+      void navigator.locks.request(LOCK, { ifAvailable: true }, (lock) => {
+        resolve(lock !== null);
+        return lock ? new Promise<never>(() => {}) : undefined;
+      });
+    });
+    if (got) return true;
+    await sleep(200);
+  }
+  return false;
+}
+
 let cached: Promise<Identity> | undefined;
 
-/** Made once per browser profile and kept in IndexedDB. */
+const fromSecret = (secret: Uint8Array): Identity => ({
+  secret,
+  key: bytesToHex(ed25519.getPublicKey(secret)),
+});
+
+/**
+ * The first tab in a browser profile gets the identity kept in IndexedDB. Any other tab of the same
+ * profile gets its own throwaway identity for this session, so it behaves as a separate device.
+ */
 export function identity(): Promise<Identity> {
   return (cached ??= (async () => {
+    if (!(await claimStoredIdentity())) return fromSecret(ed25519.utils.randomSecretKey());
     let secret = await get<Uint8Array>('device-secret');
     if (!secret) {
       secret = ed25519.utils.randomSecretKey();
       await set('device-secret', secret);
     }
-    return { secret, key: bytesToHex(ed25519.getPublicKey(secret)) };
+    return fromSecret(secret);
   })());
 }
 

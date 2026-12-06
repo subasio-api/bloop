@@ -31,7 +31,17 @@ import { startPake } from './lib/pake.ts';
 import { storage } from './lib/storage.ts';
 import { Incoming, chunkSize, chunks, type FileOffer } from './lib/transfer.ts';
 import type { Device } from './lib/people.ts';
-import { patch, patchPeer, removePeer, updateInbox, useBloop, type RoomError } from './store.ts';
+import {
+  addTransferError,
+  clearTransferError,
+  patch,
+  patchPeer,
+  removePeer,
+  updateInbox,
+  useBloop,
+  type RoomError,
+} from './store.ts';
+import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 
 /** The only peer an offline pairing ever has. */
 const OFFLINE_PEER = 'offline';
@@ -66,7 +76,13 @@ type Ctrl =
   | FileOffer
   | { t: 'accept'; id: string; offset: number }
   | { t: 'prog'; id: string; bytes: number }
-  | { t: 'ok' | 'bad'; id: string };
+  | { t: 'ok'; id: string }
+  /** The receiver could not store the file; `reason` lets the sender explain why. */
+  | { t: 'bad'; id: string; reason?: FailReason }
+  /** The receiver asks the sender to send an offered file again. */
+  | { t: 'retry'; id: string }
+  /** The sender no longer has the file a receiver asked to retry. */
+  | { t: 'nojob'; id: string };
 
 interface Job {
   offer: FileOffer;
@@ -89,7 +105,10 @@ export class Mesh {
   private newcomers = new Set<string>();
   private fails = 0;
   private outbox = new Map<string, Job[]>();
+  /** Every file offered this session, by offer id, so a receiver's Retry can ask for it again. */
+  private sent = new Map<string, Job>();
   private busy = new Set<string>();
+  private failWrite = false;
   private lastTyping = 0;
   private mode: 'create' | 'join' | 'rejoin';
 
@@ -118,6 +137,7 @@ export class Mesh {
       inbox: [],
       chat: [],
       sending: {},
+      transferErrors: [],
       joined: [],
     });
     // Some engines (e.g. Playwright's WebKit on Windows) ship without WebRTC: say so instead of hanging.
@@ -266,6 +286,11 @@ export class Mesh {
     }
   }
 
+  /** Test hook: the next incoming file chunk fails to store, as if this device's storage were full. */
+  failNextWrite() {
+    this.failWrite = true;
+  }
+
   /** Test hook: drop direct connections (one, or all) as if the network failed. */
   drop(id?: string) {
     for (const p of [...this.peers.values()]) if (!id || p.id === id) this.gone(p);
@@ -316,17 +341,40 @@ export class Mesh {
 
   async sendFiles(files: File[], keys = this.targets()) {
     for (const file of files) {
+      let hash: string;
+      try {
+        hash = await storage.hashFile(file);
+      } catch (e) {
+        const id = crypto.randomUUID();
+        const why = reasonFor(e);
+        addTransferError({
+          id,
+          dir: 'send',
+          name: file.name,
+          reason: sayReason(why === 'other' ? 'read' : why, 'send'),
+          retry: () => {
+            clearTransferError(id, 'send');
+            void this.sendFiles([file], keys);
+          },
+        });
+        continue;
+      }
       const offer: FileOffer = {
         t: 'file',
         id: crypto.randomUUID(),
         name: file.name,
         size: file.size,
         mime: file.type,
-        hash: await storage.hashFile(file),
+        hash,
       };
-      for (const k of keys) this.outbox.set(k, [...(this.outbox.get(k) ?? []), { offer, file }]);
+      this.sent.set(offer.id, { offer, file });
+      for (const k of keys) this.enqueue(k, { offer, file });
     }
-    keys.forEach((k) => this.pump(k));
+  }
+
+  private enqueue(key: string, job: Job) {
+    this.outbox.set(key, [...(this.outbox.get(key) ?? []), job]);
+    void this.pump(key);
   }
 
   /** Sends queued files to one device, one at a time. A job stays queued until confirmed, so a reconnect resumes it. */
@@ -335,33 +383,101 @@ export class Mesh {
     const p = this.peerFor(key);
     if (!job || !p || this.busy.has(key)) return;
     this.busy.add(key);
+    let failed = false;
     try {
-      p.send(job.offer);
-      const { offset } = (await p.wait(job.offer.id, 'accept')) as { offset: number };
-      const size = chunkSize(p.pc!.sctp?.maxMessageSize);
-      for await (const c of chunks(job.file, offset, size)) {
-        if (p.closed) throw new Error('peer gone');
-        if (p.data!.bufferedAmount > HIGH_WATER) await p.drained();
-        p.data!.send(c as Uint8Array<ArrayBuffer>);
+      p.offer(job.offer);
+      const accepted = await p.wait(job.offer.id, 'accept');
+      let result = accepted;
+      if (accepted.t === 'accept') {
+        const size = chunkSize(p.pc!.sctp?.maxMessageSize);
+        for await (const c of chunks(job.file, accepted.offset, size)) {
+          if (p.closed) throw new Error('peer gone');
+          if (p.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
+          if (p.data!.bufferedAmount > HIGH_WATER) await p.drained();
+          p.data!.send(c as Uint8Array<ArrayBuffer>);
+        }
+        result = await p.wait(job.offer.id, 'result');
       }
-      const result = await p.wait(job.offer.id, 'result');
       this.outbox.get(key)!.shift();
-      patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
-      if (result.t === 'ok') celebrate();
-      setTimeout(
-        () =>
-          patch((s) => {
-            const { [key]: _, ...sending } = s.sending;
-            return { sending };
-          }),
-        1200,
-      );
-    } catch {
-      return; // connection dropped: the job stays queued and resumes when the device reconnects
+      if (result.t === 'bad') {
+        failed = true;
+        this.sendFailed(key, job, result.reason ?? 'other');
+      } else {
+        patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
+        if (result.t === 'ok') celebrate();
+        setTimeout(
+          () =>
+            patch((s) => {
+              const { [key]: _, ...sending } = s.sending;
+              return { sending };
+            }),
+          1200,
+        );
+      }
+    } catch (e) {
+      // Connection dropped: the job stays queued and resumes when the device reconnects.
+      if (p.closed || /^(closed|peer gone)$/.test((e as Error)?.message ?? '')) return;
+      // Anything else is a real failure (the file can't be read): say so instead of retrying forever.
+      this.outbox.get(key)?.shift();
+      failed = true;
+      this.sendFailed(key, job, reasonFor(e) === 'other' ? 'read' : reasonFor(e));
     } finally {
       this.busy.delete(key);
     }
-    this.pump(key);
+    // Bytes already in flight for a failed file must land (and be ignored) before the next offer starts.
+    if (failed) await p.settle();
+    void this.pump(key);
+  }
+
+  private sendFailed(key: string, job: Job, reason: FailReason) {
+    const id = `${job.offer.id}:${key}`;
+    patch((s) => {
+      const { [key]: _, ...sending } = s.sending;
+      return { sending };
+    });
+    addTransferError({
+      id,
+      dir: 'send',
+      name: job.offer.name,
+      reason: sayReason(reason, 'send'),
+      retry: () => {
+        clearTransferError(id, 'send');
+        this.enqueue(key, job);
+      },
+    });
+  }
+
+  /** The receiver's own Retry: ask the sender to offer the file again. */
+  private retryReceive(key: string, id: string, name: string) {
+    const p = this.peerFor(key);
+    if (!p) {
+      addTransferError({
+        id,
+        dir: 'receive',
+        name,
+        reason: 'that device isn’t connected any more. Ask them to send it again',
+        retry: () => this.retryReceive(key, id, name),
+      });
+      return;
+    }
+    clearTransferError(id, 'receive');
+    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: 0, status: 'receiving' } }));
+    p.send({ t: 'retry', id });
+  }
+
+  private receiveFailed(p: Peer, offer: FileOffer, store: string, reason: FailReason) {
+    p.incoming = undefined;
+    void storage.remove(store).catch(() => {});
+    p.send({ t: 'bad', id: offer.id, reason });
+    const key = p.device?.key;
+    updateInbox(offer.id, (i) => (i.file ? { ...i, file: { ...i.file, status: 'bad' } } : i));
+    addTransferError({
+      id: offer.id,
+      dir: 'receive',
+      name: offer.name,
+      reason: sayReason(reason, 'receive'),
+      retry: () => key && this.retryReceive(key, offer.id, offer.name),
+    });
   }
 
   async onCtrl(p: Peer, m: Ctrl) {
@@ -382,25 +498,61 @@ export class Mesh {
         patch((s) => ({ typing: { ...s.typing, [from]: Date.now() } }));
         break;
       case 'file': {
-        const store = `${from.slice(0, 16)}-${m.hash.slice(0, 32)}`;
+        // Named by this device, the sender and the transfer, so two tabs of one browser profile (which
+        // share one OPFS) never touch each other's files, and sending the same file twice can't clash.
+        const store = `${this.id.key.slice(0, 16)}-${from.slice(0, 16)}-${m.id}`;
+        clearTransferError(m.id, 'receive');
         p.incoming = new Incoming(m, storage, store);
-        p.lastProgress = await p.incoming.start();
-        if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
         const file = {
           name: m.name,
           size: m.size,
           mime: m.mime,
           store,
-          received: p.lastProgress,
+          received: 0,
           status: 'receiving' as const,
         };
-        patch((s) =>
-          s.inbox.some((i) => i.id === m.id)
-            ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
-            : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
-        );
+        const show = () =>
+          patch((s) =>
+            s.inbox.some((i) => i.id === m.id)
+              ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
+              : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
+          );
+        try {
+          p.lastProgress = await p.incoming.start();
+        } catch (e) {
+          show();
+          this.receiveFailed(p, m, store, reasonFor(e));
+          break;
+        }
+        if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
+        file.received = p.lastProgress;
+        show();
         p.send({ t: 'accept', id: m.id, offset: p.lastProgress });
         if (m.size === 0) await this.onChunk(p, new Uint8Array());
+        break;
+      }
+      case 'retry': {
+        const job = this.sent.get(m.id);
+        if (!job) {
+          p.send({ t: 'nojob', id: m.id });
+          break;
+        }
+        clearTransferError(`${m.id}:${from}`, 'send');
+        this.enqueue(from, job);
+        break;
+      }
+      case 'nojob': {
+        const item = useBloop.getState().inbox.find((i) => i.id === m.id);
+        if (!item?.file) break;
+        const { name } = item.file;
+        updateInbox(m.id, (i) => ({ ...i, file: { ...i.file!, status: 'bad' } }));
+        addTransferError({
+          id: m.id,
+          dir: 'receive',
+          name,
+          reason: 'that device no longer has the file. Ask them to send it again',
+          retry: () => this.retryReceive(from, m.id, name),
+        });
         break;
       }
       case 'prog':
@@ -424,8 +576,18 @@ export class Mesh {
   async onChunk(p: Peer, chunk: Uint8Array) {
     const inc = p.incoming;
     if (!inc) return;
-    const r = await inc.push(chunk);
+    let r: Awaited<ReturnType<Incoming['push']>>;
+    try {
+      if (this.failWrite) {
+        this.failWrite = false;
+        throw new DOMException('Test: storage is full', 'QuotaExceededError');
+      }
+      r = await inc.push(chunk);
+    } catch (e) {
+      return this.receiveFailed(p, inc.offer, inc.store, reasonFor(e));
+    }
     const id = inc.offer.id;
+    if (r === 'bad') return this.receiveFailed(p, inc.offer, inc.store, 'damaged');
     if (r === 'more') {
       if (inc.received - p.lastProgress >= PROGRESS_STEP) {
         p.lastProgress = inc.received;
@@ -435,15 +597,13 @@ export class Mesh {
       return;
     }
     p.incoming = undefined;
-    p.send({ t: r === 'done' ? 'ok' : 'bad', id });
+    p.send({ t: 'ok', id });
     updateInbox(id, (i) => ({
       ...i,
-      file: { ...i.file!, received: inc.offer.size, status: r === 'done' ? 'done' : 'bad' },
+      file: { ...i.file!, received: inc.offer.size, status: 'done' },
     }));
-    if (r === 'done') {
-      celebrate();
-      void notify('Bloop', `Received ${inc.offer.name}`);
-    }
+    celebrate();
+    void notify('Bloop', `Received ${inc.offer.name}`);
   }
 }
 
@@ -646,16 +806,52 @@ class Peer {
     if (this.ctrl?.readyState === 'open') this.ctrl.send(JSON.stringify(m));
   }
 
+  /** Answers that arrived before anyone waited for them (a receiver can give up mid-transfer). */
+  private early = new Map<string, Ctrl>();
+
+  hasEarly(id: string, kind: 'accept' | 'result') {
+    return this.early.has(`${id}:${kind}`);
+  }
+
+  /** A fresh offer starts from a clean slate. */
+  offer(o: FileOffer) {
+    this.early.delete(`${o.id}:accept`);
+    this.early.delete(`${o.id}:result`);
+    this.send(o);
+  }
+
   wait(id: string, kind: 'accept' | 'result'): Promise<Ctrl> {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error('closed'));
+      const seen = this.early.get(`${id}:${kind}`);
+      if (seen) {
+        this.early.delete(`${id}:${kind}`);
+        return resolve(seen);
+      }
       this.waiters.set(`${id}:${kind}`, { resolve, reject });
     });
   }
 
   resolve(id: string, kind: 'accept' | 'result', m: Ctrl) {
-    this.waiters.get(`${id}:${kind}`)?.resolve(m);
-    this.waiters.delete(`${id}:${kind}`);
+    const slot = `${id}:${kind}`;
+    // A result that arrives while we still wait for "accept" means the receiver refused the file.
+    const key = !this.waiters.has(slot) && kind === 'result' && this.waiters.has(`${id}:accept`)
+      ? `${id}:accept`
+      : slot;
+    const w = this.waiters.get(key);
+    if (!w) {
+      this.early.set(slot, m);
+      return;
+    }
+    this.waiters.delete(key);
+    w.resolve(m);
+  }
+
+  /** After a failed file: let bytes already in flight arrive, so they can't leak into the next file. */
+  async settle() {
+    for (let i = 0; i < 100 && !this.closed && (this.data?.bufferedAmount ?? 0) > 0; i++)
+      await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
   }
 
   drained(): Promise<void> {

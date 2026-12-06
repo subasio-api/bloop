@@ -12,6 +12,7 @@ import { go, roomPath } from './nav.ts';
 import { People } from './People.tsx';
 import { SendBox } from './SendBox.tsx';
 import { Inbox } from './Inbox.tsx';
+import { TransferErrors } from './TransferErrors.tsx';
 import { Chat } from './Chat.tsx';
 import { JoinToast } from './JoinToast.tsx';
 import { QrDialog } from './QrDialog.tsx';
@@ -169,6 +170,7 @@ export function Room({
         )}
         <People />
         <SendBox />
+        <TransferErrors />
         <Inbox />
         <p className="mt-auto flex items-center gap-2 text-xs text-muted">
           <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four emojis on

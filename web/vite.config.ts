@@ -4,6 +4,9 @@ import tailwind from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 
+// Port of the local signaling server (`wrangler dev`). Override with SIGNAL_PORT if 8787 is taken.
+const SIGNAL_PORT = process.env.SIGNAL_PORT ?? '8787';
+
 // `npm run dev:phone` (mode "phone"): phones on your Wi-Fi need HTTPS, because crypto, storage and
 // the service worker only work on secure pages. localhost counts as secure, so plain dev stays HTTP.
 export default defineConfig(({ mode }) => ({
@@ -39,8 +42,8 @@ export default defineConfig(({ mode }) => ({
   // Signaling goes through the dev server, so the page and the room share one origin and one certificate.
   server: {
     proxy: {
-      '/parties': { target: 'http://localhost:8787', ws: true },
-      '/ice': 'http://localhost:8787',
+      '/parties': { target: `http://127.0.0.1:${SIGNAL_PORT}`, ws: true },
+      '/ice': `http://127.0.0.1:${SIGNAL_PORT}`,
     },
   },
   worker: { format: 'es' },
