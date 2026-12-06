@@ -79,7 +79,7 @@ export function DropAnywhere() {
             className="pointer-events-none fixed inset-0 z-50 grid place-items-start justify-center border-[6px] border-dashed border-lime p-6"
             style={{ background: 'color-mix(in srgb, var(--c-lime) 16%, transparent)' }}
           >
-            <p className="flex items-center gap-2 rounded-full border-[3px] border-edge bg-card px-5 py-2 font-display text-xl text-text shadow-[var(--elev-lg)]">
+            <p className="flex items-center gap-2 rounded-full border border-edge bg-card px-5 py-2 font-display text-xl text-text shadow-[var(--elev-lg)]">
               <UploadCloud size={22} />
               {targets.length
                 ? `Drop to send to ${targets.length} selected`
@@ -98,7 +98,7 @@ export function DropAnywhere() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: 0.16, ease: [0.2, 0.8, 0.2, 1] }}
-              className="pointer-events-auto flex max-w-md items-center gap-3 rounded-full border-[3px] border-edge bg-card py-2 pl-5 pr-2 font-bold text-text shadow-[var(--elev-lg)]"
+              className="pointer-events-auto flex max-w-md items-center gap-3 rounded-full border border-edge bg-card py-2 pl-5 pr-2 font-bold text-text shadow-[var(--elev-lg)]"
             >
               <span className="min-w-0 truncate">{notice.text}</span>
               {notice.undo && (

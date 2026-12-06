@@ -234,6 +234,11 @@ const PREF_KEYS = [
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
 
+/** "Reduce effects": CSS (index.css) calms every animation and transition when data-reduce is set on <html>. */
+function applyReduce(on: boolean) {
+  document.documentElement.dataset.reduce = on ? 'true' : 'false';
+}
+
 function readBackup(key: PrefKey): unknown {
   try {
     const raw = localStorage.getItem(LS_PREFIX + key);
@@ -263,18 +268,27 @@ function flushPrefs(): Promise<unknown> {
 export async function loadPrefs() {
   const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
   // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
-  const [groups, renames, excluded, layout, verified, verifiedNames, decor, reduceDecor, directOnly] =
-    PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
-      Group[]?,
-      Renames?,
-      string[]?,
-      Layout?,
-      string[]?,
-      Record<string, string>?,
-      unknown?,
-      boolean?,
-      boolean?,
-    ];
+  const [
+    groups,
+    renames,
+    excluded,
+    layout,
+    verified,
+    verifiedNames,
+    decor,
+    reduceDecor,
+    directOnly,
+  ] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
+    Group[]?,
+    Renames?,
+    string[]?,
+    Layout?,
+    string[]?,
+    Record<string, string>?,
+    unknown?,
+    boolean?,
+    boolean?,
+  ];
   useBloop.setState({
     groups: groups ?? [],
     renames: renames ?? {},
@@ -287,7 +301,9 @@ export async function loadPrefs() {
     directOnly: directOnly === true,
     prefsLoaded: true,
   });
+  applyReduce(useBloop.getState().reduceDecor);
   useBloop.subscribe((s, prev) => {
+    if (s.reduceDecor !== prev.reduceDecor) applyReduce(s.reduceDecor);
     for (const key of PREF_KEYS) {
       if (s[key] === prev[key]) continue;
       try {

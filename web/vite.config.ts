@@ -25,12 +25,12 @@ export default defineConfig(({ mode }) => ({
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,vietnamese,greek,greek-ext}-*'],
       },
       manifest: {
-        name: 'Bloop',
-        short_name: 'Bloop',
+        name: 'bloop',
+        short_name: 'bloop',
         description: 'Send files, text and chat between your devices. End-to-end encrypted.',
         // The manifest has one theme colour; the page's <meta name="theme-color"> tags switch per theme.
-        theme_color: '#0f0c29',
-        background_color: '#0f0c29',
+        theme_color: '#0b0b10',
+        background_color: '#0b0b10',
         display: 'standalone',
         start_url: '/',
         icons: [

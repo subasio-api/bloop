@@ -1,7 +1,7 @@
 import { createRoot } from 'react-dom/client';
-import '@fontsource/lilita-one/400.css';
-import '@fontsource/nunito/600.css';
-import '@fontsource/nunito/800.css';
+import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
+import '@fontsource/inter/700.css';
 import './index.css';
 import { App } from './ui/App.tsx';
 

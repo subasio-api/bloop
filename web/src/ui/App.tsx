@@ -1,4 +1,5 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
+import { MotionConfig } from 'motion/react';
 import { loadPrefs, useBloop } from '../store.ts';
 import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
@@ -9,10 +10,14 @@ const Room = lazy(() => import('./Room.tsx').then((m) => ({ default: m.Room })))
 const OfflineStart = lazy(() => import('./Offline.tsx').then((m) => ({ default: m.OfflineStart })));
 
 export function App() {
+  // Reduce effects (or the OS setting) turns off movement in every animation; fades stay.
+  const reduce = useBloop((s) => s.reduceDecor);
   return (
-    <Suspense fallback={null}>
-      <Screens />
-    </Suspense>
+    <MotionConfig reducedMotion={reduce ? 'always' : 'user'}>
+      <Suspense fallback={null}>
+        <Screens />
+      </Suspense>
+    </MotionConfig>
   );
 }
 

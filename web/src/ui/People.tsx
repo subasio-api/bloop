@@ -235,7 +235,7 @@ export function People() {
           ref={sceneRef}
           data-testid="scene"
           data-ring-color={look?.ring ?? 'cyan'}
-          className="relative isolate w-full select-none rounded-[2rem] border-[3px] border-edge"
+          className="relative isolate w-full select-none rounded-xl border border-edge"
           style={{
             height: geo?.H ?? 480,
             background:
@@ -652,7 +652,7 @@ function Fan({
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.6 }}
       transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-      className="absolute left-1/2 m-0 flex list-none items-start gap-2 rounded-3xl border-[3px] border-edge bg-card p-2 shadow-[var(--elev-lg)]"
+      className="absolute left-1/2 m-0 flex list-none items-start gap-2 rounded-xl border border-edge bg-card p-2 shadow-[var(--elev-lg)]"
       style={{
         left: `calc(50% + ${shift}px)`,
         x: '-50%',
@@ -717,7 +717,7 @@ export function MergeMenu({
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           sideOffset={6}
-          className="z-50 min-w-48 rounded-2xl border-[3px] border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]"
+          className="z-50 min-w-48 rounded-xl border border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]"
         >
           <DropdownMenu.Label className="px-3 py-1 text-xs font-extrabold text-muted">
             Merge {card.name} into…
@@ -763,7 +763,7 @@ function OrbMenu({ card, cards, onRename }: { card: Card; cards: Card[]; onRenam
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           sideOffset={6}
-          className="z-50 min-w-48 rounded-2xl border-[3px] border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]"
+          className="z-50 min-w-48 rounded-xl border border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]"
         >
           <DropdownMenu.Item onSelect={onRename} className={item}>
             <Pencil size={14} /> Rename
@@ -889,7 +889,7 @@ function ConnectionBadge({ view }: { view: PeerView }) {
           data-testid="via-panel"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border-[3px] border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
+          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
         >
           <p className="font-display text-lg">{ROUTE_LABEL[view.via]}</p>
           <p className="text-sm text-muted">{ROUTE_EXPLAIN[view.via]}</p>
@@ -928,7 +928,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
           data-testid="security-panel"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border-[3px] border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
+          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
         >
           <p className="font-display text-lg">End-to-end encrypted</p>
           <p className="text-sm text-muted">
@@ -1009,7 +1009,7 @@ function PendingChip({ peer }: { peer: PeerView }) {
       initial={{ opacity: 0, scale: 0.6 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.6 }}
-      className="flex w-full items-center gap-3 rounded-3xl border-[3px] border-dashed border-violet bg-card p-3 text-text sm:w-80"
+      className="flex w-full items-center gap-3 rounded-xl border border-dashed border-violet bg-card p-3 text-text sm:w-80"
     >
       <motion.div
         animate={{ scale: [1, 1.12, 1] }}

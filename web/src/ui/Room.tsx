@@ -7,7 +7,7 @@ import { identity } from '../lib/identity.ts';
 import { perf } from '../lib/perf.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
 import { patch, useBloop, type RoomError } from '../store.ts';
-import { Logo, SoundToggle, ThemeToggle } from './bits.tsx';
+import { ReduceToggle, SoundToggle, ThemeToggle, Wordmark } from './bits.tsx';
 import { play } from '../lib/sound.ts';
 import { current } from './hooks.ts';
 import { go, roomPath } from './nav.ts';
@@ -100,37 +100,38 @@ export function Room({
     <div className="flex min-h-full flex-col lg:h-full lg:flex-row">
       <main className="flex flex-1 flex-col gap-5 overflow-y-auto p-3 pb-24 sm:p-6 lg:pb-6">
         <header
-          className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[1.75rem] border-[3px] border-edge p-3 sm:p-4"
-          style={{
-            background: 'linear-gradient(120deg, var(--band-from), var(--band-to))',
-            boxShadow: 'var(--elev-lg)',
-          }}
+          data-testid="room-header"
+          className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-card p-3 shadow-[var(--elev)] sm:px-4"
         >
           <button
             onClick={() => go('/')}
-            aria-label="Home"
-            className="order-1 rounded-2xl bg-card p-1"
+            aria-label="bloop home"
+            className="order-1 min-h-11 rounded-xl px-1"
           >
-            <Logo size={44} />
+            <Wordmark className="text-3xl" />
           </button>
-          <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0 sm:flex-col">
+          <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0">
             <SoundToggle />
+            <ReduceToggle />
             <ThemeToggle />
           </div>
           <div className="order-3 w-full sm:order-2 sm:w-auto">
-            <div className="mb-1 w-fit rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-widest text-text">
-              Room code
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="text-[13px] font-medium text-muted">Room</span>
+              {!empty && (
+                <span className="flex items-center gap-1.5" aria-hidden>
+                  <CodeTile text={w1} />
+                  <CodeTile text={num} />
+                  <CodeTile text={w2} />
+                </span>
+              )}
+              <span className="flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[13px] font-medium text-text">
+                <Lock size={13} aria-hidden /> End-to-end encrypted
+              </span>
             </div>
-            {!empty && (
-              <div className="flex items-center gap-1.5 sm:gap-2" aria-hidden>
-                <CodeTile tone="pink" text={w1} />
-                <CodeTile tone="sunny" text={num} />
-                <CodeTile tone="lime" text={w2} />
-              </div>
-            )}
             <p
               data-testid="status"
-              className="mt-1 flex w-fit items-center gap-1.5 rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold text-text"
+              className="mt-1 flex w-fit items-center gap-1.5 text-[13px] text-muted"
             >
               <Lock size={12} aria-hidden />
               {locked ? 'Locked · ' : ''}Encrypted · {connected} connected
@@ -173,7 +174,7 @@ export function Room({
               initial={{ opacity: 0, y: -8 }}
               animate={{ opacity: 1, y: 0 }}
               role="alert"
-              className="surface border-[3px] border-coral p-5"
+              className="surface border border-coral p-5"
             >
               <p className="text-lg font-bold">{ERRORS[error]}</p>
               <div className="mt-3 flex gap-3">
@@ -190,7 +191,7 @@ export function Room({
             </motion.div>
           )}
           {status !== 'error' && error === 'tampered' && (
-            <p role="alert" className="surface border-[3px] border-coral p-4 font-bold">
+            <p role="alert" className="surface border border-coral p-4 font-bold">
               {ERRORS.tampered}
             </p>
           )}
@@ -200,7 +201,7 @@ export function Room({
               animate={{ opacity: 1, y: 0 }}
               role="alert"
               data-testid="warning"
-              className="surface border-[3px] border-coral p-4 font-bold"
+              className="surface border border-coral p-4 font-bold"
             >
               {warning}
               <button
@@ -213,7 +214,11 @@ export function Room({
           )}
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
           {waiting && status === 'open' && (
-            <p data-testid="waiting" role="status" className="surface border-[3px] border-edge p-4 font-bold">
+            <p
+              data-testid="waiting"
+              role="status"
+              className="surface border border-edge p-4 font-bold"
+            >
               Waiting for the person who made this room to let you in…
             </p>
           )}
@@ -223,7 +228,7 @@ export function Room({
               data-testid="join-request"
               role="alertdialog"
               aria-label={`${r.name} wants to join`}
-              className="surface flex flex-wrap items-center gap-3 border-[3px] border-violet p-4"
+              className="surface flex flex-wrap items-center gap-3 border border-violet p-4"
             >
               <p className="min-w-0 flex-1 text-lg font-bold">
                 <span className="break-words">{r.name}</span> wants to join.
@@ -237,7 +242,7 @@ export function Room({
             </div>
           ))}
           {busy && isIOS(deviceKind()) && (
-            <p className="flex items-center gap-2 rounded-2xl bg-lime p-4 font-bold text-on-lime">
+            <p className="flex items-center gap-2 rounded-xl bg-lime p-4 font-bold text-on-lime">
               <Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.
             </p>
           )}
@@ -269,16 +274,13 @@ export function Room({
   );
 }
 
-function CodeTile({ tone, text }: { tone: string; text: string }) {
+function CodeTile({ text, big = false }: { text: string; big?: boolean }) {
   return (
-    <motion.span
-      initial={{ y: -14, opacity: 0, rotate: -6 }}
-      animate={{ y: 0, opacity: 1, rotate: 0 }}
-      transition={{ type: 'spring', stiffness: 500, damping: 18 }}
-      className={`tone-${tone} rounded-2xl border-[3px] border-edge bg-[var(--tone)] px-3 py-1 font-display text-2xl text-[var(--on)] shadow-[0_4px_0_var(--outline)] sm:px-4 sm:text-4xl`}
+    <span
+      className={`rounded-lg bg-bg2 font-bold tracking-tight text-text ${big ? 'px-4 py-2 text-3xl' : 'px-2.5 py-1 text-lg sm:text-xl'}`}
     >
       {text}
-    </motion.span>
+    </span>
   );
 }
 
@@ -300,13 +302,15 @@ function EmptyRoom({ link, tiles }: { link: string; tiles: string[] }) {
   return (
     <section
       aria-label="Invite someone"
-      className="surface mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-5 border-[3px] border-edge p-6 text-center sm:p-10"
+      className="surface mx-auto my-auto flex w-full max-w-2xl flex-col items-center gap-5 border border-edge p-6 text-center sm:p-10"
     >
-      <h1 className="font-display text-3xl sm:text-5xl">Share this code to bring someone in</h1>
+      <h1 className="font-display text-[28px] leading-tight">
+        Share this code to bring someone in
+      </h1>
       <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3" aria-hidden>
-        <CodeTile tone="pink" text={tiles[0]} />
-        <CodeTile tone="sunny" text={tiles[1]} />
-        <CodeTile tone="lime" text={tiles[2]} />
+        <CodeTile big text={tiles[0]} />
+        <CodeTile big text={tiles[1]} />
+        <CodeTile big text={tiles[2]} />
       </div>
       <div className="flex flex-wrap justify-center gap-3">
         <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />

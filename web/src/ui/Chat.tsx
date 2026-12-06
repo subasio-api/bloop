@@ -36,7 +36,7 @@ export function Chat() {
   return (
     <aside
       aria-label="Room chat"
-      className={`fixed inset-x-0 bottom-0 z-30 flex h-[75vh] flex-col rounded-t-[2rem] border-[3px] border-b-0 border-edge bg-card text-text shadow-[var(--elev-lg)] transition-transform duration-300 lg:static lg:z-auto lg:h-auto lg:w-96 lg:translate-y-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none ${open ? 'translate-y-0' : 'translate-y-[calc(100%-3.75rem)]'}`}
+      className={`fixed inset-x-0 bottom-0 z-30 flex h-[75vh] flex-col rounded-t-[2rem] border border-b-0 border-edge bg-card text-text shadow-[var(--elev-lg)] transition-transform duration-300 lg:static lg:z-auto lg:h-auto lg:w-96 lg:translate-y-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none ${open ? 'translate-y-0' : 'translate-y-[calc(100%-3.75rem)]'}`}
     >
       <button
         onClick={() => setOpen((o) => !o)}
@@ -74,7 +74,7 @@ export function Chat() {
           return (
             <div
               key={m.id}
-              className={`max-w-[85%] rounded-2xl border-2 px-4 py-2 ${mine ? 'self-end rounded-br-md' : 'self-start rounded-bl-md'}`}
+              className={`max-w-[85%] rounded-xl border-2 px-4 py-2 ${mine ? 'self-end rounded-br-md' : 'self-start rounded-bl-md'}`}
               style={{ background: tint(p.color, mine ? 45 : 28), borderColor: p.color }}
             >
               <div className="text-xs font-extrabold text-text">
@@ -108,7 +108,7 @@ export function Chat() {
           }}
           aria-label="Chat message"
           placeholder="Message the room"
-          className="min-w-0 flex-1 rounded-2xl border-2 border-line bg-bg px-4 py-3 text-text outline-none placeholder:text-muted focus:border-violet"
+          className="min-w-0 flex-1 rounded-xl border-2 border-line bg-bg px-4 py-3 text-text outline-none placeholder:text-muted focus:border-violet"
         />
         <button aria-label="Send chat message" className="btn tone-violet !px-4">
           <Send size={20} />

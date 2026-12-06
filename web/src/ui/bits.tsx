@@ -1,50 +1,29 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Laptop, Monitor, Moon, Smartphone, Sun, Tablet, Volume2, VolumeX } from 'lucide-react';
+import {
+  Laptop,
+  Monitor,
+  Moon,
+  Smartphone,
+  Sparkles,
+  Sun,
+  Tablet,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { patch, useBloop } from '../store.ts';
 import type { Kind } from '../lib/env.ts';
 import { useTheme } from '../lib/theme.ts';
 import { onSoundChange, setSound, soundOn } from '../lib/sound.ts';
 
-// Fiber-optic strands: soft curves that converge into one bright dot. Shared by the mark, the orbs
-// and (as a static copy) public/icon.svg.
-const STRANDS = [
-  'M2 10C20 10 28 26 44 32',
-  'M2 22C18 22 28 30 44 32',
-  'M2 42C18 42 28 34 44 32',
-  'M2 54C20 54 28 38 44 32',
-  'M2 32C16 32 30 32 44 32',
-];
-
-/** The Bloop mark: glowing light strands that converge into a bright dot. */
-export function LogoMark({ size = 44 }: { size?: number }) {
-  const id = useId();
+/** The brand: the word "bloop" set in type. No logo art. */
+export function Wordmark({ className = 'text-2xl' }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden>
-      <defs>
-        <linearGradient id={`${id}s`} x1="0" x2="1">
-          <stop offset="0" stopColor="#7c4dff" stopOpacity="0.2" />
-          <stop offset="0.6" stopColor="#22c7f0" />
-          <stop offset="1" stopColor="#2ee6b8" />
-        </linearGradient>
-        <radialGradient id={`${id}d`}>
-          <stop offset="0" stopColor="#fff" />
-          <stop offset="0.45" stopColor="#bff6ff" />
-          <stop offset="1" stopColor="#22c7f0" stopOpacity="0" />
-        </radialGradient>
-      </defs>
-      <g fill="none" stroke={`url(#${id}s)`} strokeWidth="3" strokeLinecap="round">
-        {STRANDS.map((d) => (
-          <path key={d} d={d} />
-        ))}
-      </g>
-      <circle cx="46" cy="32" r="15" fill={`url(#${id}d)`} />
-      <circle cx="46" cy="32" r="6.5" fill="#fff" />
-    </svg>
+    <span className={`wordmark ${className}`} data-testid="wordmark">
+      bloop
+    </span>
   );
 }
-
-/** The mark on its own; screens that need the word set it next to this. */
-export const Logo = LogoMark;
 
 export function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
   if (kind === 'iphone' || kind === 'android') return <Smartphone size={size} />;
@@ -53,7 +32,7 @@ export function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
   return <Monitor size={size} />;
 }
 
-/** A device avatar: a glowing fiber-optic orb in the device's colour with a device icon in the centre. */
+/** A device avatar: a flat circle in the device's colour with the device icon in the centre. */
 export function Orb({
   color,
   kind,
@@ -65,49 +44,21 @@ export function Orb({
   size?: number;
   active?: boolean;
 }) {
-  const id = useId();
   return (
     <motion.div
-      className="relative shrink-0"
-      style={{ width: size, height: size }}
-      whileHover={{ scale: 1.06, transition: { duration: 0.2 } }}
-      animate={active ? { scale: [1, 1.08, 1] } : { scale: 1 }}
-      transition={
-        active
-          ? { duration: 1.2, repeat: Infinity }
-          : { type: 'spring', stiffness: 400, damping: 20 }
-      }
+      className="relative grid shrink-0 place-items-center rounded-full"
+      style={{
+        width: size,
+        height: size,
+        background: color,
+        color: 'var(--outline)',
+        boxShadow: 'var(--elev)',
+      }}
+      whileHover={{ scale: 1.04, transition: { duration: 0.15 } }}
+      animate={active ? { scale: [1, 1.05, 1] } : { scale: 1 }}
+      transition={active ? { duration: 1.2, repeat: Infinity } : { duration: 0.2, ease: 'easeOut' }}
     >
-      <svg viewBox="0 0 100 100" width={size} height={size} aria-hidden>
-        <defs>
-          <radialGradient id={`${id}g`} cx="50%" cy="40%" r="65%">
-            <stop offset="0" stopColor="#fff" stopOpacity="0.9" />
-            <stop offset="0.35" stopColor={color} />
-            <stop offset="1" stopColor={color} />
-          </radialGradient>
-          <radialGradient id={`${id}h`}>
-            <stop offset="0.6" stopColor={color} stopOpacity="0.45" />
-            <stop offset="1" stopColor={color} stopOpacity="0" />
-          </radialGradient>
-        </defs>
-        <circle cx="50" cy="50" r="49" fill={`url(#${id}h)`} />
-        <circle cx="50" cy="50" r="38" fill={`url(#${id}g)`} stroke="var(--outline)" strokeWidth="3" />
-        <g fill="none" stroke="#fff" strokeOpacity="0.6" strokeWidth="1.8" strokeLinecap="round">
-          <path d="M16 38C30 30 42 36 50 50" />
-          <path d="M14 56C30 56 42 54 50 50" />
-          <path d="M26 80C34 68 42 60 50 50" />
-          <path d="M84 36C70 32 58 38 50 50" />
-          <path d="M86 58C70 58 58 54 50 50" />
-        </g>
-      </svg>
-      {kind && (
-        <span
-          className="absolute inset-0 grid place-items-center"
-          style={{ color: 'var(--outline)' }}
-        >
-          <KindIcon kind={kind} size={size * 0.36} />
-        </span>
-      )}
+      {kind && <KindIcon kind={kind} size={size * 0.4} />}
     </motion.div>
   );
 }
@@ -122,7 +73,7 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
       aria-pressed={dark}
       data-testid="theme-toggle"
-      className={`btn btn-quiet !p-2.5 ${className}`}
+      className={`btn btn-quiet !p-3 ${className}`}
     >
       <motion.span
         key={theme}
@@ -133,6 +84,23 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       >
         {dark ? <Moon size={20} /> : <Sun size={20} />}
       </motion.span>
+    </button>
+  );
+}
+
+/** Reduce effects: calms motion everywhere. Also follows the system's reduced-motion setting. */
+export function ReduceToggle({ className = '' }: { className?: string }) {
+  const on = useBloop((st) => st.reduceDecor);
+  return (
+    <button
+      onClick={() => patch({ reduceDecor: !on })}
+      aria-label={on ? 'Turn effects back on' : 'Reduce effects'}
+      aria-pressed={on}
+      title={on ? 'Effects reduced' : 'Reduce effects'}
+      data-testid="reduce-toggle"
+      className={`btn btn-quiet !p-3 ${className}`}
+    >
+      <Sparkles size={20} />
     </button>
   );
 }
@@ -148,7 +116,7 @@ export function SoundToggle({ className = '' }: { className?: string }) {
       aria-pressed={on}
       title={on ? 'Sounds on' : 'Sounds off'}
       data-testid="sound-toggle"
-      className={`btn btn-quiet !p-2.5 ${className}`}
+      className={`btn btn-quiet !p-3 ${className}`}
     >
       {on ? <Volume2 size={20} /> : <VolumeX size={20} />}
     </button>

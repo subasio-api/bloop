@@ -49,7 +49,7 @@ export function Join({ hint }: { hint?: string }) {
         </button>
         <ThemeToggle />
       </div>
-      <div className="surface flex flex-col gap-5 border-[3px] border-edge p-5 sm:p-7">
+      <div className="surface flex flex-col gap-5 border border-edge p-5 sm:p-7">
         <div className="flex items-center gap-3">
           <Orb color="var(--c-cyan)" size={56} />
           <h1 className="font-display text-4xl sm:text-5xl">Join a room</h1>
@@ -76,7 +76,7 @@ export function Join({ hint }: { hint?: string }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="tiger-42-moon"
-            className="rounded-2xl border-[3px] border-line bg-bg px-5 py-4 font-display text-3xl text-text outline-none placeholder:text-muted focus:border-violet"
+            className="rounded-xl border border-line bg-bg px-5 py-4 font-display text-3xl text-text outline-none placeholder:text-muted focus:border-violet"
           />
           {error && (
             <p role="alert" className="rounded-xl bg-coral/20 px-3 py-2 font-bold text-text">

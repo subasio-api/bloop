@@ -25,7 +25,7 @@ function useName() {
   };
 }
 
-const panel = 'surface flex flex-col gap-3 border-[3px] border-edge p-3 sm:p-4';
+const panel = 'surface flex flex-col gap-3 border border-edge p-3 sm:p-4';
 
 function Menu() {
   const devices = useDevices();
@@ -70,7 +70,7 @@ function Menu() {
               key={k}
               disabled={!devices.length}
               onClick={() => pick(k)}
-              className="flex flex-col items-start rounded-2xl border-2 border-edge bg-card p-3 text-left hover:bg-bg2 disabled:opacity-50"
+              className="flex flex-col items-start rounded-xl border-2 border-edge bg-card p-3 text-left hover:bg-bg2 disabled:opacity-50"
             >
               <span className="font-display text-lg">{GAMES[k].label}</span>
               <span className="text-sm text-muted">
@@ -92,7 +92,7 @@ function Invite({ game }: { game: Game }) {
       role="alertdialog"
       aria-label="Game invite"
       data-testid="game-invite"
-      className="surface fixed bottom-4 left-1/2 z-50 flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col gap-3 border-[3px] border-edge p-4"
+      className="surface fixed bottom-4 left-1/2 z-50 flex w-[min(92vw,26rem)] -translate-x-1/2 flex-col gap-3 border border-edge p-4"
     >
       <p className="font-display text-lg">
         {name(game.host)} wants to play {GAMES[game.kind].label}
@@ -184,7 +184,7 @@ function Ttt({ game, name }: { game: Game; name: Namer }) {
             aria-label={`Square ${i + 1}: ${cell ?? 'empty'}`}
             disabled={!!cell || !!res || game.turn !== mine}
             onClick={() => current.mesh?.games.tttPlay(i)}
-            className="grid size-[4.5rem] place-items-center rounded-2xl border-[3px] border-edge bg-card font-display text-4xl hover:bg-bg2 disabled:cursor-default disabled:hover:bg-card"
+            className="grid size-[4.5rem] place-items-center rounded-xl border border-edge bg-card font-display text-4xl hover:bg-bg2 disabled:cursor-default disabled:hover:bg-card"
             style={{
               color: cell === 'X' ? 'var(--c-pink)' : 'var(--c-cyan)',
               background: line.includes(i) ? 'color-mix(in srgb, var(--c-lime) 30%, var(--card))' : undefined,
@@ -294,7 +294,7 @@ function React_({ game, name }: { game: Game; name: Namer }) {
             current.mesh?.games.reactTap();
           }
         }}
-        className="grid h-40 w-full place-items-center rounded-3xl border-[3px] border-edge font-display text-3xl transition-[background,box-shadow] duration-100 disabled:cursor-default"
+        className="grid h-40 w-full place-items-center rounded-xl border border-edge font-display text-3xl transition-[background,box-shadow] duration-100 disabled:cursor-default"
         style={{
           background:
             game.stage === 'go' && mine === undefined
@@ -398,7 +398,7 @@ function Doodle({ game }: { game: Game }) {
           live.current = undefined;
           redraw();
         }}
-        className="aspect-[800/520] w-full touch-none rounded-2xl border-[3px] border-edge bg-white"
+        className="aspect-[800/520] w-full touch-none rounded-xl border border-edge bg-white"
         style={{ cursor: 'crosshair' }}
       />
       <div className="flex flex-wrap items-center gap-2">
@@ -410,7 +410,7 @@ function Doodle({ game }: { game: Game }) {
               aria-label="Colour: eraser"
               title="Eraser"
               onClick={() => setColor(c)}
-              className="grid size-8 place-items-center rounded-full border-[3px] border-edge bg-card text-text"
+              className="grid size-8 place-items-center rounded-full border border-edge bg-card text-text"
               style={{ boxShadow: color === c ? '0 0 0 3px var(--card), 0 0 0 5px var(--text)' : undefined }}
             >
               <Eraser size={14} />
@@ -422,7 +422,7 @@ function Doodle({ game }: { game: Game }) {
               aria-label={`Colour: ${COLOR_NAMES[i]}`}
               title={COLOR_NAMES[i]}
               onClick={() => setColor(c)}
-              className="size-8 rounded-full border-[3px] border-edge"
+              className="size-8 rounded-full border border-edge"
               style={{
                 background: c,
                 boxShadow: color === c ? '0 0 0 3px var(--card), 0 0 0 5px var(--text)' : undefined,

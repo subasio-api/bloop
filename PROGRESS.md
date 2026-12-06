@@ -9,7 +9,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A3 Connections + ladder + DO relay | DONE | Free-port dev, ghost replacement, ICE restart + Retry, TURN url order, RELAY_MODE, encrypted DO relay fallback, route chip, Direct only. Server-side stale-presence expiry not added. |
 | A4 App-layer encryption + key-change protection | DONE | AES-256-GCM on every control message and file chunk, HKDF keys, counter nonces, per-transfer keys, safety fruits + 6-digit number, key-change block. See run log. |
 | A5 Join approval, lock, rate limits | DONE | Server-enforced host approval (Allow/Deny), per-IP join limit, empty-room grace. See run log. |
-| A6 Design system + "bloop" wordmark | | |
+| A6 Design system + "bloop" wordmark | DONE | Neutral tokens + brand gradient, Inter, 12-px radius, flat 44-px buttons, text wordmark, b-lettermark icons, Reduce effects, contrast + keyboard e2e. See run log. |
 | A7 Top-down room | | |
 | A8 People, devices, recipients | | |
 | A9 Files vs Chat, accept, request, pause/resume | | |
@@ -101,3 +101,11 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Tests: 118 unit (admit.test.ts), `e2e/approval.spec.ts` (allow, deny hides others, newcomer meets others after Allow, locked, flood throttled, 390 px host). Other specs use a dev-only `bloop-test-autoallow` localStorage flag (set by playwright config storageState; stripped from prod builds via `import.meta.env.DEV`). First-visit hint now waits for a connected peer.
 - Checks: lint, unit, build (110.9 kB), chromium + firefox Playwright (116 passed, 12 skipped), e2e:real 14 passed (2 GB skipped this run).
 - Limits: the rate limiter is per room (Durable Object), so it doesn't stop one address probing many nameplates. A reloaded non-host member needs re-approval. If the host leaves for good, newcomers wait with no one to approve.
+
+### A6 (DONE)
+- Tokens in `web/src/index.css` replaced: neutral surfaces (light #f6f7fb/white, dark #0b0b10), one violet-to-blue brand gradient (primary buttons via `tone-violet`, and the wordmark), Inter self-hosted via Fontsource (Lilita One and Nunito removed), 12-px radius, flat buttons with a 44-px minimum height, 150 ms ease-out. Chunky 3-px borders and big radii removed from the UI. The accent colours stay for the room scene (A7 reworks it).
+- Logo art removed: no fiber-optic mark, and avatars are flat circles. Header and Home show the word `bloop` in type (`Wordmark`). `scripts/make-icons.mjs` now draws a lowercase b lettermark on the brand gradient (favicon, PWA icons, desktop source); `wordmark.svg` deleted. Room header: wordmark, room code, lock + "End-to-end encrypted" pill, connected count.
+- **Reduce effects**: a header toggle (and the decor panel checkbox, same saved pref `reduceDecor`) sets `data-reduce` on the html element (CSS) and `MotionConfig` (JS animations). The OS reduced-motion setting does the same. The decor checkbox keeps its "Reduce decorations" label because the decor e2e uses it.
+- `npm run contrast` passes both themes (57 pairs each, including new brand and wordmark pairs; dark wordmark uses lighter gradient ends). New `e2e/design.spec.ts`: keyboard-only tab-through (Create Room, then every header control has a name and a focus ring), 44-px targets, no svg/img in the wordmark button, Reduce effects persists after reload.
+- Not done here (later tasks): the verified-device check badge (A8 popup), the room scene is still the old ring scene with candy colours (A7), the settings screen (A13). Screenshots regenerated and reviewed (home, empty room, phone, 3 peers).
+- Checks: lint, 118 unit, build (110.5 kB), chromium + firefox Playwright all passed, e2e:real 14 passed (2 skipped).

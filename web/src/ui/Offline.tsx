@@ -27,7 +27,7 @@ export function OfflineStart() {
         </button>
         <ThemeToggle />
       </div>
-      <div className="surface flex flex-col gap-4 border-[3px] border-edge p-5 sm:p-7">
+      <div className="surface flex flex-col gap-4 border border-edge p-5 sm:p-7">
         <div className="flex items-center gap-3">
           <Orb color="var(--c-mint)" size={56} />
           <h1 className="font-display text-4xl sm:text-5xl">Pair offline</h1>
@@ -65,7 +65,7 @@ export function OfflineStart() {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="tiger-42-moon"
-            className="rounded-2xl border-[3px] border-line bg-bg px-5 py-4 font-display text-3xl text-text outline-none placeholder:text-muted focus:border-violet"
+            className="rounded-xl border border-line bg-bg px-5 py-4 font-display text-3xl text-text outline-none placeholder:text-muted focus:border-violet"
           />
           {error && (
             <p role="alert" className="rounded-xl bg-coral/20 px-3 py-2 font-bold text-text">
@@ -129,7 +129,7 @@ export function OfflinePair({ mesh, role }: { mesh: Mesh; role: Role }) {
   return (
     <section
       data-testid="offline-pair"
-      className="surface flex flex-col gap-4 border-[3px] border-edge p-5"
+      className="surface flex flex-col gap-4 border border-edge p-5"
     >
       <h2 className="flex items-center gap-2 font-display text-2xl">
         <WifiOff size={22} /> Pair offline · step {Math.min(phase + 1, STEPS[role].length)} of{' '}
@@ -155,7 +155,7 @@ export function OfflinePair({ mesh, role }: { mesh: Mesh; role: Role }) {
             value={text}
             onChange={(e) => setText(e.target.value)}
             placeholder="bloop1:…"
-            className="rounded-2xl border-[3px] border-line bg-bg px-4 py-3 font-mono text-sm text-text outline-none placeholder:text-muted focus:border-violet"
+            className="rounded-xl border border-line bg-bg px-4 py-3 font-mono text-sm text-text outline-none placeholder:text-muted focus:border-violet"
           />
           <div className="flex flex-wrap gap-2">
             <button onClick={() => accept(text)} className="btn tone-violet">
@@ -194,7 +194,7 @@ function ShowCode({ payload }: { payload: string }) {
         <img
           src={src}
           alt="QR code to scan with the other device"
-          className="w-full max-w-sm rounded-2xl border-[3px] border-edge"
+          className="w-full max-w-sm rounded-xl border border-edge"
         />
       ) : (
         <QrCode size={48} aria-hidden />
@@ -205,7 +205,7 @@ function ShowCode({ payload }: { payload: string }) {
         aria-label="Pairing code as text"
         rows={2}
         value={payload}
-        className="w-full rounded-2xl border-2 border-line bg-bg px-3 py-2 font-mono text-xs text-text"
+        className="w-full rounded-xl border-2 border-line bg-bg px-3 py-2 font-mono text-xs text-text"
       />
       <CopyButton text={payload} label="Copy text" icon={<Copy size={18} />} />
     </div>

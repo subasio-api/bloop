@@ -18,7 +18,7 @@ export function QrDialog({ link, children }: { link: string; children: React.Rea
       <Dialog.Trigger asChild>{children}</Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-50 bg-[#0f0c29]/75" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(90vw,26rem)] -translate-x-1/2 -translate-y-1/2 rounded-[2rem] border-[3px] border-edge bg-card p-6 text-center text-text shadow-[var(--elev-lg)]">
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-50 w-[min(90vw,26rem)] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-edge bg-card p-6 text-center text-text shadow-[var(--elev-lg)]">
           <div className="flex items-center justify-center gap-3">
             <Orb color="var(--c-pink)" size={44} />
             <Dialog.Title className="font-display text-3xl">Scan to join</Dialog.Title>
@@ -30,7 +30,7 @@ export function QrDialog({ link, children }: { link: string; children: React.Rea
             <img
               src={src}
               alt="QR code for this room"
-              className="mx-auto mt-4 w-full rounded-2xl border-[3px] border-edge"
+              className="mx-auto mt-4 w-full rounded-xl border border-edge"
             />
           )}
           <Dialog.Close className="btn tone-violet mt-5">Done</Dialog.Close>

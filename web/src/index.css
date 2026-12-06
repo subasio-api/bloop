@@ -1,21 +1,31 @@
 @import 'tailwindcss';
 
 /*
- * Bloop design tokens. Two themes, both vibrant. `data-theme` on <html> is set before first paint
- * by the inline script in index.html. `scripts/contrast.mjs` reads the blocks below and checks WCAG AA.
+ * Bloop design tokens. Two themes: neutral surfaces, one violet-to-blue brand gradient, vibrant accents
+ * kept for the room scene. `data-theme` on <html> is set before first paint by the inline script in
+ * index.html. `scripts/contrast.mjs` reads the blocks below and checks WCAG AA.
+ * Grid: 8 pt. Radius: 12 px. Type: Inter at 28 / 16 / 13. Motion: 150-250 ms ease-out.
  */
 :root {
   color-scheme: light;
-  --bg: #f7f5ff;
-  --bg2: #ece7ff;
+  --bg: #f6f7fb;
+  --bg2: #eef0f7;
   --card: #ffffff;
-  --text: #16133a;
-  --muted: #4b4673;
-  --line: #cfc7f3;
-  --edge: #16133a;
-  --focus: #7c4dff;
+  --text: #11121a;
+  --muted: #484b5e;
+  --line: #d5d8e4;
+  --edge: #767a90;
+  --focus: #4f46e5;
   /* Strength of colour tints: dark cards need softer tints so light text stays readable. */
   --k: 1;
+  /* Brand: used only for primary actions, your own device and connection lines. */
+  --brand-from: #6a35f0;
+  --brand-to: #2563eb;
+  --on-brand: #ffffff;
+  /* The wordmark is text on a surface, so it gets its own ends (lighter in dark mode). */
+  --word-from: #6a35f0;
+  --word-to: #2563eb;
+  --brand: linear-gradient(120deg, var(--brand-from), var(--brand-to));
   --c-violet: #7c4dff;
   --c-pink: #ff3d8b;
   --c-coral: #ff6b4a;
@@ -24,34 +34,38 @@
   --c-cyan: #22c7f0;
   --c-mint: #2ee6b8;
   --on-violet: #ffffff;
-  --on-pink: #16133a;
-  --on-coral: #16133a;
-  --on-sunny: #16133a;
-  --on-lime: #16133a;
-  --on-cyan: #16133a;
-  --on-mint: #16133a;
-  --outline: #16133a;
-  --elev: 0 10px 28px -10px rgb(60 30 160 / 0.35);
-  --elev-lg: 0 24px 50px -16px rgb(60 30 160 / 0.45);
-  --blob-a: rgb(124 77 255 / 0.55);
-  --blob-b: rgb(34 199 240 / 0.5);
-  --blob-c: rgb(255 107 74 / 0.4);
-  --blob-d: rgb(255 200 61 / 0.45);
-  --band-from: #7c4dff;
-  --band-to: #22c7f0;
+  --on-pink: #11121a;
+  --on-coral: #11121a;
+  --on-sunny: #11121a;
+  --on-lime: #11121a;
+  --on-cyan: #11121a;
+  --on-mint: #11121a;
+  --outline: #11121a;
+  --radius: 12px;
+  --elev: 0 1px 2px rgb(17 18 26 / 0.06), 0 6px 18px -8px rgb(17 18 26 / 0.18);
+  --elev-lg: 0 2px 4px rgb(17 18 26 / 0.06), 0 16px 36px -14px rgb(17 18 26 / 0.28);
+  /* Soft page glow, kept faint so it never fights the content. */
+  --blob-a: rgb(106 53 240 / 0.07);
+  --blob-b: rgb(37 99 235 / 0.06);
+  --blob-c: rgb(106 53 240 / 0);
+  --blob-d: rgb(37 99 235 / 0);
+  --band-from: var(--brand-from);
+  --band-to: var(--brand-to);
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0f0c29;
-  --bg2: #1b1650;
-  --card: #221c5c;
-  --text: #f4f2ff;
-  --muted: #dedaf9;
-  --line: #4a40a8;
-  --edge: #8b7dff;
-  --focus: #3ad0f5;
+  --bg: #0b0b10;
+  --bg2: #101018;
+  --card: #16161f;
+  --text: #f2f3f8;
+  --muted: #c3c6d6;
+  --line: #2c2d3b;
+  --edge: #8a8ea6;
+  --focus: #8ea2ff;
   --k: 0.6;
+  --word-from: #a58bff;
+  --word-to: #7aa5ff;
   --c-violet: #9b7bff;
   --c-pink: #ff5fa2;
   --c-coral: #ff7f63;
@@ -59,22 +73,20 @@
   --c-lime: #7be858;
   --c-cyan: #3ad0f5;
   --c-mint: #3eebc0;
-  --on-violet: #0f0c29;
-  --on-pink: #0f0c29;
-  --on-coral: #0f0c29;
-  --on-sunny: #0f0c29;
-  --on-lime: #0f0c29;
-  --on-cyan: #0f0c29;
-  --on-mint: #0f0c29;
-  --outline: #0f0c29;
-  --elev: 0 0 0 1px rgb(255 255 255 / 0.06), 0 0 28px -6px rgb(155 123 255 / 0.55);
-  --elev-lg: 0 0 0 1px rgb(255 255 255 / 0.08), 0 0 56px -8px rgb(155 123 255 / 0.65);
-  --blob-a: rgb(155 123 255 / 0.4);
-  --blob-b: rgb(58 208 245 / 0.28);
-  --blob-c: rgb(255 95 162 / 0.3);
-  --blob-d: rgb(255 208 77 / 0.16);
-  --band-from: #4a2fd0;
-  --band-to: #0f8fb8;
+  --on-violet: #0b0b10;
+  --on-pink: #0b0b10;
+  --on-coral: #0b0b10;
+  --on-sunny: #0b0b10;
+  --on-lime: #0b0b10;
+  --on-cyan: #0b0b10;
+  --on-mint: #0b0b10;
+  --outline: #0b0b10;
+  --elev: 0 0 0 1px rgb(255 255 255 / 0.05), 0 8px 24px -10px rgb(0 0 0 / 0.7);
+  --elev-lg: 0 0 0 1px rgb(255 255 255 / 0.07), 0 20px 48px -16px rgb(0 0 0 / 0.8);
+  --blob-a: rgb(106 53 240 / 0.14);
+  --blob-b: rgb(37 99 235 / 0.1);
+  --blob-c: rgb(106 53 240 / 0);
+  --blob-d: rgb(37 99 235 / 0);
 }
 
 @theme inline {
@@ -100,8 +112,8 @@
   --color-on-lime: var(--on-lime);
   --color-on-cyan: var(--on-cyan);
   --color-on-mint: var(--on-mint);
-  --font-display: 'Lilita One', 'Titan One', ui-rounded, system-ui, sans-serif;
-  --font-sans: 'Nunito', ui-rounded, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 }
 
 html,
@@ -114,13 +126,14 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-weight: 600;
+  font-weight: 400;
+  font-size: 16px;
   -webkit-font-smoothing: antialiased;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
 }
 
-/* Colour blobs and a bold band behind the whole app. Fixed, so it never scrolls or crowds the content. */
+/* A very faint glow behind the whole app. Fixed, so it never scrolls or crowds the content. */
 .backdrop {
   position: fixed;
   inset: 0;
@@ -130,8 +143,6 @@ body {
   background:
     radial-gradient(60rem 28rem at 8% -6%, var(--blob-a), transparent 70%),
     radial-gradient(50rem 26rem at 100% 4%, var(--blob-b), transparent 70%),
-    radial-gradient(44rem 30rem at 0% 108%, var(--blob-c), transparent 70%),
-    radial-gradient(40rem 26rem at 104% 100%, var(--blob-d), transparent 70%),
     linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%);
 }
 
@@ -141,14 +152,36 @@ body {
 }
 
 .font-display {
-  font-weight: 400;
-  letter-spacing: 0.01em;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
-/* Chunky buttons: a solid darker bottom edge that presses down. Set the colour with .tone-*. */
+/* The wordmark: the word "bloop" set in type, in the brand gradient. */
+.wordmark {
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  background: linear-gradient(120deg, var(--word-from), var(--word-to));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Buttons: flat, 12-px radius, 44-px touch target. Violet-toned buttons are the primary action
+   and take the brand gradient; the other tones are plain surfaces with a coloured edge. */
+.tone-violet,
+.tone-pink,
+.tone-coral,
+.tone-sunny,
+.tone-lime,
+.tone-cyan,
+.tone-mint {
+  --tone: var(--card);
+  --on: var(--text);
+}
 .tone-violet {
-  --tone: var(--c-violet);
-  --on: var(--on-violet);
+  --tone: var(--brand-from);
+  --on: var(--on-brand);
+  --fill: var(--brand);
 }
 .tone-pink {
   --tone: var(--c-pink);
@@ -176,27 +209,30 @@ body {
 }
 
 .btn {
-  --depth: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0.5rem;
-  border-radius: 1rem;
-  background: var(--tone, var(--c-violet));
-  color: var(--on, var(--on-violet));
-  border: 2.5px solid color-mix(in srgb, var(--tone, var(--c-violet)) 55%, black);
-  box-shadow: 0 var(--depth) 0 color-mix(in srgb, var(--tone, var(--c-violet)) 55%, black);
-  font-family: var(--font-display);
-  letter-spacing: 0.02em;
-  padding: 0.6rem 1.2rem;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: var(--radius);
+  background: var(--fill, var(--tone, var(--brand-from)));
+  color: var(--on, var(--on-brand));
+  border: 1px solid transparent;
+  box-shadow: var(--elev);
+  font-weight: 500;
+  padding: 8px 16px;
   cursor: pointer;
   transition:
-    transform 90ms ease-out,
-    box-shadow 90ms ease-out;
+    transform 150ms ease-out,
+    box-shadow 150ms ease-out,
+    filter 150ms ease-out,
+    border-color 150ms ease-out;
+}
+.btn:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 .btn:active:not(:disabled) {
-  transform: translateY(var(--depth));
-  box-shadow: 0 0 0 color-mix(in srgb, var(--tone, var(--c-violet)) 55%, black);
+  transform: scale(0.98);
 }
 .btn:disabled {
   opacity: 0.5;
@@ -204,44 +240,46 @@ body {
 }
 /* Quiet secondary buttons. */
 .btn-quiet {
-  --depth: 3px;
   background: var(--card);
   color: var(--text);
-  border: 2px solid var(--line);
-  box-shadow: 0 var(--depth) 0 var(--line);
-  font-family: var(--font-sans);
-  font-weight: 800;
-  letter-spacing: 0;
-  padding: 0.45rem 0.9rem;
-  border-radius: 0.9rem;
-}
-.btn-quiet:active:not(:disabled) {
-  box-shadow: 0 0 0 var(--line);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  padding: 8px 16px;
 }
 .btn-quiet:hover:not(:disabled) {
-  border-color: var(--c-violet);
+  filter: none;
+  border-color: var(--edge);
 }
 .btn-ghost {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  border-radius: 0.75rem;
-  padding: 0.3rem 0.6rem;
+  border-radius: var(--radius);
+  min-height: 44px;
+  padding: 4px 12px;
   color: var(--muted);
-  font-weight: 800;
+  font-weight: 500;
   cursor: pointer;
 }
 .btn-ghost:hover {
-  background: color-mix(in srgb, var(--c-violet) 16%, transparent);
+  background: color-mix(in srgb, var(--c-violet) 14%, transparent);
   color: var(--text);
 }
 
 .surface {
   background: var(--card);
-  border-radius: 1.25rem;
+  border-radius: var(--radius);
   box-shadow: var(--elev);
 }
 
+/* Reduce effects: the in-app setting (data-reduce on <html>) and the OS preference do the same thing. */
+:root[data-reduce='true'] *,
+:root[data-reduce='true'] *::before,
+:root[data-reduce='true'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

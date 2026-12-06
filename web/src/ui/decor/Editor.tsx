@@ -52,7 +52,7 @@ export default function Editor({
     return (
       <div
         data-testid="decor-panel"
-        className="surface flex flex-wrap items-center gap-3 border-[3px] border-edge p-3"
+        className="surface flex flex-wrap items-center gap-3 border border-edge p-3"
       >
         <p className="text-sm text-muted">The person who made the room sets how it looks.</p>
         {reduceBox}
@@ -67,7 +67,7 @@ export default function Editor({
       data-testid="decor-panel"
       role="group"
       aria-label="Decorate the room"
-      className="surface flex flex-col gap-3 border-[3px] border-edge p-3 sm:p-4"
+      className="surface flex flex-col gap-3 border border-edge p-3 sm:p-4"
     >
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">Decorate</h2>
@@ -92,7 +92,10 @@ export default function Editor({
               className={`${chip} flex w-[4.5rem] flex-col items-center gap-1 text-[11px] font-bold`}
               style={{
                 borderColor: decor.wall === w ? 'var(--c-violet)' : undefined,
-                background: decor.wall === w ? 'color-mix(in srgb, var(--c-violet) 18%, var(--card))' : undefined,
+                background:
+                  decor.wall === w
+                    ? 'color-mix(in srgb, var(--c-violet) 18%, var(--card))'
+                    : undefined,
               }}
             >
               <span className="relative block h-9 w-full overflow-hidden rounded-lg border-2 border-edge bg-bg2">
@@ -116,10 +119,11 @@ export default function Editor({
               aria-label={`Ring colour: ${c}`}
               title={c}
               onClick={() => change({ ...decor, ring: c })}
-              className="size-8 rounded-full border-[3px] border-edge"
+              className="size-8 rounded-full border border-edge"
               style={{
                 background: `var(--c-${c})`,
-                boxShadow: decor.ring === c ? '0 0 0 3px var(--card), 0 0 0 5px var(--text)' : undefined,
+                boxShadow:
+                  decor.ring === c ? '0 0 0 3px var(--card), 0 0 0 5px var(--text)' : undefined,
               }}
             />
           ))}
@@ -150,7 +154,10 @@ export default function Editor({
       </fieldset>
 
       {sel && (
-        <div className="flex flex-wrap items-center gap-2 border-t-2 border-line pt-3" data-testid="sticker-tools">
+        <div
+          className="flex flex-wrap items-center gap-2 border-t-2 border-line pt-3"
+          data-testid="sticker-tools"
+        >
           <span className="text-sm font-bold">{STICKER_NAMES[sel.k]}</span>
           <button
             className="btn btn-quiet !px-2 !py-1"

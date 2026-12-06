@@ -27,7 +27,7 @@ export function Scanner({
   return (
     <video
       ref={video}
-      className="aspect-square w-full rounded-3xl border-[3px] border-edge bg-card object-cover"
+      className="aspect-square w-full rounded-xl border border-edge bg-card object-cover"
       muted
       playsInline
     />

@@ -38,7 +38,7 @@ export function SendBox() {
     <section
       {...getRootProps()}
       aria-label="Send files or text"
-      className={`relative overflow-hidden rounded-[1.75rem] border-[3px] border-dashed p-4 text-text shadow-[var(--elev)] sm:p-6 border-violet bg-card`}
+      className={`relative overflow-hidden rounded-xl border border-dashed p-4 text-text shadow-[var(--elev)] sm:p-6 border-violet bg-card`}
     >
       <input {...getInputProps()} data-testid="file-input" />
       <textarea

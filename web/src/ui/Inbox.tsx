@@ -56,7 +56,7 @@ function Item({ item }: { item: InboxItem }) {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9 }}
       data-testid={f ? 'inbox-file' : 'inbox-text'}
-      className="flex items-start gap-3 rounded-2xl border-[3px] p-4 text-text"
+      className="flex items-start gap-3 rounded-xl border p-4 text-text"
       style={{
         borderColor: person.color,
         background: tint(person.color, 22),

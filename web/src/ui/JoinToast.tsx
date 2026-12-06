@@ -43,7 +43,7 @@ export function JoinToast() {
             onMouseEnter={() => setHover(true)}
             onMouseLeave={() => setHover(false)}
             role="status"
-            className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-3xl border-[3px] p-4 text-text"
+            className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-xl border p-4 text-text"
             style={{
               borderColor: card.color,
               background: tint(card.color, 30),

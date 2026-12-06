@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 export type Theme = 'light' | 'dark';
 const KEY = 'bloop-theme';
-const COLORS: Record<Theme, string> = { light: '#f7f5ff', dark: '#0f0c29' };
+const COLORS: Record<Theme, string> = { light: '#f6f7fb', dark: '#0b0b10' };
 
 const saved = (): Theme | null => {
   try {
