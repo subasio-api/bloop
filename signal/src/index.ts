@@ -1,5 +1,6 @@
-import { Server, routePartykitRequest, type Connection, type ConnectionContext } from 'partyserver';
+import { Server, getServerByName, routePartykitRequest, type Connection, type ConnectionContext } from 'partyserver';
 import { IDLE_MS, MAX_FAILS, MAX_PEERS, type ClientMsg, type ServerMsg } from '@bloop/shared';
+import { RateLimiter, handleIce, secretOf, signToken, type RoomCheck } from './ice.ts';
 
 const MAX_RELAY_BYTES = 64 * 1024;
 const send = (c: Connection, m: ServerMsg) => c.send(JSON.stringify(m));
@@ -21,9 +22,23 @@ export class Room extends Server {
     if (mode !== 'create' && others.length === 0) return reject('no-room');
     if (others.length >= MAX_PEERS) return reject('full');
 
+    // Members get a short-lived token to fetch relay credentials from /ice.
+    send(conn, { t: 'ice-token', ...(await signToken(secretOf(this.env as Cloudflare.Env), this.name)) });
     send(conn, { t: 'peers', ids: others });
     this.broadcast(JSON.stringify({ t: 'join', id: conn.id } satisfies ServerMsg), [conn.id]);
     await this.touch();
+  }
+
+  private iceLimit = new RateLimiter();
+
+  /** Internal: the Worker asks whether this room is live and under its /ice rate limit. */
+  async onRequest(req: Request): Promise<Response> {
+    if (new URL(req.url).pathname.endsWith('/ice-check')) {
+      const live = [...this.getConnections()].length > 0;
+      const status = !live ? 'closed' : this.iceLimit.allow() ? 'ok' : 'limited';
+      return Response.json({ status });
+    }
+    return new Response('Not found', { status: 404 });
   }
 
   async onMessage(conn: Connection, raw: string | ArrayBuffer) {
@@ -66,28 +81,15 @@ export class Room extends Server {
   }
 }
 
-const cors = { 'access-control-allow-origin': '*', 'content-type': 'application/json' };
-const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
-
-async function iceServers(env: Cloudflare.Env): Promise<unknown> {
-  if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return STUN;
-  // shortcut: hands relay credentials to any caller; tie them to a live room before going public.
-  const r = await fetch(
-    `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
-    {
-      method: 'POST',
-      headers: { authorization: `Bearer ${env.TURN_KEY_API_TOKEN}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ ttl: 4 * 3600 }),
-    },
-  );
-  if (!r.ok) return STUN;
-  const { iceServers } = (await r.json()) as { iceServers: unknown[] };
-  return [...STUN, ...iceServers];
-}
+const checkRoom = (env: Cloudflare.Env): RoomCheck => async (nameplate) => {
+  const stub = await getServerByName(env.Room, nameplate);
+  const r = await stub.fetch('https://room/ice-check');
+  return ((await r.json()) as { status: 'ok' | 'closed' | 'limited' }).status;
+};
 
 export default {
   async fetch(req: Request, env: Cloudflare.Env): Promise<Response> {
-    if (new URL(req.url).pathname === '/ice') return new Response(JSON.stringify(await iceServers(env)), { headers: cors });
+    if (new URL(req.url).pathname === '/ice') return handleIce(req, env, checkRoom(env));
     return (await routePartykitRequest(req, env)) ?? new Response('Not found', { status: 404 });
   },
 } satisfies ExportedHandler<Cloudflare.Env>;

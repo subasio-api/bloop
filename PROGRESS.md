@@ -7,7 +7,7 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 | T1 Rename to Bloop | DONE | Renamed packages (@bloop/*), wrangler bloop-signal, Cargo crate bloop-pake (wasm regenerated), UI, manifest, README, LICENSE, log prefixes, crypto context strings (bloop/v1). Storage: idb-keyval default DB and OPFS names never contained Beam, so nothing to migrate. Installed the Playwright chromium build the lockfile version expects. lint/test/build/e2e pass. |
 | T2 Vibrant visual overhaul (light + dark) | DONE | Theme tokens in `web/src/index.css` (light/dark, `data-theme`, set pre-paint by inline script in index.html; sun/moon toggle persists in localStorage `bloop-theme`, follows system until chosen). Lilita One + Nunito via Fontsource. Blob mascot avatars, chunky `.btn`, code tiles, hero band, motion springs, palette confetti, typing dots, colour streak on send. New icon/favicon/theme-color. `npm run contrast` (all pairs AA in both themes; it caught and I fixed real failures: muted text, dark tints, focus ring, dark edges). `npm run shots` writes `screenshots/{light,dark}/` (desktop 1440×900 + phone 390×844; reviewed and fixed overlaps/wrapping/toast placement). Theme toggle e2e added; all e2e pass. Decisions: did not invoke the design skills (they can prompt for input), followed the brief directly; dark device cards use softer tints (`--k`) so text stays AA; screenshots spec only runs via `npm run shots`. |
 | T3 Durable rename/merge | DONE | `web/src/store.ts`: state updates first, a synchronous localStorage mirror (`bloop-pref:*`) is written on every change, IndexedDB writes go through an ordered queue, flushed on `visibilitychange` (hidden) and `pagehide`. On load the localStorage copy wins over IndexedDB (it is always at least as new). New e2e "a rename survives an immediate reload" passes 20/20 with `--repeat-each=20`; lint/test/build/e2e pass. |
-| T4 Lock down /ice | | |
+| T4 Lock down /ice | DONE | Room DO sends an HMAC token (`nameplate.exp.sig`, 5 min) to each member on connect (`ice-token` message). `/ice` needs `Authorization: Bearer <token>`, verifies it (`signal/src/ice.ts`), then asks the room DO if it is live (401 if closed) and under a per-room limit of 30/min (429). No TURN key: STUN only. Secret is `ICE_TOKEN_SECRET` (falls back to a dev-only constant if unset, so T11 must document setting it). Client fetches `/ice` with the token and falls back to public STUN. 10 new unit tests; lint/test/build/e2e pass. |
 | T5 ESLint + Prettier | | |
 | T6 Firefox + WebKit tests | | |
 | T7 Offline QR pairing | | |
@@ -21,3 +21,4 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 - T1 done on branch overnight.
 - T2 done on branch overnight.
 - T3 done on branch overnight.
+- T4 done on branch overnight.

@@ -5,6 +5,8 @@ export type ClientMsg =
   | { t: 'bad'; id: string };
 
 export type ServerMsg =
+  /** Proves membership of a live room; sent as `Authorization: Bearer` to GET /ice. */
+  | { t: 'ice-token'; token: string; exp: number }
   | { t: 'peers'; ids: string[] }
   | { t: 'join'; id: string }
   | { t: 'leave'; id: string }

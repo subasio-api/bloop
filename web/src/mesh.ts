@@ -33,6 +33,8 @@ const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
 export class Mesh {
   readonly myId = crypto.randomUUID();
   readonly iceServers: Promise<RTCIceServer[]>;
+  private resolveIce!: (s: RTCIceServer[]) => void;
+  private iceRequested = false;
   private socket: PartySocket;
   private peers = new Map<string, Peer>();
   private present = new Set<string>();
@@ -46,9 +48,11 @@ export class Mesh {
 
   constructor(readonly code: RoomCode, create: boolean, readonly id: Identity, readonly me: { name: string; kind: Kind }) {
     this.mode = create ? 'create' : 'join';
-    this.iceServers = fetch(`${SIGNAL_HTTP}/ice`)
-      .then((r) => r.json())
-      .catch(() => FALLBACK_ICE);
+    // Relay credentials need the token the room hands to its members; without one, fall back to public STUN.
+    this.iceServers = new Promise((resolve) => {
+      this.resolveIce = resolve;
+      setTimeout(() => resolve(FALLBACK_ICE), 15_000);
+    });
     patch({ status: 'connecting', error: undefined, code, me: { key: id.key, ...me }, peers: {}, inbox: [], chat: [], sending: {}, joined: [] });
     this.socket = new PartySocket({
       host: SIGNAL_HOST,
@@ -70,6 +74,13 @@ export class Mesh {
 
   private onSignal(m: ServerMsg) {
     switch (m.t) {
+      case 'ice-token':
+        if (this.iceRequested) break;
+        this.iceRequested = true;
+        fetch(`${SIGNAL_HTTP}/ice`, { headers: { authorization: `Bearer ${m.token}` } })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+          .then(this.resolveIce, () => this.resolveIce(FALLBACK_ICE));
+        break;
       case 'peers':
         // From now on a reconnect must not create a new room or fail on an empty one.
         this.mode = 'rejoin';
