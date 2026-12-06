@@ -9,7 +9,7 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 | T3 Durable rename/merge | DONE | `web/src/store.ts`: state updates first, a synchronous localStorage mirror (`bloop-pref:*`) is written on every change, IndexedDB writes go through an ordered queue, flushed on `visibilitychange` (hidden) and `pagehide`. On load the localStorage copy wins over IndexedDB (it is always at least as new). New e2e "a rename survives an immediate reload" passes 20/20 with `--repeat-each=20`; lint/test/build/e2e pass. |
 | T4 Lock down /ice | DONE | Room DO sends an HMAC token (`nameplate.exp.sig`, 5 min) to each member on connect (`ice-token` message). `/ice` needs `Authorization: Bearer <token>`, verifies it (`signal/src/ice.ts`), then asks the room DO if it is live (401 if closed) and under a per-room limit of 30/min (429). No TURN key: STUN only. Secret is `ICE_TOKEN_SECRET` (falls back to a dev-only constant if unset, so T11 must document setting it). Client fetches `/ice` with the token and falls back to public STUN. 10 new unit tests; lint/test/build/e2e pass. |
 | T5 ESLint + Prettier | DONE | `eslint.config.js` (flat; typescript-eslint, react-hooks, jsx-a11y) + `.prettierrc.json`. `npm run lint` = ESLint + 3x tsc (exits 0); `npm run format` / `format:check` = Prettier. Pinned ESLint 9 because jsx-a11y doesn't support 10 yet. Whole repo reformatted. Decisions: `jsx-a11y/no-autofocus` off (join and rename inputs focus on purpose); `ignoreRestSiblings` for the `{[k]: _, ...rest}` idiom; Join scanner ref now updated in an effect; one inline disable in Chat.tsx for the unread counter. No warnings. lint/test/build/e2e pass. |
-| T6 Firefox + WebKit tests | | |
+| T6 Firefox + WebKit tests | DONE | Playwright projects chromium/firefox/webkit. Firefox passes the full suite. Playwright's WebKit on Windows has no `RTCPeerConnection`, so all 7 peer-to-peer tests are skipped on webkit (comment + `beforeEach` in `e2e/room.spec.ts`); theme test runs on all three. Fallback added: the app now shows an "unsupported" error ("no WebRTC") instead of hanging, with a webkit-only e2e covering it. Real iPhone Safari still needs the morning phone test. `npm run shots` pinned to chromium. Result: 18 passed, 21 skipped (shots specs + webkit peer tests). lint/test/build pass. |
 | T7 Offline QR pairing | | |
 | T8 Windows desktop app | | |
 | T9 Bluetooth spike | | |
@@ -23,3 +23,4 @@ Baseline: Beam web MVP (phases 0–3) committed before the run.
 - T3 done on branch overnight.
 - T4 done on branch overnight.
 - T5 done on branch overnight.
+- T6 done on branch overnight.

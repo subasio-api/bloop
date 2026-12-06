@@ -27,6 +27,8 @@ const ERRORS: Record<RoomError, string> = {
   idle: 'This room closed after 30 minutes with no activity.',
   offline: 'You’re offline. Joining a room needs the internet.',
   tampered: 'A device failed the security check, so Bloop stopped connecting to it.',
+  unsupported:
+    'This browser can’t make direct connections (no WebRTC). Try a current Chrome, Edge, Firefox or Safari.',
 };
 
 export function Room({ code, create }: { code: RoomCode; create: boolean }) {

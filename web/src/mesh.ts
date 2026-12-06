@@ -94,6 +94,8 @@ export class Mesh {
     this.socket.addEventListener('close', () => {
       if (useBloop.getState().status === 'open') patch({ status: 'connecting' });
     });
+    // Some engines (e.g. Playwright's WebKit on Windows) ship without WebRTC: say so instead of hanging.
+    if (typeof RTCPeerConnection === 'undefined') this.fail('unsupported');
   }
 
   signal(m: ClientMsg) {
@@ -412,7 +414,7 @@ class Peer {
   private run(f: () => unknown) {
     this.chain = this.chain
       .then(() => (this.closed ? undefined : f()))
-      .catch((e) => console.warn('bloop peer', e));
+      .catch((e) => console.warn('bloop peer', String(e)));
   }
 
   handle(d: Relay) {

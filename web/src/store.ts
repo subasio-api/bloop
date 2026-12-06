@@ -43,7 +43,8 @@ export type RoomError =
   | 'idle'
   | 'wrong-code'
   | 'offline'
-  | 'tampered';
+  | 'tampered'
+  | 'unsupported';
 
 interface State {
   code?: RoomCode;

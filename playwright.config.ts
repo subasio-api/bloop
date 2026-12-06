@@ -8,10 +8,19 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5173',
     trace: 'retain-on-failure',
-    ...devices['Desktop Chrome'],
-    // Headless Chromium can't resolve its own mDNS host candidates between contexts.
-    launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] },
   },
+  projects: [
+    {
+      name: 'chromium',
+      use: {
+        ...devices['Desktop Chrome'],
+        // Headless Chromium can't resolve its own mDNS host candidates between contexts.
+        launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] },
+      },
+    },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
+  ],
   webServer: [
     { command: 'npm run dev -w signal', port: 8787, reuseExistingServer: true, timeout: 120_000 },
     {

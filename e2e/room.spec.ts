@@ -53,6 +53,26 @@ test('theme follows the system, toggles and persists across reload', async ({ br
   await expect(p.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+// Playwright's WebKit build on Windows ships without WebRTC (RTCPeerConnection is undefined), so
+// every test that connects two devices is skipped there. Real Safari has WebRTC; the app's
+// fallback for engines without it is covered by the test below.
+const NO_RTC_ENGINE = 'webkit';
+const noRtc = (name: string) => name === NO_RTC_ENGINE;
+test.beforeEach(({ browserName }, info) => {
+  const standalone = /^(theme follows|an engine without WebRTC)/.test(info.title);
+  test.skip(noRtc(browserName) && !standalone, 'Playwright WebKit on Windows has no WebRTC');
+});
+
+test('an engine without WebRTC says so instead of hanging', async ({ browser, browserName }) => {
+  test.skip(!noRtc(browserName), 'only meaningful where WebRTC is missing');
+  const ctx = await browser.newContext();
+  open.push(ctx);
+  const p = await ctx.newPage();
+  await p.goto('/');
+  await p.getByRole('button', { name: 'Create Room' }).click();
+  await expect(p.getByText('no WebRTC')).toBeVisible();
+});
+
 test('two devices connect with matching safety emojis', async ({ browser }) => {
   const a = await device(browser);
   const b = await device(browser);
