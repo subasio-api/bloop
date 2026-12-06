@@ -6,3 +6,5 @@ test-results/
 playwright-report/
 .dev.vars
 overnight-log.txt
+web/.env.production.local
+.env*.local

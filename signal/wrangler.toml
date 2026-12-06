@@ -10,4 +10,8 @@ class_name = "Room"
 tag = "v1"
 new_sqlite_classes = ["Room"]
 
-# Optional relay: set with `wrangler secret put TURN_KEY_ID` and `TURN_KEY_API_TOKEN`.
+# Secrets (never put these in this file; set with `wrangler secret put <NAME>`, see DEPLOY.md):
+#   ICE_TOKEN_SECRET     required in production: signs the short-lived /ice tokens
+#   TURN_KEY_ID          optional: Cloudflare Realtime TURN key id (relay for strict networks)
+#   TURN_KEY_API_TOKEN   optional: that key's API token
+# Without the TURN pair, /ice returns STUN only.
