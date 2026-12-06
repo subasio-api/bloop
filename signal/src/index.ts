@@ -1,5 +1,5 @@
 import { Server, routePartykitRequest, type Connection, type ConnectionContext } from 'partyserver';
-import { IDLE_MS, MAX_FAILS, MAX_PEERS, type ClientMsg, type ServerMsg } from '@beam/shared';
+import { IDLE_MS, MAX_FAILS, MAX_PEERS, type ClientMsg, type ServerMsg } from '@bloop/shared';
 
 const MAX_RELAY_BYTES = 64 * 1024;
 const send = (c: Connection, m: ServerMsg) => c.send(JSON.stringify(m));

@@ -11,7 +11,7 @@ export const unb64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt
 export async function signalKey(pakeKey: Uint8Array): Promise<CryptoKey> {
   const base = await crypto.subtle.importKey('raw', pakeKey as BufferSource, 'HKDF', false, ['deriveKey']);
   return crypto.subtle.deriveKey(
-    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: enc.encode('beam/v1/signal') },
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(), info: enc.encode('bloop/v1/signal') },
     base,
     { name: 'AES-GCM', length: 256 },
     false,

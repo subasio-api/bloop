@@ -1,4 +1,4 @@
-/* @ts-self-types="./beam_pake.d.ts" */
+/* @ts-self-types="./bloop_pake.d.ts" */
 
 export class Pake {
     __destroy_into_raw() {
@@ -38,7 +38,7 @@ export class Pake {
         return v1;
     }
     /**
-     * `context` binds the exchange to one room, for example "beam/v1/room/42".
+     * `context` binds the exchange to one room, for example "bloop/v1/room/42".
      * @param {string} password
      * @param {string} context
      */
@@ -174,7 +174,7 @@ function __wbg_get_imports() {
     };
     return {
         __proto__: null,
-        "./beam_pake_bg.js": import0,
+        "./bloop_pake_bg.js": import0,
     };
 }
 
@@ -388,7 +388,7 @@ async function __wbg_init_once(module_or_path) {
     }
 
     if (module_or_path === undefined) {
-        module_or_path = new URL('beam_pake_bg.wasm', import.meta.url);
+        module_or_path = new URL('bloop_pake_bg.wasm', import.meta.url);
     }
     const imports = __wbg_get_imports();
 

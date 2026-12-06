@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { loadPrefs, useBeam } from '../store.ts';
+import { loadPrefs, useBloop } from '../store.ts';
 import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
 import { Join } from './Join.tsx';
@@ -7,7 +7,7 @@ import { Room } from './Room.tsx';
 
 export function App() {
   const [route, setRoute] = useState(readRoute);
-  const loaded = useBeam((s) => s.prefsLoaded);
+  const loaded = useBloop((s) => s.prefsLoaded);
   useEffect(() => {
     loadPrefs();
     const f = () => setRoute(readRoute());

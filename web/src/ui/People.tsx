@@ -3,13 +3,13 @@ import { motion, AnimatePresence } from 'motion/react';
 import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { Checkbox, DropdownMenu } from 'radix-ui';
 import { Check, ChevronDown, Combine, Pencil, Split } from 'lucide-react';
-import { patch, useBeam, type PeerView } from '../store.ts';
+import { patch, useBloop, type PeerView } from '../store.ts';
 import { buildCards, deviceName, merge, rename, split, type Card, type Device } from '../lib/people.ts';
 import { KindIcon, ProgressRing, useNow } from './bits.tsx';
 import { useDevices } from './hooks.ts';
 
 export function People() {
-  const { peers, groups, renames, excluded } = useBeam();
+  const { peers, groups, renames, excluded } = useBloop();
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);
   const pending = Object.values(peers).filter((p) => p.state !== 'connected');
@@ -44,7 +44,7 @@ export function People() {
 }
 
 function useCardState(card: Card) {
-  const { peers, excluded, sending } = useBeam();
+  const { peers, excluded, sending } = useBloop();
   const views = (d: Device) => Object.values(peers).find((p) => p.device?.key === d.key);
   const keys = card.devices.map((d) => d.key);
   const selected = keys.every((k) => !excluded.includes(k));
@@ -55,7 +55,7 @@ function useCardState(card: Card) {
 }
 
 function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
-  const { groups, renames } = useBeam();
+  const { groups, renames } = useBloop();
   const { views, selected, toggle, progress, excluded } = useCardState(card);
   const [editing, setEditing] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -163,7 +163,7 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
 }
 
 export function MergeMenu({ card, cards, onDone }: { card: Card; cards: Card[]; onDone?: () => void }) {
-  const groups = useBeam((s) => s.groups);
+  const groups = useBloop((s) => s.groups);
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger className="flex items-center gap-1 rounded-lg px-2 py-1 text-muted hover:bg-ink hover:text-white"><Combine size={14} /> Merge</DropdownMenu.Trigger>

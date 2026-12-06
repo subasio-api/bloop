@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Copy, LogOut, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
-import { formatCode, newCode, roomLink, type RoomCode } from '@beam/shared';
+import { formatCode, newCode, roomLink, type RoomCode } from '@bloop/shared';
 import { Mesh } from '../mesh.ts';
 import { identity } from '../lib/identity.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
-import { patch, useBeam, type RoomError } from '../store.ts';
+import { patch, useBloop, type RoomError } from '../store.ts';
 import { Logo } from './bits.tsx';
 import { current } from './hooks.ts';
 import { go, roomPath } from './nav.ts';
@@ -26,11 +26,11 @@ const ERRORS: Record<RoomError, string> = {
   'wrong-code': 'That code doesn’t match this room. Check the two words.',
   idle: 'This room closed after 30 minutes with no activity.',
   offline: 'You’re offline. Joining a room needs the internet.',
-  tampered: 'A device failed the security check, so Beam stopped connecting to it.',
+  tampered: 'A device failed the security check, so Bloop stopped connecting to it.',
 };
 
 export function Room({ code, create }: { code: RoomCode; create: boolean }) {
-  const { status, error, peers, sending, inbox } = useBeam();
+  const { status, error, peers, sending, inbox } = useBloop();
   const link = roomLink(location.origin, code);
 
   useEffect(() => {
@@ -42,7 +42,7 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
         if (cancelled) return;
         const kind = deviceKind();
         mesh = current.mesh = new Mesh(code, create, id, { name: KIND_NAMES[kind], kind });
-        (window as unknown as { __beam: Mesh }).__beam = mesh;
+        (window as unknown as { __bloop: Mesh }).__bloop = mesh;
       });
     return () => {
       cancelled = true;
@@ -94,7 +94,7 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
           {status === 'open' && others.length === 0 && <Pulse text="Waiting for someone to join. Share the code, link or QR code." />}
           {busy && isIOS(deviceKind()) && (
-            <p className="flex items-center gap-2 rounded-2xl bg-lime/15 p-4 text-lime"><Smartphone size={18} /> Keep Beam open on screen until the transfer finishes.</p>
+            <p className="flex items-center gap-2 rounded-2xl bg-lime/15 p-4 text-lime"><Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.</p>
           )}
         </AnimatePresence>
 

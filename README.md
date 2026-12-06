@@ -1,4 +1,4 @@
-# Beam
+# Bloop
 
 Send files, text and chat between your devices. Free, open source and end-to-end encrypted. The web app is the product: it runs in any modern browser and installs to the home screen or dock as a PWA. Servers only introduce devices to each other; files and messages go directly between devices.
 

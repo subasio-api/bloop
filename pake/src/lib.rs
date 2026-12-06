@@ -11,7 +11,7 @@ pub struct Pake {
 
 #[wasm_bindgen]
 impl Pake {
-    /// `context` binds the exchange to one room, for example "beam/v1/room/42".
+    /// `context` binds the exchange to one room, for example "bloop/v1/room/42".
     #[wasm_bindgen(constructor)]
     pub fn new(password: &str, context: &str) -> Pake {
         let (state, message) = Spake2::<Ed25519Group>::start_symmetric(
@@ -39,16 +39,16 @@ mod tests {
 
     #[test]
     fn same_password_same_key() {
-        let mut a = Pake::new("tiger-pixel", "beam/v1/room/42");
-        let mut b = Pake::new("tiger-pixel", "beam/v1/room/42");
+        let mut a = Pake::new("tiger-pixel", "bloop/v1/room/42");
+        let mut b = Pake::new("tiger-pixel", "bloop/v1/room/42");
         let (ma, mb) = (a.message(), b.message());
         assert_eq!(a.finish(&mb).unwrap(), b.finish(&ma).unwrap());
     }
 
     #[test]
     fn wrong_password_different_key() {
-        let mut a = Pake::new("tiger-pixel", "beam/v1/room/42");
-        let mut b = Pake::new("tiger-moose", "beam/v1/room/42");
+        let mut a = Pake::new("tiger-pixel", "bloop/v1/room/42");
+        let mut b = Pake::new("tiger-moose", "bloop/v1/room/42");
         let (ma, mb) = (a.message(), b.message());
         assert_ne!(a.finish(&mb).unwrap(), b.finish(&ma).unwrap());
     }

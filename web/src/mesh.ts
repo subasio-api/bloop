@@ -1,6 +1,6 @@
 import PartySocket from 'partysocket';
 import confetti from 'canvas-confetti';
-import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@beam/shared';
+import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, type Kind } from './lib/env.ts';
 import { b64, fingerprint, open, safetyEmojis, seal, sessionHash, signalKey, unb64, type Box } from './lib/crypto.ts';
 import { sign, verify, type Identity } from './lib/identity.ts';
@@ -8,7 +8,7 @@ import { startPake } from './lib/pake.ts';
 import { storage } from './lib/storage.ts';
 import { Incoming, chunkSize, chunks, type FileOffer } from './lib/transfer.ts';
 import type { Device } from './lib/people.ts';
-import { patch, patchPeer, removePeer, updateInbox, useBeam, type RoomError } from './store.ts';
+import { patch, patchPeer, removePeer, updateInbox, useBloop, type RoomError } from './store.ts';
 
 /** Relayed through the signaling server. Everything after `pake` is encrypted with the PAKE key. */
 type Relay = { k: 'pake'; m: string } | { k: 'hello' | 'sdp' | 'ice'; box: Box };
@@ -60,7 +60,7 @@ export class Mesh {
     });
     this.socket.addEventListener('message', (e) => this.onSignal(JSON.parse(e.data)));
     this.socket.addEventListener('close', () => {
-      if (useBeam.getState().status === 'open') patch({ status: 'connecting' });
+      if (useBloop.getState().status === 'open') patch({ status: 'connecting' });
     });
   }
 
@@ -145,7 +145,7 @@ export class Mesh {
       });
     }
     // Only one side restarts, so the two never race each other's handshakes.
-    if (retry && p.initiator && this.present.has(p.id) && useBeam.getState().status !== 'error') {
+    if (retry && p.initiator && this.present.has(p.id) && useBloop.getState().status !== 'error') {
       setTimeout(() => {
         if (!this.peers.has(p.id) && this.present.has(p.id)) this.connect(p.id);
       }, 1000);
@@ -172,7 +172,7 @@ export class Mesh {
   }
 
   targets(): string[] {
-    const { excluded } = useBeam.getState();
+    const { excluded } = useBloop.getState();
     return [...new Set(this.connected().map((p) => p.device!.key))].filter((k) => !excluded.includes(k));
   }
 
@@ -254,7 +254,7 @@ export class Mesh {
         const store = `${from.slice(0, 16)}-${m.hash.slice(0, 32)}`;
         p.incoming = new Incoming(m, storage, store);
         p.lastProgress = await p.incoming.start();
-        if (p.lastProgress) console.info(`beam: resuming ${m.name} at ${p.lastProgress}`);
+        if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
         const file = { name: m.name, size: m.size, mime: m.mime, store, received: p.lastProgress, status: 'receiving' as const };
         patch((s) =>
           s.inbox.some((i) => i.id === m.id)
@@ -323,14 +323,14 @@ class Peer {
     this.initiator = mesh.myId < id;
     this.run(async () => {
       const pair = [mesh.myId, id].sort().join(':');
-      this.pake = await startPake(mesh.code.password, `beam/v1/${mesh.code.nameplate}/${pair}`);
+      this.pake = await startPake(mesh.code.password, `bloop/v1/${mesh.code.nameplate}/${pair}`);
       this.relay({ k: 'pake', m: b64(this.pake.message()) });
     });
   }
 
   /** Handles everything for this peer in order, one step at a time. */
   private run(f: () => unknown) {
-    this.chain = this.chain.then(() => (this.closed ? undefined : f())).catch((e) => console.warn('beam peer', e));
+    this.chain = this.chain.then(() => (this.closed ? undefined : f())).catch((e) => console.warn('bloop peer', e));
   }
 
   handle(d: Relay) {
@@ -347,7 +347,7 @@ class Peer {
       this.pake!.free();
       this.pakeDone = true;
       this.key = await signalKey(this.pakeKey);
-      this.relay({ k: 'hello', box: await seal(this.key, 'beam') });
+      this.relay({ k: 'hello', box: await seal(this.key, 'bloop') });
       return;
     }
     if (!this.key) return;
@@ -399,7 +399,7 @@ class Peer {
     this.ctrl.onmessage = (e) => this.run(() => this.mesh.onCtrl(this, JSON.parse(e.data)));
     this.ctrl.onclose = () => this.mesh.gone(this);
     this.data.onmessage = (e) => {
-      this.writes = this.writes.then(() => this.mesh.onChunk(this, new Uint8Array(e.data))).catch((err) => console.warn('beam write', err));
+      this.writes = this.writes.then(() => this.mesh.onChunk(this, new Uint8Array(e.data))).catch((err) => console.warn('bloop write', err));
     };
     return pc;
   }

@@ -1,4 +1,4 @@
-import init, { Pake } from '../pake/pkg/beam_pake.js';
+import init, { Pake } from '../pake/pkg/bloop_pake.js';
 
 let ready: Promise<unknown> | undefined;
 

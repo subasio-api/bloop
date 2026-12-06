@@ -13,7 +13,7 @@ export class Pake {
      */
     message(): Uint8Array;
     /**
-     * `context` binds the exchange to one room, for example "beam/v1/room/42".
+     * `context` binds the exchange to one room, for example "bloop/v1/room/42".
      */
     constructor(password: string, context: string);
 }

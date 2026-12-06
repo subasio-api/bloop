@@ -1,16 +1,16 @@
 {
-  "name": "beam-pake",
+  "name": "bloop-pake",
   "type": "module",
-  "description": "SPAKE2 (symmetric) for Beam, compiled to WebAssembly",
+  "description": "SPAKE2 (symmetric) for Bloop, compiled to WebAssembly",
   "version": "0.1.0",
   "license": "MIT",
   "files": [
-    "beam_pake_bg.wasm",
-    "beam_pake.js",
-    "beam_pake.d.ts"
+    "bloop_pake_bg.wasm",
+    "bloop_pake.js",
+    "bloop_pake.d.ts"
   ],
-  "main": "beam_pake.js",
-  "types": "beam_pake.d.ts",
+  "main": "bloop_pake.js",
+  "types": "bloop_pake.d.ts",
   "sideEffects": [
     "./snippets/*"
   ]

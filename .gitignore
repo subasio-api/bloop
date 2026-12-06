@@ -5,3 +5,4 @@ target/
 test-results/
 playwright-report/
 .dev.vars
+overnight-log.txt

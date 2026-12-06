@@ -1,5 +1,5 @@
 {
-  "name": "beam",
+  "name": "bloop",
   "private": true,
   "type": "module",
   "workspaces": [

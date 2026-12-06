@@ -15,8 +15,8 @@ export default defineConfig(({ mode }) => ({
       registerType: 'autoUpdate',
       workbox: { globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png}'], navigateFallback: '/index.html' },
       manifest: {
-        name: 'Beam',
-        short_name: 'Beam',
+        name: 'Bloop',
+        short_name: 'Bloop',
         description: 'Send files, text and chat between your devices. End-to-end encrypted.',
         theme_color: '#0b0d1a',
         background_color: '#0b0d1a',

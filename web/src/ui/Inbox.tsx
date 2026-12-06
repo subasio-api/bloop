@@ -1,13 +1,13 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Copy, Download, FileIcon, X } from 'lucide-react';
-import { patch, useBeam, type InboxItem } from '../store.ts';
+import { patch, useBloop, type InboxItem } from '../store.ts';
 import { forget, saveFile, storedFile } from '../lib/storage.ts';
 import { formatSize } from './bits.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { usePersonOf } from './hooks.ts';
 
 export function Inbox() {
-  const inbox = useBeam((s) => s.inbox);
+  const inbox = useBloop((s) => s.inbox);
   if (!inbox.length) return null;
   return (
     <section aria-label="Received and sent" className="flex flex-col gap-3">

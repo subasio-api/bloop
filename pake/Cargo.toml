@@ -1,9 +1,9 @@
 [package]
-name = "beam-pake"
+name = "bloop-pake"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "SPAKE2 (symmetric) for Beam, compiled to WebAssembly"
+description = "SPAKE2 (symmetric) for Bloop, compiled to WebAssembly"
 
 [lib]
 crate-type = ["cdylib", "rlib"]

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { MessageCircle, Send } from 'lucide-react';
-import { useBeam } from '../store.ts';
+import { useBloop } from '../store.ts';
 import { current, usePersonOf } from './hooks.ts';
 import { useNow } from './bits.tsx';
 
 /** Side panel on desktop, swipe-up drawer on phones. Messages go peer to peer and vanish with the room. */
 export function Chat() {
-  const { chat, typing, me } = useBeam();
+  const { chat, typing, me } = useBloop();
   const personOf = usePersonOf();
   const now = useNow(1000);
   const [open, setOpen] = useState(false);

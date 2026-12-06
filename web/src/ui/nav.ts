@@ -1,4 +1,4 @@
-import { codeFromLocation, type RoomCode } from '@beam/shared';
+import { codeFromLocation, type RoomCode } from '@bloop/shared';
 
 export type Route = { page: 'home' } | { page: 'join'; hint?: string } | { page: 'room'; code: RoomCode; create: boolean };
 

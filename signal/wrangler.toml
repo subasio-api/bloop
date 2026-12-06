@@ -1,4 +1,4 @@
-name = "beam-signal"
+name = "bloop-signal"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 

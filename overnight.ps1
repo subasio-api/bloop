@@ -3,7 +3,7 @@
 # the stop time is reached, or MaxRuns is used up. If a run makes no progress
 # (for example a usage limit was hit), it waits and tries again.
 #
-# Start it from C:\Dev\Beam with:
+# Start it from C:\Dev\Bloop with:
 #   powershell -ExecutionPolicy Bypass -File .\overnight.ps1
 
 param(

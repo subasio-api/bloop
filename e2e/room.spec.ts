@@ -115,9 +115,9 @@ test('an interrupted transfer resumes where it stopped', async ({ browser }) => 
   await expect(cards(a.page)).toHaveCount(1);
   await a.page.getByTestId('file-input').setInputFiles(bigFile('resume.bin', 60));
   await expect.poll(async () => Number(await b.page.getByRole('progressbar').getAttribute('aria-valuenow').catch(() => 0)), { timeout: 60_000 }).toBeGreaterThan(10);
-  await a.page.evaluate(() => (window as unknown as { __beam: { drop(): void } }).__beam.drop());
+  await a.page.evaluate(() => (window as unknown as { __bloop: { drop(): void } }).__bloop.drop());
   await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 90_000 });
-  expect(b.logs.some((l) => l.startsWith('beam: resuming resume.bin at'))).toBe(true);
+  expect(b.logs.some((l) => l.startsWith('bloop: resuming resume.bin at'))).toBe(true);
 });
 
 test('a merge is remembered after reload and rejoin', async ({ browser }) => {

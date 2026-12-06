@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Camera } from 'lucide-react';
-import { codeFromLocation, parseCode, type RoomCode } from '@beam/shared';
+import { codeFromLocation, parseCode, type RoomCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
 
-/** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Beam link. */
+/** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Bloop link. */
 function readInput(text: string): RoomCode | null {
   try {
     const u = new URL(text.trim());
@@ -17,7 +17,7 @@ export function Join({ hint }: { hint?: string }) {
   const [text, setText] = useState('');
   const [error, setError] = useState(hint);
   const [scanning, setScanning] = useState(false);
-  const join = (c: RoomCode | null) => (c ? go(roomPath(c), { create: false }) : setError('That doesn’t look like a Beam code. It’s word-number-word, like tiger-42-moon.'));
+  const join = (c: RoomCode | null) => (c ? go(roomPath(c), { create: false }) : setError('That doesn’t look like a Bloop code. It’s word-number-word, like tiger-42-moon.'));
 
   return (
     <main className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-6 p-6">
