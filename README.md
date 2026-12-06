@@ -70,6 +70,18 @@ Install steps:
 
 Mac and Linux builds can't be made on Windows; follow-up: build on each OS with the same command.
 
+## Android APK (not built yet)
+
+Not built overnight: no JDK was found on the PATH and the Android SDK could not be confirmed, and nothing was installed. To set it up:
+
+1. Install a JDK 17 and set `JAVA_HOME`.
+2. Install Android Studio, then in SDK Manager add the Android SDK Platform, Platform-Tools, Build-Tools and **NDK (Side by side)**.
+3. Set `ANDROID_HOME` (usually `%LOCALAPPDATA%\Android\Sdk`) and `NDK_HOME` (`%ANDROID_HOME%\ndk\<version>`).
+4. Add the Rust targets: `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android`.
+5. From `desktop/`: `npx tauri android init`, then `npx tauri android build --debug`. The debug APK lands under `desktop/src-tauri/gen/android/app/build/outputs/apk/`.
+
+As with the Windows build, set `VITE_SIGNAL_HOST` first.
+
 ## Deploying (later)
 
 1. `cd signal && npx wrangler deploy`. Optional relay: `wrangler secret put TURN_KEY_ID` and `TURN_KEY_API_TOKEN` from Cloudflare Realtime TURN. Before going public, tie relay credentials to a live room (see the shortcut note in `signal/src/index.ts`).
