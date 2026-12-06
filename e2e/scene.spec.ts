@@ -57,36 +57,71 @@ async function name(p: Page, card: Locator, to: string) {
   await expect(p.locator(`[data-testid="person-card"][data-name="${to}"]`)).toHaveCount(1);
 }
 
-test('an orb dragged to the front row stays there after a reload and rejoin', async ({ browser }) => {
+const cellOf = async (l: Locator) => ({
+  c: Number(await l.getAttribute('data-col')),
+  r: Number(await l.getAttribute('data-row')),
+});
+
+test('a desk dragged elsewhere snaps to the grid and stays there after a reload; Tidy up resets it', async ({
+  browser,
+}) => {
   const { a } = await room(browser);
   await name(a, orbs(a).first(), 'Bee');
   const bee = a.locator('[data-name="Bee"]');
-  await expect(bee).toHaveAttribute('data-ring', '1');
+  const home = await cellOf(bee);
+  const seats = [home, await cellOf(a.locator('[data-testid="person-card"]:not([data-name="Bee"])'))];
 
-  // Closer to you than the middle ring: the front row.
-  const you = await centre(a.getByTestId('you-orb').locator('svg').first());
-  await drag(a, button(bee), { x: you.x + 70, y: you.y - 120 });
-  await expect(bee).toHaveAttribute('data-ring', '0');
+  // To the empty top-left of the room.
+  const scene = (await a.getByTestId('scene').boundingBox())!;
+  await drag(a, button(bee), { x: scene.x + 130, y: scene.y + 120 });
+  await expect.poll(() => cellOf(bee)).not.toEqual(home);
+  const moved = await cellOf(bee);
+  expect(moved.r).toBeLessThan(home.r);
   await expect(orbs(a)).toHaveCount(2);
 
   await a.reload();
   await expect(orbs(a)).toHaveCount(2);
-  await expect(a.locator('[data-name="Bee"]')).toHaveAttribute('data-ring', '0');
+  await expect.poll(() => cellOf(a.locator('[data-name="Bee"]'))).toEqual(moved);
 
-  // Tidy up puts everyone back in their default places.
   await a.getByRole('button', { name: 'Tidy up' }).click();
-  await expect(a.locator('[data-name="Bee"]')).toHaveAttribute('data-ring', '1');
+  // Back on one of the two default seats (which one depends on who is listed first).
+  await expect
+    .poll(async () => {
+      const now = await cellOf(a.locator('[data-name="Bee"]'));
+      return seats.some((s) => s.c === now.c && s.r === now.r);
+    })
+    .toBe(true);
 });
 
-test('dragging further back moves an orb to the outer ring', async ({ browser }) => {
+test('desks never overlap, even when one is dropped on another without resting', async ({ browser }) => {
   const { a } = await room(browser);
-  await name(a, orbs(a).first(), 'Bee');
+  const [one, two] = [orbs(a).nth(0), orbs(a).nth(1)];
+  await drag(a, button(one), await centre(button(two)));
+  await a.waitForTimeout(500);
+  const p = await cellOf(orbs(a).nth(0));
+  const q = await cellOf(orbs(a).nth(1));
+  expect(Math.abs(p.c - q.c) >= 3 || Math.abs(p.r - q.r) >= 2).toBe(true);
+  // Nobody sits on your desk either.
+  const you = (await a.getByTestId('you-orb').boundingBox())!;
+  for (const card of [orbs(a).nth(0), orbs(a).nth(1)]) {
+    const box = (await card.boundingBox())!;
+    const apart = box.x + box.width <= you.x + 1 || box.x >= you.x + you.width - 1 || box.y + box.height <= you.y + 1 || box.y >= you.y + you.height - 1;
+    expect(apart).toBe(true);
+  }
+});
+
+test('the room shows each person at a desk, with their devices on it and a wall with a door', async ({
+  browser,
+}) => {
+  const { a } = await room(browser);
+  await expect(a.getByTestId('floor')).toBeAttached();
+  await expect(a.getByTestId('desk-device')).toHaveCount(2);
+  await expect(a.getByTestId('cable')).toHaveCount(2);
+  const you = (await a.getByTestId('you-orb').boundingBox())!;
   const scene = (await a.getByTestId('scene').boundingBox())!;
-  await drag(a, button(a.locator('[data-name="Bee"]')), {
-    x: scene.x + scene.width / 2 + 40,
-    y: scene.y + 50,
-  });
-  await expect(a.locator('[data-name="Bee"]')).toHaveAttribute('data-ring', '2');
+  // You are at the bottom centre.
+  expect(Math.abs(you.x + you.width / 2 - (scene.x + scene.width / 2))).toBeLessThan(40);
+  expect(you.y).toBeGreaterThan(scene.y + scene.height / 2);
 });
 
 test('tapping an orb picks or unpicks it as a send target', async ({ browser }) => {

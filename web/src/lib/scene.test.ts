@@ -1,66 +1,91 @@
 import { describe, expect, it } from 'vitest';
-import { geometry, labelWidth, nearest, place, pointAt } from './scene.ts';
+import {
+  DESK_COLS,
+  WALL_ROWS,
+  cleanLayout,
+  geometry,
+  nearestFree,
+  overlaps,
+  place,
+  snap,
+} from './scene.ts';
 
-describe('room scene geometry', () => {
-  for (const W of [360, 800, 1200]) {
-    const g = geometry(W);
+describe('top-down room geometry', () => {
+  for (const W of [360, 390, 800, 1200]) {
+    const g = geometry(W, 8);
 
-    it(`nearest() inverts pointAt() at ${W}px`, () => {
-      for (const ring of [0, 1, 2])
-        for (const t of [0.1, 0.5, 0.9]) {
-          const p = pointAt(g, ring, t);
-          const s = nearest(g, p.x, p.y);
-          expect(s.ring).toBe(ring);
-          expect(s.t).toBeCloseTo(t, 5);
-        }
+    it(`you sit at the bottom centre at ${W}px`, () => {
+      expect(Math.abs(g.you.c + DESK_COLS / 2 - g.cols / 2)).toBeLessThanOrEqual(0.5);
+      expect(g.you.r + 2).toBeLessThanOrEqual(g.rows);
+      expect(g.you.r).toBeGreaterThan(g.rows / 2);
     });
 
-    it(`places 10 people without overlaps at ${W}px`, () => {
-      const items = Array.from({ length: 10 }, (_, i) => ({ id: `p${i}` }));
-      const placed = place(g, items);
-      const list = Object.values(placed);
-      expect(list).toHaveLength(10);
-      for (const p of list) {
-        expect(p.x).toBeGreaterThan(0);
-        expect(p.x).toBeLessThan(g.W);
-        expect(p.size).toBeGreaterThanOrEqual(56);
+    it(`seats 8 people without overlaps, all inside the room, at ${W}px`, () => {
+      const placed = Object.values(place(g, Array.from({ length: 8 }, (_, i) => ({ id: `p${i}` }))));
+      expect(placed).toHaveLength(8);
+      for (const p of placed) {
+        expect(p.c).toBeGreaterThanOrEqual(0);
+        expect(p.c + DESK_COLS).toBeLessThanOrEqual(g.cols);
+        expect(p.r).toBeGreaterThanOrEqual(WALL_ROWS);
+        expect(p.y + p.h).toBeLessThanOrEqual(g.H + 1);
+        expect(overlaps(p, g.you)).toBe(false);
       }
-      for (let i = 0; i < list.length; i++)
-        for (let j = i + 1; j < list.length; j++) {
-          const a = list[i];
-          const b = list[j];
-          const clear =
-            Math.abs(a.x - b.x) >= labelWidth(g) ||
-            Math.abs(a.y - b.y) >= (a.size + b.size) / 2 + 26;
-          expect(clear).toBe(true);
-        }
+      for (let i = 0; i < placed.length; i++)
+        for (let j = i + 1; j < placed.length; j++) expect(overlaps(placed[i], placed[j])).toBe(false);
     });
   }
 
-  it('keeps a saved spot when it is free, and the front row is the closest ring', () => {
-    const g = geometry(800);
-    const placed = place(g, [
-      { id: 'a', spot: { ring: 0, t: 0.5 } },
-      { id: 'b' },
-    ]);
-    expect(placed.a.ring).toBe(0);
-    expect(placed.b.ring).toBe(1);
-    expect(placed.a.size).toBeGreaterThan(placed.b.size);
-    expect(placed.a.y).toBeGreaterThan(placed.b.y);
+  it('keeps a saved spot when it is free', () => {
+    const g = geometry(900);
+    const placed = place(g, [{ id: 'a', spot: { c: 2, r: 2 } }, { id: 'b' }]);
+    expect(placed.a.c).toBe(2);
+    expect(placed.a.r).toBe(2);
+    expect(overlaps(placed.a, placed.b)).toBe(false);
   });
 
-  it('slides a person to a free place when two want the same spot', () => {
-    const g = geometry(800);
+  it('slides a desk to the nearest free spot when two want the same one', () => {
+    const g = geometry(900);
     const placed = place(g, [
-      { id: 'a', spot: { ring: 0, t: 0.5 } },
-      { id: 'b', spot: { ring: 0, t: 0.5 } },
+      { id: 'a', spot: { c: 4, r: 3 } },
+      { id: 'b', spot: { c: 4, r: 3 } },
     ]);
-    expect(Math.abs(placed.a.x - placed.b.x)).toBeGreaterThanOrEqual(labelWidth(g));
+    expect(overlaps(placed.a, placed.b)).toBe(false);
+    expect(Math.abs(placed.a.c - placed.b.c) + Math.abs(placed.a.r - placed.b.r)).toBeLessThan(6);
   });
 
-  it('never puts anyone on top of you', () => {
-    const g = geometry(360);
-    const placed = place(g, [{ id: 'a', spot: { ring: 0, t: 0 } }]);
-    expect(Math.hypot(placed.a.x - g.cx, placed.a.y - g.cy)).toBeGreaterThan(64);
+  it('never puts anyone on your desk, even when asked', () => {
+    const g = geometry(600);
+    const placed = place(g, [{ id: 'a', spot: g.you }]);
+    expect(overlaps(placed.a, g.you)).toBe(false);
+  });
+
+  it('snaps a dropped desk to the grid and keeps it inside the room', () => {
+    const g = geometry(900);
+    const s = snap(g, 2.4 * g.cell, 3.6 * g.cell);
+    expect(s).toEqual({ c: 2, r: 4 });
+    expect(snap(g, -500, -500)).toEqual({ c: 0, r: WALL_ROWS });
+    const far = snap(g, 99999, 99999);
+    expect(far.c).toBe(g.cols - DESK_COLS);
+    expect(far.r).toBe(g.rows - 2);
+  });
+
+  it('nearestFree returns the wish itself when it is free', () => {
+    const g = geometry(900);
+    expect(nearestFree(g, { c: 1, r: 1 }, [g.you])).toEqual({ c: 1, r: 1 });
+  });
+
+  it('the default seats put the first guest right in front of you', () => {
+    const g = geometry(900);
+    const p = place(g, [{ id: 'a' }]).a;
+    expect(p.r).toBeLessThan(g.you.r + 1);
+    expect(Math.abs(p.c - g.you.c)).toBeLessThanOrEqual(DESK_COLS);
+  });
+
+  it('cleanLayout drops old ring spots and junk', () => {
+    expect(
+      cleanLayout({ a: { ring: 1, t: 0.5 }, b: { c: 2.4, r: 3 }, c: null, d: { c: 'x', r: 1 } }),
+    ).toEqual({ b: { c: 2, r: 3 } });
+    expect(cleanLayout(null)).toEqual({});
+    expect(cleanLayout([1, 2])).toEqual({});
   });
 });

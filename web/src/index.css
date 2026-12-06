@@ -50,6 +50,19 @@
   --blob-d: rgb(37 99 235 / 0);
   --band-from: var(--brand-from);
   --band-to: var(--brand-to);
+  /* The room, seen from above. */
+  --floor-a: #e3cba4;
+  --floor-b: #dcc197;
+  --floor-seam: #c7a97a;
+  --wall: #cfd2df;
+  --wall-edge: #9a9fb5;
+  --glass: #bfe3f7;
+  --door: #a9784a;
+  --desk: #f3e8d4;
+  --desk-edge: #b39367;
+  --device-body: #ffffff;
+  --device-edge: #4b4f63;
+  --cable: #ffffff;
 }
 
 :root[data-theme='dark'] {
@@ -85,6 +98,47 @@
   --blob-b: rgb(37 99 235 / 0.1);
   --blob-c: rgb(106 53 240 / 0);
   --blob-d: rgb(37 99 235 / 0);
+  --floor-a: #3b3028;
+  --floor-b: #352b24;
+  --floor-seam: #261f1a;
+  --wall: #2a2b38;
+  --wall-edge: #4a4c60;
+  --glass: #2f5a78;
+  --door: #6b4a2e;
+  --desk: #6a5846;
+  --desk-edge: #3f3328;
+  --device-body: #d8dbe8;
+  --device-edge: #0b0b10;
+  --cable: #0b0b10;
+}
+
+.room-floor {
+  background:
+    repeating-linear-gradient(90deg, transparent 0 47px, color-mix(in srgb, var(--floor-seam) 55%, transparent) 47px 48px),
+    repeating-linear-gradient(0deg, var(--floor-a) 0 24px, var(--floor-b) 24px 48px);
+}
+.room-wall {
+  background: var(--wall);
+  border-bottom: 3px solid var(--wall-edge);
+}
+.room-window {
+  background: linear-gradient(135deg, var(--glass), color-mix(in srgb, var(--glass) 60%, #fff));
+  border: 3px solid var(--wall-edge);
+  border-radius: 4px;
+}
+.room-door {
+  background: var(--door);
+  border: 2px solid var(--wall-edge);
+  border-radius: 4px 4px 0 0;
+}
+.room-shade {
+  background: radial-gradient(90% 80% at 50% 45%, transparent 55%, rgb(0 0 0 / 0.16));
+}
+.desk-top {
+  background: var(--desk);
+  border: 2px solid var(--desk-edge);
+  border-radius: 10px;
+  box-shadow: 0 6px 10px -4px rgb(0 0 0 / 0.35);
 }
 
 @theme inline {

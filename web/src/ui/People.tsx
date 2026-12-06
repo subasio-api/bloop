@@ -39,16 +39,17 @@ import {
   type Device,
 } from '../lib/people.ts';
 import {
-  RINGS,
-  YOU_SIZE,
+  doorAt,
   geometry,
-  labelWidth,
-  nearest,
+  nearestFree,
   place,
+  rectOf,
+  snap,
   type Geo,
   type Placed,
 } from '../lib/scene.ts';
-import { Orb, ProgressRing, useNow } from './bits.tsx';
+import { Orb, useNow } from './bits.tsx';
+import { Avatar, Cables, DeskItem, Floor } from './RoomParts.tsx';
 import { SafetyCode } from './Fruit.tsx';
 import { current, useDevices } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
@@ -90,7 +91,7 @@ const overOthers: CollisionDetection = (args) =>
   });
 
 export function People() {
-  const { peers, groups, renames, excluded, layout } = useBloop();
+  const { peers, groups, renames, excluded, layout, sending } = useBloop();
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);
   const pending = Object.values(peers).filter((p) => p.state !== 'connected' && !p.held);
@@ -159,13 +160,19 @@ export function People() {
       patch({ groups: merge(groups, from, onto) });
       return;
     }
-    // Otherwise it was a move: save the ring and place it was dropped at.
+    // Otherwise it was a move: the desk snaps to the grid, and never lands on another desk.
     const rect = active.rect.current.translated;
     const box = scene?.getBoundingClientRect();
-    if (!rect || !box) return;
-    const size = Number(active.data.current?.size ?? 64);
-    const spot = nearest(geo, rect.left + rect.width / 2 - box.left, rect.top + size / 2 - box.top);
-    patch({ layout: { ...layout, [keyOf(from)]: spot } });
+    const was = placed[from.id];
+    if (!rect || !box || !was) return;
+    // The dragged element is the avatar button; its offset inside the desk is fixed, so move the desk by the drag distance.
+    const start = active.rect.current.initial;
+    const dx = start ? rect.left - start.left : 0;
+    const dy = start ? rect.top - start.top : 0;
+    const want = snap(geo, was.x + dx, was.y + dy);
+    const others = [geo.you, ...Object.entries(placed).filter(([id]) => id !== from.id).map(([, p]) => p)];
+    const spot = nearestFree(geo, want, others) ?? was;
+    patch({ layout: { ...layout, [keyOf(from)]: { c: spot.c, r: spot.r } } });
   };
 
   // With nobody left there is nobody to play with: don't leave a finished game waiting for the next arrival.
@@ -216,8 +223,8 @@ export function People() {
         </button>
       </div>
       <p className="-mt-1 text-sm text-muted">
-        Tap a person to pick them. Drag closer to you for people you send to most.
-        {cards.length > 1 && ' Hold one on another to merge them.'}
+        Tap a person to pick them. Drag a desk to move it.
+        {cards.length > 1 && ' Hold one desk on another to merge them.'}
       </p>
 
       <DndContext
@@ -235,15 +242,14 @@ export function People() {
           ref={sceneRef}
           data-testid="scene"
           data-ring-color={look?.ring ?? 'cyan'}
-          className="relative isolate w-full select-none rounded-xl border border-edge"
+          className="relative isolate w-full select-none overflow-hidden rounded-xl border border-edge"
           style={{
             height: geo?.H ?? 480,
-            background:
-              'radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--c-violet) calc(22% * var(--k)), var(--card)), var(--card) 70%)',
             boxShadow: 'var(--elev)',
             ['--ring-color' as string]: `var(--c-${look?.ring ?? 'cyan'})`,
           }}
         >
+          {geo && <Floor geo={geo} />}
           {look && (!isDefault(look) || editing) && (
             <Suspense fallback={null}>
               <DecorLayer
@@ -258,14 +264,29 @@ export function People() {
           )}
           {geo && (
             <>
-              <Rings geo={geo} />
-              <YouOrb geo={geo} />
+              <Cables
+                geo={geo}
+                you={rectOf(geo, geo.you)}
+                desks={cards.flatMap((c) =>
+                  placed[c.id]
+                    ? [
+                        {
+                          id: c.id,
+                          at: placed[c.id],
+                          color: c.color,
+                          busy: c.devices.some((d) => (sending[d.key] ?? 0) > 0),
+                        },
+                      ]
+                    : [],
+                )}
+              />
+              <YouDesk geo={geo} />
               <AnimatePresence>
                 {cards.map((c) => {
                   const p = placed[c.id];
                   return (
                     p && (
-                      <PersonOrb
+                      <PersonDesk
                         key={c.id}
                         card={c}
                         cards={cards}
@@ -318,79 +339,50 @@ export function People() {
   );
 }
 
-/** Soft concentric rings of light around you. */
-function Rings({ geo }: { geo: Geo }) {
-  return (
-    <svg
-      width={geo.W}
-      height={geo.H}
-      className="pointer-events-none absolute inset-0 -z-10"
-      aria-hidden
-    >
-      <defs>
-        <filter id="ring-glow" x="-10%" y="-10%" width="120%" height="120%">
-          <feGaussianBlur stdDeviation="3" />
-        </filter>
-      </defs>
-      {RINGS.map((f, i) => {
-        const rx = f * geo.ax;
-        const ry = f * geo.ay;
-        const d = `M ${geo.cx + rx} ${geo.cy} A ${rx} ${ry} 0 0 0 ${geo.cx - rx} ${geo.cy}`;
-        return (
-          <g key={f} style={{ color: 'var(--ring-color, var(--c-cyan))' }}>
-            <path
-              d={d}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={7}
-              opacity={0.18 - i * 0.03}
-              filter="url(#ring-glow)"
-            />
-            <path
-              d={d}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.5}
-              opacity={0.55 - i * 0.12}
-              strokeDasharray={i === 0 ? undefined : '2 7'}
-              strokeLinecap="round"
-            />
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-function YouOrb({ geo }: { geo: Geo }) {
+/** Your own desk, front and centre at the bottom of the room. */
+function YouDesk({ geo }: { geo: Geo }) {
   const me = useBloop((s) => s.me);
   const score = useBloop((s) =>
     s.game && s.game.phase !== 'invited' && me && s.game.players.includes(me.key)
       ? (s.game.scores[me.key] ?? 0)
       : undefined,
   );
+  const at = rectOf(geo, geo.you);
   return (
     <div
       data-testid="you-orb"
-      className="absolute flex flex-col items-center gap-0.5"
-      style={{ left: geo.cx - 40, top: geo.cy - YOU_SIZE / 2, width: 80 }}
+      className="absolute z-10"
+      style={{ left: at.x, top: at.y, width: at.w, height: at.h }}
     >
-      <Orb color="var(--c-violet)" kind={me?.kind} size={YOU_SIZE} />
-      <span className="rounded-full bg-card px-2 text-sm font-extrabold text-text">You</span>
-      {score !== undefined && (
-        <span
-          data-testid="score"
-          title="Rounds won in this game"
-          className="flex items-center gap-0.5 rounded-full border-2 border-edge bg-sunny px-1.5 text-[11px] font-extrabold text-on-sunny"
-        >
-          <Trophy size={10} aria-hidden /> {score}
-        </span>
-      )}
+      <div
+        className="desk-top absolute grid place-items-center"
+        style={{ left: 6, right: 6, top: 0, height: at.h * 0.42 }}
+      >
+        {me?.kind && <DeskItem kind={me.kind} light="direct" />}
+      </div>
+      <span className="absolute left-1/2 -translate-x-1/2" style={{ top: at.h * 0.36 }}>
+        <Avatar color="var(--c-violet)" size={36} />
+      </span>
+      <div
+        className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-0.5"
+        style={{ top: at.h * 0.72 }}
+      >
+        <span className="rounded-full bg-card px-2 text-sm font-extrabold leading-tight text-text">You</span>
+        {score !== undefined && (
+          <span
+            data-testid="score"
+            title="Rounds won in this game"
+            className="flex items-center gap-0.5 rounded-full border border-edge bg-sunny px-1.5 text-[11px] font-extrabold text-on-sunny"
+          >
+            <Trophy size={10} aria-hidden /> {score}
+          </span>
+        )}
+      </div>
     </div>
   );
 }
 
-function PersonOrb({
+function PersonDesk({
   card,
   cards,
   at,
@@ -417,19 +409,18 @@ function PersonOrb({
 }) {
   const { peers, excluded, sending, groups, renames, verified, game } = useBloop();
   const calm = useReducedMotion();
-  // Rounds won in the current game, shown as a small badge on the person's orb.
+  // Rounds won in the current game, shown as a small badge on the person's desk.
   const score =
     game && game.phase !== 'invited' && card.devices.some((d) => game.players.includes(d.key))
       ? card.devices.reduce((n, d) => n + (game.scores[d.key] ?? 0), 0)
       : undefined;
-  const drag = useDraggable({ id: card.id, data: { size: at.size } });
+  const drag = useDraggable({ id: card.id, data: { size: at.h } });
   const drop = useDroppable({ id: card.id });
   const [editing, setEditing] = useState(false);
   const [fileOver, setFileOver] = useState(false);
   const keys = card.devices.map((d) => d.key);
   const selected = keys.every((k) => !excluded.includes(k));
   const progress = Math.max(0, ...keys.map((k) => sending[k] ?? 0));
-  const single = card.devices.length === 1 ? card.devices[0] : undefined;
   const viewOf = (d: Device) => Object.values(peers).find((p) => p.device?.key === d.key);
   const view = viewOf(card.devices[0]);
   const toggle = (on: boolean, which = keys) =>
@@ -438,8 +429,7 @@ function PersonOrb({
         ? excluded.filter((k) => !which.includes(k))
         : [...new Set([...excluded, ...which])],
     });
-  const lw = labelWidth(geo);
-  const ring = at.size + 12;
+  const door = doorAt(geo);
 
   const save = (name: string) => {
     setEditing(false);
@@ -447,6 +437,16 @@ function PersonOrb({
     const [g, r] = rename(groups, renames, card, name.trim().slice(0, 40));
     patch({ groups: g, renames: r });
   };
+
+  const glow = fileOver
+    ? `0 0 0 3px var(--card), 0 0 0 6px ${card.color}, 0 0 28px 8px ${card.color}`
+    : armed
+      ? `0 0 0 4px var(--text), 0 0 24px 6px ${card.color}`
+      : hovered
+        ? `0 0 0 3px ${card.color}`
+        : selected
+          ? `0 0 0 3px var(--card), 0 0 0 5px ${card.color}, 0 0 18px 3px ${card.color}`
+          : undefined;
 
   return (
     <div
@@ -457,7 +457,9 @@ function PersonOrb({
       data-testid="person-card"
       data-name={card.name}
       data-key={keyOf(card)}
-      data-ring={at.ring}
+      data-col={at.c}
+      data-row={at.r}
+      data-selected={selected}
       data-file-over={fileOver || undefined}
       onDragOver={(e) => {
         if (![...e.dataTransfer.types].includes('Files')) return;
@@ -476,126 +478,157 @@ function PersonOrb({
       }}
       className="absolute"
       style={{
-        left: at.x - lw / 2,
-        top: at.y - at.size / 2 - 6,
-        width: lw,
+        left: at.x,
+        top: at.y,
+        width: at.w,
+        height: at.h,
         zIndex: dragging ? 40 : expanded ? 30 : 10,
         transform: drag.transform
           ? `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`
           : undefined,
         transition: dragging
           ? 'none'
-          : 'left 320ms cubic-bezier(.2,.8,.2,1), top 320ms cubic-bezier(.2,.8,.2,1)',
+          : 'left 250ms cubic-bezier(.2,.8,.2,1), top 250ms cubic-bezier(.2,.8,.2,1)',
       }}
     >
-      <Arrival geo={geo} at={at} color={card.color} skip={!!calm} />
-      {progress > 0 && <Beam geo={geo} at={at} color={card.color} />}
       <motion.div
-        initial={calm ? false : { x: geo.cx - at.x, y: geo.cy - at.y, scale: 0.3, opacity: 0 }}
-        animate={{ x: 0, y: 0, scale: dragging ? 1.12 : fileOver ? 1.25 : 1, opacity: 1 }}
-        exit={{ scale: 0.4, opacity: 0 }}
-        transition={{ type: 'spring', stiffness: 320, damping: 22 }}
-        className="flex flex-col items-center gap-0.5"
+        // A new arrival walks in through the door (instant with Reduce effects).
+        initial={calm ? false : { x: door.x - at.x, y: door.y - at.y, scale: 0.5, opacity: 0 }}
+        animate={{ x: 0, y: 0, scale: dragging ? 1.04 : 1, opacity: 1 }}
+        exit={{ scale: 0.6, opacity: 0 }}
+        transition={{ duration: 0.4, ease: 'easeOut' }}
+        className="relative size-full"
       >
-        <div className="relative grid place-items-center" style={{ width: ring, height: ring }}>
-          {progress > 0 && <ProgressRing value={progress} color="var(--text)" size={ring} />}
-          <button
-            {...drag.listeners}
-            {...drag.attributes}
-            aria-pressed={selected}
-            aria-label={`${card.name}: ${selected ? 'picked' : 'not picked'}. Tap to ${selected ? 'unpick' : 'pick'}, or drag to move`}
-            onClick={() => {
-              if (!justDragged()) toggle(!selected);
-            }}
-            className="relative grid cursor-grab touch-none place-items-center rounded-full outline-offset-4 active:cursor-grabbing"
-            style={{
-              width: at.size,
-              height: at.size,
-              opacity: selected ? 1 : 0.55,
-              filter: selected ? undefined : 'saturate(0.5)',
-              boxShadow: fileOver
-                ? `0 0 0 5px var(--card), 0 0 0 8px ${card.color}, 0 0 34px 12px ${card.color}`
-                : armed
-                  ? `0 0 0 5px var(--text), 0 0 28px 8px ${card.color}`
-                  : hovered
-                    ? `0 0 0 4px ${card.color}`
-                    : selected
-                      ? `0 0 0 3px var(--card), 0 0 0 6px ${card.color}, 0 0 22px 4px ${card.color}`
-                      : undefined,
-              transition: 'box-shadow 150ms, opacity 150ms',
-            }}
-          >
-            <Orb color={card.color} kind={single?.kind} size={at.size} active={progress > 0} />
-          </button>
-          {selected && (
-            <span
-              aria-hidden
-              className="absolute left-0 top-0 grid size-5 place-items-center rounded-full border-2 border-edge bg-card text-text"
-            >
-              <Check size={12} strokeWidth={4} />
+        <div
+          className="desk-top absolute flex items-center justify-center gap-1"
+          style={{
+            left: 6,
+            right: 6,
+            top: 0,
+            height: at.h * 0.42,
+            opacity: selected ? 1 : 0.6,
+            boxShadow: glow ?? undefined,
+            transition: 'box-shadow 150ms, opacity 150ms',
+          }}
+        >
+          {progress > 0 && (
+            <span className="absolute inset-x-2 -bottom-1 h-1 overflow-hidden rounded-full bg-bg2" aria-hidden>
+              <span
+                className="block h-full rounded-full"
+                style={{ width: `${Math.round(progress * 100)}%`, background: card.color }}
+              />
             </span>
           )}
-          {armed && (
-            <span className="absolute -top-5 whitespace-nowrap rounded-full bg-text px-2 text-xs font-extrabold text-card">
-              Merge
-            </span>
-          )}
-          {!mergeMode && <OrbMenu card={card} cards={cards} onRename={() => setEditing(true)} />}
+          {card.devices.map((d) => {
+            const v = viewOf(d);
+            const on = !excluded.includes(d.key);
+            return (
+              <button
+                key={d.key}
+                data-testid="desk-device"
+                aria-pressed={on}
+                aria-label={`Device ${deviceName(d, renames)}: ${on ? 'picked' : 'not picked'}`}
+                title={deviceName(d, renames)}
+                onClick={() => toggle(!on, [d.key])}
+                className="grid min-h-9 min-w-9 place-items-center rounded-md"
+                style={{ opacity: on ? 1 : 0.45 }}
+              >
+                <DeskItem kind={d.kind} light={!v?.via ? 'none' : v.via === 'relay' ? 'relay' : 'direct'} />
+              </button>
+            );
+          })}
         </div>
 
-        {editing ? (
-          <input
-            autoFocus
-            defaultValue={card.name}
-            aria-label="New name"
-            onBlur={(e) => save(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') save(e.currentTarget.value);
-              if (e.key === 'Escape') setEditing(false);
-            }}
-            className="w-28 rounded-lg border-2 border-edge bg-card px-2 py-0.5 text-center font-display text-base text-text outline-none"
-          />
-        ) : (
+        <button
+          {...drag.listeners}
+          {...drag.attributes}
+          aria-pressed={selected}
+          aria-label={`${card.name}: ${selected ? 'picked' : 'not picked'}. Tap to ${selected ? 'unpick' : 'pick'}, or drag to move`}
+          onClick={() => {
+            if (!justDragged()) toggle(!selected);
+          }}
+          className="absolute left-1/2 grid size-11 -translate-x-1/2 cursor-grab touch-none place-items-center rounded-full outline-offset-2 active:cursor-grabbing"
+          style={{ top: at.h * 0.36 - 4, opacity: selected ? 1 : 0.6 }}
+        >
+          <Avatar color={card.color} size={36} />
+        </button>
+        {selected && (
           <span
-            onDoubleClick={() => setEditing(true)}
-            title={card.name}
-            className="w-max max-w-[9.5rem] truncate rounded-full bg-card px-2 font-display text-base leading-tight text-text"
+            aria-hidden
+            className="absolute grid size-5 place-items-center rounded-full border border-edge bg-card text-text"
+            style={{ left: at.w / 2 + 16, top: at.h * 0.36 }}
           >
-            {card.name}
+            <Check size={12} strokeWidth={4} />
+          </span>
+        )}
+        {armed && (
+          <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-text px-2 text-xs font-extrabold text-card" style={{ top: at.h * 0.2 }}>
+            Merge
+          </span>
+        )}
+        {!mergeMode && (
+          <span className="absolute right-0 top-0 size-6">
+            <OrbMenu card={card} cards={cards} onRename={() => setEditing(true)} />
           </span>
         )}
 
-        <div className="flex items-center gap-1">
-          {view && <ConnectionBadge view={view} />}
-          {view && <SecurityLock view={view} name={card.name} />}
-          {view?.device && verified.includes(view.device.key) && (
+        <div
+          className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-0.5"
+          style={{ top: at.h * 0.72 }}
+        >
+          {editing ? (
+            <input
+              autoFocus
+              defaultValue={card.name}
+              aria-label="New name"
+              onBlur={(e) => save(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') save(e.currentTarget.value);
+                if (e.key === 'Escape') setEditing(false);
+              }}
+              className="w-28 rounded-lg border border-edge bg-card px-2 py-0.5 text-center text-sm font-bold text-text outline-none"
+            />
+          ) : (
             <span
-              data-testid="verified"
-              title="Verified: you checked the safety code"
-              className="grid size-5 place-items-center rounded-full border-2 border-edge bg-lime text-on-lime"
+              onDoubleClick={() => setEditing(true)}
+              title={card.name}
+              className="w-max max-w-[9.5rem] truncate rounded-full bg-card px-2 text-sm font-bold leading-tight text-text"
             >
-              <ShieldCheck size={11} aria-label="Verified" />
+              {card.name}
             </span>
           )}
-          {score !== undefined && (
-            <span
-              data-testid="score"
-              title="Rounds won in this game"
-              className="flex items-center gap-0.5 rounded-full border-2 border-edge bg-sunny px-1.5 text-[11px] font-extrabold text-on-sunny"
-            >
-              <Trophy size={10} aria-hidden /> {score}
-            </span>
-          )}
-          {card.group && (
-            <button
-              onClick={() => setExpanded(!expanded)}
-              aria-expanded={expanded}
-              aria-label={`${expanded ? 'Hide' : 'Show'} ${card.devices.length} devices of ${card.name}`}
-              className="rounded-full border-2 border-edge bg-card px-1.5 text-[11px] font-extrabold text-text"
-            >
-              {card.devices.length}
-            </button>
-          )}
+          <div className="flex items-center gap-1">
+            {view && <ConnectionBadge view={view} />}
+            {view && <SecurityLock view={view} name={card.name} />}
+            {view?.device && verified.includes(view.device.key) && (
+              <span
+                data-testid="verified"
+                title="Verified: you checked the safety code"
+                className="grid size-5 place-items-center rounded-full border border-edge bg-lime text-on-lime"
+              >
+                <ShieldCheck size={11} aria-label="Verified" />
+              </span>
+            )}
+            {score !== undefined && (
+              <span
+                data-testid="score"
+                title="Rounds won in this game"
+                className="flex items-center gap-0.5 rounded-full border border-edge bg-sunny px-1.5 text-[11px] font-extrabold text-on-sunny"
+              >
+                <Trophy size={10} aria-hidden /> {score}
+              </span>
+            )}
+            {card.group && (
+              <button
+                onClick={() => setExpanded(!expanded)}
+                aria-expanded={expanded}
+                aria-label={`${expanded ? 'Hide' : 'Show'} ${card.devices.length} devices of ${card.name}`}
+                className="rounded-full border border-edge bg-card px-1.5 text-[11px] font-extrabold text-text"
+              >
+                {card.devices.length}
+              </button>
+            )}
+          </div>
         </div>
       </motion.div>
 
@@ -638,10 +671,10 @@ function Fan({
   onSplit: () => void;
 }) {
   const n = card.devices.length;
-  const lw = labelWidth(geo);
+  const lw = at.w;
   const small = 48;
-  // Open towards the middle of the scene so the fan never leaves it.
-  const down = at.y < 150;
+  // Open towards the middle of the room so the fan never leaves it.
+  const down = at.y < geo.H / 2;
   // Slide sideways when the fan would stick out of the scene.
   const half = Math.min(geo.W - 24, n * 72 + 110) / 2;
   const shift =
@@ -656,7 +689,7 @@ function Fan({
       style={{
         left: `calc(50% + ${shift}px)`,
         x: '-50%',
-        [down ? 'top' : 'bottom']: down ? at.size + 70 : at.size + 40,
+        [down ? 'top' : 'bottom']: at.h + 4,
         width: 'max-content',
         maxWidth: geo.W - 24,
         flexWrap: 'wrap',
@@ -797,76 +830,6 @@ function OrbMenu({ card, cards, onRename }: { card: Card; cards: Card[]; onRenam
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
-  );
-}
-
-/** A beam of light from you to this orb for as long as a transfer to them is running. */
-function Beam({ geo, at, color }: { geo: Geo; at: Placed; color: string }) {
-  const lw = labelWidth(geo);
-  const dx = geo.cx - at.x;
-  const dy = geo.cy - at.y;
-  return (
-    <svg
-      data-testid="beam"
-      className="pointer-events-none absolute overflow-visible"
-      style={{ left: lw / 2, top: at.size / 2 + 6, zIndex: -1 }}
-      width={1}
-      height={1}
-      aria-hidden
-    >
-      <line
-        x1={0}
-        y1={0}
-        x2={dx}
-        y2={dy}
-        stroke={color}
-        strokeWidth={8}
-        opacity={0.25}
-        strokeLinecap="round"
-      />
-      <motion.line
-        x1={0}
-        y1={0}
-        x2={dx}
-        y2={dy}
-        stroke={color}
-        strokeWidth={3}
-        strokeLinecap="round"
-        strokeDasharray="6 14"
-        animate={{ strokeDashoffset: [0, 20] }}
-        transition={{ duration: 0.5, repeat: Infinity, ease: 'linear' }}
-      />
-    </svg>
-  );
-}
-
-/** A light strand from you to a new arrival, drawn once as they fly in. */
-function Arrival({ geo, at, color, skip }: { geo: Geo; at: Placed; color: string; skip: boolean }) {
-  const [done, setDone] = useState(skip);
-  if (done) return null;
-  const dx = geo.cx - at.x;
-  const dy = geo.cy - at.y;
-  const lw = labelWidth(geo);
-  return (
-    <svg
-      className="pointer-events-none absolute overflow-visible"
-      style={{ left: lw / 2, top: at.size / 2 + 6 }}
-      width={1}
-      height={1}
-      aria-hidden
-    >
-      <motion.path
-        d={`M 0 0 Q ${dx * 0.2} ${dy * 0.8} ${dx} ${dy}`}
-        fill="none"
-        stroke={color}
-        strokeWidth={3}
-        strokeLinecap="round"
-        initial={{ pathLength: 0, opacity: 0.9 }}
-        animate={{ pathLength: 1, opacity: [0.9, 0.9, 0] }}
-        transition={{ duration: 0.9, ease: 'easeOut' }}
-        onAnimationComplete={() => setDone(true)}
-      />
-    </svg>
   );
 }
 

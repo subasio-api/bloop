@@ -5,7 +5,7 @@ import type { RoomCode } from '@bloop/shared';
 import type { Kind } from './lib/env.ts';
 import type { FruitToken } from './lib/fruit.ts';
 import type { Device, Group, Renames } from './lib/people.ts';
-import type { Layout } from './lib/scene.ts';
+import { cleanLayout, type Layout } from './lib/scene.ts';
 import { cleanDecor, DEFAULT_DECOR, type Decor } from './lib/decor.ts';
 import type { Game } from './lib/gameCtl.ts';
 
@@ -293,7 +293,7 @@ export async function loadPrefs() {
     groups: groups ?? [],
     renames: renames ?? {},
     excluded: excluded ?? [],
-    layout: layout ?? {},
+    layout: cleanLayout(layout),
     verified: verified ?? [],
     verifiedNames: verifiedNames ?? {},
     decor: cleanDecor(decor),
