@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Copy, LogOut, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
 import { formatCode, newCode, roomLink, type RoomCode } from '@bloop/shared';
@@ -16,6 +16,7 @@ import { Chat } from './Chat.tsx';
 import { JoinToast } from './JoinToast.tsx';
 import { QrDialog } from './QrDialog.tsx';
 import { CopyButton } from './CopyButton.tsx';
+import { OfflinePair } from './Offline.tsx';
 
 const ERRORS: Record<RoomError, string> = {
   'no-room': 'There’s no room with that code. Check the number, or ask for a new code.',
@@ -31,28 +32,40 @@ const ERRORS: Record<RoomError, string> = {
     'This browser can’t make direct connections (no WebRTC). Try a current Chrome, Edge, Firefox or Safari.',
 };
 
-export function Room({ code, create }: { code: RoomCode; create: boolean }) {
+export function Room({
+  code,
+  create,
+  offline,
+}: {
+  code: RoomCode;
+  create: boolean;
+  /** Pairing over QR codes with no server; the value says which side of the exchange this device is. */
+  offline?: 'host' | 'guest';
+}) {
   const { status, error, peers, sending, inbox } = useBloop();
+  const [mesh, setMesh] = useState<Mesh>();
   const link = roomLink(location.origin, code);
 
   useEffect(() => {
     let mesh: Mesh | undefined;
     let cancelled = false;
-    if (!navigator.onLine) patch({ status: 'error', error: 'offline' });
+    if (!offline && !navigator.onLine) patch({ status: 'error', error: 'offline' });
     else
       identity().then((id) => {
         if (cancelled) return;
         const kind = deviceKind();
-        mesh = current.mesh = new Mesh(code, create, id, { name: KIND_NAMES[kind], kind });
+        mesh = current.mesh = new Mesh(code, create, id, { name: KIND_NAMES[kind], kind }, offline);
         (window as unknown as { __bloop: Mesh }).__bloop = mesh;
+        setMesh(mesh);
       });
     return () => {
       cancelled = true;
       mesh?.leave();
       current.mesh = undefined;
+      setMesh(undefined);
       patch({ status: 'idle', error: undefined });
     };
-  }, [code, create]);
+  }, [code, create, offline]);
 
   useEffect(() => {
     // Two creators drew the same number: quietly draw a new code.
@@ -97,12 +110,16 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
             </span>
           </div>
           <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
-            <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />
-            <QrDialog link={link}>
-              <button className="btn btn-quiet">
-                <QrCode size={18} /> QR
-              </button>
-            </QrDialog>
+            {!offline && (
+              <>
+                <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />
+                <QrDialog link={link}>
+                  <button className="btn btn-quiet">
+                    <QrCode size={18} /> QR
+                  </button>
+                </QrDialog>
+              </>
+            )}
             <button onClick={() => go('/')} className="btn btn-quiet">
               <LogOut size={18} /> Leave
             </button>
@@ -137,7 +154,7 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
             </p>
           )}
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
-          {status === 'open' && others.length === 0 && (
+          {status === 'open' && others.length === 0 && !offline && (
             <Pulse text="Waiting for someone to join. Share the code, link or QR code." />
           )}
           {busy && isIOS(deviceKind()) && (
@@ -147,6 +164,9 @@ export function Room({ code, create }: { code: RoomCode; create: boolean }) {
           )}
         </AnimatePresence>
 
+        {offline && mesh && status === 'open' && !others.some((p) => p.state === 'connected') && (
+          <OfflinePair mesh={mesh} role={offline} />
+        )}
         <People />
         <SendBox />
         <Inbox />

@@ -21,24 +21,28 @@ export async function signalKey(pakeKey: Uint8Array): Promise<CryptoKey> {
   );
 }
 
-export async function seal(key: CryptoKey, value: unknown): Promise<Box> {
+/** Encrypts raw bytes. The box carries the random IV and the ciphertext. */
+export async function sealRaw(key: CryptoKey, bytes: Uint8Array): Promise<Box> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt(
-    { name: 'AES-GCM', iv },
-    key,
-    enc.encode(JSON.stringify(value)),
-  );
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes as BufferSource);
   return { iv: b64(iv), ct: b64(new Uint8Array(ct)) };
 }
 
 /** Throws if the box was sealed with a different key, i.e. the other side used another room code. */
-export async function open<T>(key: CryptoKey, box: Box): Promise<T> {
+export async function openRaw(key: CryptoKey, box: Box): Promise<Uint8Array> {
   const pt = await crypto.subtle.decrypt(
     { name: 'AES-GCM', iv: unb64(box.iv) as BufferSource },
     key,
     unb64(box.ct) as BufferSource,
   );
-  return JSON.parse(new TextDecoder().decode(pt));
+  return new Uint8Array(pt);
+}
+
+export const seal = (key: CryptoKey, value: unknown): Promise<Box> =>
+  sealRaw(key, enc.encode(JSON.stringify(value)));
+
+export async function open<T>(key: CryptoKey, box: Box): Promise<T> {
+  return JSON.parse(new TextDecoder().decode(await openRaw(key, box)));
 }
 
 export const fingerprint = (sdp: string) =>

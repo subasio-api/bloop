@@ -37,6 +37,7 @@ cd pake && cargo test
 - **Safety emojis.** Four emojis derived from BLAKE3(PAKE key ‖ both DTLS certificate fingerprints). If they match on both screens, you're connected to the right device over the exact connection you see.
 - **Device keys.** Each browser makes an Ed25519 key once and signs the session with it, so renames and merges stay tied to the right devices. They're stored only on your device.
 - **Transfers.** WebRTC data channels (DTLS-encrypted, including through a relay). 64 KB chunks with flow control. Files are written to the browser's private file storage (OPFS) and checked with BLAKE3 before "Save" appears. Interrupted transfers resume from the last byte stored.
+- **Pair offline (no server).** On the home screen, "Pair offline" connects two devices on the same Wi-Fi with no internet. They trade three QR codes (or paste the text): the first device shows its PAKE message, the second answers with its PAKE message and an offer, the first replies with the answer. The offer and answer are shrunk to what a data-channel connection needs, deflated, then encrypted under the PAKE key, so pairing still needs the code words. Local network addresses only (no STUN or relay). The app shell is cached by the service worker, so it loads offline once it has been opened once.
 - **Nothing on servers.** The signaling Durable Object relays opaque messages and forgets the room when the last device leaves or after 30 idle minutes.
 
 ## Layout

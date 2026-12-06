@@ -6,22 +6,55 @@ import {
   b64,
   fingerprint,
   open,
+  openRaw,
   safetyEmojis,
   seal,
+  sealRaw,
   sessionHash,
   signalKey,
   unb64,
   type Box,
 } from './lib/crypto.ts';
 import { sign, verify, type Identity } from './lib/identity.ts';
+import {
+  decodeBundle,
+  deflate,
+  encodeBundle,
+  inflate,
+  packSdp,
+  unpackSdp,
+  type PackedSdp,
+  type Relay,
+} from './lib/offline.ts';
 import { startPake } from './lib/pake.ts';
 import { storage } from './lib/storage.ts';
 import { Incoming, chunkSize, chunks, type FileOffer } from './lib/transfer.ts';
 import type { Device } from './lib/people.ts';
 import { patch, patchPeer, removePeer, updateInbox, useBloop, type RoomError } from './store.ts';
 
-/** Relayed through the signaling server. Everything after `pake` is encrypted with the PAKE key. */
-type Relay = { k: 'pake'; m: string } | { k: 'hello' | 'sdp' | 'ice'; box: Box };
+/** The only peer an offline pairing ever has. */
+const OFFLINE_PEER = 'offline';
+const textEnc = new TextEncoder();
+
+/** Offline there is no trickle ICE: wait until every candidate is in the local description. */
+function gathered(pc: RTCPeerConnection, timeout = 4000): Promise<void> {
+  return new Promise((resolve) => {
+    if (pc.iceGatheringState === 'complete') return resolve();
+    const done = () => {
+      clearTimeout(timer);
+      pc.removeEventListener('icegatheringstatechange', check);
+      resolve();
+    };
+    const check = () => pc.iceGatheringState === 'complete' && done();
+    const timer = setTimeout(done, timeout);
+    pc.addEventListener('icegatheringstatechange', check);
+  });
+}
+
+async function openSdp(key: CryptoKey, box: Box) {
+  const packed = JSON.parse(new TextDecoder().decode(await inflate(await openRaw(key, box))));
+  return unpackSdp(packed as PackedSdp);
+}
 
 /** Sent peer to peer on the encrypted control channel; the server never sees these. */
 type Ctrl =
@@ -48,7 +81,7 @@ export class Mesh {
   readonly iceServers: Promise<RTCIceServer[]>;
   private resolveIce!: (s: RTCIceServer[]) => void;
   private iceRequested = false;
-  private socket: PartySocket;
+  private socket?: PartySocket;
   private peers = new Map<string, Peer>();
   private present = new Set<string>();
   /** Peers that arrived after us: if they fail the code check, we report them. */
@@ -64,11 +97,15 @@ export class Mesh {
     create: boolean,
     readonly id: Identity,
     readonly me: { name: string; kind: Kind },
+    /** Pair over QR codes with no server: the host shows the first code, the guest makes the offer. */
+    readonly offline?: 'host' | 'guest',
   ) {
     this.mode = create ? 'create' : 'join';
     // Relay credentials need the token the room hands to its members; without one, fall back to public STUN.
+    // Offline there is no server and no internet: local candidates only.
     this.iceServers = new Promise((resolve) => {
       this.resolveIce = resolve;
+      if (offline) return resolve([]);
       setTimeout(() => resolve(FALLBACK_ICE), 15_000);
     });
     patch({
@@ -82,24 +119,47 @@ export class Mesh {
       sending: {},
       joined: [],
     });
-    this.socket = new PartySocket({
-      host: SIGNAL_HOST,
-      protocol: location.protocol === 'https:' ? 'wss' : 'ws',
-      party: 'room',
-      room: code.nameplate,
-      id: this.myId,
-      query: () => ({ mode: this.mode }),
-    });
-    this.socket.addEventListener('message', (e) => this.onSignal(JSON.parse(e.data)));
-    this.socket.addEventListener('close', () => {
-      if (useBloop.getState().status === 'open') patch({ status: 'connecting' });
-    });
     // Some engines (e.g. Playwright's WebKit on Windows) ship without WebRTC: say so instead of hanging.
-    if (typeof RTCPeerConnection === 'undefined') this.fail('unsupported');
+    if (typeof RTCPeerConnection === 'undefined') {
+      this.fail('unsupported');
+    } else if (offline) {
+      patch({ status: 'open' });
+      this.connect(OFFLINE_PEER);
+    } else {
+      this.socket = new PartySocket({
+        host: SIGNAL_HOST,
+        protocol: location.protocol === 'https:' ? 'wss' : 'ws',
+        party: 'room',
+        room: code.nameplate,
+        id: this.myId,
+        query: () => ({ mode: this.mode }),
+      });
+      this.socket.addEventListener('message', (e) => this.onSignal(JSON.parse(e.data)));
+      this.socket.addEventListener('close', () => {
+        if (useBloop.getState().status === 'open') patch({ status: 'connecting' });
+      });
+    }
   }
 
   signal(m: ClientMsg) {
-    this.socket.send(JSON.stringify(m));
+    this.socket?.send(JSON.stringify(m));
+  }
+
+  /** Offline: the next payload to show the other device (empty if nothing is waiting). */
+  async offlineNext(): Promise<string> {
+    const out = (await this.peers.get(OFFLINE_PEER)?.takeOut()) ?? [];
+    return out.length ? encodeBundle(out) : '';
+  }
+
+  /** Offline: handles a payload scanned or pasted from the other device. Throws if it isn't one. */
+  async offlineAccept(text: string): Promise<string> {
+    const msgs = decodeBundle(text);
+    if (!msgs.length) throw new Error('empty pairing code');
+    let p = this.peers.get(OFFLINE_PEER) ?? this.connect(OFFLINE_PEER);
+    // A fresh first message on a finished peer means the other side started over.
+    if (msgs[0].k === 'pake' && p.pakeDone) p = this.connect(OFFLINE_PEER);
+    for (const m of msgs) p.handle(m);
+    return this.offlineNext();
   }
 
   private onSignal(m: ServerMsg) {
@@ -163,7 +223,7 @@ export class Mesh {
   }
 
   leave() {
-    this.socket.close();
+    this.socket?.close();
     for (const p of this.peers.values()) p.close();
     this.peers.clear();
   }
@@ -192,7 +252,13 @@ export class Mesh {
       });
     }
     // Only one side restarts, so the two never race each other's handshakes.
-    if (retry && p.initiator && this.present.has(p.id) && useBloop.getState().status !== 'error') {
+    if (
+      retry &&
+      !this.offline &&
+      p.initiator &&
+      this.present.has(p.id) &&
+      useBloop.getState().status !== 'error'
+    ) {
       setTimeout(() => {
         if (!this.peers.has(p.id) && this.present.has(p.id)) this.connect(p.id);
       }, 1000);
@@ -402,12 +468,20 @@ class Peer {
     private mesh: Mesh,
     readonly id: string,
   ) {
-    this.initiator = mesh.myId < id;
+    // Offline, the guest makes the offer so the whole pairing takes three codes, not four.
+    this.initiator = mesh.offline ? mesh.offline === 'guest' : mesh.myId < id;
     this.run(async () => {
-      const pair = [mesh.myId, id].sort().join(':');
+      const pair = mesh.offline ? 'offline' : [mesh.myId, id].sort().join(':');
       this.pake = await startPake(mesh.code.password, `bloop/v1/${mesh.code.nameplate}/${pair}`);
       this.relay({ k: 'pake', m: b64(this.pake.message()) });
     });
+  }
+
+  /** Offline: messages waiting to be shown to the other device as a code. */
+  private outbound: Relay[] = [];
+  async takeOut(): Promise<Relay[]> {
+    await this.chain;
+    return this.outbound.splice(0);
   }
 
   /** Handles everything for this peer in order, one step at a time. */
@@ -422,7 +496,19 @@ class Peer {
   }
 
   private relay(data: Relay) {
-    this.mesh.signal({ t: 'relay', to: this.id, data });
+    if (this.mesh.offline) this.outbound.push(data);
+    else this.mesh.signal({ t: 'relay', to: this.id, data });
+  }
+
+  /** Sends our local description. Offline it carries every candidate, compressed before it is encrypted. */
+  private async sendSdp(pc: RTCPeerConnection) {
+    if (!this.mesh.offline) {
+      this.relay({ k: 'sdp', box: await seal(this.key!, pc.localDescription) });
+      return;
+    }
+    await gathered(pc);
+    const packed = textEnc.encode(JSON.stringify(packSdp(pc.localDescription!)));
+    this.relay({ k: 'sdp', z: 1, box: await sealRaw(this.key!, await deflate(packed)) });
   }
 
   private async onRelay(d: Relay) {
@@ -432,6 +518,12 @@ class Peer {
       this.pakeDone = true;
       this.key = await signalKey(this.pakeKey);
       this.relay({ k: 'hello', box: await seal(this.key, 'bloop') });
+      if (this.mesh.offline && this.initiator) {
+        // No round trip to wait for: the offer travels in the same code as our PAKE message.
+        const pc = await this.makePc();
+        await pc.setLocalDescription();
+        await this.sendSdp(pc);
+      }
       return;
     }
     if (!this.key) return;
@@ -445,16 +537,17 @@ class Peer {
       )
         return this.mesh.wrongCode(this);
       patchPeer(this.id, { state: 'connecting' });
-      if (this.initiator) {
+      if (this.initiator && !this.mesh.offline) {
         const pc = await this.makePc();
         await pc.setLocalDescription();
-        this.relay({ k: 'sdp', box: await seal(this.key, pc.localDescription) });
+        await this.sendSdp(pc);
       }
       return;
     }
-    const value = await open<RTCSessionDescriptionInit & RTCIceCandidateInit>(
-      this.key,
-      d.box,
+    const value = await (
+      d.k === 'sdp' && d.z
+        ? (openSdp(this.key, d.box) as Promise<RTCSessionDescriptionInit & RTCIceCandidateInit>)
+        : open<RTCSessionDescriptionInit & RTCIceCandidateInit>(this.key, d.box)
     ).catch(() => null);
     if (!value) return;
     if (d.k === 'sdp') {
@@ -462,7 +555,7 @@ class Peer {
       await pc.setRemoteDescription(value);
       if (value.type === 'offer') {
         await pc.setLocalDescription();
-        this.relay({ k: 'sdp', box: await seal(this.key, pc.localDescription) });
+        await this.sendSdp(pc);
       }
       for (const c of this.iceQueue.splice(0)) await pc.addIceCandidate(c).catch(() => {});
     } else if (this.pc?.remoteDescription) {
@@ -480,7 +573,7 @@ class Peer {
     this.data.binaryType = 'arraybuffer';
     this.data.bufferedAmountLowThreshold = 1024 * 1024;
     pc.onicecandidate = async (e) => {
-      if (e.candidate && this.key)
+      if (e.candidate && this.key && !this.mesh.offline)
         this.relay({ k: 'ice', box: await seal(this.key, e.candidate.toJSON()) });
     };
     pc.onconnectionstatechange = () => {

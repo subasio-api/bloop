@@ -206,3 +206,70 @@ test('a rename survives an immediate reload', async ({ browser }) => {
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(a.page).first()).toHaveAttribute('data-name', 'Maya');
 });
+
+/** Two devices with the signaling server unreachable: any call to it fails, and no socket may open. */
+async function offlinePair(browser: Browser, guestCode?: (real: string) => string) {
+  const a = await device(browser);
+  const b = await device(browser);
+  const sockets: string[] = [];
+  for (const d of [a, b]) {
+    // Vite's own hot-reload socket doesn't count; only the signaling room does.
+    d.page.on('websocket', (ws) => ws.url().includes('/parties/') && sockets.push(ws.url()));
+    await d.page.route(/\/(parties|ice)(\/|\?|$)/, (r) => r.abort());
+  }
+  await a.page.goto('/');
+  await a.page.getByRole('button', { name: 'Pair offline' }).click();
+  await a.page.getByRole('button', { name: /I’ll show the code/ }).click();
+  const code = (await a.page.getByTestId('room-code').textContent())!;
+  await b.page.goto('/');
+  await b.page.getByRole('button', { name: 'Pair offline' }).click();
+  await b.page.getByLabel(/enter the code/i).fill(guestCode ? guestCode(code) : code);
+  await b.page.getByRole('button', { name: 'Continue' }).click();
+  return { a, b, sockets };
+}
+
+/** Passes one code from the page that shows it to the page that scans it; returns the code. */
+async function pass(from: Page, to: Page) {
+  const out = from.getByTestId('offline-out');
+  await expect(out).toHaveValue(/^bloop1:/);
+  const payload = await out.inputValue();
+  await to.getByTestId('offline-in').fill(payload);
+  await to.getByRole('button', { name: 'Continue' }).click();
+  return payload;
+}
+
+test('two devices pair offline by trading codes, with no server, then send a file', async ({
+  browser,
+}) => {
+  const { a, b, sockets } = await offlinePair(browser);
+  const p1 = await pass(a.page, b.page); // host -> guest
+  const p2 = await pass(b.page, a.page); // guest -> host
+  expect(p2).not.toBe(p1);
+  await expect(a.page.getByTestId('offline-out')).not.toHaveValue(p1);
+  await pass(a.page, b.page); // host -> guest
+
+  await expect(cards(a.page)).toHaveCount(1);
+  await expect(cards(b.page)).toHaveCount(1);
+  const ea = await a.page.getByTestId('emojis').textContent();
+  expect(ea).toBe(await b.page.getByTestId('emojis').textContent());
+  expect([...new Intl.Segmenter().segment(ea!)]).toHaveLength(4);
+
+  await a.page.getByTestId('file-input').setInputFiles(bigFile('offline.bin', 5));
+  await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 60_000 });
+  await a.page.getByLabel('Message or text to send').fill('over the air only');
+  await a.page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(b.page.getByTestId('inbox-text')).toContainText('over the air only');
+  expect(sockets).toEqual([]);
+});
+
+test('offline pairing refuses a wrong room code', async ({ browser }) => {
+  const { a, b } = await offlinePair(browser, (real) => {
+    const [w1, n, w2] = real.split('-');
+    return `${w1 === 'tiger' ? 'zebra' : 'tiger'}-${n}-${w2}`;
+  });
+  await pass(a.page, b.page);
+  await pass(b.page, a.page);
+  await expect(a.page.getByRole('alert')).toContainText('doesn’t match');
+  await expect(cards(a.page)).toHaveCount(0);
+  await expect(cards(b.page)).toHaveCount(0);
+});

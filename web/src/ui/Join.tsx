@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ArrowLeft, Camera } from 'lucide-react';
 import { codeFromLocation, parseCode, type RoomCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
 import { Blob, ThemeToggle } from './bits.tsx';
+import { Scanner } from './Scanner.tsx';
 
 /** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Bloop link. */
 function readInput(text: string): RoomCode | null {
@@ -81,38 +82,5 @@ export function Join({ hint }: { hint?: string }) {
       </button>
       {scanning && <Scanner onResult={(t) => join(readInput(t))} onError={setError} />}
     </main>
-  );
-}
-
-function Scanner({
-  onResult,
-  onError,
-}: {
-  onResult: (text: string) => void;
-  onError: (e: string) => void;
-}) {
-  const video = useRef<HTMLVideoElement>(null);
-  const cb = useRef({ onResult, onError });
-  useEffect(() => {
-    cb.current = { onResult, onError };
-  });
-  useEffect(() => {
-    let stop = () => {};
-    import('qr-scanner').then(({ default: QrScanner }) => {
-      const s = new QrScanner(video.current!, (r) => cb.current.onResult(r.data), {
-        returnDetailedScanResult: true,
-      });
-      s.start().catch(() => cb.current.onError('Camera not available. Type the code instead.'));
-      stop = () => s.destroy();
-    });
-    return () => stop();
-  }, []);
-  return (
-    <video
-      ref={video}
-      className="aspect-square w-full rounded-3xl border-[3px] border-edge bg-card object-cover"
-      muted
-      playsInline
-    />
   );
 }
