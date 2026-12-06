@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Copy, Lock, LockOpen, LogOut, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
 import { formatCode, newCode, roomLink, type RoomCode } from '@bloop/shared';
@@ -7,7 +7,8 @@ import { identity } from '../lib/identity.ts';
 import { perf } from '../lib/perf.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
 import { patch, useBloop, type RoomError } from '../store.ts';
-import { Logo, ThemeToggle } from './bits.tsx';
+import { Logo, SoundToggle, ThemeToggle } from './bits.tsx';
+import { play } from '../lib/sound.ts';
 import { current } from './hooks.ts';
 import { go, roomPath } from './nav.ts';
 import { People } from './People.tsx';
@@ -79,6 +80,13 @@ export function Room({
     if (status === 'open' && history.state?.create) history.replaceState({ create: false }, '');
   }, [create, error, status]);
 
+  const myScore = useBloop((s) => s.game?.scores[current.mesh?.id.key ?? ''] ?? 0);
+  const lastScore = useRef(myScore);
+  useEffect(() => {
+    if (myScore > lastScore.current) play('win');
+    lastScore.current = myScore;
+  }, [myScore]);
+
   const others = Object.values(peers);
   const connected = others.filter((p) => p.state === 'connected').length + 1;
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
@@ -102,7 +110,10 @@ export function Room({
           >
             <Logo size={44} />
           </button>
-          <ThemeToggle className="order-2 ml-auto sm:order-4 sm:ml-0" />
+          <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0 sm:flex-col">
+            <SoundToggle />
+            <ThemeToggle />
+          </div>
           <div className="order-3 w-full sm:order-2 sm:w-auto">
             <div className="mb-1 w-fit rounded-full bg-card px-2.5 py-0.5 text-xs font-extrabold uppercase tracking-widest text-text">
               Room code

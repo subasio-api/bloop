@@ -626,6 +626,10 @@ function Fan({
   const small = 48;
   // Open towards the middle of the scene so the fan never leaves it.
   const down = at.y < 150;
+  // Slide sideways when the fan would stick out of the scene.
+  const half = Math.min(geo.W - 24, n * 72 + 110) / 2;
+  const shift =
+    at.x - half < 8 ? 8 - (at.x - half) : at.x + half > geo.W - 8 ? geo.W - 8 - (at.x + half) : 0;
   return (
     <motion.ul
       initial={{ opacity: 0, scale: 0.6 }}
@@ -634,7 +638,8 @@ function Fan({
       transition={{ type: 'spring', stiffness: 420, damping: 26 }}
       className="absolute left-1/2 m-0 flex list-none items-start gap-2 rounded-3xl border-[3px] border-edge bg-card p-2 shadow-[var(--elev-lg)]"
       style={{
-        transform: 'translateX(-50%)',
+        left: `calc(50% + ${shift}px)`,
+        x: '-50%',
         [down ? 'top' : 'bottom']: down ? at.size + 70 : at.size + 40,
         width: 'max-content',
         maxWidth: geo.W - 24,

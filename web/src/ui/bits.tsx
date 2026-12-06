@@ -1,8 +1,9 @@
 import { useEffect, useId, useState } from 'react';
 import { motion } from 'motion/react';
-import { Laptop, Monitor, Moon, Smartphone, Sun, Tablet } from 'lucide-react';
+import { Laptop, Monitor, Moon, Smartphone, Sun, Tablet, Volume2, VolumeX } from 'lucide-react';
 import type { Kind } from '../lib/env.ts';
 import { useTheme } from '../lib/theme.ts';
+import { onSoundChange, setSound, soundOn } from '../lib/sound.ts';
 
 // Fiber-optic strands: soft curves that converge into one bright dot. Shared by the mark, the orbs
 // and (as a static copy) public/icon.svg.
@@ -132,6 +133,24 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       >
         {dark ? <Moon size={20} /> : <Sun size={20} />}
       </motion.span>
+    </button>
+  );
+}
+
+/** Sounds on/off. Off until someone turns it on; the choice is remembered. */
+export function SoundToggle({ className = '' }: { className?: string }) {
+  const [on, setOn] = useState(soundOn);
+  useEffect(() => onSoundChange(() => setOn(soundOn())), []);
+  return (
+    <button
+      onClick={() => setSound(!on)}
+      aria-label={on ? 'Turn sounds off' : 'Turn sounds on'}
+      aria-pressed={on}
+      title={on ? 'Sounds on' : 'Sounds off'}
+      data-testid="sound-toggle"
+      className={`btn btn-quiet !p-2.5 ${className}`}
+    >
+      {on ? <Volume2 size={20} /> : <VolumeX size={20} />}
     </button>
   );
 }

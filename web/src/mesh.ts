@@ -1,5 +1,6 @@
 import PartySocket from 'partysocket';
 import { celebrate } from './lib/confetti.ts';
+import { play } from './lib/sound.ts';
 import { perf } from './lib/perf.ts';
 import { notify } from './lib/desktop.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
@@ -379,6 +380,7 @@ export class Mesh {
       joined: [...s.joined.filter((k) => k !== key), key],
       known: { ...s.known, [key]: p.device! },
     }));
+    play('join');
     this.pump(key);
     // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
     if (useBloop.getState().host) p.send({ t: 'decor', d: useBloop.getState().decor });
@@ -494,6 +496,7 @@ export class Mesh {
         patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
         if (result.t === 'ok') {
           perf.transfer(job.offer.size, performance.now() - startedAt);
+          play('send');
           celebrate();
         }
         setTimeout(
@@ -700,6 +703,7 @@ export class Mesh {
       ...i,
       file: { ...i.file!, received: inc.offer.size, status: 'done' },
     }));
+    play('receive');
     celebrate();
     void notify('Bloop', `Received ${inc.offer.name}`);
   }
