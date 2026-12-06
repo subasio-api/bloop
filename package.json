@@ -5,7 +5,8 @@
   "workspaces": [
     "shared",
     "signal",
-    "web"
+    "web",
+    "desktop"
   ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
@@ -13,7 +14,9 @@
     "build": "npm run build -w web",
     "test": "vitest run",
     "lint": "eslint . && tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
-    "format": "prettier --write .",
+    "desktop:dev": "npm run dev -w desktop",
+    "desktop:build": "npm run build -w desktop",
+    "format":"prettier --write .",
     "format:check": "prettier --check .",
     "e2e": "playwright test",
     "contrast": "node scripts/contrast.mjs",

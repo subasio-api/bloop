@@ -1,5 +1,6 @@
 import PartySocket from 'partysocket';
 import { celebrate } from './lib/confetti.ts';
+import { notify } from './lib/desktop.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, type Kind } from './lib/env.ts';
 import {
@@ -439,7 +440,10 @@ export class Mesh {
       ...i,
       file: { ...i.file!, received: inc.offer.size, status: r === 'done' ? 'done' : 'bad' },
     }));
-    if (r === 'done') celebrate();
+    if (r === 'done') {
+      celebrate();
+      void notify('Bloop', `Received ${inc.offer.name}`);
+    }
   }
 }
 

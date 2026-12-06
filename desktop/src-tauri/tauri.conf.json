@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Bloop",
+  "version": "0.1.0",
+  "identifier": "app.bloop.desktop",
+  "build": {
+    "beforeBuildCommand": "npm run build:tauri -w @bloop/web",
+    "beforeDevCommand": "npm run dev -w @bloop/web",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../../web/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Bloop",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 360,
+        "minHeight": 560
+      }
+    ],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["msi", "nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "Send files, text and chat between your devices",
+    "windows": { "wix": { "language": "en-US" } }
+  }
+}

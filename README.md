@@ -50,6 +50,26 @@ cd pake && cargo test
 | `pake/`   | Rust SPAKE2 (the `spake2` crate) compiled to WebAssembly                                       |
 | `e2e/`    | Playwright tests                                                                               |
 
+## Windows desktop app
+
+`desktop/` wraps the web app with Tauri 2 (native save dialog, transfer-finished notifications, no service worker).
+
+Build (needs Rust and the MSVC build tools; WiX and NSIS are downloaded automatically):
+
+```
+npm run desktop:build
+```
+
+Installers appear in `desktop/src-tauri/target/release/bundle/` (`msi/Bloop_0.1.0_x64_en-US.msi` and `nsis/Bloop_0.1.0_x64-setup.exe`). Note that this build overwrites `web/dist` with a no-service-worker build, so run `npm run build` again for a web deploy. Set `VITE_SIGNAL_HOST` when building so the app knows which signaling server to use (inside Tauri the page host is not a signaling server).
+
+Install steps:
+
+1. Run the `.msi` (or the `-setup.exe`).
+2. The installers are **unsigned**, so Windows SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+3. Start Bloop from the Start menu.
+
+Mac and Linux builds can't be made on Windows; follow-up: build on each OS with the same command.
+
 ## Deploying (later)
 
 1. `cd signal && npx wrangler deploy`. Optional relay: `wrangler secret put TURN_KEY_ID` and `TURN_KEY_API_TOKEN` from Cloudflare Realtime TURN. Before going public, tie relay credentials to a live room (see the shortcut note in `signal/src/index.ts`).

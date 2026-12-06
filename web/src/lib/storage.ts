@@ -1,6 +1,7 @@
 import * as Comlink from 'comlink';
 import type { StorageApi } from './storage.worker.ts';
 import { deviceKind, isIOS } from './env.ts';
+import { isTauri, saveFileNative } from './desktop.ts';
 
 export const storage = Comlink.wrap<StorageApi>(
   new Worker(new URL('./storage.worker.ts', import.meta.url), { type: 'module' }),
@@ -20,6 +21,14 @@ type SavePicker = (o: { suggestedName: string }) => Promise<FileSystemFileHandle
 
 /** Chrome/Edge: save to a chosen folder. iOS: the share sheet. Others: a normal download. */
 export async function saveFile(file: File) {
+  if (isTauri()) {
+    try {
+      await saveFileNative(file);
+      return;
+    } catch {
+      /* fall through to a normal download */
+    }
+  }
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   if (picker) {
     try {

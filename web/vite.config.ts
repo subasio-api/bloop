@@ -12,6 +12,8 @@ export default defineConfig(({ mode }) => ({
     react(),
     tailwind(),
     VitePWA({
+      // Tauri serves the app itself from disk, so no service worker there (`build:tauri` sets this).
+      disable: process.env.VITE_TAURI === '1',
       registerType: 'autoUpdate',
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png}'],
