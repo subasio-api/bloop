@@ -16,7 +16,9 @@ import { DropdownMenu, Popover } from 'radix-ui';
 import {
   Check,
   Combine,
+  Gamepad2,
   Globe,
+  Trophy,
   Lock,
   Palette,
   ShieldCheck,
@@ -55,6 +57,8 @@ import { isDefault } from '../lib/decor.ts';
 // The decorate editor and the wallpapers are only fetched once someone uses them.
 const DecorLayer = lazy(() => import('./decor/Layer.tsx'));
 const DecorEditor = lazy(() => import('./decor/Editor.tsx'));
+// Games load the first time someone opens the menu or is challenged.
+const Games = lazy(() => import('./games/Games.tsx'));
 
 /** The card's spot is saved under its first device key, so it follows the person across reloads. */
 const keyOf = (c: Card) => c.group?.members[0] ?? c.devices[0].key;
@@ -99,7 +103,7 @@ export function People() {
   const hold = useRef<number>(undefined);
   const lastDrag = useRef(0);
   const [expanded, setExpanded] = useState<string>();
-  const { host, decor, roomDecor, reduceDecor, decorating } = useBloop();
+  const { host, decor, roomDecor, reduceDecor, decorating, gaming, game } = useBloop();
   const calmMotion = useReducedMotion();
   const [stickerId, setStickerId] = useState<string>();
   // The host sees (and edits) their own style; everyone else sees what the host sent.
@@ -160,6 +164,12 @@ export function People() {
     patch({ layout: { ...layout, [keyOf(from)]: spot } });
   };
 
+  // With nobody left there is nobody to play with: don't leave a finished game waiting for the next arrival.
+  const alone = !cards.length;
+  useEffect(() => {
+    if (alone) patch({ game: undefined, gaming: false });
+  }, [alone]);
+
   if (!cards.length && !pending.length) return null;
   return (
     <section aria-label="People in this room" className="flex flex-col gap-3">
@@ -179,6 +189,14 @@ export function People() {
         </button>
         <button
           className="btn-ghost ml-auto"
+          aria-pressed={gaming}
+          title="Play a game with someone here"
+          onClick={() => patch({ gaming: !gaming })}
+        >
+          <Gamepad2 size={14} /> Games
+        </button>
+        <button
+          className="btn-ghost"
           aria-pressed={decorating}
           title="Change how the room looks"
           onClick={() => patch({ decorating: !decorating })}
@@ -266,6 +284,12 @@ export function People() {
         </div>
       </DndContext>
 
+      {(gaming || game) && (
+        <Suspense fallback={null}>
+          <Games />
+        </Suspense>
+      )}
+
       {decorating && (
         <Suspense fallback={null}>
           <DecorEditor
@@ -321,6 +345,11 @@ function Rings({ geo }: { geo: Geo }) {
 
 function YouOrb({ geo }: { geo: Geo }) {
   const me = useBloop((s) => s.me);
+  const score = useBloop((s) =>
+    s.game && s.game.phase !== 'invited' && me && s.game.players.includes(me.key)
+      ? (s.game.scores[me.key] ?? 0)
+      : undefined,
+  );
   return (
     <div
       data-testid="you-orb"
@@ -329,6 +358,15 @@ function YouOrb({ geo }: { geo: Geo }) {
     >
       <Orb color="var(--c-violet)" kind={me?.kind} size={YOU_SIZE} />
       <span className="rounded-full bg-card px-2 text-sm font-extrabold text-text">You</span>
+      {score !== undefined && (
+        <span
+          data-testid="score"
+          title="Rounds won in this game"
+          className="flex items-center gap-0.5 rounded-full border-2 border-edge bg-sunny px-1.5 text-[11px] font-extrabold text-on-sunny"
+        >
+          <Trophy size={10} aria-hidden /> {score}
+        </span>
+      )}
     </div>
   );
 }
@@ -358,8 +396,12 @@ function PersonOrb({
   justDragged: () => boolean;
   mergeMode: boolean;
 }) {
-  const { peers, excluded, sending, groups, renames, verified } = useBloop();
+  const { peers, excluded, sending, groups, renames, verified, game } = useBloop();
   const calm = useReducedMotion();
+  // Rounds won in the current game, shown as a small badge on the person's orb.
+  const score = game && game.phase !== 'invited' && card.devices.some((d) => game.players.includes(d.key))
+    ? card.devices.reduce((n, d) => n + (game.scores[d.key] ?? 0), 0)
+    : undefined;
   const drag = useDraggable({ id: card.id, data: { size: at.size } });
   const drop = useDroppable({ id: card.id });
   const [editing, setEditing] = useState(false);
@@ -517,6 +559,15 @@ function PersonOrb({
               className="grid size-5 place-items-center rounded-full border-2 border-edge bg-lime text-on-lime"
             >
               <ShieldCheck size={11} aria-label="Verified" />
+            </span>
+          )}
+          {score !== undefined && (
+            <span
+              data-testid="score"
+              title="Rounds won in this game"
+              className="flex items-center gap-0.5 rounded-full border-2 border-edge bg-sunny px-1.5 text-[11px] font-extrabold text-on-sunny"
+            >
+              <Trophy size={10} aria-hidden /> {score}
             </span>
           )}
           {card.group && (

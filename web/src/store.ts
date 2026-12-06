@@ -6,6 +6,7 @@ import type { FruitToken } from './lib/fruit.ts';
 import type { Device, Group, Renames } from './lib/people.ts';
 import type { Layout } from './lib/scene.ts';
 import { cleanDecor, DEFAULT_DECOR, type Decor } from './lib/decor.ts';
+import type { Game } from './lib/gameCtl.ts';
 
 export type Via = 'direct' | 'relay';
 export interface PeerView {
@@ -91,6 +92,10 @@ interface State {
   reduceDecor: boolean;
   /** The decorate panel is open. */
   decorating: boolean;
+  /** The minigame being played or offered right now, if any. */
+  game?: Game;
+  /** The games menu is open. */
+  gaming: boolean;
   /** This device created the room, so it can lock it. */
   host: boolean;
   /** The room refuses new devices. */
@@ -118,6 +123,7 @@ export const useBloop = create<State>(() => ({
   decor: DEFAULT_DECOR,
   reduceDecor: false,
   decorating: false,
+  gaming: false,
   host: false,
   locked: false,
   prefsLoaded: false,

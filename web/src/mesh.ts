@@ -43,6 +43,8 @@ import {
   type RoomError,
 } from './store.ts';
 import { cleanDecor, type Decor } from './lib/decor.ts';
+import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
+import { deviceName } from './lib/people.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 
 /** The only peer an offline pairing ever has. */
@@ -78,6 +80,8 @@ type Ctrl =
   | { t: 'typing' }
   /** The host's room style (wallpaper, ring colour, stickers). */
   | { t: 'decor'; d: Decor }
+  /** A minigame move, invite or result. */
+  | { t: 'game'; g: GameMsg }
   | FileOffer
   | { t: 'accept'; id: string; offset: number }
   | { t: 'prog'; id: string; bytes: number }
@@ -120,6 +124,20 @@ export class Mesh {
   private hostToken?: string;
   /** Signaling ids of devices whose safety code the person said didn't match: never reconnect to them. */
   private blocked = new Set<string>();
+  /** Minigames. Their messages only ever go over the encrypted data channel. */
+  readonly games = new GameCtl({
+    me: () => this.id.key,
+    send: (keys, g) => {
+      for (const p of this.connected()) if (keys.includes(p.device!.key)) p.send({ t: 'game', g });
+    },
+    connected: () => this.connected().map((p) => p.device!.key),
+    name: (key) => {
+      const s = useBloop.getState();
+      const d = s.known[key];
+      const group = s.groups.find((g) => g.members.includes(key));
+      return group?.name ?? (d ? deviceName(d, s.renames) : 'Someone');
+    },
+  });
 
   constructor(
     readonly code: RoomCode,
@@ -154,6 +172,8 @@ export class Mesh {
       warning: undefined,
       roomDecor: undefined,
       decorating: false,
+      game: undefined,
+      gaming: false,
     });
     // Reloading the creator's tab keeps the right to lock (a tab, not a device, is the host).
     try {
@@ -241,6 +261,8 @@ export class Mesh {
         this.present.delete(m.id);
         // A device whose signaling dropped can still be connected directly; keep it until WebRTC says otherwise.
         const p = this.peers.get(m.id);
+        // But a game with them can't go on: the room says they left, which beats waiting for WebRTC to time out.
+        if (p?.device) this.games.peerGone(p.device.key);
         if (p && !p.connected) this.gone(p);
         break;
       }
@@ -321,6 +343,7 @@ export class Mesh {
     if (p.device) {
       this.busy.delete(p.device.key);
       const key = p.device.key;
+      if (!this.peerFor(key)) this.games.peerGone(key);
       patch((s) => {
         const { [key]: _, ...sending } = s.sending;
         return { sending };
@@ -565,6 +588,9 @@ export class Mesh {
       case 'decor':
         // The host decides the look; our own saved style is only used when we host.
         if (!useBloop.getState().host) patch({ roomDecor: cleanDecor(m.d) });
+        break;
+      case 'game':
+        this.games.onMsg(from, m.g);
         break;
       case 'typing':
         patch((s) => ({ typing: { ...s.typing, [from]: Date.now() } }));
