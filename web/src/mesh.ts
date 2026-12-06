@@ -8,7 +8,7 @@ import {
   fingerprint,
   open,
   openRaw,
-  safetyEmojis,
+  safetyCode,
   seal,
   sealRaw,
   sessionHash,
@@ -233,7 +233,7 @@ export class Mesh {
       since: Date.now(),
       device: undefined,
       via: undefined,
-      emojis: undefined,
+      code: undefined,
     });
     return p;
   }
@@ -780,7 +780,7 @@ class Peer {
     patchPeer(this.id, {
       state: 'connected',
       device: this.device,
-      emojis: safetyEmojis(this.hash),
+      code: safetyCode(this.hash),
     });
     this.mesh.ready(this);
   }

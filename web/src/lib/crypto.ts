@@ -1,5 +1,5 @@
 import { blake3 } from '@noble/hashes/blake3.js';
-import { EMOJI } from './emoji.ts';
+import { tokenFor, type FruitToken } from './fruit.ts';
 
 const enc = new TextEncoder();
 export type Box = { iv: string; ct: string };
@@ -57,4 +57,4 @@ export function sessionHash(pakeKey: Uint8Array, fpA: string, fpB: string): Uint
   return blake3(msg);
 }
 
-export const safetyEmojis = (hash: Uint8Array) => Array.from(hash.slice(0, 4), (b) => EMOJI[b]);
+export const safetyCode = (hash: Uint8Array): FruitToken[] => Array.from(hash.slice(0, 4), tokenFor);

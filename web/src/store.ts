@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { get, set } from 'idb-keyval';
 import type { RoomCode } from '@bloop/shared';
 import type { Kind } from './lib/env.ts';
+import type { FruitToken } from './lib/fruit.ts';
 import type { Device, Group, Renames } from './lib/people.ts';
 
 export type Via = 'direct' | 'relay';
@@ -11,7 +12,7 @@ export interface PeerView {
   since: number;
   device?: Device;
   via?: Via;
-  emojis?: string[];
+  code?: FruitToken[];
 }
 export interface InboxItem {
   id: string;

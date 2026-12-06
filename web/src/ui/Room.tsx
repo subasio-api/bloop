@@ -173,7 +173,7 @@ export function Room({
         <TransferErrors />
         <Inbox />
         <p className="mt-auto flex items-center gap-2 text-xs text-muted">
-          <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four emojis on
+          <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four fruits on
           a card match the ones on that device, the connection is verified.
         </p>
       </main>

@@ -10,7 +10,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core';
 import { Checkbox, DropdownMenu } from 'radix-ui';
-import { Check, ChevronDown, Combine, Pencil, Split } from 'lucide-react';
+import { Check, ChevronDown, Combine, Globe, Pencil, Split, Zap } from 'lucide-react';
 import { patch, useBloop, type PeerView } from '../store.ts';
 import {
   buildCards,
@@ -309,16 +309,21 @@ function ConnectionBadge({ view, compact }: { view: PeerView; compact?: boolean 
           data-testid="via"
           className={`rounded-full border-2 border-edge px-2 py-0.5 text-xs font-extrabold ${view.via === 'direct' ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
         >
-          {view.via === 'direct' ? '⚡ Direct' : '🌐 Relay'}
+          {view.via === 'direct' ? (
+            <Zap size={12} aria-hidden className="mr-1 inline" />
+          ) : (
+            <Globe size={12} aria-hidden className="mr-1 inline" />
+          )}
+          {view.via === 'direct' ? 'Direct' : 'Relay'}
         </span>
       )}
-      {!compact && view.emojis && (
+      {!compact && view.code && (
         <span
-          data-testid="emojis"
-          title="Safety emojis: check they match on the other device"
-          className="text-lg tracking-widest"
+          data-testid="safety-code"
+          title="Safety code: check it matches on the other device"
+          className="text-sm font-bold"
         >
-          {view.emojis.join('')}
+          {view.code.map((t) => t.label).join(', ')}
         </span>
       )}
     </div>

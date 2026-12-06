@@ -5,7 +5,7 @@ Baseline: run 1 (T1–T12) merged into main. Run 1's notes are in git history.
 | Task | Status | Notes |
 |---|---|---|
 | R1 Fix file sending (PDF, same-browser tabs) | DONE | Cause: tabs of one profile shared one device key, and OPFS names were `senderKey-contentHash`, so a second transfer of the same content (e.g. sending a PDF back) found a "complete" file, resumed at full size and hung silently. Fix: Web Lock gives only the first tab the stored identity (others get a session identity); OPFS names are now `ownKey-senderKey-offerId`; every send/receive/save failure shows "Couldn’t send X: reason. Try again" with Retry on both sides (receiver Retry asks the sender to resend). New `e2e/same-browser.spec.ts` (8 tests: picker, drag-drop, paste, unicode name, 0 byte, 120 MB, forced failure with sender Retry and receiver Retry) passes on chromium and firefox. |
-| R2 Remove every emoji | | |
+| R2 Remove every emoji | DONE | Only two places had emoji: the 256-emoji table (deleted) and the Direct/Relay badge (now lucide Zap/Globe). Safety code is now 4 text tokens (8 colours x 32 fruits, `lib/fruit.ts`, e.g. "Blue Kiwi") as a stand-in; R3 adds the SVG fruits. New `noEmoji.test.ts` scans web/src, index.html, manifest, shared/src. Existing PNG screenshots still show old emoji until R11 regenerates them. |
 | R3 Fruit safety code + fiber-optic identity | | |
 | R4 Spatial room | | |
 | R5 Drop on a person, drop anywhere | | |

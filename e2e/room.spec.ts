@@ -73,7 +73,7 @@ test('an engine without WebRTC says so instead of hanging', async ({ browser, br
   await expect(p.getByText('no WebRTC')).toBeVisible();
 });
 
-test('two devices connect with matching safety emojis', async ({ browser }) => {
+test('two devices connect with matching safety codes', async ({ browser }) => {
   const a = await device(browser);
   const b = await device(browser);
   const link = await createRoom(a.page);
@@ -81,11 +81,11 @@ test('two devices connect with matching safety emojis', async ({ browser }) => {
   await b.page.goto(link);
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(b.page)).toHaveCount(1);
-  const ea = await a.page.getByTestId('emojis').textContent();
-  const eb = await b.page.getByTestId('emojis').textContent();
-  expect([...new Intl.Segmenter().segment(ea!)]).toHaveLength(4);
+  const ea = await a.page.getByTestId('safety-code').textContent();
+  const eb = await b.page.getByTestId('safety-code').textContent();
+  expect(ea!.split(', ')).toHaveLength(4);
   expect(ea).toBe(eb);
-  await expect(a.page.getByTestId('via')).toHaveText('⚡ Direct');
+  await expect(a.page.getByTestId('via')).toHaveText('Direct');
   // The server never saw the password.
   const password = new URL(link).hash.slice(1);
   expect(a.frames.concat(b.frames).some((f) => f.includes(password))).toBe(false);
@@ -250,9 +250,9 @@ test('two devices pair offline by trading codes, with no server, then send a fil
 
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(b.page)).toHaveCount(1);
-  const ea = await a.page.getByTestId('emojis').textContent();
-  expect(ea).toBe(await b.page.getByTestId('emojis').textContent());
-  expect([...new Intl.Segmenter().segment(ea!)]).toHaveLength(4);
+  const ea = await a.page.getByTestId('safety-code').textContent();
+  expect(ea).toBe(await b.page.getByTestId('safety-code').textContent());
+  expect(ea!.split(', ')).toHaveLength(4);
 
   await a.page.getByTestId('file-input').setInputFiles(bigFile('offline.bin', 5));
   await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 60_000 });
