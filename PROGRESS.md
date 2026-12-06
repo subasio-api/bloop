@@ -8,7 +8,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A2 File transfers work everywhere | DONE | Stream reads, main-thread hashing, clean names, save-method fallback, all send paths, 2 GB in Edge + Brave. Root cause in run log (chunk 5). |
 | A3 Connections + ladder + DO relay | DONE | Free-port dev, ghost replacement, ICE restart + Retry, TURN url order, RELAY_MODE, encrypted DO relay fallback, route chip, Direct only. Server-side stale-presence expiry not added. |
 | A4 App-layer encryption + key-change protection | DONE | AES-256-GCM on every control message and file chunk, HKDF keys, counter nonces, per-transfer keys, safety fruits + 6-digit number, key-change block. See run log. |
-| A5 Join approval, lock, rate limits | | |
+| A5 Join approval, lock, rate limits | DONE | Server-enforced host approval (Allow/Deny), per-IP join limit, empty-room grace. See run log. |
 | A6 Design system + "bloop" wordmark | | |
 | A7 Top-down room | | |
 | A8 People, devices, recipients | | |
@@ -93,3 +93,11 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Key change: verified devices are remembered with their name. A new key under the same name while the verified key is absent gives a warning; nothing is sent to it or accepted from it until "They match, trust it". Limitation: detection is name-based, so a different device with an identical default name triggers the same one-tap warning.
 - The spec's "tamper with signaling to swap keys" can't literally work (signaling only carries PAKE-sealed data), so the e2e uses a same-named device with a fresh identity and checks that no data arrives.
 - Checks: lint, 112 unit tests, build (110.9 kB), chromium + firefox Playwright (104 passed, 12 skipped), e2e:real 15 passed (Brave 2 GB skipped this run, not failed; Edge 2 GB passed).
+
+### A5 (DONE)
+- **Join approval is enforced by the room server**, not just the client: a newcomer is "pending" and the server only relays between it and the host (`signal/src/admit.ts`, `canSee`). Others are never told it exists. The newcomer finishes PAKE with the host, the host sees "<name> wants to join. Allow / Deny" (name comes from the encrypted `hi`). On Allow the server introduces the newcomer to the other members (`approved` / `join`). Deny closes it with a "didn't let you in" message. Pending peers are hidden and ignored on both sides (`held`). Approved ids are kept so a dropped socket reconnects without a new prompt.
+- Host room lock kept (locked room refuses; approved members can still reconnect). Per-IP limit: 5 new-device join attempts per minute per room (`JoinLimiter`), error `rate-limited`. Link and QR joins unchanged (they prefill).
+- Empty rooms are forgotten after 10 min (host can return with its token). Nameplates are only 1-99, so creating a room on an empty nameplate wipes the old state instead of being blocked.
+- Tests: 118 unit (admit.test.ts), `e2e/approval.spec.ts` (allow, deny hides others, newcomer meets others after Allow, locked, flood throttled, 390 px host). Other specs use a dev-only `bloop-test-autoallow` localStorage flag (set by playwright config storageState; stripped from prod builds via `import.meta.env.DEV`). First-visit hint now waits for a connected peer.
+- Checks: lint, unit, build (110.9 kB), chromium + firefox Playwright (116 passed, 12 skipped), e2e:real 14 passed (2 GB skipped this run).
+- Limits: the rate limiter is per room (Durable Object), so it doesn't stop one address probing many nameplates. A reloaded non-host member needs re-approval. If the host leaves for good, newcomers wait with no one to approve.

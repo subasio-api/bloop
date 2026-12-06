@@ -93,7 +93,7 @@ export function People() {
   const { peers, groups, renames, excluded, layout } = useBloop();
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);
-  const pending = Object.values(peers).filter((p) => p.state !== 'connected');
+  const pending = Object.values(peers).filter((p) => p.state !== 'connected' && !p.held);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
   const keys = devices.map((d) => d.key);
   const [scene, sceneRef, width] = useWidth();

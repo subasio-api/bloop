@@ -31,6 +31,8 @@ const ERRORS: Record<RoomError, string> = {
   kicked: 'That code doesn’t match this room.',
   'wrong-code': 'That code doesn’t match this room. Check the two words.',
   idle: 'This room closed after 30 minutes with no activity.',
+  denied: 'The person who made this room didn’t let you in.',
+  'rate-limited': 'Too many tries from this network. Wait a minute, then try again.',
   offline: 'You’re offline. Joining a room needs the internet.',
   tampered: 'Bloop couldn’t confirm one device is safe, so it didn’t connect to it.',
   unsupported:
@@ -47,7 +49,8 @@ export function Room({
   /** Pairing over QR codes with no server; the value says which side of the exchange this device is. */
   offline?: 'host' | 'guest';
 }) {
-  const { status, error, peers, sending, inbox, warning, host, locked } = useBloop();
+  const { status, error, peers, sending, inbox, warning, host, locked, waiting, joinRequests } =
+    useBloop();
   const [mesh, setMesh] = useState<Mesh>();
   const link = roomLink(location.origin, code);
 
@@ -87,11 +90,11 @@ export function Room({
     lastScore.current = myScore;
   }, [myScore]);
 
-  const others = Object.values(peers);
+  const others = Object.values(peers).filter((p) => !p.held);
   const connected = others.filter((p) => p.state === 'connected').length + 1;
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
   const [w1, num, w2] = formatCode(code).split('-');
-  const empty = status === 'open' && others.length === 0 && !offline;
+  const empty = status === 'open' && others.length === 0 && !offline && !waiting;
 
   return (
     <div className="flex min-h-full flex-col lg:h-full lg:flex-row">
@@ -209,6 +212,30 @@ export function Room({
             </motion.p>
           )}
           {status === 'connecting' && <Pulse text="Connecting to the room…" />}
+          {waiting && status === 'open' && (
+            <p data-testid="waiting" role="status" className="surface border-[3px] border-edge p-4 font-bold">
+              Waiting for the person who made this room to let you in…
+            </p>
+          )}
+          {joinRequests.map((r) => (
+            <div
+              key={r.id}
+              data-testid="join-request"
+              role="alertdialog"
+              aria-label={`${r.name} wants to join`}
+              className="surface flex flex-wrap items-center gap-3 border-[3px] border-violet p-4"
+            >
+              <p className="min-w-0 flex-1 text-lg font-bold">
+                <span className="break-words">{r.name}</span> wants to join.
+              </p>
+              <button onClick={() => mesh?.allow(r.id)} className="btn tone-violet">
+                Allow
+              </button>
+              <button onClick={() => mesh?.deny(r.id)} className="btn btn-quiet">
+                Deny
+              </button>
+            </div>
+          ))}
           {busy && isIOS(deviceKind()) && (
             <p className="flex items-center gap-2 rounded-2xl bg-lime p-4 font-bold text-on-lime">
               <Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.
@@ -223,7 +250,7 @@ export function Room({
           <EmptyRoom link={link} tiles={[w1, num, w2]} />
         ) : (
           <>
-            {others.length > 0 && <FirstVisitHint />}
+            {others.some((p) => p.state === 'connected') && <FirstVisitHint />}
             <People />
             <SendBox />
           </>

@@ -135,6 +135,10 @@ export class Mesh {
   private present = new Set<string>();
   /** Peers that arrived after us: if they fail the code check, we report them. */
   private newcomers = new Set<string>();
+  /** Host only: devices still waiting to be let in. */
+  private pendingIds = new Set<string>();
+  /** Joiners only: true until the host says yes. */
+  private waiting = false;
   private fails = 0;
   private outbox = new Map<string, Job[]>();
   /** Every file offered this session, by offer id, so a receiver's Retry can ask for it again. */
@@ -192,6 +196,8 @@ export class Mesh {
       joined: [],
       host: false,
       locked: false,
+      waiting: false,
+      joinRequests: [],
       warning: undefined,
       keyChanged: {},
       roomDecor: undefined,
@@ -285,7 +291,18 @@ export class Mesh {
         // From now on a reconnect must not create a new room or fail on an empty one.
         this.mode = 'rejoin';
         patch({ status: 'open' });
+        for (const id of m.pending ?? []) this.pendingIds.add(id);
         for (const id of m.ids) this.connect(id);
+        break;
+      case 'pending':
+        this.waiting = true;
+        patch({ waiting: true });
+        break;
+      case 'approved':
+        this.waiting = false;
+        patch({ waiting: false });
+        for (const p of [...this.peers.values()]) if (p.held) this.release(p);
+        for (const id of m.ids) if (!this.peers.has(id)) this.connect(id);
         break;
       case 'host':
         this.hostToken = m.token;
@@ -302,11 +319,14 @@ export class Mesh {
       case 'join':
         if (this.blocked.has(m.id)) return;
         this.newcomers.add(m.id);
+        if (m.pending) this.pendingIds.add(m.id);
         if (this.fails >= MAX_FAILS) return; // someone kept guessing codes: stop letting new devices in
         if (!this.peers.get(m.id)?.connected) this.connect(m.id);
         break;
       case 'leave': {
         this.present.delete(m.id);
+        this.pendingIds.delete(m.id);
+        patch((s) => ({ joinRequests: s.joinRequests.filter((r) => r.id !== m.id) }));
         // A device whose signaling dropped can still be connected directly; keep it until WebRTC says otherwise.
         const p = this.peers.get(m.id);
         // But a game with them can't go on: the room says they left, which beats waiting for WebRTC to time out.
@@ -358,6 +378,56 @@ export class Mesh {
   /** Host only: stop (or resume) letting new devices into the room. */
   setLocked(on: boolean) {
     if (this.hostToken) this.signal({ t: 'lock', token: this.hostToken, on });
+  }
+
+  /** Is this connection on hold: we are waiting to be let in, or it is waiting for us (the host)? */
+  holds(p: Peer): boolean {
+    return this.waiting || this.pendingIds.has(p.id);
+  }
+
+  /** Called once a held device has proved who it is: the host sees it as a request; a joiner just waits. */
+  hold(p: Peer) {
+    p.held = true;
+    patchPeer(p.id, { held: true });
+    if (this.waiting) return;
+    const d = p.device!;
+    patch((s) => ({
+      joinRequests: [
+        ...s.joinRequests.filter((r) => r.id !== p.id),
+        { id: p.id, key: d.key, name: d.name, kind: d.kind },
+      ],
+    }));
+    // Test-only: dev builds can be told to say yes to everyone, so tests that aren't about approval stay short.
+    if (import.meta.env.DEV && localStorage.getItem('bloop-test-autoallow') === '1') this.allow(p.id);
+  }
+
+  /** The held connection is cleared to go: it now looks and behaves like any other device. */
+  private release(p: Peer) {
+    if (!p.held) return;
+    p.held = false;
+    patchPeer(p.id, { held: false });
+    p.finishHi();
+  }
+
+  /** Host only: let a waiting device in. */
+  allow(id: string) {
+    if (!this.hostToken || !this.pendingIds.has(id)) return;
+    this.pendingIds.delete(id);
+    patch((s) => ({ joinRequests: s.joinRequests.filter((r) => r.id !== id) }));
+    this.signal({ t: 'approve', token: this.hostToken, id });
+    const p = this.peers.get(id);
+    if (p) this.release(p);
+  }
+
+  /** Host only: turn a waiting device away. It is disconnected and never meets the others. */
+  deny(id: string) {
+    if (!this.hostToken || !this.pendingIds.has(id)) return;
+    this.pendingIds.delete(id);
+    this.blocked.add(id);
+    patch((s) => ({ joinRequests: s.joinRequests.filter((r) => r.id !== id) }));
+    this.signal({ t: 'deny', token: this.hostToken, id });
+    const p = this.peers.get(id);
+    if (p) this.gone(p, false);
   }
 
   /** The person says this device's safety code doesn't match: disconnect it now and don't talk to it again. */
@@ -484,7 +554,9 @@ export class Mesh {
   /** Peers we may talk to: connected, and not a device whose key changed since it was verified. */
   private connected(): Peer[] {
     const { keyChanged } = useBloop.getState();
-    return [...this.peers.values()].filter((p) => p.connected && !keyChanged[p.device!.key]);
+    return [...this.peers.values()].filter(
+      (p) => p.connected && !p.held && !keyChanged[p.device!.key],
+    );
   }
 
   private peerFor(key: string) {
@@ -691,7 +763,7 @@ export class Mesh {
 
   async onCtrl(p: Peer, m: Ctrl) {
     if (m.t === 'hi') return p.verifyHi(m);
-    if (!p.device) return;
+    if (!p.device || p.held) return;
     const from = p.device.key;
     // A device whose key changed since it was verified is ignored until the person re-verifies it.
     if (useBloop.getState().keyChanged[from]) return;
@@ -860,6 +932,8 @@ class Peer {
   relayed = false;
   incoming?: Incoming;
   lastProgress = 0;
+  /** Waiting for the host's OK (see Mesh.hold): nothing is shown, sent or accepted yet. */
+  held = false;
   private ctrl?: RTCDataChannel | RelayChannel;
   private relayCh: RelayChannel[] = [];
   private pake?: Awaited<ReturnType<typeof startPake>>;
@@ -1132,8 +1206,14 @@ class Peer {
     this.rx = new Opener(appKey, this.other, Stream.ctrl);
     this.device = { key: m.key, name: String(m.name).slice(0, 40), kind: m.kind };
     this.connected = true;
+    if (this.mesh.holds(this)) return this.mesh.hold(this);
+    this.finishHi();
+  }
+
+  /** Shows this device as connected and starts talking to it. */
+  finishHi() {
     perf.connected();
-    const safety = safetyHash(this.mesh.id.key, m.key);
+    const safety = safetyHash(this.mesh.id.key, this.device!.key);
     patchPeer(this.id, {
       state: 'connected',
       device: this.device,

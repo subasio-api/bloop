@@ -21,6 +21,15 @@ export interface PeerView {
   number?: string;
   /** Still not connected after 20 s. */
   stalled?: boolean;
+  /** Joined (or still waiting for the host's OK): shown nowhere and talked to by nobody yet. */
+  held?: boolean;
+}
+/** A device waiting for this device (the host) to let it into the room. */
+export interface JoinRequest {
+  id: string;
+  key: string;
+  name: string;
+  kind: Kind;
 }
 export interface InboxItem {
   id: string;
@@ -62,6 +71,8 @@ export type RoomError =
   | 'full'
   | 'kicked'
   | 'idle'
+  | 'denied'
+  | 'rate-limited'
   | 'wrong-code'
   | 'offline'
   | 'tampered'
@@ -113,6 +124,10 @@ interface State {
   host: boolean;
   /** The room refuses new devices. */
   locked: boolean;
+  /** This device joined and is waiting for the host to let it in. */
+  waiting: boolean;
+  /** Host only: devices waiting to be let in. */
+  joinRequests: JoinRequest[];
   /** A plain-language warning to show above the room (for example after a code mismatch). */
   warning?: string;
   prefsLoaded: boolean;
@@ -142,6 +157,8 @@ export const useBloop = create<State>(() => ({
   gaming: false,
   host: false,
   locked: false,
+  waiting: false,
+  joinRequests: [],
   prefsLoaded: false,
 }));
 

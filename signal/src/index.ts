@@ -5,7 +5,15 @@ import {
   type Connection,
   type ConnectionContext,
 } from 'partyserver';
-import { IDLE_MS, MAX_FAILS, MAX_PEERS, type ClientMsg, type ServerMsg } from '@bloop/shared';
+import {
+  EMPTY_MS,
+  IDLE_MS,
+  MAX_FAILS,
+  MAX_PEERS,
+  type ClientMsg,
+  type ServerMsg,
+} from '@bloop/shared';
+import { JoinLimiter, canSee, type Member } from './admit.ts';
 import { RateLimiter, handleIce, secretOf, signToken, type RoomCheck } from './ice.ts';
 import { canLock, newHostToken } from './lock.ts';
 
@@ -18,24 +26,41 @@ const send = (c: Connection, m: ServerMsg) => c.send(JSON.stringify(m));
 export class Room extends Server {
   static options = { hibernate: true };
 
+  private joinLimit = new JoinLimiter();
+
+  private member = (c: Connection): Member | null => (c.state as Member | null) ?? null;
+
   async onConnect(conn: Connection, ctx: ConnectionContext) {
     const params = new URL(ctx.request.url).searchParams;
     const mode = params.get('mode');
-    const others = [...this.getConnections()].filter((c) => c.id !== conn.id).map((c) => c.id);
+    const others = [...this.getConnections()].filter((c) => c.id !== conn.id);
+    // Nameplates are short, so an empty room never blocks a new one: creating starts from nothing.
+    // (Its old host can still come back with its token until then; see EMPTY_MS.)
+    if (mode === 'create' && others.length === 0) await this.ctx.storage.deleteAll();
     const fails = (await this.ctx.storage.get<number>('fails')) ?? 0;
     const reject = (code: Extract<ServerMsg, { t: 'error' }>['code']) => {
       send(conn, { t: 'error', code });
       conn.close(4000, code);
     };
+    const hostToken = await this.ctx.storage.get<string>('host');
+    // The creator (or the creator coming back with its token) decides who gets in; everyone else waits.
+    const isHost = mode === 'create' ? !hostToken : canLock(hostToken, params.get('host'));
+    const known = (await this.ctx.storage.get<string[]>('approved')) ?? [];
+    const approved = isHost || known.includes(conn.id);
     if (fails >= MAX_FAILS) return reject('locked');
-    if (mode === 'create' && others.length > 0) return reject('taken');
-    if (mode !== 'create' && others.length === 0) return reject('no-room');
+    // A new device may try only a few times a minute from one address, whatever it types.
+    const ip = ctx.request.headers.get('cf-connecting-ip') ?? 'local';
+    if (!approved && !this.joinLimit.allow(ip)) return reject('rate-limited');
+    if (mode === 'create' && (others.length > 0 || (hostToken && !isHost))) return reject('taken');
+    if (mode !== 'create' && !isHost && !others.some((c) => this.member(c)?.approved))
+      return reject('no-room');
     if (others.length >= MAX_PEERS) return reject('full');
     // A locked room only lets its creator back in (for example after a dropped connection).
     const locked = (await this.ctx.storage.get<boolean>('locked')) ?? false;
-    const hostToken = await this.ctx.storage.get<string>('host');
-    if (locked && !canLock(hostToken, params.get('host'))) return reject('room-locked');
-    if (mode === 'create') {
+    if (locked && !approved) return reject('room-locked');
+    const me: Member = { host: isHost, approved };
+    conn.setState(me);
+    if (mode === 'create' && isHost) {
       const token = newHostToken();
       await this.ctx.storage.put('host', token);
       send(conn, { t: 'host', token });
@@ -47,8 +72,16 @@ export class Room extends Server {
       t: 'ice-token',
       ...(await signToken(secretOf(this.env as Cloudflare.Env), this.name)),
     });
-    send(conn, { t: 'peers', ids: others });
-    this.broadcast(JSON.stringify({ t: 'join', id: conn.id } satisfies ServerMsg), [conn.id]);
+    // A waiting device is introduced to the host only; the host sees who is waiting.
+    const visible = others.filter((c) => canSee(me, this.member(c)));
+    send(conn, {
+      t: 'peers',
+      ids: visible.map((c) => c.id),
+      ...(isHost ? { pending: visible.filter((c) => !this.member(c)?.approved).map((c) => c.id) } : {}),
+    });
+    if (!approved) send(conn, { t: 'pending' });
+    for (const c of visible)
+      send(c, { t: 'join', id: conn.id, ...(!approved && this.member(c)?.host ? { pending: true } : {}) });
     await this.touch();
   }
 
@@ -78,7 +111,26 @@ export class Room extends Server {
     }
     if (msg.t === 'relay') {
       const to = this.getConnection(String(msg.to));
-      if (to) send(to, { t: 'relay', from: conn.id, data: msg.data });
+      if (to && canSee(this.member(conn), this.member(to)))
+        send(to, { t: 'relay', from: conn.id, data: msg.data });
+    } else if (msg.t === 'approve' || msg.t === 'deny') {
+      if (!canLock(await this.ctx.storage.get<string>('host'), msg.token)) return;
+      const target = this.getConnection(String(msg.id));
+      if (!target || this.member(target)?.approved) return;
+      if (msg.t === 'deny') {
+        send(target, { t: 'error', code: 'denied' });
+        target.close(4003, 'denied');
+        return;
+      }
+      target.setState({ host: false, approved: true } satisfies Member);
+      const known = (await this.ctx.storage.get<string[]>('approved')) ?? [];
+      await this.ctx.storage.put('approved', [...new Set([...known, target.id])]);
+      // Only now does the newcomer meet the other members, and they meet it.
+      const members = [...this.getConnections()].filter(
+        (c) => c.id !== target.id && this.member(c)?.approved && !this.member(c)?.host,
+      );
+      send(target, { t: 'approved', ids: members.map((c) => c.id) });
+      for (const c of members) send(c, { t: 'join', id: target.id });
     } else if (msg.t === 'lock') {
       // Anyone else's lock request is ignored: it changes nothing and says nothing.
       if (!canLock(await this.ctx.storage.get<string>('host'), msg.token)) return;
@@ -86,6 +138,7 @@ export class Room extends Server {
       await this.ctx.storage.put('locked', on);
       this.broadcast(JSON.stringify({ t: 'lock', on } satisfies ServerMsg));
     } else if (msg.t === 'bad') {
+      if (!this.member(conn)?.approved) return; // a waiting device can't kick anyone
       const bad = this.getConnection(String(msg.id));
       if (!bad) return;
       await this.ctx.storage.put('fails', ((await this.ctx.storage.get<number>('fails')) ?? 0) + 1);
@@ -102,7 +155,7 @@ export class Room extends Server {
     const n = bytes[0];
     if (1 + n >= bytes.length) return;
     const to = this.getConnection(new TextDecoder().decode(bytes.subarray(1, 1 + n)));
-    if (!to) return;
+    if (!to || !canSee(this.member(conn), this.member(to))) return;
     const from = new TextEncoder().encode(conn.id);
     const out = new Uint8Array(1 + from.length + bytes.length - 1 - n);
     out[0] = from.length;
@@ -112,10 +165,12 @@ export class Room extends Server {
   }
 
   async onClose(conn: Connection) {
-    this.broadcast(JSON.stringify({ t: 'leave', id: conn.id } satisfies ServerMsg), [conn.id]);
-    // Room is gone when the last device leaves: forget the failure count too.
-    if (![...this.getConnections()].some((c) => c.id !== conn.id))
-      await this.ctx.storage.deleteAll();
+    const me = this.member(conn);
+    const rest = [...this.getConnections()].filter((c) => c.id !== conn.id);
+    // Only those who knew this device hear that it left.
+    for (const c of rest) if (!me || canSee(me, this.member(c))) send(c, { t: 'leave', id: conn.id });
+    // An empty room is forgotten after a few minutes (its host can come back until then).
+    if (rest.length === 0) await this.ctx.storage.setAlarm(Date.now() + EMPTY_MS);
   }
 
   async onAlarm() {

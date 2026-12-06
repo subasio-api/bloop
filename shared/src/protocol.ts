@@ -4,13 +4,22 @@ export type ClientMsg =
   /** Report that a peer failed the PAKE check: the server kicks it and counts toward the lock. */
   | { t: 'bad'; id: string }
   /** Lock or unlock the room. Only the holder of the creator token may. */
-  | { t: 'lock'; token: string; on: boolean };
+  | { t: 'lock'; token: string; on: boolean }
+  /** Host only: let a waiting device into the room. */
+  | { t: 'approve'; token: string; id: string }
+  /** Host only: turn a waiting device away. */
+  | { t: 'deny'; token: string; id: string };
 
 export type ServerMsg =
   /** Proves membership of a live room; sent as `Authorization: Bearer` to GET /ice. */
   | { t: 'ice-token'; token: string; exp: number }
-  | { t: 'peers'; ids: string[] }
-  | { t: 'join'; id: string }
+  /** Devices you may connect to now. `pending` lists those still waiting for you (the host) to let them in. */
+  | { t: 'peers'; ids: string[]; pending?: string[] }
+  | { t: 'join'; id: string; pending?: boolean }
+  /** You are not in yet: only the host can see you until they allow you. */
+  | { t: 'pending' }
+  /** The host let you in: connect to these devices. */
+  | { t: 'approved'; ids: string[] }
   | { t: 'leave'; id: string }
   | { t: 'relay'; from: string; data: unknown }
   /** Sent to the room's creator only: the token that proves they may lock the room. */
@@ -19,9 +28,20 @@ export type ServerMsg =
   | { t: 'lock'; on: boolean }
   | {
       t: 'error';
-      code: 'no-room' | 'taken' | 'locked' | 'room-locked' | 'full' | 'kicked' | 'idle';
+      code:
+        | 'no-room'
+        | 'taken'
+        | 'locked'
+        | 'room-locked'
+        | 'full'
+        | 'kicked'
+        | 'idle'
+        | 'denied'
+        | 'rate-limited';
     };
 
 export const MAX_PEERS = 10;
 export const MAX_FAILS = 3;
 export const IDLE_MS = 30 * 60 * 1000;
+/** A room with nobody in it is forgotten after this long (its host can come back until then). */
+export const EMPTY_MS = 10 * 60 * 1000;

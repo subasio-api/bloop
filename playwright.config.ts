@@ -50,6 +50,17 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: `http://localhost:${WEB}`,
+    // Most tests aren't about join approval: dev builds let their host say yes to everyone.
+    // approval.spec.ts starts its contexts with an empty storageState to get the real behaviour.
+    storageState: {
+      cookies: [],
+      origins: [
+        {
+          origin: `http://localhost:${WEB}`,
+          localStorage: [{ name: 'bloop-test-autoallow', value: '1' }],
+        },
+      ],
+    },
     trace: 'retain-on-failure',
   },
   projects: [

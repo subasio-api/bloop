@@ -46,6 +46,8 @@ async function pair(browser: Browser, persistent?: Persistent): Promise<Pair> {
         })
       : await browser.newContext({ viewport });
     contexts.push(ctx);
+    // Persistent profiles don't take the config's storageState: say yes to joiners the same way.
+    await ctx.addInitScript(() => localStorage.setItem('bloop-test-autoallow', '1'));
     const p = await ctx.newPage();
     p.on('console', (m) => {
       if (m.type() === 'error') consoleErrors.push(`[${who}] ${m.text()}`);
