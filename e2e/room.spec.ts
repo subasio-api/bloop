@@ -81,7 +81,11 @@ test('two devices connect with matching safety codes', async ({ browser }) => {
   await b.page.goto(link);
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(b.page)).toHaveCount(1);
-  const fruits = (p: typeof a.page) => p.getByTestId('safety-code').locator('li').allInnerTexts();
+  // The four fruits sit behind the lock on the person's orb.
+  const fruits = async (p: typeof a.page) => {
+    await p.getByRole('button', { name: /^Security with/ }).click();
+    return p.getByTestId('safety-code').locator('li').allInnerTexts();
+  };
   const ea = await fruits(a.page);
   expect(ea).toHaveLength(4);
   for (const label of ea) expect(label).toMatch(/^(Red|Orange|Yellow|Green|Teal|Blue|Purple|Pink) \w+$/);
@@ -180,10 +184,11 @@ test('a merge is remembered after reload and rejoin', async ({ browser }) => {
   await c.page.goto(link);
   await expect(cards(a.page)).toHaveCount(2);
 
-  await cards(a.page).first().getByRole('button', { name: 'Merge', exact: true }).click();
-  await a.page.getByRole('menuitem').first().click();
+  await cards(a.page).first().getByRole('button', { name: /^More for/ }).click();
+  await a.page.getByRole('menuitem', { name: /^Merge with/ }).first().click();
   await expect(cards(a.page)).toHaveCount(1);
-  await cards(a.page).first().getByRole('button', { name: 'Rename', exact: true }).click();
+  await cards(a.page).first().getByRole('button', { name: /^More for/ }).click();
+  await a.page.getByRole('menuitem', { name: 'Rename' }).click();
   await a.page.getByLabel('New name').fill('Maya');
   await a.page.getByLabel('New name').press('Enter');
   await expect(cards(a.page).first()).toHaveAttribute('data-name', 'Maya');
@@ -191,8 +196,8 @@ test('a merge is remembered after reload and rejoin', async ({ browser }) => {
   await a.page.reload();
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(a.page).first()).toHaveAttribute('data-name', 'Maya');
-  await cards(a.page).first().getByRole('button', { name: 'Devices' }).click();
-  await expect(cards(a.page).first().getByRole('listitem')).toHaveCount(3);
+  await cards(a.page).first().getByRole('button', { name: /devices of Maya/ }).click();
+  await expect(a.page.getByTestId('device-orb')).toHaveCount(2);
 });
 
 test('a rename survives an immediate reload', async ({ browser }) => {
@@ -201,7 +206,8 @@ test('a rename survives an immediate reload', async ({ browser }) => {
   const link = await createRoom(a.page);
   await b.page.goto(link);
   await expect(cards(a.page)).toHaveCount(1);
-  await cards(a.page).first().getByRole('button', { name: 'Rename', exact: true }).click();
+  await cards(a.page).first().getByRole('button', { name: /^More for/ }).click();
+  await a.page.getByRole('menuitem', { name: 'Rename' }).click();
   await a.page.getByLabel('New name').fill('Maya');
   await a.page.getByLabel('New name').press('Enter');
   await a.page.reload(); // no pause on purpose
@@ -252,9 +258,13 @@ test('two devices pair offline by trading codes, with no server, then send a fil
 
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(b.page)).toHaveCount(1);
-  const ea = await a.page.getByTestId('safety-code').locator('li').allInnerTexts();
+  const fruitsOf = async (p: Page) => {
+    await p.getByRole('button', { name: /^Security with/ }).click();
+    return p.getByTestId('safety-code').locator('li').allInnerTexts();
+  };
+  const ea = await fruitsOf(a.page);
   expect(ea).toHaveLength(4);
-  expect(ea).toEqual(await b.page.getByTestId('safety-code').locator('li').allInnerTexts());
+  expect(ea).toEqual(await fruitsOf(b.page));
 
   await a.page.getByTestId('file-input').setInputFiles(bigFile('offline.bin', 5));
   await expect(b.page.getByTestId('save')).toBeVisible({ timeout: 60_000 });

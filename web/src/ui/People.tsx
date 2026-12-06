@@ -1,44 +1,148 @@
-import { useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   DndContext,
   PointerSensor,
+  pointerWithin,
   useDraggable,
   useDroppable,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragEndEvent,
+  type DragOverEvent,
 } from '@dnd-kit/core';
-import { Checkbox, DropdownMenu } from 'radix-ui';
-import { Check, ChevronDown, Combine, Globe, Pencil, Split, Zap } from 'lucide-react';
+import { DropdownMenu, Popover } from 'radix-ui';
+import {
+  Check,
+  Combine,
+  Globe,
+  Lock,
+  MoreHorizontal,
+  Pencil,
+  Split,
+  Wand2,
+  Zap,
+} from 'lucide-react';
 import { patch, useBloop, type PeerView } from '../store.ts';
 import {
   buildCards,
   deviceName,
   merge,
-  onColor,
   rename,
   split,
-  tint,
   type Card,
   type Device,
 } from '../lib/people.ts';
-import { Orb, KindIcon, ProgressRing, useNow } from './bits.tsx';
+import {
+  RINGS,
+  YOU_SIZE,
+  geometry,
+  labelWidth,
+  nearest,
+  place,
+  type Geo,
+  type Placed,
+} from '../lib/scene.ts';
+import { Orb, ProgressRing, useNow } from './bits.tsx';
 import { SafetyCode } from './Fruit.tsx';
 import { useDevices } from './hooks.ts';
 
+/** The card's spot is saved under its first device key, so it follows the person across reloads. */
+const keyOf = (c: Card) => c.group?.members[0] ?? c.devices[0].key;
+
+/** A merge target needs the pointer to rest on it this long, so moving past an orb never merges. */
+const MERGE_HOLD_MS = 400;
+
+function useWidth() {
+  // The scene only exists once someone is here, so the element arrives (and is measured) later.
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    if (!el) return;
+    const read = () => setW(Math.round(el.getBoundingClientRect().width));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [el]);
+  return [el, setEl, w] as const;
+}
+
+// Moving an orb should only be fooled by an orb under the pointer, never by the orb itself.
+const overOthers: CollisionDetection = (args) =>
+  pointerWithin({
+    ...args,
+    droppableContainers: args.droppableContainers.filter((c) => c.id !== args.active?.id),
+  });
+
 export function People() {
-  const { peers, groups, renames, excluded } = useBloop();
+  const { peers, groups, renames, excluded, layout } = useBloop();
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);
   const pending = Object.values(peers).filter((p) => p.state !== 'connected');
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
   const keys = devices.map((d) => d.key);
+  const [scene, sceneRef, width] = useWidth();
+  const geo = useMemo(() => (width ? geometry(width, cards.length) : undefined), [width, cards.length]);
+  const [dragging, setDragging] = useState<string>();
+  const [hover, setHover] = useState<string>();
+  const [armed, setArmed] = useState<string>();
+  const hold = useRef<number>(undefined);
+  const lastDrag = useRef(0);
+  const [expanded, setExpanded] = useState<string>();
+
+  // `cards` is rebuilt every render, so the layout is recomputed only when who is here, or where, changes.
+  const who = cards.map((c) => `${c.id}:${keyOf(c)}`).join();
+  const placed = useMemo(
+    () =>
+      geo
+        ? place(
+            geo,
+            who
+              .split(',')
+              .filter(Boolean)
+              .map((s) => {
+                const [id, key] = s.split(':');
+                return { id, spot: layout[key] };
+              }),
+          )
+        : {},
+    [geo, layout, who],
+  );
+
+  const stopHold = () => {
+    window.clearTimeout(hold.current);
+    setHover(undefined);
+    setArmed(undefined);
+  };
+
+  const onDragOver = ({ over }: DragOverEvent) => {
+    window.clearTimeout(hold.current);
+    setArmed(undefined);
+    setHover(over ? String(over.id) : undefined);
+    if (over) hold.current = window.setTimeout(() => setArmed(String(over.id)), MERGE_HOLD_MS);
+  };
 
   const onDragEnd = ({ active, over }: DragEndEvent) => {
+    const wasArmed = armed;
+    stopHold();
+    setDragging(undefined);
+    lastDrag.current = Date.now();
     const from = cards.find((c) => c.id === active.id);
-    const onto = cards.find((c) => c.id === over?.id);
-    if (from && onto && from !== onto) patch({ groups: merge(groups, from, onto) });
+    if (!from || !geo) return;
+    const onto = over && over.id === wasArmed ? cards.find((c) => c.id === over.id) : undefined;
+    if (onto && onto !== from) {
+      patch({ groups: merge(groups, from, onto) });
+      return;
+    }
+    // Otherwise it was a move: save the ring and place it was dropped at.
+    const rect = active.rect.current.translated;
+    const box = scene?.getBoundingClientRect();
+    if (!rect || !box) return;
+    const size = Number(active.data.current?.size ?? 64);
+    const spot = nearest(geo, rect.left + rect.width / 2 - box.left, rect.top + size / 2 - box.top);
+    patch({ layout: { ...layout, [keyOf(from)]: spot } });
   };
 
   if (!cards.length && !pending.length) return null;
@@ -58,52 +162,173 @@ export function People() {
         >
           Clear
         </button>
-        {cards.length > 1 && (
-          <span className="hidden sm:inline">
-            · Drag one card onto another to merge them into one person
-          </span>
-        )}
+        <button
+          className="btn-ghost ml-auto"
+          title="Put everyone back in their default places"
+          onClick={() => patch({ layout: {} })}
+        >
+          <Wand2 size={14} /> Tidy up
+        </button>
       </div>
-      <DndContext sensors={sensors} onDragEnd={onDragEnd}>
-        <div className="flex flex-wrap gap-4">
+      <p className="-mt-1 text-sm text-muted">
+        Tap a person to pick them. Drag closer to you for people you send to most.
+        {cards.length > 1 && ' Hold one on another to merge them.'}
+      </p>
+
+      <DndContext
+        sensors={sensors}
+        collisionDetection={overOthers}
+        onDragStart={({ active }) => setDragging(String(active.id))}
+        onDragOver={onDragOver}
+        onDragEnd={onDragEnd}
+        onDragCancel={() => {
+          stopHold();
+          setDragging(undefined);
+        }}
+      >
+        <div
+          ref={sceneRef}
+          data-testid="scene"
+          className="relative isolate w-full select-none rounded-[2rem] border-[3px] border-edge"
+          style={{
+            height: geo?.H ?? 480,
+            background:
+              'radial-gradient(120% 90% at 50% 100%, color-mix(in srgb, var(--c-violet) calc(22% * var(--k)), var(--card)), var(--card) 70%)',
+            boxShadow: 'var(--elev)',
+          }}
+        >
+          {geo && (
+            <>
+              <Rings geo={geo} />
+              <YouOrb geo={geo} />
+              <AnimatePresence>
+                {cards.map((c) => {
+                  const p = placed[c.id];
+                  return (
+                    p && (
+                      <PersonOrb
+                        key={c.id}
+                        card={c}
+                        cards={cards}
+                        at={p}
+                        geo={geo}
+                        dragging={dragging === c.id}
+                        hovered={hover === c.id && dragging !== c.id}
+                        armed={armed === c.id && dragging !== c.id}
+                        expanded={expanded === c.id}
+                        setExpanded={(on) => setExpanded(on ? c.id : undefined)}
+                        justDragged={() => Date.now() - lastDrag.current < 250}
+                        mergeMode={dragging !== undefined}
+                      />
+                    )
+                  );
+                })}
+              </AnimatePresence>
+            </>
+          )}
+        </div>
+      </DndContext>
+
+      {pending.length > 0 && (
+        <div className="flex flex-wrap gap-3">
           <AnimatePresence>
-            {cards.map((c) => (
-              <PersonCard key={c.id} card={c} cards={cards} />
-            ))}
             {pending.map((p) => (
-              <PendingCard key={p.id} peer={p} />
+              <PendingChip key={p.id} peer={p} />
             ))}
           </AnimatePresence>
         </div>
-      </DndContext>
+      )}
     </section>
   );
 }
 
-function useCardState(card: Card) {
-  const { peers, excluded, sending } = useBloop();
-  const views = (d: Device) => Object.values(peers).find((p) => p.device?.key === d.key);
+/** Soft concentric rings of light around you. */
+function Rings({ geo }: { geo: Geo }) {
+  return (
+    <svg
+      width={geo.W}
+      height={geo.H}
+      className="pointer-events-none absolute inset-0 -z-10"
+      aria-hidden
+    >
+      <defs>
+        <filter id="ring-glow" x="-10%" y="-10%" width="120%" height="120%">
+          <feGaussianBlur stdDeviation="3" />
+        </filter>
+      </defs>
+      {RINGS.map((f, i) => {
+        const rx = f * geo.ax;
+        const ry = f * geo.ay;
+        const d = `M ${geo.cx + rx} ${geo.cy} A ${rx} ${ry} 0 0 0 ${geo.cx - rx} ${geo.cy}`;
+        return (
+          <g key={f} style={{ color: 'var(--ring-color, var(--c-cyan))' }}>
+            <path d={d} fill="none" stroke="currentColor" strokeWidth={7} opacity={0.18 - i * 0.03} filter="url(#ring-glow)" />
+            <path d={d} fill="none" stroke="currentColor" strokeWidth={1.5} opacity={0.55 - i * 0.12} strokeDasharray={i === 0 ? undefined : '2 7'} strokeLinecap="round" />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function YouOrb({ geo }: { geo: Geo }) {
+  const me = useBloop((s) => s.me);
+  return (
+    <div
+      data-testid="you-orb"
+      className="absolute flex flex-col items-center gap-0.5"
+      style={{ left: geo.cx - 40, top: geo.cy - YOU_SIZE / 2, width: 80 }}
+    >
+      <Orb color="var(--c-violet)" kind={me?.kind} size={YOU_SIZE} />
+      <span className="rounded-full bg-card px-2 text-sm font-extrabold text-text">You</span>
+    </div>
+  );
+}
+
+function PersonOrb({
+  card,
+  cards,
+  at,
+  geo,
+  dragging,
+  hovered,
+  armed,
+  expanded,
+  setExpanded,
+  justDragged,
+  mergeMode,
+}: {
+  card: Card;
+  cards: Card[];
+  at: Placed;
+  geo: Geo;
+  dragging: boolean;
+  hovered: boolean;
+  armed: boolean;
+  expanded: boolean;
+  setExpanded: (on: boolean) => void;
+  justDragged: () => boolean;
+  mergeMode: boolean;
+}) {
+  const { peers, excluded, sending, groups, renames } = useBloop();
+  const calm = useReducedMotion();
+  const drag = useDraggable({ id: card.id, data: { size: at.size } });
+  const drop = useDroppable({ id: card.id });
+  const [editing, setEditing] = useState(false);
   const keys = card.devices.map((d) => d.key);
   const selected = keys.every((k) => !excluded.includes(k));
+  const progress = Math.max(0, ...keys.map((k) => sending[k] ?? 0));
+  const single = card.devices.length === 1 ? card.devices[0] : undefined;
+  const viewOf = (d: Device) => Object.values(peers).find((p) => p.device?.key === d.key);
+  const view = viewOf(card.devices[0]);
   const toggle = (on: boolean, which = keys) =>
     patch({
       excluded: on
         ? excluded.filter((k) => !which.includes(k))
         : [...new Set([...excluded, ...which])],
     });
-  const progress = Math.max(0, ...keys.map((k) => sending[k] ?? 0));
-  return { views, selected, toggle, progress, excluded };
-}
-
-function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
-  const { groups, renames } = useBloop();
-  const { views, selected, toggle, progress, excluded } = useCardState(card);
-  const [editing, setEditing] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const drag = useDraggable({ id: card.id });
-  const drop = useDroppable({ id: card.id });
-  const single = card.devices.length === 1 ? card.devices[0] : undefined;
-  const view = single && views(single);
+  const lw = labelWidth(geo);
+  const ring = at.size + 12;
 
   const save = (name: string) => {
     setEditing(false);
@@ -113,147 +338,216 @@ function PersonCard({ card, cards }: { card: Card; cards: Card[] }) {
   };
 
   return (
-    <motion.article
-      layout
-      initial={{ opacity: 0, scale: 0.6, y: 20 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.6 }}
-      transition={{ type: 'spring', stiffness: 380, damping: 22 }}
+    <div
       ref={(n) => {
         drag.setNodeRef(n);
         drop.setNodeRef(n);
       }}
       data-testid="person-card"
       data-name={card.name}
+      data-key={keyOf(card)}
+      data-ring={at.ring}
+      className="absolute"
       style={{
-        borderColor: card.color,
-        background: `linear-gradient(160deg, ${tint(card.color, 38)}, ${tint(card.color, 18)})`,
+        left: at.x - lw / 2,
+        top: at.y - at.size / 2 - 6,
+        width: lw,
+        zIndex: dragging ? 40 : expanded ? 30 : 10,
         transform: drag.transform
-          ? `translate(${drag.transform.x}px, ${drag.transform.y}px)`
+          ? `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`
           : undefined,
-        zIndex: drag.isDragging ? 20 : undefined,
-        boxShadow:
-          drop.isOver && !drag.isDragging
-            ? `0 0 0 5px ${card.color}`
-            : `var(--elev), 0 5px 0 ${card.color}`,
+        transition: dragging ? 'none' : 'left 320ms cubic-bezier(.2,.8,.2,1), top 320ms cubic-bezier(.2,.8,.2,1)',
       }}
-      className={`relative flex w-full flex-col gap-3 rounded-3xl border-[3px] p-4 text-text sm:w-80 ${selected ? '' : 'opacity-70 saturate-50'}`}
     >
-      <div className="flex items-start gap-3">
-        <div
-          {...drag.listeners}
-          {...drag.attributes}
-          aria-label={`Drag ${card.name} onto another card to merge`}
-          className="relative grid size-[84px] shrink-0 cursor-grab place-items-center touch-none"
-        >
-          {progress > 0 && <ProgressRing value={progress} color="var(--text)" size={84} />}
-          <Orb
-            color={card.color}
-            kind={single?.kind}
-            size={64}
-            active={progress > 0}
-          />
-        </div>
-        <div className="min-w-0 flex-1">
-          {editing ? (
-            <input
-              autoFocus
-              defaultValue={card.name}
-              aria-label="New name"
-              onBlur={(e) => save(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') save(e.currentTarget.value);
-                if (e.key === 'Escape') setEditing(false);
-              }}
-              className="w-full rounded-lg border-2 border-edge bg-card px-2 py-1 font-display text-xl text-text outline-none"
-            />
-          ) : (
-            <h3
-              onDoubleClick={() => setEditing(true)}
-              className="truncate font-display text-xl"
-              title="Double-click to rename"
-            >
-              {card.name}
-            </h3>
-          )}
-          {(!single || card.name !== single.name) && (
-            <p className="text-sm text-muted">
-              {single ? single.name : `${card.devices.length} devices`}
-            </p>
-          )}
-          {view && <ConnectionBadge view={view} />}
-        </div>
-        <Checkbox.Root
-          checked={selected}
-          onCheckedChange={(v) => toggle(v === true)}
-          aria-label={`Send to ${card.name}`}
-          className="grid size-8 shrink-0 place-items-center rounded-xl border-[3px] border-edge bg-card"
-          style={{ background: selected ? card.color : undefined, color: onColor(card.color) }}
-        >
-          <Checkbox.Indicator>
-            <Check size={20} strokeWidth={4} />
-          </Checkbox.Indicator>
-        </Checkbox.Root>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1 text-sm">
-        <button onClick={() => setEditing(true)} className="btn-ghost !text-text">
-          <Pencil size={14} /> Rename
-        </button>
-        {cards.length > 1 && <MergeMenu card={card} cards={cards} />}
-        {card.group && (
+      <Arrival geo={geo} at={at} color={card.color} skip={!!calm} />
+      <motion.div
+        initial={calm ? false : { x: geo.cx - at.x, y: geo.cy - at.y, scale: 0.3, opacity: 0 }}
+        animate={{ x: 0, y: 0, scale: dragging ? 1.12 : 1, opacity: 1 }}
+        exit={{ scale: 0.4, opacity: 0 }}
+        transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+        className="flex flex-col items-center gap-0.5"
+      >
+        <div className="relative grid place-items-center" style={{ width: ring, height: ring }}>
+          {progress > 0 && <ProgressRing value={progress} color="var(--text)" size={ring} />}
           <button
-            onClick={() => setExpanded((e) => !e)}
-            aria-expanded={expanded}
-            className="btn-ghost ml-auto !text-text"
+            {...drag.listeners}
+            {...drag.attributes}
+            aria-pressed={selected}
+            aria-label={`${card.name}: ${selected ? 'picked' : 'not picked'}. Tap to ${selected ? 'unpick' : 'pick'}, or drag to move`}
+            onClick={() => {
+              if (!justDragged()) toggle(!selected);
+            }}
+            className="relative grid cursor-grab touch-none place-items-center rounded-full outline-offset-4 active:cursor-grabbing"
+            style={{
+              width: at.size,
+              height: at.size,
+              opacity: selected ? 1 : 0.55,
+              filter: selected ? undefined : 'saturate(0.5)',
+              boxShadow: armed
+                ? `0 0 0 5px var(--text), 0 0 28px 8px ${card.color}`
+                : hovered
+                  ? `0 0 0 4px ${card.color}`
+                  : selected
+                    ? `0 0 0 3px var(--card), 0 0 0 6px ${card.color}, 0 0 22px 4px ${card.color}`
+                    : undefined,
+              transition: 'box-shadow 150ms, opacity 150ms',
+            }}
           >
-            Devices <ChevronDown size={14} className={expanded ? 'rotate-180' : ''} />
+            <Orb color={card.color} kind={single?.kind} size={at.size} active={progress > 0} />
           </button>
+          {selected && (
+            <span
+              aria-hidden
+              className="absolute left-0 top-0 grid size-5 place-items-center rounded-full border-2 border-edge bg-card text-text"
+            >
+              <Check size={12} strokeWidth={4} />
+            </span>
+          )}
+          {armed && (
+            <span className="absolute -top-5 whitespace-nowrap rounded-full bg-text px-2 text-xs font-extrabold text-card">
+              Merge
+            </span>
+          )}
+          {!mergeMode && (
+            <OrbMenu
+              card={card}
+              cards={cards}
+              onRename={() => setEditing(true)}
+            />
+          )}
+        </div>
+
+        {editing ? (
+          <input
+            autoFocus
+            defaultValue={card.name}
+            aria-label="New name"
+            onBlur={(e) => save(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') save(e.currentTarget.value);
+              if (e.key === 'Escape') setEditing(false);
+            }}
+            className="w-28 rounded-lg border-2 border-edge bg-card px-2 py-0.5 text-center font-display text-base text-text outline-none"
+          />
+        ) : (
+          <span
+            onDoubleClick={() => setEditing(true)}
+            title={card.name}
+            className="w-max max-w-[9.5rem] truncate rounded-full bg-card px-2 font-display text-base leading-tight text-text"
+          >
+            {card.name}
+          </span>
         )}
-      </div>
+
+        <div className="flex items-center gap-1">
+          {view && <ConnectionBadge view={view} />}
+          {view && <SecurityLock view={view} name={card.name} />}
+          {card.group && (
+            <button
+              onClick={() => setExpanded(!expanded)}
+              aria-expanded={expanded}
+              aria-label={`${expanded ? 'Hide' : 'Show'} ${card.devices.length} devices of ${card.name}`}
+              className="rounded-full border-2 border-edge bg-card px-1.5 text-[11px] font-extrabold text-text"
+            >
+              {card.devices.length}
+            </button>
+          )}
+        </div>
+      </motion.div>
 
       <AnimatePresence>
         {expanded && card.group && (
-          <motion.ul
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="flex flex-col gap-2 overflow-hidden"
-          >
-            {card.devices.map((d) => {
-              const v = views(d);
-              const on = !excluded.includes(d.key);
-              return (
-                <li key={d.key} className="flex items-center gap-2 rounded-xl bg-card p-2">
-                  <KindIcon kind={d.kind} size={18} />
-                  <span className="flex-1 truncate">{deviceName(d, renames)}</span>
-                  {v && <ConnectionBadge view={v} compact />}
-                  <input
-                    type="checkbox"
-                    checked={on}
-                    onChange={(e) => toggle(e.target.checked, [d.key])}
-                    aria-label={`Send to ${deviceName(d, renames)}`}
-                    className="size-5 accent-current"
-                    style={{ color: card.color }}
-                  />
-                </li>
-              );
-            })}
-            <li>
-              <button
-                onClick={() => patch({ groups: split(groups, card.group!.id) })}
-                className="btn-ghost text-sm !text-text"
-              >
-                <Split size={14} /> Split into separate devices
-              </button>
-            </li>
-          </motion.ul>
+          <Fan
+            card={card}
+            at={at}
+            geo={geo}
+            renames={renames}
+            excluded={excluded}
+            toggle={toggle}
+            onSplit={() => {
+              setExpanded(false);
+              patch({ groups: split(groups, card.group!.id) });
+            }}
+          />
         )}
       </AnimatePresence>
-    </motion.article>
+    </div>
   );
 }
 
+/** A merged person fans out into their devices; tap one to pick or unpick just that device. */
+function Fan({
+  card,
+  at,
+  geo,
+  renames,
+  excluded,
+  toggle,
+  onSplit,
+}: {
+  card: Card;
+  at: Placed;
+  geo: Geo;
+  renames: Record<string, string>;
+  excluded: string[];
+  toggle: (on: boolean, which: string[]) => void;
+  onSplit: () => void;
+}) {
+  const n = card.devices.length;
+  const lw = labelWidth(geo);
+  const small = 48;
+  // Open towards the middle of the scene so the fan never leaves it.
+  const down = at.y < 150;
+  return (
+    <motion.ul
+      initial={{ opacity: 0, scale: 0.6 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.6 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+      className="absolute left-1/2 m-0 flex list-none items-start gap-2 rounded-3xl border-[3px] border-edge bg-card p-2 shadow-[var(--elev-lg)]"
+      style={{
+        transform: 'translateX(-50%)',
+        [down ? 'top' : 'bottom']: down ? at.size + 70 : at.size + 40,
+        width: 'max-content',
+        maxWidth: geo.W - 24,
+        flexWrap: 'wrap',
+        justifyContent: 'center',
+        minWidth: Math.min(lw, n * 60),
+      }}
+    >
+      {card.devices.map((d) => {
+        const on = !excluded.includes(d.key);
+        return (
+          <li key={d.key} className="m-0">
+            <button
+              data-testid="device-orb"
+              aria-pressed={on}
+              aria-label={`${deviceName(d, renames)}: ${on ? 'picked' : 'not picked'}`}
+              onClick={() => toggle(!on, [d.key])}
+              className="flex w-16 flex-col items-center gap-0.5 text-text"
+              style={{ opacity: on ? 1 : 0.5 }}
+            >
+              <span
+                className="rounded-full"
+                style={{ boxShadow: on ? `0 0 0 3px ${card.color}` : undefined }}
+              >
+                <Orb color={card.color} kind={d.kind} size={small} />
+              </span>
+              <span className="w-full truncate text-[11px] font-bold">{deviceName(d, renames)}</span>
+            </button>
+          </li>
+        );
+      })}
+      <li className="m-0 self-center">
+        <button onClick={onSplit} className="btn-ghost text-xs !text-text">
+          <Split size={14} /> Split
+        </button>
+      </li>
+    </motion.ul>
+  );
+}
+
+/** "Merge into…" button used by the join toast. */
 export function MergeMenu({
   card,
   cards,
@@ -301,44 +595,168 @@ export function MergeMenu({
   );
 }
 
-function ConnectionBadge({ view, compact }: { view: PeerView; compact?: boolean }) {
+function OrbMenu({
+  card,
+  cards,
+  onRename,
+}: {
+  card: Card;
+  cards: Card[];
+  onRename: () => void;
+}) {
+  const { groups } = useBloop();
+  const others = cards.filter((c) => c.id !== card.id);
+  const item =
+    'flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 outline-none data-[highlighted]:bg-bg2';
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-2 text-sm">
-      {view.via && (
-        <span
-          data-testid="via"
-          className={`rounded-full border-2 border-edge px-2 py-0.5 text-xs font-extrabold ${view.via === 'direct' ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger
+        aria-label={`More for ${card.name}`}
+        title="Rename or merge"
+        className="absolute -right-1 -top-1 grid size-6 place-items-center rounded-full border-2 border-edge bg-card text-text"
+      >
+        <MoreHorizontal size={14} />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          sideOffset={6}
+          className="z-50 min-w-48 rounded-2xl border-[3px] border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]"
         >
-          {view.via === 'direct' ? (
-            <Zap size={12} aria-hidden className="mr-1 inline" />
-          ) : (
-            <Globe size={12} aria-hidden className="mr-1 inline" />
+          <DropdownMenu.Item onSelect={onRename} className={item}>
+            <Pencil size={14} /> Rename
+          </DropdownMenu.Item>
+          {others.length > 0 && (
+            <DropdownMenu.Label className="px-3 pt-2 text-xs font-extrabold text-muted">
+              <Combine size={12} className="mr-1 inline" /> Same person as…
+            </DropdownMenu.Label>
           )}
-          {view.via === 'direct' ? 'Direct' : 'Relay'}
-        </span>
-      )}
-      {!compact && view.code && <SafetyCode code={view.code} size={32} />}
-    </div>
+          {others.map((c) => (
+            <DropdownMenu.Item
+              key={c.id}
+              onSelect={() => patch({ groups: merge(groups, card, c) })}
+              className={item}
+            >
+              <span
+                className="size-4 rounded-full border-2 border-edge"
+                style={{ background: c.color }}
+              />
+              Merge with {c.name}
+            </DropdownMenu.Item>
+          ))}
+          {card.group && (
+            <DropdownMenu.Item
+              onSelect={() => patch({ groups: split(groups, card.group!.id) })}
+              className={item}
+            >
+              <Split size={14} /> Split into separate devices
+            </DropdownMenu.Item>
+          )}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 
-function PendingCard({ peer }: { peer: PeerView }) {
+/** A light strand from you to a new arrival, drawn once as they fly in. */
+function Arrival({ geo, at, color, skip }: { geo: Geo; at: Placed; color: string; skip: boolean }) {
+  const [done, setDone] = useState(skip);
+  if (done) return null;
+  const dx = geo.cx - at.x;
+  const dy = geo.cy - at.y;
+  const lw = labelWidth(geo);
+  return (
+    <svg
+      className="pointer-events-none absolute overflow-visible"
+      style={{ left: lw / 2, top: at.size / 2 + 6 }}
+      width={1}
+      height={1}
+      aria-hidden
+    >
+      <motion.path
+        d={`M 0 0 Q ${dx * 0.2} ${dy * 0.8} ${dx} ${dy}`}
+        fill="none"
+        stroke={color}
+        strokeWidth={3}
+        strokeLinecap="round"
+        initial={{ pathLength: 0, opacity: 0.9 }}
+        animate={{ pathLength: 1, opacity: [0.9, 0.9, 0] }}
+        transition={{ duration: 0.9, ease: 'easeOut' }}
+        onAnimationComplete={() => setDone(true)}
+      />
+    </svg>
+  );
+}
+
+function ConnectionBadge({ view }: { view: PeerView }) {
+  if (!view.via) return null;
+  const direct = view.via === 'direct';
+  return (
+    <span
+      data-testid="via"
+      className={`inline-flex items-center gap-0.5 rounded-full border-2 border-edge px-1.5 text-[11px] font-extrabold ${direct ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
+    >
+      {direct ? <Zap size={11} aria-hidden /> : <Globe size={11} aria-hidden />}
+      {direct ? 'Direct' : 'Relay'}
+    </span>
+  );
+}
+
+/** The lock on an orb opens what protects the connection, with the four-fruit code to compare. */
+function SecurityLock({ view, name }: { view: PeerView; name: string }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger
+        aria-label={`Security with ${name}`}
+        title="Security"
+        className="grid size-5 place-items-center rounded-full border-2 border-edge bg-card text-text"
+      >
+        <Lock size={11} />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          sideOffset={8}
+          collisionPadding={12}
+          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border-[3px] border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
+        >
+          <p className="font-display text-lg">End-to-end encrypted</p>
+          <p className="text-sm text-muted">
+            {view.via === 'relay'
+              ? 'Through a relay (still encrypted).'
+              : 'Straight to this device.'}
+          </p>
+          {view.code && (
+            <>
+              <p className="mt-3 text-sm font-bold">
+                Do these four fruits match on {name}’s screen?
+              </p>
+              <div className="mt-2">
+                <SafetyCode code={view.code} size={36} />
+              </div>
+            </>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+function PendingChip({ peer }: { peer: PeerView }) {
   const now = useNow(2000);
   const stuck = now - peer.since > 20_000;
   return (
-    <motion.article
+    <motion.div
       layout
       initial={{ opacity: 0, scale: 0.6 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.6 }}
-      className="flex w-full items-center gap-3 rounded-3xl border-[3px] border-dashed border-violet bg-card p-4 text-text sm:w-80"
+      className="flex w-full items-center gap-3 rounded-3xl border-[3px] border-dashed border-violet bg-card p-3 text-text sm:w-80"
     >
       <motion.div
         animate={{ scale: [1, 1.12, 1] }}
         transition={{ duration: 1.6, repeat: Infinity }}
         className="shrink-0"
       >
-        <Orb color="var(--c-violet)" size={48} />
+        <Orb color="var(--c-violet)" size={44} />
       </motion.div>
       <p className="text-sm font-bold text-muted">
         {stuck
@@ -347,6 +765,6 @@ function PendingCard({ peer }: { peer: PeerView }) {
             ? 'Checking the room code…'
             : 'Connecting…'}
       </p>
-    </motion.article>
+    </motion.div>
   );
 }

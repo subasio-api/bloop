@@ -4,6 +4,7 @@ import type { RoomCode } from '@bloop/shared';
 import type { Kind } from './lib/env.ts';
 import type { FruitToken } from './lib/fruit.ts';
 import type { Device, Group, Renames } from './lib/people.ts';
+import type { Layout } from './lib/scene.ts';
 
 export type Via = 'direct' | 'relay';
 export interface PeerView {
@@ -76,6 +77,8 @@ interface State {
   renames: Renames;
   /** Devices unticked as send targets. Everyone else present is selected, including new arrivals. */
   excluded: string[];
+  /** Where each person floats in the room scene, by their first device key. Saved on this device only. */
+  layout: Layout;
   prefsLoaded: boolean;
 }
 
@@ -92,6 +95,7 @@ export const useBloop = create<State>(() => ({
   groups: [],
   renames: {},
   excluded: [],
+  layout: {},
   prefsLoaded: false,
 }));
 
@@ -129,7 +133,7 @@ export function updateInbox(id: string, f: (i: InboxItem) => InboxItem) {
   useBloop.setState((s) => ({ inbox: s.inbox.map((i) => (i.id === id ? f(i) : i)) }));
 }
 
-const PREF_KEYS = ['groups', 'renames', 'excluded'] as const;
+const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout'] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
 
@@ -162,15 +166,14 @@ function flushPrefs(): Promise<unknown> {
 export async function loadPrefs() {
   const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
   // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
-  const [groups, renames, excluded] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
-    Group[]?,
-    Renames?,
-    string[]?,
-  ];
+  const [groups, renames, excluded, layout] = PREF_KEYS.map(
+    (k, i) => readBackup(k) ?? idb[i],
+  ) as [Group[]?, Renames?, string[]?, Layout?];
   useBloop.setState({
     groups: groups ?? [],
     renames: renames ?? {},
     excluded: excluded ?? [],
+    layout: layout ?? {},
     prefsLoaded: true,
   });
   useBloop.subscribe((s, prev) => {
