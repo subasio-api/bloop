@@ -77,6 +77,8 @@ export interface IceEnv {
   ICE_TOKEN_SECRET?: string;
   TURN_KEY_ID?: string;
   TURN_KEY_API_TOKEN?: string;
+  /** `turn` (default) or `do-relay`. */
+  RELAY_MODE?: string;
 }
 
 /** Used only when `ICE_TOKEN_SECRET` isn't set (local dev). Production must set the secret. */
@@ -85,7 +87,26 @@ export const secretOf = (env: IceEnv) => env.ICE_TOKEN_SECRET || DEV_SECRET;
 
 export const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
 
+export type RelayMode = 'turn' | 'do-relay';
+/** `turn` (default): relay through TURN. `do-relay`: no TURN; clients fall back to the room's WebSocket relay. */
+export const relayModeOf = (env: IceEnv): RelayMode =>
+  env.RELAY_MODE === 'do-relay' ? 'do-relay' : 'turn';
+
+/** Ladder order within one server: UDP first, then TCP, then TLS on 443. Everything else keeps its place. */
+const rank = (u: string) =>
+  /^stun:/i.test(u) ? 0 : /^turn:.*transport=udp/i.test(u) || (/^turn:/i.test(u) && !/transport=/i.test(u)) ? 1 : /^turn:/i.test(u) ? 2 : /^turns:/i.test(u) ? 3 : 4;
+
+export function orderTurnUrls(servers: unknown[]): unknown[] {
+  return servers.map((s) => {
+    const urls = (s as { urls?: string | string[] }).urls;
+    if (!urls) return s;
+    const list = [urls].flat();
+    return { ...(s as object), urls: [...list].sort((a, b) => rank(a) - rank(b)) };
+  });
+}
+
 export async function turnServers(env: IceEnv, fetcher: typeof fetch = fetch): Promise<unknown[]> {
+  if (relayModeOf(env) === 'do-relay') return STUN;
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return STUN;
   const r = await fetcher(
     `https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`,
@@ -100,11 +121,12 @@ export async function turnServers(env: IceEnv, fetcher: typeof fetch = fetch): P
   ).catch(() => null);
   if (!r?.ok) return STUN;
   const { iceServers } = (await r.json()) as { iceServers: unknown[] };
-  return [...STUN, ...iceServers];
+  return [...STUN, ...orderTurnUrls(iceServers)];
 }
 
 const cors = {
   'access-control-allow-origin': '*',
+  'access-control-expose-headers': 'x-relay-mode',
   'access-control-allow-headers': 'authorization',
   'access-control-allow-methods': 'GET, OPTIONS',
 };
@@ -132,5 +154,7 @@ export async function handleIce(
   const room = await checkRoom(nameplate);
   if (room === 'closed') return json({ error: 'unauthorized' }, 401);
   if (room === 'limited') return json({ error: 'rate-limited' }, 429);
-  return json(await turnServers(env, fetcher));
+  const res = json(await turnServers(env, fetcher));
+  res.headers.set('x-relay-mode', relayModeOf(env));
+  return res;
 }

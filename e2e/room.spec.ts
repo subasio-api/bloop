@@ -91,7 +91,9 @@ test('two devices connect with matching safety codes', async ({ browser }) => {
   for (const label of ea) expect(label).toMatch(/^(Red|Orange|Yellow|Green|Teal|Blue|Purple|Pink) \w+$/);
   await expect(a.page.getByTestId('safety-code').locator('li svg')).toHaveCount(4);
   expect(ea).toEqual(await fruits(b.page));
-  await expect(a.page.getByTestId('via')).toHaveText('Direct');
+  await expect(a.page.getByTestId('via')).toHaveText(/^Direct · (Local|Internet)$/);
+  await a.page.getByTestId('via').click();
+  await expect(a.page.getByTestId('via-panel')).toContainText('end-to-end encrypted');
   // The server never saw the password.
   const password = new URL(link).hash.slice(1);
   expect(a.frames.concat(b.frames).some((f) => f.includes(password))).toBe(false);

@@ -48,6 +48,7 @@ import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
 import { deviceName } from './lib/people.ts';
 import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
 import { definitelyTooBig } from './lib/storageFit.ts';
+import { routeOf } from './lib/route.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 
 /** The only peer an offline pairing ever has. */
@@ -885,7 +886,12 @@ class Peer {
   }
 
   private async makePc() {
-    const pc = (this.pc = new RTCPeerConnection({ iceServers: await this.mesh.iceServers }));
+    const servers = await this.mesh.iceServers;
+    // "Direct only": never even ask a TURN relay for a path.
+    const iceServers = useBloop.getState().directOnly
+      ? servers.filter((s) => ![s.urls].flat().some((u) => /^turns?:/i.test(u)))
+      : servers;
+    const pc = (this.pc = new RTCPeerConnection({ iceServers }));
     // Pre-agreed channels: no renegotiation, and file bytes never queue behind chat.
     this.ctrl = pc.createDataChannel('ctrl', { negotiated: true, id: 0 });
     this.data = pc.createDataChannel('data', { negotiated: true, id: 1 });
@@ -980,10 +986,15 @@ class Peer {
         pairId = s.id;
     });
     const pair = pairId ? stats.get(pairId) : undefined;
-    const relayed = [pair?.localCandidateId, pair?.remoteCandidateId].some(
-      (id) => id && stats.get(id)?.candidateType === 'relay',
-    );
-    patchPeer(this.id, { via: pair ? (relayed ? 'relay' : 'direct') : undefined });
+    const typeOf = (id?: string) => (id ? stats.get(id)?.candidateType : undefined);
+    const via = pair ? routeOf(typeOf(pair.localCandidateId), typeOf(pair.remoteCandidateId)) : undefined;
+    if (via === 'relay' && useBloop.getState().directOnly) {
+      // "Direct only" means never a relay: drop this connection and say why.
+      patch({ warning: 'A direct connection wasn’t possible, and “Direct only” is on, so bloop didn’t use a relay.' });
+      this.mesh.gone(this, false);
+      return;
+    }
+    patchPeer(this.id, { via });
   }
 
   send(m: Ctrl) {

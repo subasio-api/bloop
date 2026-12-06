@@ -64,6 +64,52 @@ describe('/ice access', () => {
     expect(((await res.json()) as unknown[]).length).toBe(2);
   });
 
+  it('orders TURN urls UDP, then TCP, then TLS 443', async () => {
+    const { token } = await signToken(env.ICE_TOKEN_SECRET, '7');
+    const fetcher = (async () =>
+      Response.json({
+        iceServers: [
+          {
+            urls: [
+              'turns:turn.example:443?transport=tcp',
+              'turn:turn.example:3478?transport=tcp',
+              'turn:turn.example:3478?transport=udp',
+            ],
+            username: 'u',
+            credential: 'c',
+          },
+        ],
+      })) as unknown as typeof fetch;
+    const res = await handleIce(
+      ask(token),
+      { ...env, TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' },
+      live,
+      fetcher,
+    );
+    expect(res.headers.get('x-relay-mode')).toBe('turn');
+    const servers = (await res.json()) as { urls: string[] }[];
+    expect(servers[1].urls).toEqual([
+      'turn:turn.example:3478?transport=udp',
+      'turn:turn.example:3478?transport=tcp',
+      'turns:turn.example:443?transport=tcp',
+    ]);
+  });
+
+  it('RELAY_MODE=do-relay never mints TURN credentials and says so', async () => {
+    const { token } = await signToken(env.ICE_TOKEN_SECRET, '7');
+    let called = false;
+    const fetcher = (async () => ((called = true), Response.json({ iceServers: [] }))) as unknown as typeof fetch;
+    const res = await handleIce(
+      ask(token),
+      { ...env, TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't', RELAY_MODE: 'do-relay' },
+      live,
+      fetcher,
+    );
+    expect(called).toBe(false);
+    expect(res.headers.get('x-relay-mode')).toBe('do-relay');
+    expect(((await res.json()) as unknown[]).length).toBe(1);
+  });
+
   it('refuses with 503 when TURN is configured but no signing secret is set', async () => {
     const res = await handleIce(ask('x'), { TURN_KEY_ID: 'k', TURN_KEY_API_TOKEN: 't' }, live);
     expect(res.status).toBe(503);

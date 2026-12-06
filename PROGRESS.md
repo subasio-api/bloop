@@ -74,3 +74,9 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Already existed from run 2: `/ice` with TURN credential minting (unit tested against a mocked API).
 - Checks: lint, 92 unit tests, build (110.7 kB), chromium + firefox Playwright (96 passed, 12 skipped).
 - Still to do for A3: TURN over UDP/TCP/TLS 443 ordering, `RELAY_MODE` + DO WebSocket relay (ciphertext only, test with WebRTC forced off), connection chip (`Direct · Local` / `Direct · Internet` / `Encrypted relay`) with explanation, "Direct only" setting, server-side stale presence expiry.
+
+### A3 chunk 2 (in progress: stopped here)
+- Connection chip now shows `Direct · Local` / `Direct · Internet` / `Encrypted relay` (`web/src/lib/route.ts`, from the selected ICE candidate types); tapping it opens a plain explanation plus a **Direct only** toggle. Direct only strips TURN servers from the connection and drops any connection that still ends up relayed, with a warning. Saved locally (`directOnly` pref); the full Settings screen is A13.
+- `/ice` now orders TURN urls UDP, then TCP, then TLS 443, and supports `RELAY_MODE` (`turn` default | `do-relay`, which mints no TURN credentials) reported in an `x-relay-mode` response header. 6 new unit tests (98 total).
+- Checks: lint, 98 unit tests, build (110.8 kB), chromium + firefox Playwright (96 passed, 12 skipped; `room.spec` updated to the new chip text and opens the explanation panel).
+- Still to do for A3: the DO WebSocket relay itself (binary frames of 256 KB or less, app-layer encrypted, used when `x-relay-mode` is `do-relay` or ICE fails, with a test that forces WebRTC off and checks the captured frames are ciphertext), server-side stale presence expiry, an e2e for the Direct only toggle.

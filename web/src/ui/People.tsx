@@ -53,6 +53,7 @@ import { SafetyCode } from './Fruit.tsx';
 import { current, useDevices } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
 import { isDefault } from '../lib/decor.ts';
+import { ROUTE_EXPLAIN, ROUTE_LABEL } from '../lib/route.ts';
 
 // The decorate editor and the wallpapers are only fetched once someone uses them.
 const DecorLayer = lazy(() => import('./decor/Layer.tsx'));
@@ -870,16 +871,39 @@ function Arrival({ geo, at, color, skip }: { geo: Geo; at: Placed; color: string
 }
 
 function ConnectionBadge({ view }: { view: PeerView }) {
+  const directOnly = useBloop((s) => s.directOnly);
   if (!view.via) return null;
-  const direct = view.via === 'direct';
+  const direct = view.via !== 'relay';
   return (
-    <span
-      data-testid="via"
-      className={`inline-flex items-center gap-0.5 rounded-full border-2 border-edge px-1.5 text-[11px] font-extrabold ${direct ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
-    >
-      {direct ? <Zap size={11} aria-hidden /> : <Globe size={11} aria-hidden />}
-      {direct ? 'Direct' : 'Relay'}
-    </span>
+    <Popover.Root>
+      <Popover.Trigger
+        data-testid="via"
+        aria-label={`Connection: ${ROUTE_LABEL[view.via]}. Tap for details`}
+        className={`inline-flex items-center gap-0.5 rounded-full border-2 border-edge px-1.5 text-[11px] font-extrabold ${direct ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
+      >
+        {direct ? <Zap size={11} aria-hidden /> : <Globe size={11} aria-hidden />}
+        {ROUTE_LABEL[view.via]}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          data-testid="via-panel"
+          sideOffset={8}
+          collisionPadding={12}
+          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-2xl border-[3px] border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
+        >
+          <p className="font-display text-lg">{ROUTE_LABEL[view.via]}</p>
+          <p className="text-sm text-muted">{ROUTE_EXPLAIN[view.via]}</p>
+          <label className="mt-3 flex items-center gap-2 text-sm font-bold">
+            <input
+              type="checkbox"
+              checked={directOnly}
+              onChange={(e) => patch({ directOnly: e.target.checked })}
+            />
+            Direct only (never use a relay)
+          </label>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 
@@ -907,9 +931,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
         >
           <p className="font-display text-lg">End-to-end encrypted</p>
           <p className="text-sm text-muted">
-            {view.via === 'relay'
-              ? 'Through a relay (still encrypted).'
-              : 'Direct, straight to this device.'}
+            {view.via ? ROUTE_LABEL[view.via] : 'Connecting…'}
           </p>
           {view.code && (
             <>

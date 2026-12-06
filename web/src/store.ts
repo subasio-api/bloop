@@ -9,7 +9,7 @@ import type { Layout } from './lib/scene.ts';
 import { cleanDecor, DEFAULT_DECOR, type Decor } from './lib/decor.ts';
 import type { Game } from './lib/gameCtl.ts';
 
-export type Via = 'direct' | 'relay';
+export type Via = import('./lib/route.ts').Route;
 export interface PeerView {
   id: string;
   state: 'verifying' | 'connecting' | 'connected';
@@ -95,6 +95,8 @@ interface State {
   roomDecor?: Decor;
   /** Show the room plain: no wallpaper animation and no stickers. Saved on this device only. */
   reduceDecor: boolean;
+  /** Never use a relay: if no direct path exists the connection is refused. Saved on this device only. */
+  directOnly: boolean;
   /** The decorate panel is open. */
   decorating: boolean;
   /** The minigame being played or offered right now, if any. */
@@ -127,6 +129,7 @@ export const useBloop = create<State>(() => ({
   verified: [],
   decor: DEFAULT_DECOR,
   reduceDecor: false,
+  directOnly: false,
   decorating: false,
   gaming: false,
   host: false,
@@ -169,7 +172,7 @@ export function updateInbox(id: string, f: (i: InboxItem) => InboxItem) {
   useBloop.setState((s) => ({ inbox: s.inbox.map((i) => (i.id === id ? f(i) : i)) }));
 }
 
-const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout', 'verified', 'decor', 'reduceDecor'] as const;
+const PREF_KEYS = ['groups', 'renames', 'excluded', 'layout', 'verified', 'decor', 'reduceDecor', 'directOnly'] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
 
@@ -202,9 +205,9 @@ function flushPrefs(): Promise<unknown> {
 export async function loadPrefs() {
   const idb = await Promise.all(PREF_KEYS.map((k) => get(k).catch(() => undefined)));
   // The localStorage copy is written synchronously on every change, so when present it is at least as new as IndexedDB.
-  const [groups, renames, excluded, layout, verified, decor, reduceDecor] = PREF_KEYS.map(
+  const [groups, renames, excluded, layout, verified, decor, reduceDecor, directOnly] = PREF_KEYS.map(
     (k, i) => readBackup(k) ?? idb[i],
-  ) as [Group[]?, Renames?, string[]?, Layout?, string[]?, unknown?, boolean?];
+  ) as [Group[]?, Renames?, string[]?, Layout?, string[]?, unknown?, boolean?, boolean?];
   useBloop.setState({
     groups: groups ?? [],
     renames: renames ?? {},
@@ -213,6 +216,7 @@ export async function loadPrefs() {
     verified: verified ?? [],
     decor: cleanDecor(decor),
     reduceDecor: reduceDecor === true,
+    directOnly: directOnly === true,
     prefsLoaded: true,
   });
   useBloop.subscribe((s, prev) => {
