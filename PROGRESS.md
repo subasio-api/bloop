@@ -15,7 +15,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A9 Files vs Chat, accept, request, pause/resume | DONE | Chat/Files split, Show more, snippets, ask-first Accept/Decline, Request a file, Pause/Resume/Cancel (both sides), Retry, grouped errors. Phone Chat tab is A10. See run log. |
 | A10 Fits on one screen | DONE | Send bar on the first screen at 1366x768, 1440x900 and 390x844 in both themes. Phones have Room / Files / Chat tabs. See run log. |
 | A11 Bloop sound | DONE | Owner's two MP3s, decoded at startup, unlocked on first tap, one per 1.5 s. On by default; speaker button has on/off, volume, "only things sent to me". See run log. |
-| A12 Notifications | | |
+| A12 Notifications | DONE | All / Limited (default) / None, Discreet (default on), permission only from a button, in-app popup, tab title + app badge, desktop native. Under the header bell. See run log. |
 | A13 Settings + Diagnostics | | |
 | A14 Onboarding | | |
 | A15 Standalone app + updates | | |
@@ -212,3 +212,11 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Tests: 148 unit, `e2e/sound.spec.ts` (stubbed AudioContext), `e2e/real-sound.spec.ts` (real decode and playback in Edge + Brave). Lint, build (112.3 kB), contrast, e2e:real 18 passed. Full chromium + firefox: 167 passed, 12 skipped, 1 failed (`recipients.spec` never connected on chromium; passed 10/10 on rerun).
 - Still needs the owner's ears: iPhone Safari and Home Screen app (unlock on first tap, silent switch).
 - **Gap found, for A15/F2:** there is no Content-Security-Policy anywhere (web has none, `tauri.conf.json` has `"csp": null`), though the security model requires a strict one.
+
+### A12 (DONE)
+- `web/src/lib/notify.ts`: Limited covers files, text, requests and @name chat; All adds plain chat. An in-app popup (names, never the copied text or file name) appears either way; a system notification, the `(n) bloop` title and the app badge only while the tab is hidden (desktop app: window not focused). Discreet shows just "You have a bloop!"; with it off, file name or chat message is included, never copied text.
+- The header speaker button is now a bell with Notifications + Sound in one popover (`ui/AlertSettings.tsx`; `NotificationSettings` is ready for A13 to reuse). `web/public/notification-click.js` is loaded into the service worker so tapping a notification reopens bloop. The old "always notify on a received file" desktop call is gone.
+- Choices: join requests, joins and your own send finishing don't notify (not in the spec's list). `@name` is the device name until A13 lets you set one.
+- Tests: 153 unit, `e2e/notify.spec.ts` (stubbed Notification and hidden tab). Lint, build (113.2 kB), contrast, chromium + firefox Playwright 172 passed, 12 skipped; e2e:real 16 passed, 2 skipped (the 2 GB test: under 10 GB free disk on this machine).
+- Owner's manual test: real OS notifications (Windows desktop app, browser in the background, Android) and tapping one. Not run here: desktop build, real service-worker notification.
+- For F1: at 1280 px wide the room header wraps onto two rows for a guest.

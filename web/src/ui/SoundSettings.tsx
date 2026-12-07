@@ -1,9 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import { Popover } from 'radix-ui';
-import { Play, Volume2, VolumeX } from 'lucide-react';
+import { Play } from 'lucide-react';
 import { onSoundChange, setSoundSettings, soundSettings, testSound } from '../lib/sound.ts';
 
-const useSound = () => useSyncExternalStore(onSoundChange, soundSettings);
+export const useSound = () => useSyncExternalStore(onSoundChange, soundSettings);
 
 /** On/off, volume and "only things sent to me". Saved on this device. */
 export function SoundSettings() {
@@ -46,32 +45,5 @@ export function SoundSettings() {
         <Play size={16} /> Test sound
       </button>
     </div>
-  );
-}
-
-/** The header's speaker button: opens the sound settings. */
-export function SoundMenu() {
-  const { on } = useSound();
-  return (
-    <Popover.Root>
-      <Popover.Trigger
-        aria-label={on ? 'Sounds on. Sound settings' : 'Sounds off. Sound settings'}
-        title="Sound settings"
-        data-testid="sound-toggle"
-        className="btn btn-quiet !p-3"
-      >
-        {on ? <Volume2 size={20} /> : <VolumeX size={20} />}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          sideOffset={8}
-          collisionPadding={12}
-          aria-label="Sound settings"
-          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
-        >
-          <SoundSettings />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
   );
 }

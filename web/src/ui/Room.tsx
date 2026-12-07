@@ -19,7 +19,8 @@ import { perf } from '../lib/perf.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
 import { patch, useBloop, type RoomError } from '../store.ts';
 import { ReduceToggle, ThemeToggle, Wordmark } from './bits.tsx';
-import { SoundMenu } from './SoundSettings.tsx';
+import { AlertsMenu } from './AlertSettings.tsx';
+import { BloopToast } from './BloopToast.tsx';
 import { current } from './hooks.ts';
 import { go, roomPath } from './nav.ts';
 import { People } from './People.tsx';
@@ -136,7 +137,7 @@ export function Room({
                 <Wordmark className="text-3xl" />
               </button>
               <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0">
-                <SoundMenu />
+                <AlertsMenu />
                 <ReduceToggle />
                 <ThemeToggle />
               </div>
@@ -343,6 +344,7 @@ export function Room({
         ))}
       </nav>
       <JoinToast />
+      <BloopToast onOpen={setTab} />
       <DropAnywhere />
     </div>
   );

@@ -21,6 +21,7 @@ export default defineConfig(({ mode }) => ({
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png,mp3}'],
         navigateFallback: '/index.html',
+        importScripts: ['/notification-click.js'],
         // Latin fonts only: other scripts load on demand instead of being precached.
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,vietnamese,greek,greek-ext}-*'],
       },

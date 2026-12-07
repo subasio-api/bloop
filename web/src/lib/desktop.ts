@@ -22,15 +22,3 @@ export async function saveFileNative(file: File): Promise<boolean> {
   }
   return true;
 }
-
-/** Desktop notification, e.g. when a transfer finishes. Silently does nothing if not allowed. */
-export async function notify(title: string, body: string): Promise<void> {
-  if (!isTauri()) return;
-  try {
-    const n = await import('@tauri-apps/plugin-notification');
-    if (!(await n.isPermissionGranted()) && (await n.requestPermission()) !== 'granted') return;
-    n.sendNotification({ title, body });
-  } catch {
-    /* notifications are a nicety */
-  }
-}

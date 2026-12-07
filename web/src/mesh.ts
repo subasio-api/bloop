@@ -3,7 +3,8 @@ import { celebrate } from './lib/confetti.ts';
 import { bloop } from './lib/sound.ts';
 import { mentions } from './lib/mention.ts';
 import { perf } from './lib/perf.ts';
-import { notify } from './lib/desktop.ts';
+import { addUnread, isAway, noteLine, showSystem, systemNote, wants } from './lib/notify.ts';
+import type { NoteEvent } from './lib/notify.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, type Kind } from './lib/env.ts';
 import {
@@ -57,7 +58,7 @@ import {
   useBloop,
   type RoomError,
 } from './store.ts';
-import { linkDevices, LINK_PREFIX, parseLinkCode } from './lib/people.ts';
+import { linkDevices, LINK_PREFIX, parseLinkCode, senderName } from './lib/people.ts';
 import { cleanDecor, type Decor } from './lib/decor.ts';
 import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
 import { deviceName, effectiveExcluded } from './lib/people.ts';
@@ -207,6 +208,7 @@ export class Mesh {
       sending: {},
       transferErrors: [],
       joined: [],
+      toast: undefined,
       host: false,
       locked: false,
       waiting: false,
@@ -925,6 +927,18 @@ export class Mesh {
     });
   }
 
+  /** Something was sent your way: an in-app popup, and a system notification if you're away. */
+  private alertMe(e: NoteEvent, device: Device, detail?: string) {
+    const { notifyLevel, discreet, groups, renames } = useBloop.getState();
+    if (!wants(e, notifyLevel)) return;
+    const who = senderName(device, groups, renames);
+    const tab = e === 'chat' || e === 'mention' ? 'chat' : 'files';
+    patch((s) => ({ toast: { id: (s.toast?.id ?? 0) + 1, text: noteLine(e, who), tab } }));
+    if (!isAway()) return;
+    addUnread();
+    void showSystem(systemNote(e, who, detail, discreet));
+  }
+
   async onCtrl(p: Peer, m: Ctrl) {
     if (m.t === 'hi') return p.verifyHi(m);
     if (!p.device || p.held) return;
@@ -935,13 +949,18 @@ export class Mesh {
       case 'text':
         patch((s) => ({ inbox: [{ id: m.id, from, at: Date.now(), text: m.body }, ...s.inbox] }));
         bloop('text');
+        this.alertMe('text', p.device);
         break;
       case 'chat':
         patch((s) => {
           const { [from]: _, ...typing } = s.typing;
           return { chat: [...s.chat, { id: m.id, from, body: m.body, at: m.at }], typing };
         });
-        bloop(mentions(String(m.body), this.me.name) ? 'mention' : 'chat');
+        {
+          const kind = mentions(String(m.body), this.me.name) ? 'mention' : 'chat';
+          bloop(kind);
+          this.alertMe(kind, p.device, String(m.body));
+        }
         break;
       case 'ask':
         if (typeof m.note !== 'string' || typeof m.id !== 'string') break;
@@ -949,6 +968,7 @@ export class Mesh {
           inbox: [{ id: m.id, from, at: Date.now(), ask: { note: m.note.slice(0, 200) } }, ...s.inbox],
         }));
         bloop('request');
+        this.alertMe('request', p.device, m.note.slice(0, 200) || undefined);
         break;
       case 'link':
         // Only the device that showed the code, and only once.
@@ -996,6 +1016,7 @@ export class Mesh {
             : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
         );
         bloop('file');
+        this.alertMe('file', p.device, file.name);
         break;
       }
       case 'retry': {
@@ -1096,7 +1117,7 @@ export class Mesh {
     }));
     bloop('file');
     celebrate();
-    void notify('Bloop', `Received ${inc.offer.name}`);
+    if (p.device) this.alertMe('file', p.device, displayName(inc.offer.name));
   }
 }
 

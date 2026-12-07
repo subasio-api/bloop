@@ -46,6 +46,14 @@ export const setSelected = (excluded: string[], which: string[], on: boolean): s
 
 export const deviceName =(d: Device, renames: Renames) => renames[d.key] ?? d.name;
 
+/** Who sent something, in words: the merged person, else the (nick)named device. */
+export function senderName(device: Device, groups: Group[], renames: Renames): string {
+  const g = groups.find((x) => x.members.includes(device.key));
+  if (!g) return deviceName(device, renames);
+  // Your own linked device: "You sent you a file" would be nonsense.
+  return g.name === 'You' ? `Your ${deviceName(device, renames)}` : g.name;
+}
+
 /** One card per group with someone present, then one per ungrouped present device. */
 export function buildCards(present: Device[], groups: Group[], renames: Renames): Card[] {
   const used = new Set<string>();

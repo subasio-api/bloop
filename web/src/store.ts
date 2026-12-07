@@ -8,6 +8,7 @@ import type { Device, Group, Renames } from './lib/people.ts';
 import { cleanLayout, type Layout } from './lib/scene.ts';
 import { cleanDecor, DEFAULT_DECOR, type Decor } from './lib/decor.ts';
 import type { Game } from './lib/gameCtl.ts';
+import type { NotifyLevel } from './lib/notify.ts';
 
 export type Via = import('./lib/route.ts').Route;
 export interface PeerView {
@@ -122,6 +123,12 @@ interface State {
   askFirst: boolean;
   /** With askFirst on, files from my verified devices still arrive without asking. */
   autoAcceptVerified: boolean;
+  /** What may notify you. Saved on this device only. */
+  notifyLevel: NotifyLevel;
+  /** System notifications say only "You have a bloop!". Saved on this device only. */
+  discreet: boolean;
+  /** The in-app "someone sent you something" popup. `tab` is where to find it on a phone. */
+  toast?: { id: number; text: string; tab: 'files' | 'chat' };
   /** The decorate panel is open. */
   decorating: boolean;
   /** The minigame being played or offered right now, if any. */
@@ -166,6 +173,8 @@ export const useBloop = create<State>(() => ({
   directOnly: false,
   askFirst: false,
   autoAcceptVerified: true,
+  notifyLevel: 'limited',
+  discreet: true,
   decorating: false,
   gaming: false,
   host: false,
@@ -245,6 +254,8 @@ const PREF_KEYS = [
   'directOnly',
   'askFirst',
   'autoAcceptVerified',
+  'notifyLevel',
+  'discreet',
 ] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
@@ -295,6 +306,8 @@ export async function loadPrefs() {
     directOnly,
     askFirst,
     autoAcceptVerified,
+    notifyLevel,
+    discreet,
   ] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
     Group[]?,
     Renames?,
@@ -306,6 +319,8 @@ export async function loadPrefs() {
     boolean?,
     boolean?,
     boolean?,
+    boolean?,
+    unknown?,
     boolean?,
   ];
   useBloop.setState({
@@ -320,6 +335,8 @@ export async function loadPrefs() {
     directOnly: directOnly === true,
     askFirst: askFirst === true,
     autoAcceptVerified: autoAcceptVerified !== false,
+    notifyLevel: notifyLevel === 'all' || notifyLevel === 'none' ? notifyLevel : 'limited',
+    discreet: discreet !== false,
     prefsLoaded: true,
   });
   applyReduce(useBloop.getState().reduceDecor);
