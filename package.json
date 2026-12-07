@@ -16,6 +16,8 @@
     "check:dev": "node scripts/check-dev.mjs",
     "build": "npm run build -w web",
     "test": "vitest run",
+    "test:quick": "node scripts/test.mjs quick",
+    "test:full": "node scripts/test.mjs full",
     "lint": "eslint . && tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
     "desktop:dev": "npm run dev -w desktop",
     "desktop:build": "npm run build -w desktop",

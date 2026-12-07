@@ -26,6 +26,8 @@ Open two browser windows (or a normal and a private window) on http://localhost:
 ```sh
 npm test             # unit tests: room codes, crypto, merges, chunking, resume, hash checks
 npm run lint         # TypeScript typecheck of all packages
+npm run test:quick   # unit tests and chromium browser tests, failures only (about 5 minutes)
+npm run test:full    # every suite; `-- <stage>` runs one stage
 npm run build        # production PWA build
 npm run check:dev    # Ctrl+C and `npm run stop` leave no dev processes behind
 npm run clean:temp   # delete bloop-* folders left in the OS temp folder

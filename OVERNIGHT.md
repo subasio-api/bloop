@@ -18,15 +18,13 @@ Two browsers on one PC failing means **the app is broken in real conditions, not
 **The core promise: always connect, and send unlimited files at the highest possible speed, end-to-end encrypted.** Nothing else matters until that's true in real browsers, used the way a person uses them.
 
 ## How to run (read this every time)
-1. Read this file, then `PROGRESS.md`. In a new session, also skim `docs/BLOOP_FINAL_PLAN.md`.
-2. Pick the **first task not marked DONE or BLOCKED**. Do only that task (or one clearly marked chunk of it).
-3. Do it, then run its **Check**. A task is DONE only when its checks pass **in the "as a person" real-browser suite** (`npm run e2e:human`, built in P1) wherever it touches connecting, sending or UI. Never weaken or delete a test to make it pass.
-4. Run `npm run lint`, `npm run test` and `npm run build`, then the Playwright suite (chromium + firefox) and `npm run e2e:human`.
-5. Commit on `overnight-4` with a clear message. Never push. Never commit secrets, keys, `.dev.vars`, `*.local` env files, certificates, `node_modules`, logs or test output.
-6. Update `PROGRESS.md` (`DONE` + 1–3 lines, `BLOCKED: reason`, or "in progress: stopped at…"). Then stop.
-7. When everything is DONE or BLOCKED, do F2, then put `ALL DONE` on the last line of `PROGRESS.md`.
+Follow the **Working rules**, **Testing rules** and **Efficiency rules** at the end of this file. `CLAUDE.md` has the commands and folder map; `PROGRESS.md` says what is next.
 
-Rules:
+When every item under "Next" is finished, write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit. `overnight.ps1` stops when it sees that in the first lines.
+
+## Fixed rules
+- Commit on `overnight-4`. Never push. Never commit secrets, keys, `.dev.vars`, `*.local` env files, certificates, `node_modules`, logs or test output.
+- Never weaken or delete a test to make it pass. Anything that touches connecting, sending or UI must also hold in the "as a person" suite (`npm run test:full -- human`) at the end of its milestone.
 - Don't deploy, push, log in, create accounts, or wait for answers. Decide and note it.
 - **Disk:** check free space before large-file tests (`Get-PSDrive C` / `df`). Skip any test that would leave under 15 GB free. **Every test and script deletes its own temp folders and profiles when it finishes, even if it fails.** Run 3 filled the 237 GB drive with leftovers.
 - **Signing key:** runs can't read the owner's private key. For local desktop builds, turn updater artifacts off (e.g. `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`). Signed builds happen only in the GitHub release workflow.
@@ -165,7 +163,7 @@ With P1–P5 done, restructure the codebase into the module layout from "Enginee
 
 Behaviour stays identical: every existing test passes **without edits to its assertions**.
 
-**Check:** all suites green, including `e2e:human` 3 times. `npm run budget` passes, with the before and after numbers recorded. A dependency list with a reason for each one is in `docs/architecture.md`, along with a one-page module map.
+**Check:** `npm run test:full` passes. `npm run budget` passes, with the before and after numbers recorded. A dependency list with a reason for each one is in `docs/architecture.md`, along with a one-page module map.
 
 ---
 
@@ -251,7 +249,7 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
 - Review each one for "a first-timer understands it in 3 seconds" and "vibrant but trustworthy".
 
 ### F2: Final check and summary
-- Run lint, unit tests, build, `npm run budget` (every budget met, or the bottleneck explained), the chromium + firefox suite twice, `e2e:real` once, and **`e2e:human` 3 times in a row with zero failures**, plus `npm run bench`.
+- Run `npm run test:full` and `npm run budget` (every budget met, or the bottleneck explained).
 - Run pr-review-toolkit and fix real issues. Rebuild the desktop app (updater artifacts off). Update `TESTING.md`.
 - `MORNING.md` in plain words:
   - The **root causes from P1**.
@@ -259,7 +257,6 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
   - What's done per tier, and what's blocked.
   - **The owner's 10-minute manual test:** Brave↔Edge, the iPhone self-test with its report pasted back, iPhone↔PC file send, installing the desktop app, closing it to the tray, receiving a file while hidden, and the offline queue.
   - Risks.
-- Then `ALL DONE` as the last line of `PROGRESS.md`.
 
 ## Working rules (every run)
 1. Start: read PROGRESS.md and `git log --oneline -5`. If "In progress" is not empty, finish or revert that item FIRST.
@@ -275,7 +272,15 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
 ## Testing rules
 - NEVER run test suites in the background. Run them in the foreground and wait for the result.
 - Every test command must have a timeout (max 10 minutes). If it times out, treat it as a failure.
-- While working, run ONLY the tests related to your change. Run the full browser suites (chromium/firefox/real-browser) ONCE at the end of an item, not repeatedly.
+- While working, run ONLY the tests related to your change: `npm run test:quick`, or `npm run test:quick -- <spec name>`.
+- `npm run test:full` runs only at the end of a milestone letter and in FINAL. Run one stage per command (`npm run test:full -- <stage>`, with the command timeout at 10 minutes), each stage once.
 - Before running browser tests, make sure no previous test servers or browsers are still running. Kill them after tests finish.
 - If the same test or suite fails or hangs twice, STOP: record it under Known issues with the error, commit your work, and move on.
 - Commit working code BEFORE running the slow full suites, so progress is never lost.
+
+## Efficiency rules
+- Read CLAUDE.md first; only open files needed for the current item. Don't re-explore the codebase.
+- Use npm run test:quick while working. Run npm run test:full only when finishing a whole milestone letter (e.g. all of Q), and in FINAL.
+- Never print huge outputs (full logs, whole files, big diffs). Use quiet reporters, --stat, tail, or grep for errors.
+- Do ONE item from "Next" per run, fully (code + tests + PROGRESS.md + commit), then end the run.
+- If every remaining item is blocked or NEEDS HUMAN, write ALL WORK COMPLETE (BLOCKED) at the top of PROGRESS.md, explain why, commit and end.

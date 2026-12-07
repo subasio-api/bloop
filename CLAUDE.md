@@ -1,0 +1,41 @@
+# bloop
+
+Free, end-to-end encrypted file and text sending between devices. React PWA, a Cloudflare Worker for signaling and relay, and a Tauri desktop app.
+Rules and goals: `OVERNIGHT.md`. What's next: `PROGRESS.md`. Spec: `docs/BLOOP_FINAL_PLAN.md` (OVERNIGHT.md wins).
+
+## Folders
+- `web/src/mesh.ts`: room session, peers, file sending and receiving (big, being split)
+- `web/src/store.ts`: app state (zustand); `web/src/main.tsx`: entry
+- `web/src/transport/`: relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
+- `web/src/transfer/`: send queue, incoming files, encryption worker
+- `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games, notifications, sound, updates
+- `web/src/platform/`: storage backends (OPFS, database, memory) and WebRTC detection
+- `web/src/ui/`: screens (`Home`, `Room`, `People`, `Chat`, `Settings`), plus `games/` and `decor/`
+- `web/src/selftest/`: the connection self-test; `web/src/pake/`: built SPAKE2 WebAssembly
+- `web/public/`: icons, sounds, service worker extras
+- `signal/src/`: Worker and one Durable Object per room (`index.ts`, `admit.ts`, `lock.ts`, `ice.ts`)
+- `shared/src/`: room codes, word list, signaling protocol
+- `desktop/src-tauri/`: Tauri app (Rust); `pake/`: SPAKE2 Rust source
+- `e2e/`: Playwright specs; `e2e/human/`: real Edge and Brave; `e2e/bench/`: speed; `e2e/fixtures.ts`: helpers
+- `scripts/`: dev, stop, test runner, release, size report
+
+## Commands
+- Build: `npm run build` (also prints the size report)
+- Lint and typecheck: `npm run lint`
+- Unit tests: `npm test`; one file: `npx vitest run <name>`
+- Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`
+- Everything: `npm run test:full -- <stage>`, one stage per command, 10-minute command timeout. Stages: `base chromium-1 chromium-2 chromium-3 firefox-1 firefox-2 firefox-3 webkit real-msedge real-brave human bench`
+- `npm run test:full` with no stage runs them all (about 45 min, too long for one command in a session)
+- Run the app: `npm run dev` (phone on Wi-Fi: `npm run dev:phone`)
+- Desktop build: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` from `desktop/`
+
+## Ports and cleanup
+- Signaling Worker: 8787. Web app: 5173. `dev` takes the next free port if one is busy.
+- `npm run stop`: ends this project's leftover dev servers and frees the ports
+- `npm run clean:temp`: deletes `bloop-*` test folders in the OS temp folder
+
+## Rules that are easy to miss
+- Never run tests in the background. Every test command needs a timeout.
+- Don't push, deploy or log in. Don't read `.dev.vars`.
+- Every payload stays app-layer encrypted; the strict CSP stays; no third-party runtime scripts.
+- Files under about 300 lines. Platform checks belong in `platform/`.

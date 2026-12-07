@@ -163,5 +163,5 @@ test('desktop and phone screenshots of a decorated room', async ({ browser }, in
   for (const k of ['Neon sign', 'Plant', 'Beanbag', 'Disco ball'])
     await a.getByRole('button', { name: `Add ${k}` }).click();
   await a.getByRole('button', { name: 'Done' }).click();
-  await a.screenshot({ path: 'screenshots/decor-desktop.png' });
+  await a.screenshot({ path: test.info().outputPath('decor-desktop.png') });
 });

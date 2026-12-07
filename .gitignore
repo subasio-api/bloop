@@ -11,3 +11,4 @@ web/.env.production.local
 pw-*.txt
 overnight-logs/
 STOP
+.test-full.json
