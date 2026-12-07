@@ -57,7 +57,11 @@ export default defineConfig({
       origins: [
         {
           origin: `http://localhost:${WEB}`,
-          localStorage: [{ name: 'bloop-test-autoallow', value: '1' }],
+          localStorage: [
+            { name: 'bloop-test-autoallow', value: '1' },
+            // The introduction was already seen; onboarding.spec.ts starts without this.
+            { name: 'bloop-pref:onboarded', value: 'true' },
+          ],
         },
       ],
     },

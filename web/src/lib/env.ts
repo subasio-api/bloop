@@ -26,3 +26,8 @@ export const KIND_NAMES: Record<Kind, string> = {
 };
 
 export const isIOS = (k: Kind) => k === 'iphone' || k === 'ipad';
+
+/** Running as an installed app (Home Screen or app window), not in a browser tab. */
+export const isInstalled = () =>
+  (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+  matchMedia('(display-mode: standalone)').matches;

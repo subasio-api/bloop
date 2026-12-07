@@ -1,7 +1,16 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
-// These tests use the real join approval: no auto-allow (the config's default storage state is replaced).
-const REAL = { cookies: [], origins: [] };
+// These tests use the real join approval: no auto-allow (the config's default storage state is replaced,
+// keeping only "the introduction was already seen").
+const REAL = {
+  cookies: [],
+  origins: [
+    {
+      origin: `http://localhost:${process.env.E2E_WEB_PORT ?? '5173'}`,
+      localStorage: [{ name: 'bloop-pref:onboarded', value: 'true' }],
+    },
+  ],
+};
 
 const open: { close(): Promise<void> }[] = [];
 test.afterEach(async () => {

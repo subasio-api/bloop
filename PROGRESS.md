@@ -17,7 +17,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A11 Bloop sound | DONE | Owner's two MP3s, decoded at startup, unlocked on first tap, one per 1.5 s. On by default; speaker button has on/off, volume, "only things sent to me". See run log. |
 | A12 Notifications | DONE | All / Limited (default) / None, Discreet (default on), permission only from a button, in-app popup, tab title + app badge, desktop native. Under the header bell. See run log. |
 | A13 Settings + Diagnostics | DONE | Gear (home and room) opens one screen: You, Notifications + Sound, Look, Privacy & security, Connection test, About. See run log. **Disk nearly full: see run log.** |
-| A14 Onboarding | | |
+| A14 Onboarding | DONE | Three skippable screens on first launch, replay from Settings > About. Some large-file tests could not run: **drive C: is full**. See run log. |
 | A15 Standalone app + updates | | |
 | B1 Lines, upgrades, achievements | | |
 | B2 Web Push | | |
@@ -229,3 +229,11 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Full chromium + firefox: 181 passed, 12 skipped, 3 failed while the disk filled up. All 3 passed on rerun (`chat-files` pause and `learning` Send in a rerun of their files; the firefox 120 MB file alone with tracing off, after an ENOSPC error). The chromium pause test failure had no disk error, so treat it as possibly flaky.
 - e2e:real (Edge + Brave): 14 passed. **The 300 MB and 2 GB tests were NOT run: under 500 MB free.**
 - **For the owner: drive C: is almost full.** `%LOCALAPPDATA%\Temp` is about 84 GB. The real-file tests never removed their `bloop-e2e-*` and `bloop-profile-*` folders there (fixed now), so old ones are probably a good part of it; the total of those folders was not measured. Nothing was deleted: please remove them yourself. Later runs (A15 desktop build) need the space.
+
+### A14 (DONE)
+- `ui/Onboarding.tsx`: what bloop is, the encryption promise, your name (iPhone in Safari: Add to Home Screen hint; installed iPhone app: Allow notifications button). Skip or Escape at any step. It comes before an invite link's room, so the name is there from the first hello. Replay from About leaves the room connected.
+- Desks only appear once someone else is in the room, so the name-on-your-desk test joins a friend's room. Other specs start with the introduction already seen (`bloop-pref:onboarded` in the Playwright storage state).
+- Tests: new `e2e/onboarding.spec.ts` (10 passed, chromium + firefox). Lint, 159 unit, build (113.5 kB), contrast pass. e2e:real (Edge + Brave) 14 passed with the 300 MB and 2 GB tests left out.
+- Full chromium + firefox: 156 passed, 12 skipped, 38 failed as the disk filled (450 MB free at the start, 4 MB at the end). Rerun in groups, all passed except the large-file tests below (one sound and one notify test failed once more, then passed alone).
+- **Not verified, no disk space:** chromium "the sender can cancel a file", "pausing a file", "a 120 MB file"; firefox those three plus "cancelling a file while it arrives", "a 50 MB file", "an interrupted transfer resumes". Transfer code did not change in A14. Rerun them once there is space.
+- **For the owner: please free space on C: before the next run** (see the A13 note about `%LOCALAPPDATA%\Temp`; nothing was deleted by hand). A15's desktop build is unlikely to fit in about 100 MB.

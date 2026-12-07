@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Dialog } from 'radix-ui';
-import { Activity, ArrowLeft, BadgeCheck, RefreshCw, Trash2, X } from 'lucide-react';
+import { Activity, ArrowLeft, BadgeCheck, Play, RefreshCw, Trash2, X } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
 import { KIND_NAMES, deviceKind } from '../lib/env.ts';
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from '../lib/theme.ts';
@@ -9,6 +9,7 @@ import { UPDATE_TEXT, checkForUpdate, type UpdateState } from '../lib/updates.ts
 import { NotificationSettings } from './AlertSettings.tsx';
 import { SoundSettings } from './SoundSettings.tsx';
 import { Diagnostics } from './Diagnostics.tsx';
+import { Onboarding } from './Onboarding.tsx';
 
 /** One screen, short sections, plain words. Everything has a sensible default. */
 export function Settings({
@@ -20,6 +21,7 @@ export function Settings({
   returnFocus: () => void;
 }) {
   const [page, setPage] = useState<'main' | 'test'>('main');
+  const [intro, setIntro] = useState(false);
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       <Dialog.Portal>
@@ -27,6 +29,13 @@ export function Settings({
         <Dialog.Content
           aria-describedby={undefined}
           data-testid="settings-screen"
+          // Escape closes the replayed introduction, not Settings under it: for a moment after it
+          // opens, this dialog is still the one listening.
+          onEscapeKeyDown={(e) => {
+            if (!intro) return;
+            e.preventDefault();
+            setIntro(false);
+          }}
           onCloseAutoFocus={(e) => {
             e.preventDefault();
             returnFocus();
@@ -70,10 +79,11 @@ export function Settings({
                     <Activity size={16} /> Open connection test
                   </button>
                 </Section>
-                <About />
+                <About onIntro={() => setIntro(true)} />
               </>
             )}
           </div>
+          {intro && <Onboarding onDone={() => setIntro(false)} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -274,7 +284,7 @@ const PROMISES = [
   'Choose files, choose who, send.',
 ];
 
-function About() {
+function About({ onIntro }: { onIntro: () => void }) {
   const [update, setUpdate] = useState<UpdateState | 'checking'>();
   return (
     <Section title="About">
@@ -297,6 +307,9 @@ function About() {
           bloop, keeping this notice. It comes with no warranty. Built with open-source software.
         </p>
       </details>
+      <button className="btn btn-quiet self-start" onClick={onIntro}>
+        <Play size={16} /> Show the introduction
+      </button>
       <button
         className="btn btn-quiet self-start"
         disabled={update === 'checking'}

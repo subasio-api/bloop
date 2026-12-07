@@ -149,6 +149,8 @@ interface State {
   /** A plain-language warning to show above the room (for example after a code mismatch). */
   warning?: string;
   prefsLoaded: boolean;
+  /** The first-launch introduction was finished or skipped. Saved on this device only. */
+  onboarded: boolean;
   /** Something was sent since the app opened: the first-visit hint has done its job. */
   sentOnce: boolean;
 }
@@ -187,6 +189,7 @@ export const useBloop = create<State>(() => ({
   waiting: false,
   joinRequests: [],
   prefsLoaded: false,
+  onboarded: false,
 }));
 
 export const patch = useBloop.setState;
@@ -263,6 +266,7 @@ const PREF_KEYS = [
   'discreet',
   'userName',
   'deviceName',
+  'onboarded',
 ] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
@@ -317,6 +321,7 @@ export async function loadPrefs() {
     discreet,
     userName,
     deviceName,
+    onboarded,
   ] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
     Group[]?,
     Renames?,
@@ -333,6 +338,7 @@ export async function loadPrefs() {
     boolean?,
     unknown?,
     unknown?,
+    boolean?,
   ];
   useBloop.setState({
     groups: groups ?? [],
@@ -350,6 +356,7 @@ export async function loadPrefs() {
     discreet: discreet !== false,
     userName: typeof userName === 'string' ? userName.slice(0, 40) : '',
     deviceName: typeof deviceName === 'string' ? deviceName.slice(0, 40) : '',
+    onboarded: onboarded === true,
     prefsLoaded: true,
   });
   applyReduce(useBloop.getState().reduceDecor);
