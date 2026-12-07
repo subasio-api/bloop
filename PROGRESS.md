@@ -273,3 +273,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
   2. Do RELEASING.md steps 2 and 3 (signing key and public key).
   3. Restart `overnight.ps1`.
 - **Next run:** check free space first (`df -h /c`). Under 5 GB: do not start B1 or any other task, since none can be verified; change nothing and stop (the runner gives up after 3 such runs). With space: first run the full Playwright suite and `npm run e2e:real`, including the six large-file tests listed under A14, fix anything real, note the result here, then go on to B1.
+
+### Owner note (Dec 7 morning)
+- Disk freed: 67 GB free. Old bloop-e2e-* and bloop-profile-* folders deleted. Every test run must delete its own temp folders afterwards so the disk never fills again; check free space before the large-file tests.
+- The updater public key is now in tauri.conf.json. OWNER/REPO stays a placeholder until GitHub is set up. The private key is NOT available to runs. For local checks, build the desktop app with updater artifacts turned off (for example `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`), and leave signed builds to the GitHub release workflow. Then mark A15 DONE if everything else passes.
