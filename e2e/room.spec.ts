@@ -54,8 +54,8 @@ test('theme follows the system, toggles and persists across reload', async ({ br
 });
 
 // Playwright's WebKit build on Windows ships without WebRTC (RTCPeerConnection is undefined), so
-// every test that connects two devices is skipped there. Real Safari has WebRTC; the app's
-// fallback for engines without it is covered by the test below.
+// the tests that expect a direct link are skipped there. Real Safari has WebRTC; engines without it
+// stay on the relay, which the test below covers.
 const NO_RTC_ENGINE = 'webkit';
 const noRtc = (name: string) => name === NO_RTC_ENGINE;
 test.beforeEach(({ browserName }, info) => {
@@ -63,14 +63,20 @@ test.beforeEach(({ browserName }, info) => {
   test.skip(noRtc(browserName) && !standalone, 'Playwright WebKit on Windows has no WebRTC');
 });
 
-test('an engine without WebRTC says so instead of hanging', async ({ browser, browserName }) => {
+test('an engine without WebRTC still connects, over the relay', async ({
+  browser,
+  browserName,
+}) => {
   test.skip(!noRtc(browserName), 'only meaningful where WebRTC is missing');
-  const ctx = await browser.newContext();
-  open.push(ctx);
-  const p = await ctx.newPage();
-  await p.goto('/');
-  await p.getByRole('button', { name: 'Create Room' }).click();
-  await expect(p.getByText('no WebRTC')).toBeVisible();
+  const a = await device(browser);
+  const b = await device(browser);
+  await b.page.goto(await createRoom(a.page));
+  await expect(cards(a.page)).toHaveCount(1);
+  await expect(cards(b.page)).toHaveCount(1);
+  await expect(a.page.getByTestId('via')).toHaveText('Encrypted relay');
+  await a.page.getByLabel('Message or text to send').fill('over the relay');
+  await a.page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(b.page.getByTestId('inbox-text')).toContainText('over the relay');
 });
 
 test('two devices connect with matching safety codes', async ({ browser }) => {

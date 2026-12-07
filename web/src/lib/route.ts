@@ -22,5 +22,5 @@ export const ROUTE_EXPLAIN: Record<Route, string> = {
   internet:
     'Your devices found each other over the internet and send files straight to each other. Everything is end-to-end encrypted.',
   relay:
-    'A direct path was blocked (a strict network, for example), so encrypted data is passed through a relay. The relay only sees scrambled bytes and cannot read your files. Turn on "Direct only" in Settings to refuse relays.',
+    'Encrypted data is passing through a relay: bloop starts there and moves to a direct path as soon as one opens (some networks never allow it). The relay only sees scrambled bytes and cannot read your files. Turn on "Direct only" in Settings to refuse relays.',
 };

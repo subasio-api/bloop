@@ -9,7 +9,6 @@ import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop
 import { SIGNAL_HOST, SIGNAL_HTTP, SIGNAL_WS_PROTOCOL, type Kind } from './lib/env.ts';
 import {
   b64,
-  fingerprint,
   open,
   openRaw,
   seal,
@@ -65,6 +64,8 @@ import { cleanName, effectiveExcluded, fullName, personName } from './lib/people
 import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
 import { definitelyTooBig } from './lib/storageFit.ts';
 import { routeOf } from './lib/route.ts';
+import { Direct } from './transport/direct.ts';
+import { Link, REROUTED, type RouteName } from './transport/link.ts';
 import { RELAY_CHUNK, RelayChannel, openFrame, unwrap, wrap } from './lib/relayChannel.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 import { ConnectionLog, candidateKind, formatReport } from './transport/connectionLog.ts';
@@ -73,6 +74,12 @@ import { ConnectionLog, candidateKind, formatReport } from './transport/connecti
 const OFFLINE_PEER = 'offline';
 const HOST_KEY = 'bloop-host:';
 const textEnc = new TextEncoder();
+const DIRECT_ONLY_BLOCKED =
+  'A direct connection wasn’t possible, and “Direct only” is on, so bloop didn’t use a relay.';
+/** False where WebRTC is missing, or when the test switch pretends it can't work (relay only). */
+const hasWebRtc = () =>
+  typeof RTCPeerConnection !== 'undefined' &&
+  (globalThis as { __bloopForceRelay?: boolean }).__bloopForceRelay !== true;
 
 /** Offline there is no trickle ICE: wait until every candidate is in the local description. */
 function gathered(pc: RTCPeerConnection, timeout = 4000): Promise<void> {
@@ -99,8 +106,8 @@ type Ctrl =
   | { t: 'hi'; key: string; name: string; owner?: string; kind: Kind; sig: string }
   /** The person changed their name or this device's name in Settings. */
   | { t: 'name'; name: string; owner?: string }
-  /** The sender turned on "Direct only" while we were connected through a relay: hang up. */
-  | { t: 'bye' }
+  /** Hang up: because the sender only accepts direct connections, or doesn't trust this one. */
+  | { t: 'bye'; why: 'direct-only' | 'rejected' }
   | { t: 'text'; id: string; body: string }
   | { t: 'chat'; id: string; body: string; at: number }
   | { t: 'typing' }
@@ -114,7 +121,8 @@ type Ctrl =
   /** A minigame move, invite or result. */
   | { t: 'game'; g: GameMsg }
   | FileOffer
-  | { t: 'accept'; id: string; offset: number }
+  /** `ks` names the attempt being answered, so a late answer can't be taken for a newer one. */
+  | { t: 'accept'; id: string; offset: number; ks?: string }
   | { t: 'prog'; id: string; bytes: number }
   | { t: 'ok'; id: string }
   /** The receiver could not store the file; `reason` lets the sender explain why. */
@@ -133,10 +141,10 @@ interface Job {
   file: Blob;
 }
 
-/** Not connected after ICE_RESTART_MS: restart ICE. After STALL_MS: show the plain "can't reach" message. */
-export const ICE_RESTART_MS = 8000;
+/** A device that still hasn't answered after this long is shown with a Retry. */
 export const STALL_MS = 20_000;
 const HIGH_WATER = 4 * 1024 * 1024;
+const LOW_WATER = 1024 * 1024;
 const PROGRESS_STEP = 1024 * 1024;
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
@@ -145,8 +153,6 @@ export class Mesh {
   readonly log = new ConnectionLog();
   readonly iceServers: Promise<RTCIceServer[]>;
   private resolveIce!: (s: RTCIceServer[]) => void;
-  /** From the server's /ice answer: 'do-relay' means every connection goes through the encrypted relay. */
-  relayMode: 'turn' | 'do-relay' = 'turn';
   private iceRequested = false;
   private socket?: PartySocket;
   private peers = new Map<string, Peer>();
@@ -238,8 +244,8 @@ export class Mesh {
     } catch {
       /* blocked: the host just can't lock after a reload */
     }
-    // Some engines (e.g. Playwright's WebKit on Windows) ship without WebRTC: say so instead of hanging.
-    if (typeof RTCPeerConnection === 'undefined') {
+    // Without WebRTC the relay still works; offline pairing has nothing but WebRTC.
+    if (offline && typeof RTCPeerConnection === 'undefined') {
       this.fail('unsupported');
     } else if (offline) {
       patch({ status: 'open' });
@@ -291,6 +297,9 @@ export class Mesh {
         }, 400);
       }
       if (s.directOnly && !prev.directOnly) this.dropRelayed();
+      // A device we are hanging up on keeps its route until the goodbye has left.
+      if (s.directOnly !== prev.directOnly)
+        for (const p of this.peers.values()) if (!p.leaving) p.link.update();
     });
   }
 
@@ -298,18 +307,25 @@ export class Mesh {
     const views = useBloop.getState().peers;
     for (const p of [...this.peers.values()]) {
       if (views[p.id]?.via !== 'relay') continue;
-      p.send({ t: 'bye' });
       patch({
         warning:
           '“Direct only” is on, so bloop disconnected a device it could only reach through a relay.',
       });
-      // Give the goodbye a moment to leave before the connection closes.
-      setTimeout(() => this.gone(p, false), 300);
+      this.hangUp(p, 'direct-only');
     }
+  }
+
+  /** The person pressed Retry while the server was unreachable. */
+  reconnect() {
+    this.socket?.reconnect();
   }
 
   signal(m: ClientMsg) {
     this.socket?.send(JSON.stringify(m));
+  }
+  /** Bytes still waiting to leave on the signaling socket. */
+  get socketBacklog() {
+    return this.socket?.bufferedAmount ?? 0;
   }
   /** One encrypted relay frame for a peer (ciphertext only). */
   signalFrame(to: string, frame: Uint8Array) {
@@ -319,15 +335,6 @@ export class Mesh {
     const u = unwrap(buf);
     if (u) this.peers.get(u.peerId)?.onFrame(u.frame);
   }
-  /** Should new connections skip WebRTC and use the relay straight away? (Server setting, or the test switch.) */
-  async relayFirst(): Promise<boolean> {
-    await this.iceServers;
-    return (
-      this.relayMode === 'do-relay' ||
-      (globalThis as { __bloopForceRelay?: boolean }).__bloopForceRelay === true
-    );
-  }
-
   /** Plain text for "Copy debug info": how each connection is going, without anything secret. */
   report(): string {
     const { directOnly } = useBloop.getState();
@@ -372,11 +379,7 @@ export class Mesh {
         if (this.iceRequested) break;
         this.iceRequested = true;
         fetch(`${SIGNAL_HTTP}/ice`, { headers: { authorization: `Bearer ${m.token}` } })
-          .then((r) => {
-            if (!r.ok) return Promise.reject(new Error(String(r.status)));
-            this.relayMode = r.headers.get('x-relay-mode') === 'do-relay' ? 'do-relay' : 'turn';
-            return r.json();
-          })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
           .then(this.resolveIce, () => this.resolveIce(FALLBACK_ICE));
         break;
       case 'peers':
@@ -384,7 +387,13 @@ export class Mesh {
         this.mode = 'rejoin';
         patch({ status: 'open' });
         for (const id of m.pending ?? []) this.pendingIds.add(id);
-        for (const id of m.ids) this.connect(id);
+        // After a dropped signaling connection a direct link may still be working: leave those alone.
+        for (const p of [...this.peers.values()])
+          if (!m.ids.includes(p.id) && !p.direct) this.gone(p, false);
+        for (const id of m.ids) {
+          if (this.peers.get(id)?.direct) this.present.add(id);
+          else this.connect(id);
+        }
         break;
       case 'pending':
         this.waiting = true;
@@ -423,7 +432,8 @@ export class Mesh {
         const p = this.peers.get(m.id);
         // But a game with them can't go on: the room says they left, which beats waiting for WebRTC to time out.
         if (p?.device) this.games.peerGone(p.device.key);
-        if (p && !p.connected) this.gone(p);
+        // Without a direct link there is no way to reach it any more.
+        if (p && !p.direct) this.gone(p, false);
         break;
       }
       case 'relay': {
@@ -438,6 +448,11 @@ export class Mesh {
       case 'error':
         this.fail(m.code === 'kicked' ? 'wrong-code' : m.code);
     }
+  }
+
+  /** Is this device still in the room, as far as the server knows? */
+  here(id: string) {
+    return this.present.has(id);
   }
 
   private connect(id: string): Peer {
@@ -510,6 +525,7 @@ export class Mesh {
     p.held = false;
     patchPeer(p.id, { held: false });
     p.finishHi();
+    for (const m of p.deferred.splice(0)) void this.onCtrl(p, m);
   }
 
   /** Host only: let a waiting device in. */
@@ -540,7 +556,7 @@ export class Mesh {
     for (const p of [...this.peers.values()]) {
       if (p.device?.key !== deviceKey) continue;
       this.blocked.add(p.id);
-      this.gone(p, false);
+      this.hangUp(p, 'rejected');
     }
     patch((s) => ({
       verified: s.verified.filter((k) => k !== deviceKey),
@@ -556,6 +572,15 @@ export class Mesh {
     } else {
       this.fail('wrong-code');
     }
+  }
+
+  /** Tell the other side we are leaving it, take it off the screen, then close. */
+  private hangUp(p: Peer, why: 'direct-only' | 'rejected') {
+    p.send({ t: 'bye', why });
+    p.mute();
+    removePeer(p.id);
+    // Give the goodbye a moment to leave before the connection closes.
+    setTimeout(() => this.gone(p, false), 300);
   }
 
   gone(p: Peer, retry = true) {
@@ -592,9 +617,18 @@ export class Mesh {
     this.failWrite = true;
   }
 
-  /** Test hook: drop direct connections (one, or all) as if the network failed. */
+  /** Test hook: drop connections (one, or all) as if the network failed, then start over. */
   drop(id?: string) {
-    for (const p of [...this.peers.values()]) if (!id || p.id === id) this.gone(p);
+    for (const p of [...this.peers.values()]) {
+      if (id && p.id !== id) continue;
+      this.gone(p, false);
+      setTimeout(() => this.present.has(p.id) && this.connect(p.id), 1000);
+    }
+  }
+
+  /** Test hook: every direct link dies, and the sessions have to carry on over the relay. */
+  cutDirect() {
+    for (const p of this.peers.values()) p.cutDirect();
   }
 
   /** The same device came back under a new signaling id: drop its old, dead connection (a ghost). */
@@ -791,23 +825,35 @@ export class Mesh {
     if (!job || !p || this.busy.has(key)) return;
     this.busy.add(key);
     const startedAt = performance.now();
+    // If the route changes under this attempt it starts again, from the last chunk the receiver stored.
+    const epoch = p.link.epoch;
+    const moved = () => p.link.epoch !== epoch;
+    let rerouted = false;
     let failed = false;
     try {
       // Every attempt gets a fresh transfer key, so a resume never reuses a nonce.
-      p.offer(await p.startSend(job.offer));
-      const accepted = await p.wait(job.offer.id, 'accept');
+      const attempt = await p.startSend(job.offer);
+      p.offer(attempt);
+      let accepted = await p.wait(job.offer.id, 'accept');
+      // An answer to an earlier attempt, still on its way when the route changed: not ours.
+      while (accepted.t === 'accept' && accepted.ks !== attempt.ks)
+        accepted = await p.wait(job.offer.id, 'accept');
       let result = accepted;
       if (accepted.t === 'accept') {
-        const size =
-          (p.relayed ? RELAY_CHUNK : chunkSize(p.pc?.sctp?.maxMessageSize)) - DATA_OVERHEAD;
-        for await (const c of chunks(job.file, accepted.offset, size)) {
+        for await (const c of chunks(job.file, accepted.offset, p.chunkSize())) {
           if (p.closed) throw new Error('peer gone');
           if (p.aborted.has(job.offer.id)) break; // the sender cancelled this file
           if (p.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
-          while (p.paused.has(job.offer.id) && !p.closed && !p.hasEarly(job.offer.id, 'result'))
+          while (
+            p.paused.has(job.offer.id) &&
+            !p.closed &&
+            !moved() &&
+            !p.hasEarly(job.offer.id, 'result')
+          )
             await new Promise((r) => setTimeout(r, 100));
           if (p.aborted.has(job.offer.id) || p.hasEarly(job.offer.id, 'result')) break;
-          if (p.data!.bufferedAmount > HIGH_WATER) await p.drained();
+          if ((p.link.data?.bufferedAmount ?? 0) > HIGH_WATER) await p.drained();
+          if (moved()) throw new Error(REROUTED);
           await p.sendChunk(c);
         }
         if (!p.aborted.has(job.offer.id)) result = await p.wait(job.offer.id, 'result');
@@ -855,6 +901,8 @@ export class Mesh {
     } catch (e) {
       // Connection dropped: the job stays queued and resumes when the device reconnects.
       if (p.closed || /^(closed|peer gone)$/.test((e as Error)?.message ?? '')) return;
+      if ((e as Error)?.message === REROUTED) rerouted = true;
+      if (rerouted) return;
       // Anything else is a real failure (the file can't be read): say so instead of retrying forever.
       this.outbox.get(key)?.shift();
       failed = true;
@@ -866,6 +914,8 @@ export class Mesh {
       );
     } finally {
       this.busy.delete(key);
+      // The same job again, on the new route.
+      if (rerouted) void this.pump(key);
     }
     // Bytes already in flight for a failed file must land (and be ignored) before the next offer starts.
     if (failed) await p.settle();
@@ -918,6 +968,11 @@ export class Mesh {
     // share one OPFS) never touch each other's files, and sending the same file twice can't clash.
     const store = `${this.id.key.slice(0, 16)}-${from.slice(0, 16)}-${m.id}`;
     clearTransferError(m.id, 'receive');
+    // The same file offered again (the route changed): let the last write land before reading the size.
+    p.incoming = undefined;
+    await p.flushWrites();
+    const before = useBloop.getState().inbox.find((i) => i.id === m.id)?.file;
+    if (before?.status === 'done') return p.send({ t: 'ok', id: m.id });
     p.incoming = new Incoming(m, storage, store);
     const file = {
       name: displayName(m.name),
@@ -926,6 +981,7 @@ export class Mesh {
       store,
       received: 0,
       status: 'receiving' as const,
+      paused: before?.paused,
     };
     const show = () =>
       patch((s) =>
@@ -953,7 +1009,7 @@ export class Mesh {
     if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
     file.received = p.lastProgress;
     show();
-    p.send({ t: 'accept', id: m.id, offset: p.lastProgress });
+    p.send({ t: 'accept', id: m.id, offset: p.lastProgress, ks: m.ks });
     if (m.size === 0) await this.onChunk(p, new Uint8Array());
   }
 
@@ -1044,7 +1100,13 @@ export class Mesh {
 
   async onCtrl(p: Peer, m: Ctrl) {
     if (m.t === 'hi') return p.verifyHi(m);
-    if (!p.device || p.held) return;
+    if (!p.device) return;
+    if (p.held) {
+      // The host's first messages can beat the server's "you're in": keep them. A host ignores
+      // everything from a device it hasn't let in.
+      if (this.waiting && p.deferred.length < 100) p.deferred.push(m);
+      return;
+    }
     const from = p.device.key;
     // A device whose key changed since it was verified is ignored until the person re-verifies it.
     if (useBloop.getState().keyChanged[from]) return;
@@ -1060,9 +1122,10 @@ export class Mesh {
         break;
       }
       case 'bye':
-        patch({
-          warning: `${fullName(p.device)} only accepts direct connections, so bloop disconnected it.`,
-        });
+        if (m.why === 'direct-only')
+          patch({
+            warning: `${fullName(p.device)} only accepts direct connections, so bloop disconnected it.`,
+          });
         this.gone(p, false);
         break;
       case 'text':
@@ -1116,7 +1179,10 @@ export class Mesh {
         break;
       case 'file': {
         const st = useBloop.getState();
-        if (!st.askFirst || (st.autoAcceptVerified && st.verified.includes(from))) {
+        const seen = st.inbox.find((i) => i.id === m.id && i.from === from)?.file;
+        // Offered again after a route change: it was already accepted, so carry on.
+        const accepted = seen?.status === 'receiving' || seen?.status === 'done';
+        if (accepted || !st.askFirst || (st.autoAcceptVerified && st.verified.includes(from))) {
           await this.beginReceive(p, m);
           break;
         }
@@ -1135,6 +1201,7 @@ export class Mesh {
             ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
             : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
         );
+        if (seen?.status === 'offered') break;
         bloop('file');
         this.alertMe('file', p.device, file.name);
         break;
@@ -1247,15 +1314,15 @@ class Peer {
   connected = false;
   closed = false;
   device?: Device;
-  pc?: RTCPeerConnection;
-  data?: RTCDataChannel | RelayChannel;
-  /** True once this peer talks through the encrypted Durable Object relay instead of WebRTC. */
-  relayed = false;
+  /** The routes to this device: the encrypted relay, and a direct link when there is one. */
+  readonly link: Link;
+  private webrtc?: Direct;
+  /** Control messages that arrived while we were still waiting to be let in. */
+  deferred: Ctrl[] = [];
   incoming?: Incoming;
   lastProgress = 0;
   /** Waiting for the host's OK (see Mesh.hold): nothing is shown, sent or accepted yet. */
   held = false;
-  private ctrl?: RTCDataChannel | RelayChannel;
   private relayCh: RelayChannel[] = [];
   private pake?: Awaited<ReturnType<typeof startPake>>;
   private pakeKey?: Uint8Array;
@@ -1270,13 +1337,14 @@ class Peer {
   private xferRx?: { tag: Uint8Array; o: Opener };
   private ctrlTail: Promise<unknown> = Promise.resolve();
   private hash?: Uint8Array;
+  /** The other side's candidates that arrived before there was a connection to give them to. */
   private iceQueue: RTCIceCandidateInit[] = [];
   private localKinds: string[] = [];
   private remoteKinds: string[] = [];
   private pair?: string;
   private chain: Promise<unknown> = Promise.resolve();
   private writes: Promise<unknown> = Promise.resolve();
-  private onClose: (() => void)[] = [];
+  private onClose = new Set<() => void>();
   private waiters = new Map<string, { resolve: (m: Ctrl) => void; reject: (e: Error) => void }>();
 
   constructor(
@@ -1285,6 +1353,11 @@ class Peer {
   ) {
     // Offline, the guest makes the offer so the whole pairing takes three codes, not four.
     this.initiator = mesh.offline ? mesh.offline === 'guest' : mesh.myId < id;
+    this.link = new Link(
+      () => this.canRelay(),
+      (route) => this.onRoute(route),
+    );
+    if (!mesh.offline) this.armStall();
     this.run(async () => {
       const pair = mesh.offline ? 'offline' : [mesh.myId, id].sort().join(':');
       this.pake = await startPake(mesh.code.password, `bloop/v1/${mesh.code.nameplate}/${pair}`);
@@ -1297,8 +1370,7 @@ class Peer {
   }
 
   report(directOnly: boolean) {
-    const pc = this.pc;
-    const state = pc?.connectionState ?? 'no connection';
+    const pc = this.webrtc?.pc;
     return {
       id: this.id.slice(0, 8),
       state: this.connected ? 'connected' : this.pakeDone ? 'connecting' : 'checking the code',
@@ -1313,11 +1385,14 @@ class Peer {
       local: this.localKinds,
       remote: this.remoteKinds,
       pair: this.pair,
-      relay: this.relayed
-        ? 'in use'
-        : directOnly
-          ? 'not tried: “Direct only” is on'
-          : `not tried: it only starts if WebRTC reports “failed” (now “${state}”)`,
+      relay:
+        this.link.route === 'relay'
+          ? 'in use'
+          : directOnly
+            ? 'not allowed: “Direct only” is on'
+            : this.link.hasRelay
+              ? 'standing by'
+              : 'not started',
     };
   }
 
@@ -1375,12 +1450,8 @@ class Peer {
       this.hiTx = new Sealer(this.key, this.dir, Stream.hi);
       this.hiRx = new Opener(this.key, this.other, Stream.hi);
       this.relay({ k: 'hello', box: await seal(this.key, 'bloop') });
-      if (this.mesh.offline && this.initiator) {
-        // No round trip to wait for: the offer travels in the same code as our PAKE message.
-        const pc = await this.makePc();
-        await pc.setLocalDescription();
-        await this.sendSdp(pc);
-      }
+      // No round trip to wait for offline: the offer travels in the same code as our PAKE message.
+      if (this.mesh.offline && this.initiator) await (await this.makeDirect()).offer();
       return;
     }
     if (!this.key) return;
@@ -1394,83 +1465,70 @@ class Peer {
       )
         return this.mesh.wrongCode(this);
       patchPeer(this.id, { state: 'connecting' });
-      if (!this.mesh.offline && (await this.mesh.relayFirst())) return this.startRelay();
-      if (this.initiator && !this.mesh.offline) {
-        const pc = await this.makePc();
-        await pc.setLocalDescription();
-        await this.sendSdp(pc);
-      }
-      return;
+      return this.start();
     }
     const value = await (
       d.k === 'sdp' && d.z
         ? (openSdp(this.key, d.box) as Promise<RTCSessionDescriptionInit & RTCIceCandidateInit>)
         : open<RTCSessionDescriptionInit & RTCIceCandidateInit>(this.key, d.box)
     ).catch(() => null);
-    if (!value) return;
-    if (d.k === 'relay-on') return this.startRelay();
-    if (d.k === 'ice' && value.candidate) this.remoteKinds.push(candidateKind(value.candidate));
+    if (!value || !hasWebRtc()) return;
     if (d.k === 'sdp') {
       this.note(`got ${value.type}`);
-      const pc = this.pc ?? (await this.makePc());
-      await pc.setRemoteDescription(value);
-      if (value.type === 'offer') {
-        await pc.setLocalDescription();
-        await this.sendSdp(pc);
-      }
-      for (const c of this.iceQueue.splice(0)) await pc.addIceCandidate(c).catch(() => {});
-    } else if (this.pc?.remoteDescription) {
-      await this.pc.addIceCandidate(value).catch(() => {});
-    } else {
-      this.iceQueue.push(value);
+      await (this.webrtc ?? (await this.makeDirect())).accept(value);
+    } else if (value.candidate) {
+      this.remoteKinds.push(candidateKind(value.candidate));
+      if (this.webrtc) await this.webrtc.addCandidate(value);
+      else this.iceQueue.push(value);
     }
   }
 
-  private async makePc() {
+  /** Both sides know the room code: talk through the relay now, and look for a direct path. */
+  private start() {
+    if (this.mesh.offline) return;
+    if (this.canRelay()) this.openRelay();
+    else if (!hasWebRtc()) {
+      patch({ warning: DIRECT_ONLY_BLOCKED });
+      return this.mesh.gone(this, false);
+    }
+    this.sayHi();
+    // Not awaited: fetching ICE servers must not hold up what arrives through the relay.
+    if (hasWebRtc() && this.initiator)
+      void this.makeDirect()
+        .then((d) => d.offer())
+        .catch((e) => this.note(`no direct link: ${String(e)}`));
+  }
+
+  private async makeDirect() {
     const servers = await this.mesh.iceServers;
     // "Direct only": never even ask a TURN relay for a path.
     const iceServers = useBloop.getState().directOnly
       ? servers.filter((s) => ![s.urls].flat().some((u) => /^turns?:/i.test(u)))
       : servers;
-    const pc = (this.pc = new RTCPeerConnection({ iceServers }));
-    // Pre-agreed channels: no renegotiation, and file bytes never queue behind chat.
-    this.ctrl = pc.createDataChannel('ctrl', { negotiated: true, id: 0 });
-    this.data = pc.createDataChannel('data', { negotiated: true, id: 1 });
-    this.data.binaryType = 'arraybuffer';
-    this.data.bufferedAmountLowThreshold = 1024 * 1024;
-    pc.onicecandidate = async (e) => {
-      if (e.candidate?.candidate) this.localKinds.push(candidateKind(e.candidate.candidate));
-      if (e.candidate && this.key && !this.mesh.offline)
-        this.relay({ k: 'ice', box: await seal(this.key, e.candidate.toJSON()) });
-    };
-    pc.oniceconnectionstatechange = () => this.note(`ice ${pc.iceConnectionState}`);
-    pc.onicegatheringstatechange = () => this.note(`gathering ${pc.iceGatheringState}`);
-    pc.onconnectionstatechange = () => {
-      const s = pc.connectionState;
-      this.note(`connection ${s}`);
-      if (s === 'connected') {
-        this.clearTimers();
-        this.updateVia();
-      }
-      if (s === 'failed' && !this.connected && !this.relayed && this.canRelay()) {
-        // No WebRTC path at all: fall back to the encrypted relay, and tell the other side to do the same.
-        this.run(async () => {
-          this.relay({ k: 'relay-on', box: await seal(this.key!, 'relay') });
-          this.startRelay();
-        });
-        return;
-      }
-      if (this.relayed) return;
-      if (s === 'failed' || s === 'closed') this.mesh.gone(this);
-      if (s === 'disconnected')
-        setTimeout(() => pc.connectionState !== 'connected' && this.mesh.gone(this), 8000);
-    };
-    this.armTimers(pc);
-    this.ctrl.onopen = () => this.run(() => this.sayHi());
-    this.ctrl.onmessage = (e) => this.run(() => this.onCtrlWire(e.data));
-    this.ctrl.onclose = () => this.mesh.gone(this);
-    this.data.onmessage = (e) => this.onDataWire(e.data);
-    return pc;
+    if (this.closed) throw new Error('closed');
+    const direct = (this.webrtc = new Direct(
+      iceServers,
+      {
+        offers: this.initiator,
+        sendSdp: (pc) => this.sendSdp(pc),
+        sendCandidate: (c) => {
+          this.localKinds.push(candidateKind(c.candidate));
+          // Offline the candidates travel inside the description.
+          if (this.mesh.offline) return;
+          void seal(this.key!, c.toJSON()).then((box) => this.relay({ k: 'ice', box }));
+        },
+        onUp: (pipes) => !this.closed && this.link.setDirect(pipes),
+        onDown: (lost) => this.onDirectDown(lost),
+        onCtrl: (wire) => this.run(() => this.onCtrlWire(wire)),
+        onData: (bytes) => this.onDataWire(bytes),
+        note: (e) => this.note(e),
+      },
+      !this.mesh.offline,
+    ));
+    // Offline there is no relay: the hello waits in the link until the channels open.
+    if (this.mesh.offline) this.sayHi();
+    for (const c of this.iceQueue.splice(0)) await direct.addCandidate(c);
+    return direct;
   }
 
   /** Is a relayed connection allowed? Not when the person chose "Direct only". */
@@ -1478,80 +1536,77 @@ class Peer {
     return !this.mesh.offline && !useBloop.getState().directOnly;
   }
 
-  /** Switches this peer to the encrypted relay: same channels, but every frame goes via the room server as ciphertext. */
-  private startRelay() {
-    if (this.relayed || this.closed) return;
-    if (!this.canRelay()) {
-      patch({
-        warning: 'A direct connection wasn’t possible, and “Direct only” is on, so bloop didn’t use a relay.',
-      });
-      return this.mesh.gone(this, false);
-    }
-    this.relayed = true;
-    this.note('switched to the encrypted relay');
-    this.clearTimers();
-    this.pc?.close();
+  /** The same two channels through the room server, every frame sealed before it leaves. */
+  private openRelay() {
     const put = (f: Uint8Array) => this.mesh.signalFrame(this.id, f);
-    const ctrl = new RelayChannel(0, put, () => this.key!);
-    const data = new RelayChannel(1, put, () => this.key!);
-    data.bufferedAmountLowThreshold = 1024 * 1024;
+    const backlog = () => this.mesh.socketBacklog;
+    const ctrl = new RelayChannel(0, put, () => this.key!, backlog);
+    const data = new RelayChannel(1, put, () => this.key!, backlog);
+    data.bufferedAmountLowThreshold = LOW_WATER;
     this.relayCh = [ctrl, data];
-    this.ctrl = ctrl;
-    this.data = data;
-    ctrl.onopen = () => this.run(() => this.sayHi());
     ctrl.onmessage = (e) => this.run(() => this.onCtrlWire(e.data));
-    ctrl.onclose = () => this.mesh.gone(this);
     data.onmessage = (e) => this.onDataWire(e.data);
-    patchPeer(this.id, { via: 'relay', stalled: false });
-    // Both sides are ready (the key exists on each): the channels are open at once.
-    ctrl.onopen();
+    this.link.setRelay({ ctrl, data });
+  }
+
+  /** The session moved: show the new route, and let transfers start again on it. */
+  private onRoute(route: RouteName | undefined) {
+    this.note(`route: ${route ?? 'none'}`);
+    for (const f of [...this.rerouted]) f();
+    if (route === 'direct') void this.updateVia();
+    else if (route === 'relay') patchPeer(this.id, { via: 'relay' });
+  }
+
+  /** No direct path, for now or for good. Without the relay to fall back on, that ends the connection. */
+  private onDirectDown(lost: boolean) {
+    if (this.closed || (this.link.hasRelay && this.mesh.here(this.id))) return;
+    const pc = this.webrtc!.pc;
+    if (!lost && pc.connectionState === 'disconnected') {
+      this.timers.push(
+        setTimeout(() => pc.connectionState !== 'connected' && this.mesh.gone(this), 8000),
+      );
+      return;
+    }
+    if (!this.connected && useBloop.getState().directOnly) patch({ warning: DIRECT_ONLY_BLOCKED });
+    this.mesh.gone(this);
   }
 
   /** An incoming relay frame: ciphertext in, the right channel's message out. Tampered frames are dropped. */
   onFrame(frame: Uint8Array) {
     this.run(async () => {
-      if (!this.key) return;
+      if (!this.key || !this.canRelay()) return;
       const f = await openFrame(this.key, frame).catch(() => null);
       if (!f) return;
       this.relayCh[f.ch]?.receive(f.bytes);
     });
   }
 
+  /** A direct link that is working now. */
+  get direct() {
+    return this.link.route === 'direct';
+  }
+
   get up() {
-    return this.relayed ? !this.closed : this.pc?.connectionState === 'connected';
+    return !this.closed && this.link.route !== undefined;
   }
 
   private timers: ReturnType<typeof setTimeout>[] = [];
-  private clearTimers() {
-    this.timers.forEach(clearTimeout);
-    this.timers = [];
-  }
 
-  /** Still not connected after 8 s: try fresh ICE paths. After 20 s: tell the person plainly, with a Retry. */
-  private armTimers(pc: RTCPeerConnection) {
-    this.onClose.push(() => this.clearTimers());
+  /** Still no hello from the other device after a while: say so, with a Retry. */
+  private armStall() {
     this.timers.push(
       setTimeout(() => {
-        if (pc.connectionState === 'connected' || this.closed || !this.initiator) return;
-        this.run(async () => {
-          await pc.setLocalDescription(await pc.createOffer({ iceRestart: true }));
-          await this.sendSdp(pc);
-        });
-      }, ICE_RESTART_MS),
-      setTimeout(() => {
-        if (pc.connectionState === 'connected' || this.closed) return;
-        this.note(`stalled: showing “can’t reach” (connection ${pc.connectionState})`);
+        if (this.connected || this.closed) return;
+        this.note('stalled: the other device has not answered');
         patchPeer(this.id, { stalled: true });
       }, STALL_MS),
     );
   }
 
   private sayHi() {
-    const pc = this.pc;
-    // Over the relay there are no DTLS certificates to bind: the PAKE key alone ties the session to the room code.
-    this.hash = this.relayed
-      ? sessionHash(this.pakeKey!, 'bloop-relay', 'bloop-relay')
-      : sessionHash(this.pakeKey!, fingerprint(pc!.localDescription!.sdp), fingerprint(pc!.remoteDescription!.sdp));
+    // Ties the hello to this pair's own key exchange, whichever route carries it. (The WebRTC
+    // certificates are authenticated separately: their fingerprints travel sealed with that same key.)
+    this.hash = sessionHash(this.pakeKey!, 'bloop-session', 'bloop-session');
     const { key, secret } = this.mesh.id;
     this.send({ t: 'hi', key, ...this.mesh.me, sig: b64(sign(this.hash, secret)) });
   }
@@ -1583,6 +1638,7 @@ class Peer {
     const safety = safetyHash(this.mesh.id.key, this.device!.key);
     patchPeer(this.id, {
       state: 'connected',
+      stalled: false,
       device: this.device,
       code: safetyFruits(safety),
       number: safetyNumber(safety),
@@ -1602,6 +1658,8 @@ class Peer {
       m = JSON.parse(new TextDecoder().decode(await opener.open(f.subarray(1))));
       if ((m.t === 'hi') !== hi) return;
     } catch (e) {
+      // Said again after a route change, and we already have it.
+      if (String(e).includes('replayed')) return;
       console.warn('bloop: dropped a control message that failed its check', String(e));
       return;
     }
@@ -1626,6 +1684,17 @@ class Peer {
       .catch((err) => console.warn('bloop write', err));
   }
 
+  /** Resolves once every chunk received so far is stored. */
+  flushWrites() {
+    return this.writes;
+  }
+
+  /** The biggest piece of a file the route in use carries in one message. */
+  chunkSize() {
+    const direct = chunkSize(this.webrtc?.pc.sctp?.maxMessageSize);
+    return (this.link.route === 'relay' ? RELAY_CHUNK : direct) - DATA_OVERHEAD;
+  }
+
   /** Sender: a fresh key for this attempt. Returns the offer with the key's salt added. */
   async startSend(offer: FileOffer): Promise<FileOffer> {
     const salt = crypto.getRandomValues(new Uint8Array(16));
@@ -1641,7 +1710,7 @@ class Peer {
     const out = new Uint8Array(4 + frame.length);
     out.set(x.tag);
     out.set(frame, 4);
-    (this.data as { send(d: Uint8Array): void }).send(out);
+    this.link.sendData(out);
   }
 
   /** Receiver: the key for the incoming file, from the salt in its offer. */
@@ -1653,7 +1722,7 @@ class Peer {
   }
 
   private async updateVia() {
-    const stats = await this.pc!.getStats();
+    const stats = await this.webrtc!.pc.getStats();
     let pairId: string | undefined;
     stats.forEach((s) => {
       if (s.type === 'transport' && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId;
@@ -1670,26 +1739,25 @@ class Peer {
     const via = pair ? routeOf(typeOf(pair.localCandidateId), typeOf(pair.remoteCandidateId)) : undefined;
     if (via === 'relay' && useBloop.getState().directOnly) {
       // "Direct only" means never a relay: drop this connection and say why.
-      patch({ warning: 'A direct connection wasn’t possible, and “Direct only” is on, so bloop didn’t use a relay.' });
+      patch({ warning: DIRECT_ONLY_BLOCKED });
       this.mesh.gone(this, false);
       return;
     }
-    patchPeer(this.id, { via });
+    if (this.direct) patchPeer(this.id, { via });
   }
 
   /** Seals and sends a control message, strictly in order. Only our `hi` goes under the room key. */
   send(m: Ctrl) {
     this.ctrlTail = this.ctrlTail
       .then(async () => {
-        const ch = this.ctrl;
         const stream: StreamId = m.t === 'hi' ? Stream.hi : Stream.ctrl;
         const sealer = m.t === 'hi' ? this.hiTx : this.tx;
-        if (ch?.readyState !== 'open' || !sealer) return;
+        if (this.closed || !sealer) return;
         const frame = await sealer.seal(textEnc.encode(JSON.stringify(m)));
         const out = new Uint8Array(1 + frame.length);
         out[0] = stream;
         out.set(frame, 1);
-        ch.send(b64(out));
+        this.link.sendCtrl(b64(out));
       })
       .catch((e) => console.warn('bloop send', String(e)));
   }
@@ -1715,14 +1783,31 @@ class Peer {
   wait(id: string, kind: 'accept' | 'result'): Promise<Ctrl> {
     return new Promise((resolve, reject) => {
       if (this.closed) return reject(new Error('closed'));
-      const seen = this.early.get(`${id}:${kind}`);
+      const slot = `${id}:${kind}`;
+      const seen = this.early.get(slot);
       if (seen) {
-        this.early.delete(`${id}:${kind}`);
+        this.early.delete(slot);
         return resolve(seen);
       }
-      this.waiters.set(`${id}:${kind}`, { resolve, reject });
+      // A new route means the offer may have been lost with the old one: stop waiting and offer again.
+      const moved = () => {
+        this.rerouted.delete(moved);
+        this.waiters.delete(slot);
+        reject(new Error(REROUTED));
+      };
+      this.rerouted.add(moved);
+      this.waiters.set(slot, {
+        resolve: (m) => {
+          this.rerouted.delete(moved);
+          resolve(m);
+        },
+        reject,
+      });
     });
   }
+
+  /** Called when the route changes, so nothing keeps waiting on the old one. */
+  private rerouted = new Set<() => void>();
 
   resolve(id: string, kind: 'accept' | 'result', m: Ctrl) {
     const slot = `${id}:${kind}`;
@@ -1742,24 +1827,43 @@ class Peer {
 
   /** After a failed file: let bytes already in flight arrive, so they can't leak into the next file. */
   async settle() {
-    for (let i = 0; i < 100 && !this.closed && (this.data?.bufferedAmount ?? 0) > 0; i++)
+    for (let i = 0; i < 100 && !this.closed && (this.link.data?.bufferedAmount ?? 0) > 0; i++)
       await new Promise((r) => setTimeout(r, 50));
     await new Promise((r) => setTimeout(r, 300));
   }
 
   drained(): Promise<void> {
     return new Promise((resolve, reject) => {
-      const ch = this.data!;
+      const ch = this.link.data;
+      if (!ch) return resolve();
+      // The relay shares one socket with everyone else, which fills and empties without a word.
+      const look = setInterval(() => ch.bufferedAmount <= LOW_WATER && done(), 50);
       const done = () => {
+        clearInterval(look);
         ch.removeEventListener('bufferedamountlow', done);
         ch.removeEventListener('close', done);
+        this.rerouted.delete(done);
+        this.onClose.delete(done);
         if (this.closed) reject(new Error('closed'));
         else resolve();
       };
       ch.addEventListener('bufferedamountlow', done);
       ch.addEventListener('close', done);
-      this.onClose.push(done);
+      this.rerouted.add(done);
+      this.onClose.add(done);
     });
+  }
+
+  cutDirect() {
+    this.webrtc?.close();
+    this.link.setDirect(undefined);
+  }
+
+  /** We are hanging up on this device: nothing more is sent to it or shown for it. */
+  leaving = false;
+  mute() {
+    this.leaving = true;
+    this.connected = false;
   }
 
   close() {
@@ -1768,8 +1872,11 @@ class Peer {
     this.connected = false;
     for (const w of this.waiters.values()) w.reject(new Error('closed'));
     this.waiters.clear();
-    this.onClose.splice(0).forEach((f) => f());
+    // Chunks still queued here must not be written under a newer connection's feet.
+    this.incoming = undefined;
+    for (const f of [...this.onClose]) f();
+    this.timers.forEach(clearTimeout);
     this.relayCh.forEach((c) => c.close());
-    this.pc?.close();
+    this.webrtc?.close();
   }
 }

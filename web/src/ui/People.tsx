@@ -1121,6 +1121,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
 
 function PendingChip({ peer }: { peer: PeerView }) {
   const now = useNow(2000);
+  const directOnly = useBloop((s) => s.directOnly);
   const stuck = peer.stalled || now - peer.since > 20_000;
   return (
     <motion.div
@@ -1140,7 +1141,9 @@ function PendingChip({ peer }: { peer: PeerView }) {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-bold text-muted">
           {stuck
-            ? 'Can’t reach this device. Your network may be blocking direct connections. Try again, or put one device on a phone hotspot.'
+            ? directOnly
+              ? 'No direct path to this device yet, and “Direct only” is on. Try again, or turn it off in Settings.'
+              : 'This device isn’t answering. Check that bloop is still open on it, then try again.'
             : peer.state === 'verifying'
               ? 'Checking the room code…'
               : 'Connecting…'}

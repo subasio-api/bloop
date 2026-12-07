@@ -101,9 +101,9 @@ export const inflate = (b: Uint8Array) => pipe(b, new DecompressionStream('defla
 /** A message of the normal handshake, as relayed through the server online or carried by QR codes here. */
 export type Relay =
   | { k: 'pake'; m: string }
-  | { k: 'hello' | 'sdp' | 'ice' | 'relay-on'; box: Box; z?: 1 };
+  | { k: 'hello' | 'sdp' | 'ice'; box: Box; z?: 1 };
 
-const KINDS = ['pake', 'hello', 'sdp', 'ice', 'relay-on'] as const;
+const KINDS = ['pake', 'hello', 'sdp', 'ice'] as const;
 const PREFIX = 'bloop1:';
 const Z = 0x80;
 

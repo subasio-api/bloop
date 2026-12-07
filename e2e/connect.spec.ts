@@ -51,32 +51,93 @@ test('reloading mid-connect leaves no ghost behind', async ({ browser }) => {
   await expect(a.getByText(/Connecting…|Checking the room code…/)).toHaveCount(0);
 });
 
-test('a stuck connection explains itself after 20 s and Retry recovers', async ({
+/** The device ignores the other's network candidates until unblocked: no direct path can form. */
+const blockIce = (p: Page) =>
+  p.addInitScript(() => {
+    const w = window as unknown as { __blockIce: boolean };
+    w.__blockIce = true;
+    const add = RTCPeerConnection.prototype.addIceCandidate;
+    RTCPeerConnection.prototype.addIceCandidate = function (...args) {
+      return w.__blockIce ? Promise.resolve() : add.apply(this, args);
+    };
+  });
+const unblockIce = (p: Page) =>
+  p.evaluate(() => ((window as never as { __blockIce: boolean }).__blockIce = false));
+
+const via = (p: Page) => p.getByTestId('via');
+
+/** A file of `mb` megabytes of zeroes, handed to the file picker. */
+const pick = (p: Page, name: string, mb: number) =>
+  p.getByTestId('file-input').setInputFiles({
+    name,
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.alloc(mb * 1024 * 1024),
+  });
+
+const progress = (p: Page) =>
+  p
+    .getByRole('progressbar')
+    .getAttribute('aria-valuenow', { timeout: 1000 })
+    .then(Number, () => 0);
+
+test('with no direct path the relay connects at once, and a file moves to direct mid-way', async ({
   browser,
   browserName,
 }) => {
-  // Firefox puts its candidates inside the SDP itself, so blocking addIceCandidate can't stall it.
-  test.skip(browserName !== 'chromium', 'the stall trick only works where candidates trickle');
-  test.setTimeout(90_000);
+  // Firefox puts its candidates inside the SDP itself, so blocking addIceCandidate can't stop it.
+  test.skip(browserName !== 'chromium', 'blocking candidates only works where they trickle');
   const a = await page(browser);
   const b = await page(browser);
-  // Both devices ignore the other's network candidates until the flag is cleared: no path can form.
-  for (const p of [a, b])
-    await p.addInitScript(() => {
-      const w = window as unknown as { __blockIce: boolean };
-      w.__blockIce = true;
-      const add = RTCPeerConnection.prototype.addIceCandidate;
-      RTCPeerConnection.prototype.addIceCandidate = function (...args) {
-        return w.__blockIce ? Promise.resolve() : add.apply(this, args);
-      };
-    });
-  const link = await createRoom(a);
-  await b.goto(link.href);
-  await expect(b.getByText(/Can’t reach this device/)).toBeVisible({ timeout: 40_000 });
-  await expect(b.getByText(/phone hotspot/)).toBeVisible();
-  for (const p of [a, b])
-    await p.evaluate(() => ((window as never as { __blockIce: boolean }).__blockIce = false));
-  await b.getByRole('button', { name: 'Retry' }).click();
-  await expect(cards(b)).toHaveCount(1, { timeout: 30_000 });
+  const resumed: string[] = [];
+  b.on('console', (m) => m.text().startsWith('bloop: resuming') && resumed.push(m.text()));
+  for (const p of [a, b]) await blockIce(p);
+  await b.goto((await createRoom(a)).href);
+  await expect(cards(b)).toHaveCount(1, { timeout: 10_000 });
   await expect(cards(a)).toHaveCount(1);
+  await expect(via(a)).toHaveText('Encrypted relay');
+
+  await pick(a, 'moving.bin', 40);
+  await b.getByRole('button', { name: 'Pause' }).click();
+  for (const p of [a, b]) await unblockIce(p);
+  await expect(via(a)).toHaveText(/^Direct/, { timeout: 40_000 });
+  await expect(via(b)).toHaveText(/^Direct/);
+  await b.getByRole('button', { name: 'Resume' }).click();
+  await expect(b.getByTestId('save')).toBeVisible({ timeout: 60_000 });
+  expect(resumed.length).toBeGreaterThan(0);
+});
+
+test('when the direct link drops mid-file, the relay carries on without reconnecting', async ({
+  browser,
+}) => {
+  const a = await page(browser);
+  const b = await page(browser);
+  await b.goto((await createRoom(a)).href);
+  await expect(via(a)).toHaveText(/^Direct/);
+  await expect(via(b)).toHaveText(/^Direct/);
+
+  await pick(a, 'fallback.bin', 40);
+  await expect.poll(() => progress(b), { intervals: [20] }).toBeGreaterThan(0);
+  await a.evaluate(() => (window as never as { __bloop: { cutDirect(): void } }).__bloop.cutDirect());
+  await expect(via(a)).toHaveText('Encrypted relay');
+  await expect(via(b)).toHaveText('Encrypted relay');
+  await expect(b.getByTestId('save')).toBeVisible({ timeout: 90_000 });
+  await expect(cards(a)).toHaveCount(1);
+  await expect(cards(b)).toHaveCount(1);
+});
+
+test('an unreachable server is said plainly, and Retry recovers', async ({ browser }) => {
+  const a = await page(browser);
+  let down = true;
+  await a.routeWebSocket(/\/parties\//, (ws) => {
+    if (down) void ws.close();
+    else ws.connectToServer();
+  });
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  const notice = a.getByTestId('server-unreachable');
+  await expect(notice).toContainText('Can’t reach the bloop server', { timeout: 30_000 });
+  await expect(notice).toContainText('hotspot');
+  down = false;
+  await notice.getByRole('button', { name: 'Retry' }).click();
+  await expect(a.getByText('Waiting for someone to join')).toBeVisible();
 });

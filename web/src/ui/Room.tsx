@@ -34,6 +34,7 @@ import { LinkDevice } from './LinkDevice.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { DropAnywhere } from './DropAnywhere.tsx';
 import { OfflinePair } from './Offline.tsx';
+import { ServerStatus } from './ServerStatus.tsx';
 
 const ERRORS: Record<RoomError, string> = {
   'no-room': 'There’s no room with that code. Check the number, or ask for a new code.',
@@ -240,7 +241,7 @@ export function Room({
                   </button>
                 </motion.p>
               )}
-              {status === 'connecting' && <Pulse text="Connecting to the room…" />}
+              {status === 'connecting' && <ServerStatus />}
               {waiting && status === 'open' && (
                 <p
                   data-testid="waiting"

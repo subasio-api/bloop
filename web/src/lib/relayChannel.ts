@@ -1,5 +1,5 @@
 /**
- * Encrypted relay through the room's Durable Object, used when no WebRTC path works (or RELAY_MODE=do-relay).
+ * Encrypted relay through the room's Durable Object: every session starts on it and falls back to it.
  * The server only ever sees: who it is for, which channel, and AES-GCM ciphertext.
  */
 
@@ -66,8 +66,9 @@ type Handler = ((e: { data: never }) => void) | null;
 export class RelayChannel {
   readyState: 'open' | 'closed' = 'open';
   binaryType = 'arraybuffer';
-  bufferedAmount = 0;
   bufferedAmountLowThreshold = 0;
+  /** Bytes still being sealed. */
+  private sealing = 0;
   onopen: (() => void) | null = null;
   onclose: (() => void) | null = null;
   onmessage: Handler = null;
@@ -79,15 +80,21 @@ export class RelayChannel {
     private id: ChannelId,
     private put: (frame: Uint8Array) => void,
     private key: () => CryptoKey,
+    /** Bytes the socket underneath hasn't sent yet, so a slow network holds the sender back. */
+    private backlog: () => number = () => 0,
   ) {}
+
+  get bufferedAmount() {
+    return this.sealing + this.backlog();
+  }
 
   send(data: string | Uint8Array) {
     if (this.readyState !== 'open') return;
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-    this.bufferedAmount += bytes.length;
+    this.sealing += bytes.length;
     this.tail = this.tail.then(async () => {
       this.put(await sealFrame(this.key(), this.id, bytes));
-      this.bufferedAmount -= bytes.length;
+      this.sealing -= bytes.length;
       if (this.bufferedAmount <= this.bufferedAmountLowThreshold) this.emit('bufferedamountlow');
     });
   }
