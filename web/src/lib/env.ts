@@ -1,8 +1,13 @@
+import { signalTls } from './csp.ts';
+
 export type Kind = 'iphone' | 'ipad' | 'android' | 'mac' | 'windows' | 'linux' | 'other';
 
 /** Signaling server host. In dev it's this page's own host (Vite proxies it); in production set VITE_SIGNAL_HOST. */
-export const SIGNAL_HOST: string = import.meta.env.VITE_SIGNAL_HOST ?? location.host;
-export const SIGNAL_HTTP = `${location.protocol === 'https:' ? 'https' : 'http'}://${SIGNAL_HOST}`;
+const configured: string | undefined = import.meta.env.VITE_SIGNAL_HOST || undefined;
+export const SIGNAL_HOST: string = configured ?? location.host;
+const tls = signalTls(configured, location.protocol);
+export const SIGNAL_HTTP = `${tls ? 'https' : 'http'}://${SIGNAL_HOST}`;
+export const SIGNAL_WS_PROTOCOL = tls ? 'wss' : 'ws';
 
 export function deviceKind(ua = navigator.userAgent): Kind {
   if (/iPhone|iPod/.test(ua)) return 'iphone';

@@ -2,8 +2,8 @@
 
 /*
  * Bloop design tokens. Two themes: neutral surfaces, one violet-to-blue brand gradient, vibrant accents
- * kept for the room scene. `data-theme` on <html> is set before first paint by the inline script in
- * index.html. `scripts/contrast.mjs` reads the blocks below and checks WCAG AA.
+ * kept for the room scene. `data-theme` on <html> is set before first paint by public/theme.js.
+ * `scripts/contrast.mjs` reads the blocks below and checks WCAG AA.
  * Grid: 8 pt. Radius: 12 px. Type: Inter at 28 / 16 / 13. Motion: 150-250 ms ease-out.
  */
 :root {

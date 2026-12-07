@@ -6,7 +6,7 @@ import { perf } from './lib/perf.ts';
 import { addUnread, isAway, noteLine, showSystem, systemNote, wants } from './lib/notify.ts';
 import type { NoteEvent } from './lib/notify.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
-import { SIGNAL_HOST, SIGNAL_HTTP, type Kind } from './lib/env.ts';
+import { SIGNAL_HOST, SIGNAL_HTTP, SIGNAL_WS_PROTOCOL, type Kind } from './lib/env.ts';
 import {
   b64,
   fingerprint,
@@ -245,7 +245,7 @@ export class Mesh {
     } else {
       this.socket = new PartySocket({
         host: SIGNAL_HOST,
-        protocol: location.protocol === 'https:' ? 'wss' : 'ws',
+        protocol: SIGNAL_WS_PROTOCOL,
         party: 'room',
         room: code.nameplate,
         id: this.myId,

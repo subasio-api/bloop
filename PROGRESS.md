@@ -18,7 +18,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A12 Notifications | DONE | All / Limited (default) / None, Discreet (default on), permission only from a button, in-app popup, tab title + app badge, desktop native. Under the header bell. See run log. |
 | A13 Settings + Diagnostics | DONE | Gear (home and room) opens one screen: You, Notifications + Sound, Look, Privacy & security, Connection test, About. See run log. **Disk nearly full: see run log.** |
 | A14 Onboarding | DONE | Three skippable screens on first launch, replay from Settings > About. Some large-file tests could not run: **drive C: is full**. See run log. |
-| A15 Standalone app + updates | in progress: stopped after chunk 2 | Update prompt, Install button, desktop updater code, CI, release script and docs written. Left: Content-Security-Policy. Needs the owner: signing key, `npm run desktop:build` (**C: is full**). See run log. |
+| A15 Standalone app + updates | in progress: stopped after chunk 3 | All code written, incl. the strict Content-Security-Policy. Left: rerun the browser suites (cut off by the full disk). Needs the owner: **free space on C:**, signing key, `npm run desktop:build`. See run log. |
 | B1 Lines, upgrades, achievements | | |
 | B2 Web Push | | |
 | B3 Sending extras | | |
@@ -255,3 +255,11 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - **Signing key not generated.** `.claude/settings.json` forbids reading `~/.bloop-keys`, where the public key would have to be read from. RELEASING.md steps 2 and 3 have the owner do it.
 - **Next run:** add the strict Content-Security-Policy (web and `tauri.conf.json`, see A11), then mark A15 `BLOCKED: needs the owner's signing key and disk space for desktop:build` and move on.
 - For C2: a macOS build has no Bluetooth usage description (`Info.plist`), so the experimental Bluetooth toggle would likely crash there.
+
+### A15 chunk 3 (in progress: CSP committed, browser verification incomplete; drive C: hit 0 bytes free)
+- **Strict Content-Security-Policy** (`web/src/lib/csp.ts`): the web build writes `_headers` for Cloudflare Pages, the desktop build puts it in a `<meta>` tag (`tauri.conf.json` stays `"csp": null` on purpose). Theme script moved to `web/public/theme.js`. DEPLOY.md updated. New `e2e/csp.ts`, `csp.spec.ts`, `real-csp.spec.ts` run the production build under the policy.
+- **Bug fixed on the way:** the desktop app (page on `http://tauri.localhost`) would have reached a deployed signal server over plain http/ws. It now always uses https/wss for a deployed host.
+- Passed: lint, 176 unit, build (118.9 kB), contrast; CSP specs in chromium + firefox, and in Edge + Brave (the Edge/Brave run was before a last small change to how the spec reads the header).
+- **Full chromium + firefox did not finish** (six large-file tests left out): it died with ENOSPC at test 170 of 210. Before that, 2 failures: chromium `updates.spec` "no update is offered while a file is on its way" (never paired) and firefox `chat-files` "ask-first" (`damaged` at write). Disk is the likely cause, not proven. A firefox rerun of the remaining specs failed almost everywhere on the full disk and was stopped. **e2e:real (whole set) not run.**
+- **Next run:** after space is freed, run lint, unit, build, the full Playwright suite and `npm run e2e:real`; fix anything real; then mark A15 `BLOCKED: needs the owner's signing key and a desktop:build`. `screenshots/decor-desktop.png` was rewritten by a test run on the full disk and is left uncommitted: do not commit it (restore it). The desktop policy has never run inside the real app.
+- **For the owner: C: is completely full, and nothing more can run until you free space.** See the A13 note about `%LOCALAPPDATA%\Temp` (`bloop-e2e-*`, `bloop-profile-*` folders; the stopped runs may have left more). Several GB are needed for `desktop:build`. If ports 5173 or 8787 are still busy, a stopped test server is holding them.

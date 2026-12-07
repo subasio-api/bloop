@@ -35,6 +35,10 @@ export default tseslint.config(
     },
   },
   {
+    files: ['web/public/theme.js'],
+    languageOptions: { globals: globals.browser, sourceType: 'script' },
+  },
+  {
     files: ['signal/**/*.ts', 'shared/**/*.ts'],
     languageOptions: { globals: { ...globals.serviceworker, ...globals.node } },
   },

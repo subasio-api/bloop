@@ -15,23 +15,7 @@
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
     <title>bloop</title>
-    <script>
-      // Apply the saved or system theme before first paint, so there is no flash. Keep in sync with src/lib/theme.ts.
-      (function () {
-        var saved = null;
-        try {
-          saved = localStorage.getItem('bloop-theme');
-        } catch (e) {}
-        var dark = saved ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-        if (saved) {
-          document.querySelectorAll('meta[name=theme-color]').forEach(function (m) {
-            m.removeAttribute('media');
-            m.setAttribute('content', dark ? '#0b0b10' : '#f6f7fb');
-          });
-        }
-      })();
-    </script>
+    <script vite-ignore src="/theme.js"></script>
   </head>
   <body>
     <div class="backdrop" aria-hidden="true"></div>

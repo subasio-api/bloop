@@ -42,5 +42,6 @@ Desktop releases, and having Pages deploy itself on every push to `main`, are in
 
 - Every web rebuild must have `VITE_SIGNAL_HOST` set. A build without it points at the page's own host, which only works with the dev proxy.
 - The desktop app (`npm run desktop:build`) also needs `VITE_SIGNAL_HOST` in the build environment.
+- The web build writes a strict Content-Security-Policy to `web/dist/_headers`, which Cloudflare Pages applies. It allows the app to talk only to itself and to `VITE_SIGNAL_HOST`, so rebuild if the Worker's host changes. The desktop build carries the same policy inside its page, which is why `tauri.conf.json` says `"csp": null`. The rules are in `web/src/lib/csp.ts`. If you turn on a Cloudflare feature that adds scripts to your pages (Web Analytics, Rocket Loader), the policy will block it: leave those off.
 - The Worker allows any origin on `/ice` (it is protected by the signed token, not by origin).
 - Redeploying the Worker doesn't drop secrets. Rotating `ICE_TOKEN_SECRET` invalidates tokens already issued (clients refetch on reconnect).
