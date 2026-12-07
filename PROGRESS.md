@@ -168,7 +168,60 @@ F: finish
     Done when: findings are fixed or noted, and `test:quick` passes.
 69. F2: rebuild the desktop app; write `TESTING.md` (spec section 9 network table) and `MORNING.md` (contents in OVERNIGHT.md F2).
     Done when: both files exist and the build succeeds.
-70. FINAL: run npm run test:full once, fix any failures, review Known issues, update README. Done when: test:full passes, Known issues lists only things that need a human decision. Then write ALL WORK COMPLETE at the top of PROGRESS.md and commit.
+T: NATIVE FAST TRANSFER (desktop app only)
+Goal: app-to-app speed limited by the network, not the app: at least 150 MB/s on a fast local network, scaling toward 1 GB/s on 10 Gb links.
+- Used only when both ends are the desktop app. Browsers and phones keep the current WebRTC path unchanged, and it is the automatic fallback.
+- The transfer runs in Rust over a direct connection (QUIC or TCP); no file bytes pass through the webview.
+- Same pairing and approval, end-to-end encrypted with AES-256-GCM, same key exchange or an equally strong one.
+
+70. T1: write `docs/native-transfer.md` (about two pages): QUIC or TCP and why, the protocol, security (keys, authentication, what an attacker on the network sees), when it is used, fallback (including mid-file), and how it is tested. No code.
+    Done when: the doc covers all of those and says how it fits the security model in OVERNIGHT.md.
+71. T2: Rust module for the encrypted record format: AES-256-GCM with hardware acceleration, unique nonces.
+    Done when: `cargo test` shows round trips pass, and tampered, reordered, repeated and cut-short data is refused.
+72. T3: key and handshake: derive a native-only key from the existing pairing (PAKE) key with its own label, hand it to Rust, and have both ends prove they hold it.
+    Done when: TypeScript and Rust agree on a test vector, and a wrong key is refused in tests.
+73. T4: listener and dialer: listen only while an approved transfer is waiting, and close afterwards. Tests bind to localhost, so no firewall prompt appears.
+    Done when: `cargo test` connects on localhost, drops an unauthenticated connection and finds the port closed afterwards.
+74. T5: stream one file with large buffers, hashing with BLAKE3; the file keeps a partial name until verified.
+    Done when: `cargo test` sends 1 GB on localhost (skipped under 15 GB free), the hash matches and memory stays flat.
+75. T6: safe destinations in Rust: clean the file name, refuse path escapes, never overwrite.
+    Done when: unit tests with hostile names pass.
+76. T7: engine benchmark on localhost (`npm run bench:native`), file to file with encryption, plus memory to memory. Tune buffers and the release settings for the crypto (`opt-level = "s"` now).
+    Done when: file to file reaches at least 500 MB/s and both numbers are in the Done line; if the disk is the limit, the numbers show it.
+77. T8: try parallel streams, for links up to 10 Gb.
+    Done when: speeds with 1 and 4 streams are recorded, and parallel streams are kept only if they help.
+78. T9: both ends say they can do native, and swap addresses and ports, only inside the existing encrypted channel and only after approval.
+    Done when: unit tests show a browser peer is never offered it and no address is sent in the clear.
+79. T10: Tauri commands to start, accept and report progress. File bytes never cross into the webview.
+    Done when: command tests pass and the desktop build succeeds.
+80. T11: get real file paths in the desktop app (native picker and drag-and-drop) behind a `platform/` adapter.
+    Done when: unit tests cover the adapter and `test:quick` passes (browsers unchanged).
+81. T12: use native in the send queue when both ends are the app, with the same progress display and route chip.
+    Done when: unit tests cover the route choice for app-to-app, app-to-browser and browser-to-browser.
+82. T13: pause, resume (from verified data) and cancel for native transfers.
+    Done when: `cargo test` and unit tests cover all three, and cancel leaves no partial file.
+83. T14: fall back to the existing path when native cannot connect within a few seconds.
+    Done when: a test with the port blocked delivers the file the old way with no error shown.
+84. T15: fall back when native fails mid-file (resume or restart, as the design says).
+    Done when: a test cuts the connection halfway and the file still arrives and verifies.
+85. T16: parity with the existing path: accept rules, receiving from the tray, save location, folders, receipts, queued sends and the bandwidth cap.
+    Done when: each has a test on the native path.
+86. T17: two copies of the built app on one PC send a file natively. Needs a test-only way past the single-instance lock, left out of release builds.
+    Done when: a scripted run verifies the file, or what cannot be scripted is under Known issues as NEEDS HUMAN.
+87. T18: benchmark app to app on localhost through the real app.
+    Done when: at least 500 MB/s is recorded in the Done line.
+88. T19: add `cargo test` to the `test:full` base stage and CI, add the commands to CLAUDE.md, and check the installer size.
+    Done when: `npm run test:full -- base` passes and the installer is 12 MB or less.
+89. T20: security review of the native code (handshake, nonces, listener exposure, paths, limits on what a peer can send).
+    Done when: findings are fixed, or listed under Known issues as NEEDS HUMAN.
+90. T21: update `docs/native-transfer.md`, `docs/architecture.md`, `TESTING.md` and `MORNING.md` to match what was built, with how to run the two-machine speed test and the Windows firewall prompt.
+    Done when: all four describe the native path, and the two-machine test is under Known issues as NEEDS HUMAN.
+91. T22: check: `test:full`, every stage once.
+    Done when: all stages pass, or each failure is under Known issues.
+
+FINISH
+
+92. FINAL: run npm run test:full once, fix any failures, review Known issues, update README. Done when: test:full passes, Known issues lists only things that need a human decision. Then write ALL WORK COMPLETE at the top of PROGRESS.md and commit.
 
 ## Known issues
 **Open (a step above handles each)**
@@ -196,5 +249,6 @@ F: finish
   Do it manually later; runs should not attempt it.
 - NEEDS HUMAN: network tests by hand (eduroam, VPN, mobile data, hotspot).
   Do it later yourself
+- NEEDS HUMAN: native transfer speed between two real machines (target 150 MB/s or more; 10 Gb if available). After milestone T.
 - NEEDS HUMAN: the spec's "Later" extras (smaller copy, contact sheet, handoff pack) are not planned. Add them to Next if wanted.
   Yes, add to Next
