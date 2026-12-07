@@ -96,6 +96,24 @@ export const splitOut = (groups: Group[], key: string): Group[] =>
     .map((g) => ({ ...g, members: g.members.filter((k) => k !== key) }))
     .filter((g) => g.members.length > 1);
 
+/** Two of your own devices become one person called "You" (replacing any group either was in). */
+export function linkDevices(groups: Group[], a: string, b: string): Group[] {
+  const old = groups.find((g) => g.members.includes(a) || g.members.includes(b));
+  const members = [...new Set([a, b, ...(old?.members ?? [])])];
+  const rest = groups
+    .filter((g) => !g.members.some((k) => members.includes(k)))
+    .filter((g) => g.members.length > 1);
+  return [...rest, { id: old?.id ?? crypto.randomUUID(), name: 'You', members }];
+}
+
+export const LINK_PREFIX = 'bloop-link:';
+
+/** `bloop-link:<device key>.<one-time secret>`, or undefined if the text is not a link code. */
+export function parseLinkCode(text: string): { key: string; nonce: string } | undefined {
+  const m = /^bloop-link:([0-9a-f]{64})\.([0-9a-f]{32})$/.exec(text.trim());
+  return m ? { key: m[1], nonce: m[2] } : undefined;
+}
+
 export function rename(
   groups: Group[],
   renames: Renames,

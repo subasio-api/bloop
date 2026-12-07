@@ -1,4 +1,23 @@
 import { describe, expect, it } from 'vitest';
+import { linkDevices, parseLinkCode } from './people.ts';
+
+describe('link my device', () => {
+  const k = 'a'.repeat(64);
+  const n = 'b'.repeat(32);
+  it('parses only well-formed codes', () => {
+    expect(parseLinkCode(`bloop-link:${k}.${n}`)).toEqual({ key: k, nonce: n });
+    expect(parseLinkCode('tiger-42-moon')).toBeUndefined();
+    expect(parseLinkCode(`bloop-link:${k}.short`)).toBeUndefined();
+  });
+  it('merges two devices as You and absorbs an existing group', () => {
+    const g = linkDevices([], 'a', 'b');
+    expect(g).toHaveLength(1);
+    expect(g[0].name).toBe('You');
+    const g2 = linkDevices(g, 'b', 'c');
+    expect(g2).toHaveLength(1);
+    expect(g2[0].members.sort()).toEqual(['a', 'b', 'c']);
+  });
+});
 import {
   buildCards,
   effectiveExcluded,

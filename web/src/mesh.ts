@@ -56,6 +56,7 @@ import {
   useBloop,
   type RoomError,
 } from './store.ts';
+import { linkDevices, LINK_PREFIX, parseLinkCode } from './lib/people.ts';
 import { cleanDecor, type Decor } from './lib/decor.ts';
 import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
 import { deviceName, effectiveExcluded } from './lib/people.ts';
@@ -96,6 +97,9 @@ type Ctrl =
   | { t: 'text'; id: string; body: string }
   | { t: 'chat'; id: string; body: string; at: number }
   | { t: 'typing' }
+  /** "Link my device": proves the sender scanned this device's one-time code. Never sent to the server. */
+  | { t: 'link'; nonce: string }
+  | { t: 'linked' }
   /** The host's room style (wallpaper, ring colour, stickers). */
   | { t: 'decor'; d: Decor }
   /** A minigame move, invite or result. */
@@ -543,6 +547,28 @@ export class Mesh {
       p.send({ t: 'decor', d: useBloop.getState().decor });
   }
 
+  private linkNonce?: string;
+  private linkingWith?: string;
+
+  /** A fresh one-time code for "Link my device". Showing a new one cancels the old one. */
+  linkOffer(): string {
+    const hex = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+      b.toString(16).padStart(2, '0'),
+    ).join('');
+    this.linkNonce = hex;
+    return `${LINK_PREFIX}${this.id.key}.${hex}`;
+  }
+
+  /** Use the code shown on your other device. Returns false if it is not a code or that device is not here. */
+  linkWith(text: string): boolean {
+    const c = parseLinkCode(text);
+    const p = c && this.connected().find((x) => x.device!.key === c.key);
+    if (!c || !p) return false;
+    this.linkingWith = c.key;
+    p.send({ t: 'link', nonce: c.nonce });
+    return true;
+  }
+
   /** Host only: change the room's look here and for everyone connected. */
   setDecor(d: Decor) {
     if (!useBloop.getState().host) return;
@@ -775,6 +801,20 @@ export class Mesh {
           const { [from]: _, ...typing } = s.typing;
           return { chat: [...s.chat, { id: m.id, from, body: m.body, at: m.at }], typing };
         });
+        break;
+      case 'link':
+        // Only the device that showed the code, and only once.
+        if (this.linkNonce && m.nonce === this.linkNonce) {
+          this.linkNonce = undefined;
+          patch((s) => ({ groups: linkDevices(s.groups, this.id.key, from) }));
+          p.send({ t: 'linked' });
+        }
+        break;
+      case 'linked':
+        if (this.linkingWith === from) {
+          this.linkingWith = undefined;
+          patch((s) => ({ groups: linkDevices(s.groups, this.id.key, from) }));
+        }
         break;
       case 'decor':
         // The host decides the look; our own saved style is only used when we host.

@@ -18,6 +18,7 @@ import { TransferErrors } from './TransferErrors.tsx';
 import { Chat } from './Chat.tsx';
 import { JoinToast } from './JoinToast.tsx';
 import { QrDialog } from './QrDialog.tsx';
+import { LinkDevice } from './LinkDevice.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { DropAnywhere } from './DropAnywhere.tsx';
 import { OfflinePair } from './Offline.tsx';
@@ -149,6 +150,7 @@ export function Room({
                     <QrCode size={18} /> QR
                   </button>
                 </QrDialog>
+                <LinkDevice />
               </>
             )}
             {host && !offline && (
