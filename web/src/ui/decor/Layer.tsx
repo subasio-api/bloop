@@ -58,7 +58,7 @@ export default function Layer({
       ref={box}
       aria-hidden={!editable}
       data-testid="decor"
-      className="absolute inset-0 -z-20"
+      className="absolute inset-0 z-[1]"
       style={{ pointerEvents: 'none' }}
       onPointerDown={(e) => {
         if (editable && e.target === e.currentTarget) onSelect?.(undefined);
@@ -67,7 +67,9 @@ export default function Layer({
       <div
         data-testid="decor-wall"
         data-wall={decor.wall}
-        className={`wall wall-${decor.wall} ${calm ? 'decor-calm' : ''}`}
+        // Wallpapers belonged to the old ring scene; the top-down room has a real floor instead.
+        // The choice is still kept (and synced) but not painted over the floor.
+        className={`wall wall-${decor.wall} ${calm ? 'decor-calm' : ''} hidden`}
         style={{ zIndex: -1 }}
       />
       {showStickers &&

@@ -11,7 +11,23 @@ import {
   updateSticker,
   type Decor,
 } from '../../lib/decor.ts';
+import {
+  FLOORS,
+  FLOOR_NAMES,
+  FURNITURE,
+  FURN_KINDS,
+  MAX_ITEMS,
+  clampItem,
+  fits,
+  freeSpotFor,
+  starterItems,
+  type Furn,
+  type FurnKind,
+} from '../../lib/furniture.ts';
+import type { Geo, Spot } from '../../lib/scene.ts';
 import { patch, useBloop } from '../../store.ts';
+import { deskBoxes } from './Furniture.tsx';
+import { FurnitureArt } from './FurnitureArt.tsx';
 import { current } from '../hooks.ts';
 import { StickerArt } from './art.tsx';
 import './decor.css';
@@ -25,7 +41,11 @@ export default function Editor({
   selected,
   onSelect,
   onClose,
+  geo,
+  desks,
 }: {
+  geo?: Geo;
+  desks: Spot[];
   host: boolean;
   selected?: string;
   onSelect: (id?: string) => void;
@@ -34,6 +54,16 @@ export default function Editor({
   const { decor, reduceDecor } = useBloop();
   const change = (d: Decor) => current.mesh?.setDecor(d);
   const sel = decor.stickers.find((s) => s.id === selected);
+  const items = geo ? (decor.items ?? starterItems(geo)) : [];
+  const furn = items.find((f) => f.id === selected);
+  const setItems = (next: Furn[]) => change({ ...decor, items: next });
+  const addFurn = (k: FurnKind) => {
+    if (!geo || items.length >= MAX_ITEMS) return;
+    const spot = freeSpotFor(geo, { id: crypto.randomUUID(), k, c: Math.floor(geo.cols / 2), r: 2, t: 0 }, items, deskBoxes(desks));
+    if (!spot) return;
+    setItems([...items, spot]);
+    onSelect(spot.id);
+  };
   const reduceBox = (
     <label className="flex items-center gap-2 text-sm font-bold">
       <input
@@ -76,6 +106,80 @@ export default function Editor({
           Done
         </button>
       </div>
+
+      <fieldset className="m-0 border-0 p-0">
+        <legend className="mb-1 text-xs font-extrabold uppercase tracking-widest text-muted">
+          Floor
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          {FLOORS.map((f) => (
+            <button
+              key={f}
+              aria-pressed={decor.floor === f}
+              aria-label={`Floor: ${FLOOR_NAMES[f]}`}
+              onClick={() => change({ ...decor, floor: f })}
+              className={`${chip} min-h-11 px-3 text-sm font-bold`}
+              style={{
+                borderColor: decor.floor === f ? 'var(--c-violet)' : undefined,
+                background:
+                  decor.floor === f
+                    ? 'color-mix(in srgb, var(--c-violet) 18%, var(--card))'
+                    : undefined,
+              }}
+            >
+              {FLOOR_NAMES[f]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="m-0 border-0 p-0">
+        <legend className="mb-1 text-xs font-extrabold uppercase tracking-widest text-muted">
+          Furniture: tap to add, drag it in the room
+        </legend>
+        <div className="flex flex-wrap gap-2">
+          {FURN_KINDS.map((k) => (
+            <button
+              key={k}
+              aria-label={`Place ${FURNITURE[k].name}`}
+              title={FURNITURE[k].name}
+              onClick={() => addFurn(k)}
+              className={`${chip} size-12`}
+            >
+              <FurnitureArt kind={k} />
+            </button>
+          ))}
+        </div>
+        {furn && geo && (
+          <div className="mt-2 flex flex-wrap items-center gap-2" data-testid="furn-tools">
+            <span className="text-sm font-bold">{FURNITURE[furn.k].name}</span>
+            {!('wall' in FURNITURE[furn.k]) && (
+              <button
+                className="btn btn-quiet !px-2 !py-1"
+                aria-label="Rotate furniture"
+                title="Rotate"
+                onClick={() => {
+                  const next = clampItem(geo, { ...furn, t: furn.t + 1 });
+                  if (fits(geo, next, items, deskBoxes(desks)))
+                    setItems(items.map((i) => (i.id === furn.id ? next : i)));
+                }}
+              >
+                <RotateCw size={16} /> Rotate
+              </button>
+            )}
+            <button
+              className="btn btn-quiet ml-auto !py-1"
+              aria-label="Delete furniture"
+              onClick={() => {
+                setItems(items.filter((i) => i.id !== furn.id));
+                onSelect(undefined);
+              }}
+            >
+              <Trash2 size={16} /> Delete
+            </button>
+          </div>
+        )}
+      </fieldset>
 
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1 text-xs font-extrabold uppercase tracking-widest text-muted">

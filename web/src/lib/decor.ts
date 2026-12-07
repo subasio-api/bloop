@@ -1,3 +1,5 @@
+import { FLOORS, cleanItems, type Floor, type Furn } from './furniture.ts';
+
 /**
  * How a room looks: a wallpaper, the colour of the light rings and some stickers.
  * The host's style is sent to everyone over the encrypted data channel, so whatever arrives is
@@ -87,6 +89,10 @@ export interface Decor {
   wall: Wallpaper;
   ring: RingColor;
   stickers: Sticker[];
+  /** Floor material. */
+  floor: Floor;
+  /** Furniture on the grid. Undefined means the starter room, laid out to fit each screen. */
+  items?: Furn[];
 }
 
 export const MAX_STICKERS = 40;
@@ -94,10 +100,14 @@ export const SIZE_MIN = 0.06;
 export const SIZE_MAX = 0.4;
 export const SIZE_DEFAULT = 0.14;
 
-export const DEFAULT_DECOR: Decor = { wall: 'none', ring: 'cyan', stickers: [] };
+export const DEFAULT_DECOR: Decor = { wall: 'none', ring: 'cyan', stickers: [], floor: 'wood' };
 
 export const isDefault = (d: Decor) =>
-  d.wall === 'none' && d.ring === 'cyan' && d.stickers.length === 0;
+  d.wall === 'none' &&
+  d.ring === 'cyan' &&
+  d.stickers.length === 0 &&
+  d.floor === 'wood' &&
+  !d.items;
 
 const clamp = (n: unknown, lo: number, hi: number, fallback: number) =>
   typeof n === 'number' && Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
@@ -125,7 +135,9 @@ export function cleanDecor(raw: unknown): Decor {
       r: clamp(s.r, -360, 360, 0),
     });
   }
-  return { wall, ring, stickers };
+  const floor = FLOORS.includes(d.floor as Floor) ? (d.floor as Floor) : 'wood';
+  const items = cleanItems(d.items);
+  return items ? { wall, ring, stickers, floor, items } : { wall, ring, stickers, floor };
 }
 
 /** Where the next sticker goes: spread across the scene so new ones don't stack on each other. */

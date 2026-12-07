@@ -60,10 +60,12 @@ import { SafetyCode } from './Fruit.tsx';
 import { current, useDevices } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
 import { isDefault } from '../lib/decor.ts';
+import { starterItems } from '../lib/furniture.ts';
 import { ROUTE_EXPLAIN, ROUTE_LABEL } from '../lib/route.ts';
 
 // The decorate editor and the wallpapers are only fetched once someone uses them.
 const DecorLayer = lazy(() => import('./decor/Layer.tsx'));
+const Furniture = lazy(() => import('./decor/Furniture.tsx'));
 const DecorEditor = lazy(() => import('./decor/Editor.tsx'));
 // Games load the first time someone opens the menu or is challenged.
 const Games = lazy(() => import('./games/Games.tsx'));
@@ -302,7 +304,20 @@ export function People() {
             ['--ring-color' as string]: `var(--c-${look?.ring ?? 'cyan'})`,
           }}
         >
-          {geo && <Floor geo={geo} />}
+          {geo && <Floor geo={geo} floor={look?.floor} />}
+          {geo && (
+            <Suspense fallback={null}>
+              <Furniture
+                geo={geo}
+                items={look?.items ?? starterItems(geo)}
+                desks={[geo.you, ...Object.values(placed)]}
+                editable={editing}
+                selected={stickerId}
+                onSelect={setStickerId}
+                onChange={(items) => current.mesh?.setDecor({ ...(look ?? decor), items })}
+              />
+            </Suspense>
+          )}
           {look && (!isDefault(look) || editing) && (
             <Suspense fallback={null}>
               <DecorLayer
@@ -378,6 +393,8 @@ export function People() {
         <Suspense fallback={null}>
           <DecorEditor
             host={host}
+            geo={geo}
+            desks={geo ? [geo.you, ...Object.values(placed)] : []}
             selected={stickerId}
             onSelect={setStickerId}
             onClose={() => patch({ decorating: false })}

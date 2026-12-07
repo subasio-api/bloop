@@ -3,10 +3,10 @@ import type { Kind } from '../lib/env.ts';
 import { WALL_ROWS, type Geo, type Placed } from '../lib/scene.ts';
 
 /** Floor, walls, a window and a door. Pure decoration: it never catches a tap. */
-export function Floor({ geo }: { geo: Geo }) {
+export function Floor({ geo, floor = 'wood' }: { geo: Geo; floor?: string }) {
   const wall = geo.cell * WALL_ROWS;
   return (
-    <div aria-hidden data-testid="floor" className="room-floor pointer-events-none absolute inset-0 -z-10">
+    <div aria-hidden data-testid="floor" data-floor={floor} className="room-floor pointer-events-none absolute inset-0 -z-10">
       <div className="room-wall absolute inset-x-0 top-0" style={{ height: wall }}>
         <div
           className="room-window absolute"

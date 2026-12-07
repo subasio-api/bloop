@@ -8,3 +8,4 @@ playwright-report/
 overnight-log.txt
 web/.env.production.local
 .env*.local
+pw-*.txt

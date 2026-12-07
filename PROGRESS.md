@@ -10,7 +10,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A4 App-layer encryption + key-change protection | DONE | AES-256-GCM on every control message and file chunk, HKDF keys, counter nonces, per-transfer keys, safety fruits + 6-digit number, key-change block. See run log. |
 | A5 Join approval, lock, rate limits | DONE | Server-enforced host approval (Allow/Deny), per-IP join limit, empty-room grace. See run log. |
 | A6 Design system + "bloop" wordmark | DONE | Neutral tokens + brand gradient, Inter, 12-px radius, flat 44-px buttons, text wordmark, b-lettermark icons, Reduce effects, contrast + keyboard e2e. See run log. |
-| A7 Top-down room | in progress | Chunks 1-2 done: desks, avatars, devices, cables, snap drag, device merge/split by drag, closer/back. Decorate furniture, game table, pinch/pan remain. |
+| A7 Top-down room | in progress | Chunks 1-2 done: desks, avatars, devices, cables, snap drag, device merge/split by drag, closer/back. Chunk 3: furniture + floors. Game-table click, host-room per-user save, pinch/pan, screenshots remain. |
 | A8 People, devices, recipients | | |
 | A9 Files vs Chat, accept, request, pause/resume | | |
 | A10 Fits on one screen | | |
@@ -119,3 +119,9 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Devices on a desk are draggable: dropped on another desk they merge at once (`moveDevice`); dropped on the empty floor they split off to the nearest free spot (`splitOut`; a group of one dissolves, the person keeps their desk). "Bring closer" / "Move to back" added to each desk menu (`closerSpot`/`backSpot` in scene.ts).
 - Tests: 128 unit, 2 new scene e2e (device merge/split, closer/back). Checks: lint, build (111.1 kB), contrast, chromium + firefox Playwright (128 passed, 12 skipped). e2e:real not re-run (no transfer changes).
 - Still to do for A7: Decorate mode with ~14 furniture items (snap, rotate 90, delete, starter layout, host sync; old stickers still in place), game-table item, phone pinch/pan, decorate e2e, screenshots (empty, 2/4/8 people, decorate, phone, both themes).
+
+### A7 chunk 3 (in progress: stopped here)
+- Furniture + floors: 15 kinds on the desk grid (`web/src/lib/furniture.ts`: footprints, 90-degree turns, wall items, rugs flat, `fits`/`freeSpotFor`, sanitising), top-down art, `Furniture` layer under desks/cables (ignores the pointer outside Decorate, so taps are never blocked), 5 floors (wood, tile, carpet, concrete, grass). Decorate panel: Floor + Furniture (place, drag with snap, Rotate, Delete). Starter room (rug, plant, lamp) when the host has not changed anything. Synced to guests inside the existing encrypted decor message; `cleanDecor` rebuilds it.
+- The old sticker layer is now above furniture so it stays draggable; wallpapers are kept/synced but hidden (they sat under the floor since chunk 1 anyway).
+- Tests: 135 unit (furniture.test.ts), `e2e/furniture.spec.ts` (starter, floor, place/drag/rotate/delete, guest sees it, reload, nothing in signaling frames, rug does not block taps, desk drop springs back). decor.spec drags now scroll the room into view (taller panel). Checks: lint, build (112.0 kB), chromium + firefox 131 passed, 12 skipped, 1 firefox scene drag test failed once under load and passed on rerun.
+- Still to do for A7: game-table click opens Games and score badges, per-user own-room save when hosting (host decor is already saved locally), phone pinch/pan, decorate panel docked so the room stays in view, screenshots (empty, 2/4/8 people, decorate, phone, both themes).

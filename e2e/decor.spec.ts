@@ -78,6 +78,7 @@ test('the host can resize, turn, drag and delete a sticker, and the guest follow
   await expect(stickers(b).first()).toHaveAttribute('data-rot', '15');
 
   const before = Number(await s.getAttribute('data-x'));
+  await s.scrollIntoViewIfNeeded(); // the taller editor panel scrolls the room off screen
   const box = (await s.boundingBox())!;
   await a.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await a.mouse.down();
@@ -118,6 +119,7 @@ test('a sticker never blocks taps on an orb, and "reduce decorations" hides stic
 
   // Park the sticker right on top of the orb, then tap the orb through it.
   const orb = a.getByTestId('person-card').getByRole('button', { name: /Tap to/ });
+  await a.getByTestId('scene').scrollIntoViewIfNeeded();
   const o = (await orb.boundingBox())!;
   const s = stickers(a).first();
   const sb = (await s.boundingBox())!;
