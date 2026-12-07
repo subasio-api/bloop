@@ -28,6 +28,8 @@ const EDGE = firstExisting([
   under(PF, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
   '/usr/bin/microsoft-edge',
 ]);
+// real-*.spec.ts needs installed browsers; human/ has its own config (npm run e2e:human).
+const NOT_HERE = [/real-.*\.spec\.ts/, /human[\\/]/];
 const realArgs = ['--disable-features=WebRtcHideLocalIpsWithMdns'];
 // Real installed browsers, used only by `npm run e2e:real` (the specs named real-*.spec.ts).
 const realProjects = [
@@ -70,15 +72,15 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      testIgnore: /real-.*.spec.ts/,
+      testIgnore: NOT_HERE,
       use: {
         ...devices['Desktop Chrome'],
         // Headless Chromium can't resolve its own mDNS host candidates between contexts.
         launchOptions: { args: ['--disable-features=WebRtcHideLocalIpsWithMdns'] },
       },
     },
-    { name: 'firefox', testIgnore: /real-.*.spec.ts/, use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', testIgnore: /real-.*.spec.ts/, use: { ...devices['Desktop Safari'] } },
+    { name: 'firefox', testIgnore: NOT_HERE, use: { ...devices['Desktop Firefox'] } },
+    { name: 'webkit', testIgnore: NOT_HERE, use: { ...devices['Desktop Safari'] } },
     ...realProjects.map((p) => ({ ...p, testMatch: /real-.*.spec.ts/ })),
   ],
   webServer: [

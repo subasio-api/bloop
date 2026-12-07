@@ -67,6 +67,7 @@ import { definitelyTooBig } from './lib/storageFit.ts';
 import { routeOf } from './lib/route.ts';
 import { RELAY_CHUNK, RelayChannel, openFrame, unwrap, wrap } from './lib/relayChannel.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
+import { ConnectionLog, candidateKind, formatReport } from './transport/connectionLog.ts';
 
 /** The only peer an offline pairing ever has. */
 const OFFLINE_PEER = 'offline';
@@ -141,6 +142,7 @@ const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }]
 
 export class Mesh {
   readonly myId = crypto.randomUUID();
+  readonly log = new ConnectionLog();
   readonly iceServers: Promise<RTCIceServer[]>;
   private resolveIce!: (s: RTCIceServer[]) => void;
   /** From the server's /ice answer: 'do-relay' means every connection goes through the encrypted relay. */
@@ -252,11 +254,14 @@ export class Mesh {
         query: () => ({ mode: this.mode, ...(this.hostToken ? { host: this.hostToken } : {}) }),
       });
       this.socket.binaryType = 'arraybuffer';
+      this.socket.addEventListener('open', () => this.log.add('signaling open'));
+      this.socket.addEventListener('error', () => this.log.add('signaling error'));
       this.socket.addEventListener('message', (e) => {
         if (typeof e.data === 'string') this.onSignal(JSON.parse(e.data));
         else this.onFrame(new Uint8Array(e.data as ArrayBuffer));
       });
-      this.socket.addEventListener('close', () => {
+      this.socket.addEventListener('close', (e) => {
+        this.log.add(`signaling closed (${e.code})`);
         if (useBloop.getState().status === 'open') patch({ status: 'connecting' });
       });
     }
@@ -323,6 +328,22 @@ export class Mesh {
     );
   }
 
+  /** Plain text for "Copy debug info": how each connection is going, without anything secret. */
+  report(): string {
+    const { directOnly } = useBloop.getState();
+    return formatReport({
+      browser: navigator.userAgent,
+      page: location.origin,
+      signaling: this.offline
+        ? 'offline pairing'
+        : ['connecting', 'open', 'closing', 'closed'][this.socket?.readyState ?? 3],
+      role: this.hostToken ? 'host' : 'guest',
+      waiting: this.waiting,
+      peers: [...this.peers.values()].map((p) => p.report(directOnly)),
+      log: this.log.lines(),
+    });
+  }
+
   /** Offline: the next payload to show the other device (empty if nothing is waiting). */
   async offlineNext(): Promise<string> {
     const out = (await this.peers.get(OFFLINE_PEER)?.takeOut()) ?? [];
@@ -341,6 +362,11 @@ export class Mesh {
   }
 
   private onSignal(m: ServerMsg) {
+    // Relayed messages are logged by the peer they are for.
+    if (m.t !== 'relay') {
+      const about = m.t === 'error' ? m.code : 'id' in m ? m.id.slice(0, 8) : '';
+      this.log.add(`server: ${m.t} ${about}`.trimEnd());
+    }
     switch (m.t) {
       case 'ice-token':
         if (this.iceRequested) break;
@@ -455,6 +481,7 @@ export class Mesh {
 
   /** Called once a held device has proved who it is: the host sees it as a request; a joiner just waits. */
   hold(p: Peer) {
+    p.note(this.waiting ? 'held: we are waiting to be let in' : 'held: asking the host to allow');
     p.held = true;
     patchPeer(p.id, { held: true });
     if (this.waiting) return;
@@ -489,6 +516,7 @@ export class Mesh {
   allow(id: string) {
     if (!this.hostToken || !this.pendingIds.has(id)) return;
     this.pendingIds.delete(id);
+    this.log.add(`host allowed ${id.slice(0, 8)}`);
     patch((s) => ({ joinRequests: s.joinRequests.filter((r) => r.id !== id) }));
     this.signal({ t: 'approve', token: this.hostToken, id });
     const p = this.peers.get(id);
@@ -532,6 +560,7 @@ export class Mesh {
 
   gone(p: Peer, retry = true) {
     if (p.closed) return;
+    p.note(retry ? 'dropped' : 'dropped for good');
     p.close();
     if (this.peers.get(p.id) === p) this.peers.delete(p.id);
     removePeer(p.id);
@@ -1242,6 +1271,9 @@ class Peer {
   private ctrlTail: Promise<unknown> = Promise.resolve();
   private hash?: Uint8Array;
   private iceQueue: RTCIceCandidateInit[] = [];
+  private localKinds: string[] = [];
+  private remoteKinds: string[] = [];
+  private pair?: string;
   private chain: Promise<unknown> = Promise.resolve();
   private writes: Promise<unknown> = Promise.resolve();
   private onClose: (() => void)[] = [];
@@ -1258,6 +1290,35 @@ class Peer {
       this.pake = await startPake(mesh.code.password, `bloop/v1/${mesh.code.nameplate}/${pair}`);
       this.relay({ k: 'pake', m: b64(this.pake.message()) });
     });
+  }
+
+  note(event: string) {
+    this.mesh.log.add(`peer ${this.id.slice(0, 8)}: ${event}`);
+  }
+
+  report(directOnly: boolean) {
+    const pc = this.pc;
+    const state = pc?.connectionState ?? 'no connection';
+    return {
+      id: this.id.slice(0, 8),
+      state: this.connected ? 'connected' : this.pakeDone ? 'connecting' : 'checking the code',
+      initiator: this.initiator,
+      held: this.held,
+      pc: pc && {
+        connection: pc.connectionState,
+        ice: pc.iceConnectionState,
+        gathering: pc.iceGatheringState,
+        dtls: pc.sctp?.transport.state ?? 'none',
+      },
+      local: this.localKinds,
+      remote: this.remoteKinds,
+      pair: this.pair,
+      relay: this.relayed
+        ? 'in use'
+        : directOnly
+          ? 'not tried: “Direct only” is on'
+          : `not tried: it only starts if WebRTC reports “failed” (now “${state}”)`,
+    };
   }
 
   /** Direction bits for nonces: the initiator is 0, the other side 1. */
@@ -1307,6 +1368,7 @@ class Peer {
       this.pakeKey = new Uint8Array(this.pake!.finish(unb64(d.m)));
       this.pake!.free();
       this.pakeDone = true;
+      this.note('key exchange done');
       this.key = await signalKey(this.pakeKey);
       this.base = await appBase(this.pakeKey);
       // The first message each way (who we are) is sealed with the room key; everything after, with the app key.
@@ -1347,7 +1409,9 @@ class Peer {
     ).catch(() => null);
     if (!value) return;
     if (d.k === 'relay-on') return this.startRelay();
+    if (d.k === 'ice' && value.candidate) this.remoteKinds.push(candidateKind(value.candidate));
     if (d.k === 'sdp') {
+      this.note(`got ${value.type}`);
       const pc = this.pc ?? (await this.makePc());
       await pc.setRemoteDescription(value);
       if (value.type === 'offer') {
@@ -1375,11 +1439,15 @@ class Peer {
     this.data.binaryType = 'arraybuffer';
     this.data.bufferedAmountLowThreshold = 1024 * 1024;
     pc.onicecandidate = async (e) => {
+      if (e.candidate?.candidate) this.localKinds.push(candidateKind(e.candidate.candidate));
       if (e.candidate && this.key && !this.mesh.offline)
         this.relay({ k: 'ice', box: await seal(this.key, e.candidate.toJSON()) });
     };
+    pc.oniceconnectionstatechange = () => this.note(`ice ${pc.iceConnectionState}`);
+    pc.onicegatheringstatechange = () => this.note(`gathering ${pc.iceGatheringState}`);
     pc.onconnectionstatechange = () => {
       const s = pc.connectionState;
+      this.note(`connection ${s}`);
       if (s === 'connected') {
         this.clearTimers();
         this.updateVia();
@@ -1420,6 +1488,7 @@ class Peer {
       return this.mesh.gone(this, false);
     }
     this.relayed = true;
+    this.note('switched to the encrypted relay');
     this.clearTimers();
     this.pc?.close();
     const put = (f: Uint8Array) => this.mesh.signalFrame(this.id, f);
@@ -1470,8 +1539,9 @@ class Peer {
         });
       }, ICE_RESTART_MS),
       setTimeout(() => {
-        if (pc.connectionState !== 'connected' && !this.closed)
-          patchPeer(this.id, { stalled: true });
+        if (pc.connectionState === 'connected' || this.closed) return;
+        this.note(`stalled: showing “can’t reach” (connection ${pc.connectionState})`);
+        patchPeer(this.id, { stalled: true });
       }, STALL_MS),
     );
   }
@@ -1594,6 +1664,9 @@ class Peer {
     });
     const pair = pairId ? stats.get(pairId) : undefined;
     const typeOf = (id?: string) => (id ? stats.get(id)?.candidateType : undefined);
+    if (pair)
+      this.pair = `${typeOf(pair.localCandidateId)} to ${typeOf(pair.remoteCandidateId)}`;
+    this.note(`selected pair ${this.pair ?? 'unknown'}`);
     const via = pair ? routeOf(typeOf(pair.localCandidateId), typeOf(pair.remoteCandidateId)) : undefined;
     if (via === 'relay' && useBloop.getState().directOnly) {
       // "Direct only" means never a relay: drop this connection and say why.

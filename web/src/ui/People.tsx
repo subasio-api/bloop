@@ -64,6 +64,7 @@ import { SecurityBody } from './Security.tsx';
 import { PersonDialog } from './PersonDialog.tsx';
 import { RequestDialog } from './RequestDialog.tsx';
 import { current, useDevices } from './hooks.ts';
+import { CopyButton } from './CopyButton.tsx';
 import { sendFilesTo } from './send.ts';
 import { isDefault } from '../lib/decor.ts';
 import { starterItems } from '../lib/furniture.ts';
@@ -1145,13 +1146,16 @@ function PendingChip({ peer }: { peer: PeerView }) {
               : 'Connecting…'}
         </p>
         {stuck && (
-          <button
-            type="button"
-            onClick={() => current.mesh?.retryPeer(peer.id)}
-            className="mt-2 min-h-11 rounded-xl border-2 border-violet px-4 text-sm font-bold text-text"
-          >
-            Retry
-          </button>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => current.mesh?.retryPeer(peer.id)}
+              className="min-h-11 rounded-xl border-2 border-violet px-4 text-sm font-bold text-text"
+            >
+              Retry
+            </button>
+            <CopyButton text={() => current.mesh?.report() ?? ''} label="Copy debug info" />
+          </div>
         )}
       </div>
     </motion.div>

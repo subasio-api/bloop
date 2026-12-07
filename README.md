@@ -25,6 +25,7 @@ Open two browser windows (or a normal and a private window) on http://localhost:
 npm test             # unit tests: room codes, crypto, merges, chunking, resume, hash checks
 npm run lint         # TypeScript typecheck of all packages
 npm run build        # production PWA build
+npm run e2e:human    # real Edge and Brave with default settings, against the real `npm run dev`
 npm run e2e          # Playwright: 2- and 3-device rooms, wrong code, 50 MB transfer, resume, merge, chat
 npm run pake         # rebuild the SPAKE2 WebAssembly (needs Rust + wasm-pack)
 cd pake && cargo test

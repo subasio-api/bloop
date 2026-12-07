@@ -25,7 +25,8 @@
     "e2e:real": "playwright test --project=real-*",
     "contrast": "node scripts/contrast.mjs",
     "shots": "node scripts/shots.mjs",
-    "pake": "wasm-pack build pake --target web --out-dir ../web/src/pake/pkg --release"
+    "pake": "wasm-pack build pake --target web --out-dir ../web/src/pake/pkg --release",
+    "e2e:human": "playwright test -c playwright.human.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",

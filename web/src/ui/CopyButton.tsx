@@ -8,7 +8,8 @@ export function CopyButton({
   className = '',
   labelClass,
 }: {
-  text: string;
+  /** A function is called on the click, for text that changes (a debug report). */
+  text: string | (() => string);
   label: string;
   icon?: React.ReactNode;
   className?: string;
@@ -19,7 +20,7 @@ export function CopyButton({
   return (
     <button
       onClick={async () => {
-        await navigator.clipboard.writeText(text).catch(() => {});
+        await navigator.clipboard.writeText(typeof text === 'function' ? text() : text).catch(() => {});
         setDone(true);
         setTimeout(() => setDone(false), 1500);
       }}

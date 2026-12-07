@@ -5,6 +5,7 @@ import { STUN_ONLY, rows, runTest, type Row } from '../lib/diagnostics.ts';
 import { ROUTE_LABEL } from '../lib/route.ts';
 import { personName } from '../lib/people.ts';
 import { current } from './hooks.ts';
+import { CopyButton } from './CopyButton.tsx';
 
 const ICONS = { works: Check, blocked: X, 'not tested': Minus };
 
@@ -83,9 +84,14 @@ export function Diagnostics() {
             : 'Open a room and connect a device to see which route it takes.'}
         </p>
       )}
-      <button className="btn btn-quiet self-start" disabled={!result} onClick={again}>
-        <RefreshCw size={16} /> Test again
-      </button>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-quiet" disabled={!result} onClick={again}>
+          <RefreshCw size={16} /> Test again
+        </button>
+        {current.mesh && (
+          <CopyButton text={() => current.mesh?.report() ?? ''} label="Copy debug info" />
+        )}
+      </div>
     </div>
   );
 }
