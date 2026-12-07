@@ -605,6 +605,17 @@ function PersonDesk({
               />
             </span>
           )}
+          {progress > 0 && progress < 1 && (
+            <button
+              data-testid="cancel-send"
+              aria-label={`Cancel sending to ${card.name}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => keys.forEach((k) => current.mesh?.cancelSend(k))}
+              className="absolute -right-2 -top-3 z-10 grid min-h-11 min-w-11 place-items-center rounded-full bg-card px-2 text-xs font-bold shadow"
+            >
+              Cancel
+            </button>
+          )}
           {card.devices.map((d) => {
             const v = viewOf(d);
             const on = !excluded.includes(d.key);

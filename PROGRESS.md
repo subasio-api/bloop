@@ -12,7 +12,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A6 Design system + "bloop" wordmark | DONE | Neutral tokens + brand gradient, Inter, 12-px radius, flat 44-px buttons, text wordmark, b-lettermark icons, Reduce effects, contrast + keyboard e2e. See run log. |
 | A7 Top-down room | DONE | Desks, avatars, devices, cables, merge/split, furniture + floors, decorate mode, game table, compact labelled Decorate panel. Pinch/pan skipped on purpose; one flaky firefox drag test noted. |
 | A8 People, devices, recipients | in progress | Recipient picker + lone-device auto-select done (chunk 1). Person popup, nicknames UI, Link my device still to do. |
-| A9 Files vs Chat, accept, request, pause/resume | | |
+| A9 Files vs Chat, accept, request, pause/resume | DONE | Chat/Files split, Show more, snippets, ask-first Accept/Decline, Request a file, Pause/Resume/Cancel (both sides), Retry, grouped errors. Phone Chat tab is A10. See run log. |
 | A10 Fits on one screen | | |
 | A11 Bloop sound | | |
 | A12 Notifications | | |
@@ -191,3 +191,9 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Pause / Resume on receiving file cards: new encrypted `pause` message; the sender holds its chunks while paused and the card shows "Paused". New e2e in `chat-files.spec.ts` (progress frozen while paused, grows after resume; chromium + firefox).
 - Checks: lint, 140 unit, build (112.1 kB), chat-files specs on chromium + firefox pass (10). Full suite not re-run.
 - Still to do for A9: sender-side Cancel on sending cards, resume-after-disconnect e2e (mid-transfer connection cut resumes and verifies), then mark DONE. Save (after verification) already exists as the "Open / Save" action.
+
+### A9 chunk 8 (DONE)
+- Sender-side Cancel: a **Cancel** button on the receiving person's desk while a file is going out (`Mesh.cancelSend`, new encrypted `abort` message). The sender stops chunking and shows no error; the receiver drops the partial file and card. New e2e in `chat-files.spec.ts`.
+- Resume after a cut connection was already covered by `room.spec.ts` "an interrupted transfer resumes where it stopped" (drops the connection mid-file, resumes from the stored offset, file verified before Save); it passes on chromium + firefox.
+- Not built: Cancel only shows for the file currently sending, not for queued ones; no grouped-errors e2e (limit of 3 is only unit-visible by code). Default for `askFirst` is still off (A13 decides).
+- Checks: lint, 140 unit, build (112.1 kB), chat-files + room specs on chromium + firefox: 32 passed, 2 skipped. Full suite and e2e:real not re-run this chunk (slow on this machine); no transfer-path changes beyond the abort branch.

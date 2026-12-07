@@ -70,6 +70,28 @@ test('cancelling a file while it arrives removes it and shows the sender no erro
   await expect(a.getByText(/Couldn’t send/)).toHaveCount(0);
 });
 
+test('the sender can cancel a file while it is going out', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await device(browser);
+  const b = await device(browser);
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  await b.goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+
+  const path = join(mkdtempSync(join(tmpdir(), 'bloop-scancel-')), 'big.bin');
+  writeFileSync(path, Buffer.alloc(300 * 1024 * 1024, 7));
+  await a.locator('input[type=file]').first().setInputFiles(path);
+
+  await expect(b.getByTestId('inbox-file').getByTestId('cancel-receive')).toBeVisible({ timeout: 30_000 });
+  await a.getByTestId('cancel-send').click({ timeout: 30_000 });
+  await expect(b.getByTestId('inbox-file')).toHaveCount(0);
+  await expect(a.getByTestId('cancel-send')).toHaveCount(0);
+  await a.waitForTimeout(1500);
+  await expect(a.getByText(/Couldn’t send/)).toHaveCount(0);
+  await expect(b.getByText(/Didn’t arrive/)).toHaveCount(0);
+});
+
 test('pausing a file stops the bytes and resuming continues', async ({ browser }) => {
   test.setTimeout(120_000);
   const a = await device(browser);

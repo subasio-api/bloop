@@ -117,7 +117,9 @@ type Ctrl =
   /** The sender no longer has the file a receiver asked to retry. */
   | { t: 'nojob'; id: string }
   /** The receiver pauses or resumes a file that is still arriving; the sender holds its chunks while paused. */
-  | { t: 'pause'; id: string; on: boolean };
+  | { t: 'pause'; id: string; on: boolean }
+  /** The sender cancels a file that is still being sent; the receiver drops the partial file. */
+  | { t: 'abort'; id: string };
 
 interface Job {
   offer: FileOffer;
@@ -682,17 +684,25 @@ export class Mesh {
           (p.relayed ? RELAY_CHUNK : chunkSize(p.pc?.sctp?.maxMessageSize)) - DATA_OVERHEAD;
         for await (const c of chunks(job.file, accepted.offset, size)) {
           if (p.closed) throw new Error('peer gone');
+          if (p.aborted.has(job.offer.id)) break; // the sender cancelled this file
           if (p.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
           while (p.paused.has(job.offer.id) && !p.closed && !p.hasEarly(job.offer.id, 'result'))
             await new Promise((r) => setTimeout(r, 100));
-          if (p.hasEarly(job.offer.id, 'result')) break;
+          if (p.aborted.has(job.offer.id) || p.hasEarly(job.offer.id, 'result')) break;
           if (p.data!.bufferedAmount > HIGH_WATER) await p.drained();
           await p.sendChunk(c);
         }
-        result = await p.wait(job.offer.id, 'result');
+        if (!p.aborted.has(job.offer.id)) result = await p.wait(job.offer.id, 'result');
       }
       this.outbox.get(key)!.shift();
-      if (result.t === 'bad' && result.reason === 'cancelled') {
+      if (p.aborted.delete(job.offer.id)) {
+        // The sender cancelled: not an error, so nothing is shown.
+        failed = true;
+        patch((s) => {
+          const { [key]: _, ...sending } = s.sending;
+          return { sending };
+        });
+      } else if (result.t === 'bad' && result.reason === 'cancelled') {
         // The receiver chose not to take this file: that's not an error, so nothing is shown.
         failed = true;
         patch((s) => {
@@ -854,6 +864,15 @@ export class Mesh {
     p.send({ t: 'pause', id, on });
   }
 
+  /** The sender's own Cancel on the file currently going to this device: stop, and tell the receiver to drop it. */
+  cancelSend(key: string) {
+    const job = this.outbox.get(key)?.[0];
+    const p = this.peerFor(key);
+    if (!job || !p) return;
+    p.aborted.add(job.offer.id);
+    p.send({ t: 'abort', id: job.offer.id });
+  }
+
   /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
   cancelReceive(id: string) {
     const item = useBloop.getState().inbox.find((i) => i.id === id);
@@ -972,6 +991,15 @@ export class Mesh {
         }
         clearTransferError(`${m.id}:${from}`, 'send');
         this.enqueue(from, job);
+        break;
+      }
+      case 'abort': {
+        const item = useBloop.getState().inbox.find((i) => i.id === m.id);
+        if (!item?.file || item.file.status === 'done') break;
+        if (p.incoming?.offer.id === m.id) p.incoming = undefined;
+        void storage.remove(item.file.store).catch(() => {});
+        clearTransferError(m.id, 'receive');
+        patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== m.id) }));
         break;
       }
       case 'pause':
@@ -1465,6 +1493,8 @@ class Peer {
   private early = new Map<string, Ctrl>();
   /** Files the receiver has paused (sender side). */
   paused = new Set<string>();
+  /** Files this device cancelled while sending (sender side). */
+  aborted = new Set<string>();
 
   hasEarly(id: string, kind: 'accept' | 'result') {
     return this.early.has(`${id}:${kind}`);
