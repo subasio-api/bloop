@@ -19,7 +19,7 @@ export default defineConfig(({ mode }) => ({
       disable: process.env.VITE_TAURI === '1',
       registerType: 'autoUpdate',
       workbox: {
-        globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png}'],
+        globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png,mp3}'],
         navigateFallback: '/index.html',
         // Latin fonts only: other scripts load on demand instead of being precached.
         globIgnores: ['**/*-{cyrillic,cyrillic-ext,vietnamese,greek,greek-ext}-*'],

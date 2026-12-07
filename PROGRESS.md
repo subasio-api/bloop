@@ -14,7 +14,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A8 People, devices, recipients | DONE | Recipient picker, lone-device auto-select, person dialog, nicknames, Link my device. See run log. |
 | A9 Files vs Chat, accept, request, pause/resume | DONE | Chat/Files split, Show more, snippets, ask-first Accept/Decline, Request a file, Pause/Resume/Cancel (both sides), Retry, grouped errors. Phone Chat tab is A10. See run log. |
 | A10 Fits on one screen | DONE | Send bar on the first screen at 1366x768, 1440x900 and 390x844 in both themes. Phones have Room / Files / Chat tabs. See run log. |
-| A11 Bloop sound | | |
+| A11 Bloop sound | DONE | Owner's two MP3s, decoded at startup, unlocked on first tap, one per 1.5 s. On by default; speaker button has on/off, volume, "only things sent to me". See run log. |
 | A12 Notifications | | |
 | A13 Settings + Diagnostics | | |
 | A14 Onboarding | | |
@@ -205,3 +205,10 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Tests: new `e2e/fits.spec.ts` (3 sizes x 2 themes), 3 new geometry unit tests; `shots.spec.ts` updated for the tabs and screenshots regenerated.
 - Checks: lint, 143 unit, build (111.7 kB), contrast, e2e:real 16 passed (Edge + Brave). Full chromium + firefox run: 163 passed, 12 skipped, 1 failed (the popup bug above). After the fix that test passed 3/3 in firefox and the secure/verify/fits/person-dialog/room specs passed (50, 2 skipped); the full suite was not run again after that small fix.
 - For F1: on a phone's very first visit the hint pushes your own desk just below the fold until it's dismissed; the icon-only header buttons may need words once A13 moves the three toggles into Settings.
+
+### A11 (DONE)
+- `web/src/lib/sound.ts` rewritten (run 2 synthesized tones deleted, including the game-win jingle). `bloop` for a received file or text, a file request and your send finishing; `bloop-soft` for chat and someone joining (or asking to join). Your own taps are silent; the person joining hears nothing for those already there. MP3s are precached for offline. iOS silent switch is respected where the browser exposes `audioSession`.
+- Choices made: sound is now ON by default. "Only things sent to me" keeps files, text, requests and @name chat (so it also silences joins and your own send finishing). `SoundSettings` (in `ui/SoundSettings.tsx`) is ready for A13 to reuse; `lib/mention.ts` is ready for A12.
+- Tests: 148 unit, `e2e/sound.spec.ts` (stubbed AudioContext), `e2e/real-sound.spec.ts` (real decode and playback in Edge + Brave). Lint, build (112.3 kB), contrast, e2e:real 18 passed. Full chromium + firefox: 167 passed, 12 skipped, 1 failed (`recipients.spec` never connected on chromium; passed 10/10 on rerun).
+- Still needs the owner's ears: iPhone Safari and Home Screen app (unlock on first tap, silent switch).
+- **Gap found, for A15/F2:** there is no Content-Security-Policy anywhere (web has none, `tauri.conf.json` has `"csp": null`), though the security model requires a strict one.

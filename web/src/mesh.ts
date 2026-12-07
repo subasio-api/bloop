@@ -1,6 +1,7 @@
 import PartySocket from 'partysocket';
 import { celebrate } from './lib/confetti.ts';
-import { play } from './lib/sound.ts';
+import { bloop } from './lib/sound.ts';
+import { mentions } from './lib/mention.ts';
 import { perf } from './lib/perf.ts';
 import { notify } from './lib/desktop.ts';
 import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
@@ -145,6 +146,8 @@ export class Mesh {
   private present = new Set<string>();
   /** Peers that arrived after us: if they fail the code check, we report them. */
   private newcomers = new Set<string>();
+  /** Newcomers whose arrival already made its sound. */
+  private announced = new Set<string>();
   /** Host only: devices still waiting to be let in. */
   private pendingIds = new Set<string>();
   /** Joiners only: true until the host says yes. */
@@ -400,6 +403,7 @@ export class Mesh {
     p.held = true;
     patchPeer(p.id, { held: true });
     if (this.waiting) return;
+    this.announce(p);
     const d = p.device!;
     patch((s) => ({
       joinRequests: [
@@ -409,6 +413,13 @@ export class Mesh {
     }));
     // Test-only: dev builds can be told to say yes to everyone, so tests that aren't about approval stay short.
     if (import.meta.env.DEV && localStorage.getItem('bloop-test-autoallow') === '1') this.allow(p.id);
+  }
+
+  /** Someone new arrived (not the people already here when we came in): one soft bloop. */
+  private announce(p: Peer) {
+    if (!this.newcomers.has(p.id) || this.announced.has(p.id)) return;
+    this.announced.add(p.id);
+    bloop('join');
   }
 
   /** The held connection is cleared to go: it now looks and behaves like any other device. */
@@ -546,7 +557,7 @@ export class Mesh {
       joined: [...s.joined.filter((k) => k !== key), key],
       known: { ...s.known, [key]: p.device! },
     }));
-    play('join');
+    this.announce(p);
     this.pump(key);
     // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
     if (useBloop.getState().host && !useBloop.getState().keyChanged[key])
@@ -724,7 +735,7 @@ export class Mesh {
         patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
         if (result.t === 'ok') {
           perf.transfer(job.offer.size, performance.now() - startedAt);
-          play('send');
+          bloop('finished');
           celebrate();
         }
         setTimeout(
@@ -923,19 +934,21 @@ export class Mesh {
     switch (m.t) {
       case 'text':
         patch((s) => ({ inbox: [{ id: m.id, from, at: Date.now(), text: m.body }, ...s.inbox] }));
+        bloop('text');
         break;
       case 'chat':
         patch((s) => {
           const { [from]: _, ...typing } = s.typing;
           return { chat: [...s.chat, { id: m.id, from, body: m.body, at: m.at }], typing };
         });
+        bloop(mentions(String(m.body), this.me.name) ? 'mention' : 'chat');
         break;
       case 'ask':
         if (typeof m.note !== 'string' || typeof m.id !== 'string') break;
         patch((s) => ({
           inbox: [{ id: m.id, from, at: Date.now(), ask: { note: m.note.slice(0, 200) } }, ...s.inbox],
         }));
-        play('receive');
+        bloop('request');
         break;
       case 'link':
         // Only the device that showed the code, and only once.
@@ -982,7 +995,7 @@ export class Mesh {
             ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
             : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
         );
-        play('receive');
+        bloop('file');
         break;
       }
       case 'retry': {
@@ -1081,7 +1094,7 @@ export class Mesh {
       ...i,
       file: { ...i.file!, received: inc.offer.size, status: 'done' },
     }));
-    play('receive');
+    bloop('file');
     celebrate();
     void notify('Bloop', `Received ${inc.offer.name}`);
   }

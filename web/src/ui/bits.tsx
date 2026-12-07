@@ -1,20 +1,9 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import {
-  Laptop,
-  Monitor,
-  Moon,
-  Smartphone,
-  Sparkles,
-  Sun,
-  Tablet,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Laptop, Monitor, Moon, Smartphone, Sparkles, Sun, Tablet } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
 import type { Kind } from '../lib/env.ts';
 import { useTheme } from '../lib/theme.ts';
-import { onSoundChange, setSound, soundOn } from '../lib/sound.ts';
 
 /** The brand: the word "bloop" set in type. No logo art. */
 export function Wordmark({ className = 'text-2xl' }: { className?: string }) {
@@ -101,24 +90,6 @@ export function ReduceToggle({ className = '' }: { className?: string }) {
       className={`btn btn-quiet !p-3 ${className}`}
     >
       <Sparkles size={20} />
-    </button>
-  );
-}
-
-/** Sounds on/off. Off until someone turns it on; the choice is remembered. */
-export function SoundToggle({ className = '' }: { className?: string }) {
-  const [on, setOn] = useState(soundOn);
-  useEffect(() => onSoundChange(() => setOn(soundOn())), []);
-  return (
-    <button
-      onClick={() => setSound(!on)}
-      aria-label={on ? 'Turn sounds off' : 'Turn sounds on'}
-      aria-pressed={on}
-      title={on ? 'Sounds on' : 'Sounds off'}
-      data-testid="sound-toggle"
-      className={`btn btn-quiet !p-3 ${className}`}
-    >
-      {on ? <Volume2 size={20} /> : <VolumeX size={20} />}
     </button>
   );
 }

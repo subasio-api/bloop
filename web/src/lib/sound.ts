@@ -1,34 +1,79 @@
-// Soft optional sounds, made with Web Audio (no files to load). Off until the user turns them on.
-const KEY = 'bloop-sound';
-type Name = 'join' | 'send' | 'receive' | 'win';
+// The bloop sound: the owner's two files, decoded once and played with Web Audio.
+// Only things that happen *to* you make a sound; your own taps never do.
 
-/** Notes (Hz) and gap in seconds for each sound. Short, quiet, rounded. */
-const TUNES: Record<Name, { notes: number[]; gap: number }> = {
-  join: { notes: [523, 784], gap: 0.09 },
-  send: { notes: [659], gap: 0 },
-  receive: { notes: [784, 988], gap: 0.08 },
-  win: { notes: [523, 659, 784, 1047], gap: 0.1 },
+export type SoundEvent = 'file' | 'text' | 'request' | 'finished' | 'chat' | 'mention' | 'join';
+export type Sound = 'bloop' | 'bloop-soft';
+
+const SOUND_OF: Record<SoundEvent, Sound> = {
+  file: 'bloop',
+  text: 'bloop',
+  request: 'bloop',
+  finished: 'bloop',
+  chat: 'bloop-soft',
+  mention: 'bloop-soft',
+  join: 'bloop-soft',
 };
 
-const listeners = new Set<() => void>();
-let ctx: AudioContext | undefined;
+/** "Limited" items are the ones aimed at you: files, text, requests and chat that names you. */
+const DIRECT: SoundEvent[] = ['file', 'text', 'request', 'mention'];
 
-export function soundOn(): boolean {
-  try {
-    return localStorage.getItem(KEY) === 'on';
-  } catch {
-    return false;
-  }
+export const soundFor = (e: SoundEvent, onlyDirect: boolean): Sound | undefined =>
+  onlyDirect && !DIRECT.includes(e) ? undefined : SOUND_OF[e];
+
+export const GAP_MS = 1500;
+
+/** At most one bloop per `gap`, so a burst of arrivals is a single sound. */
+export function throttle(gap = GAP_MS) {
+  let last = -Infinity;
+  return (now: number) => {
+    if (now - last < gap) return false;
+    last = now;
+    return true;
+  };
 }
 
-export function setSound(on: boolean) {
+export interface SoundSettings {
+  on: boolean;
+  /** 0 to 1. */
+  volume: number;
+  onlyDirect: boolean;
+}
+
+const KEYS = { on: 'bloop-sound', volume: 'bloop-volume', onlyDirect: 'bloop-sound-direct' };
+const DEFAULTS: SoundSettings = { on: true, volume: 0.8, onlyDirect: false };
+
+const read = (key: string) => {
   try {
-    localStorage.setItem(KEY, on ? 'on' : 'off');
+    return localStorage.getItem(key);
   } catch {
-    /* storage blocked: stays off */
+    return null; // storage blocked: defaults
+  }
+};
+
+function load(): SoundSettings {
+  const v = Number(read(KEYS.volume) ?? DEFAULTS.volume);
+  return {
+    on: read(KEYS.on) !== 'off',
+    volume: v >= 0 && v <= 1 ? v : DEFAULTS.volume,
+    onlyDirect: read(KEYS.onlyDirect) === 'on',
+  };
+}
+
+const listeners = new Set<() => void>();
+let settings: SoundSettings | undefined;
+
+export const soundSettings = (): SoundSettings => (settings ??= load());
+
+export function setSoundSettings(change: Partial<SoundSettings>) {
+  settings = { ...soundSettings(), ...change };
+  try {
+    localStorage.setItem(KEYS.on, settings.on ? 'on' : 'off');
+    localStorage.setItem(KEYS.volume, String(settings.volume));
+    localStorage.setItem(KEYS.onlyDirect, settings.onlyDirect ? 'on' : 'off');
+  } catch {
+    /* storage blocked: the choice lasts until the page closes */
   }
   listeners.forEach((f) => f());
-  if (on) play('join', true);
 }
 
 export function onSoundChange(f: () => void) {
@@ -36,28 +81,77 @@ export function onSoundChange(f: () => void) {
   return () => void listeners.delete(f);
 }
 
-/** Plays a sound if sounds are on. Reduced-motion users only hear them when they asked by pressing the toggle. */
-export function play(name: Name, force = false) {
-  if (!force && !soundOn()) return;
+let ctx: AudioContext | undefined;
+const context = () => (ctx ??= new AudioContext());
+const buffers: Partial<Record<Sound, Promise<AudioBuffer>>> = {};
+
+function buffer(name: Sound): Promise<AudioBuffer> {
+  return (buffers[name] ??= fetch(`/sounds/${name}.mp3`)
+    .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(`sound ${r.status}`))))
+    .then((bytes) => context().decodeAudioData(bytes))
+    .catch((e) => {
+      delete buffers[name]; // try again next time
+      throw e;
+    }));
+}
+
+/** Browsers (iOS above all) only let audio start from a tap: wake it on any tap or key. */
+function unlock() {
   try {
-    const c = (ctx ??= new AudioContext());
-    if (c.state === 'suspended') void c.resume();
-    const t0 = c.currentTime;
-    const { notes, gap } = TUNES[name];
-    notes.forEach((f, i) => {
-      const o = c.createOscillator();
-      const g = c.createGain();
-      const t = t0 + i * gap;
-      o.type = 'sine';
-      o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
-      o.connect(g).connect(c.destination);
-      o.start(t);
-      o.stop(t + 0.25);
-    });
+    const c = context();
+    if (c.state === 'running') return;
+    void c.resume();
+    const s = c.createBufferSource();
+    s.buffer = c.createBuffer(1, 1, 22050); // one silent sample, which iOS needs
+    s.connect(c.destination);
+    s.start();
+  } catch {
+    /* no audio available */
+  }
+}
+
+/** Call once at startup: decodes both sounds so the first bloop is instant. */
+export function initSound() {
+  try {
+    // Where the browser exposes it, behave like a notification: the phone's silent switch wins.
+    const session = (navigator as { audioSession?: { type: string } }).audioSession;
+    if (session) session.type = 'ambient';
+    for (const e of ['pointerdown', 'touchend', 'keydown'])
+      addEventListener(e, unlock, { capture: true, passive: true });
+    for (const name of ['bloop', 'bloop-soft'] as const) void buffer(name).catch(() => {});
   } catch {
     /* no audio available: silent */
   }
 }
+
+async function start(name: Sound, volume: number) {
+  const asked = performance.now();
+  try {
+    const sound = await buffer(name);
+    const c = context();
+    if (c.state !== 'running') await c.resume();
+    // Audio that was still locked would otherwise bloop long after the event, on the next tap.
+    if (performance.now() - asked > 1000) return;
+    const source = c.createBufferSource();
+    const gain = c.createGain();
+    source.buffer = sound;
+    gain.gain.value = volume;
+    source.connect(gain);
+    gain.connect(c.destination);
+    source.start();
+  } catch {
+    /* no audio available: silent */
+  }
+}
+
+const mayPlay = throttle();
+
+/** Something happened to you: bloop, if the settings and the throttle allow it. */
+export function bloop(event: SoundEvent) {
+  const { on, volume, onlyDirect } = soundSettings();
+  const name = on ? soundFor(event, onlyDirect) : undefined;
+  if (name && mayPlay(performance.now())) void start(name, volume);
+}
+
+/** The "Test sound" button in settings: the one sound you ask for yourself. */
+export const testSound = () => void start('bloop', soundSettings().volume);

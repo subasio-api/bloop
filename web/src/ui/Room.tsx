@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Copy,
@@ -18,8 +18,8 @@ import { identity } from '../lib/identity.ts';
 import { perf } from '../lib/perf.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
 import { patch, useBloop, type RoomError } from '../store.ts';
-import { ReduceToggle, SoundToggle, ThemeToggle, Wordmark } from './bits.tsx';
-import { play } from '../lib/sound.ts';
+import { ReduceToggle, ThemeToggle, Wordmark } from './bits.tsx';
+import { SoundMenu } from './SoundSettings.tsx';
 import { current } from './hooks.ts';
 import { go, roomPath } from './nav.ts';
 import { People } from './People.tsx';
@@ -106,13 +106,6 @@ export function Room({
     if (status === 'open' && history.state?.create) history.replaceState({ create: false }, '');
   }, [create, error, status]);
 
-  const myScore = useBloop((s) => s.game?.scores[current.mesh?.id.key ?? ''] ?? 0);
-  const lastScore = useRef(myScore);
-  useEffect(() => {
-    if (myScore > lastScore.current) play('win');
-    lastScore.current = myScore;
-  }, [myScore]);
-
   const others = Object.values(peers).filter((p) => !p.held);
   const connected = others.filter((p) => p.state === 'connected').length + 1;
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
@@ -143,7 +136,7 @@ export function Room({
                 <Wordmark className="text-3xl" />
               </button>
               <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0">
-                <SoundToggle />
+                <SoundMenu />
                 <ReduceToggle />
                 <ThemeToggle />
               </div>
