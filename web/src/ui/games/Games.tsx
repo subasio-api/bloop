@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Gem, Hand, Scissors, Eraser, Trash2, X } from 'lucide-react';
 import { GAMES, DOODLE_COLORS, RPS_MOVES, tttResult, type GameKind, type RpsMove, type Stroke } from '../../lib/games.ts';
-import { buildCards, deviceName } from '../../lib/people.ts';
+import { buildCards, personName } from '../../lib/people.ts';
 import { patch, useBloop } from '../../store.ts';
 import { current, useDevices } from '../hooks.ts';
 import type { Game } from '../../lib/gameCtl.ts';
@@ -21,7 +21,7 @@ function useName() {
   return (key: string) => {
     const g = groups.find((x) => x.members.includes(key));
     const d = known[key];
-    return key === current.mesh?.id.key ? 'You' : (g?.name ?? (d ? deviceName(d, renames) : 'Someone'));
+    return key === current.mesh?.id.key ? 'You' : (g?.name ?? (d ? personName(d, renames) : 'Someone'));
   };
 }
 

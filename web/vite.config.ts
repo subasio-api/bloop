@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
@@ -7,9 +8,15 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 // Port of the local signaling server (`wrangler dev`). Override with SIGNAL_PORT if 8787 is taken.
 const SIGNAL_PORT = process.env.SIGNAL_PORT ?? '8787';
 
+// One version number for the web and desktop apps, shown in Settings > About.
+const { version } = JSON.parse(
+  readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
+) as { version: string };
+
 // `npm run dev:phone` (mode "phone"): phones on your Wi-Fi need HTTPS, because crypto, storage and
 // the service worker only work on secure pages. localhost counts as secure, so plain dev stays HTTP.
 export default defineConfig(({ mode }) => ({
+  define: { __APP_VERSION__: JSON.stringify(version) },
   plugins: [
     ...(mode === 'phone' ? [basicSsl()] : []),
     react(),

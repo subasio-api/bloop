@@ -61,7 +61,7 @@ import {
 import { linkDevices, LINK_PREFIX, parseLinkCode, senderName } from './lib/people.ts';
 import { cleanDecor, type Decor } from './lib/decor.ts';
 import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
-import { deviceName, effectiveExcluded } from './lib/people.ts';
+import { cleanName, effectiveExcluded, fullName, personName } from './lib/people.ts';
 import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
 import { definitelyTooBig } from './lib/storageFit.ts';
 import { routeOf } from './lib/route.ts';
@@ -95,7 +95,11 @@ async function openSdp(key: CryptoKey, box: Box) {
 
 /** Sent peer to peer on the encrypted control channel; the server never sees these. */
 type Ctrl =
-  | { t: 'hi'; key: string; name: string; kind: Kind; sig: string }
+  | { t: 'hi'; key: string; name: string; owner?: string; kind: Kind; sig: string }
+  /** The person changed their name or this device's name in Settings. */
+  | { t: 'name'; name: string; owner?: string }
+  /** The sender turned on "Direct only" while we were connected through a relay: hang up. */
+  | { t: 'bye' }
   | { t: 'text'; id: string; body: string }
   | { t: 'chat'; id: string; body: string; at: number }
   | { t: 'typing' }
@@ -133,7 +137,7 @@ export const ICE_RESTART_MS = 8000;
 export const STALL_MS = 20_000;
 const HIGH_WATER = 4 * 1024 * 1024;
 const PROGRESS_STEP = 1024 * 1024;
-const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
 export class Mesh {
   readonly myId = crypto.randomUUID();
@@ -160,6 +164,8 @@ export class Mesh {
   private busy = new Set<string>();
   private failWrite = false;
   private lastTyping = 0;
+  private unwatch: () => void = () => {};
+  private renameTimer?: ReturnType<typeof setTimeout>;
   private mode: 'create' | 'join' | 'rejoin';
   /** Proof that this tab created the room; lets it lock the room. */
   private hostToken?: string;
@@ -176,7 +182,7 @@ export class Mesh {
       const s = useBloop.getState();
       const d = s.known[key];
       const group = s.groups.find((g) => g.members.includes(key));
-      return group?.name ?? (d ? deviceName(d, s.renames) : 'Someone');
+      return group?.name ?? (d ? personName(d, s.renames) : 'Someone');
     },
   });
 
@@ -184,11 +190,13 @@ export class Mesh {
     readonly code: RoomCode,
     create: boolean,
     readonly id: Identity,
-    readonly me: { name: string; kind: Kind },
+    /** This device's kind, and the name it goes by until the person types one. */
+    private readonly plain: { name: string; kind: Kind },
     /** Pair over QR codes with no server: the host shows the first code, the guest makes the offer. */
     readonly offline?: 'host' | 'guest',
   ) {
     this.mode = create ? 'create' : 'join';
+    this.unwatch = this.watchSettings();
     perf.joinStart();
     // Relay credentials need the token the room hands to its members; without one, fall back to public STUN.
     // Offline there is no server and no internet: local candidates only.
@@ -201,7 +209,7 @@ export class Mesh {
       status: 'connecting',
       error: undefined,
       code,
-      me: { key: id.key, ...me },
+      me: { key: id.key, ...this.me },
       peers: {},
       inbox: [],
       chat: [],
@@ -249,6 +257,47 @@ export class Mesh {
       this.socket.addEventListener('close', () => {
         if (useBloop.getState().status === 'open') patch({ status: 'connecting' });
       });
+    }
+  }
+
+  /** How this device introduces itself to the others in the room. */
+  get me(): { name: string; owner?: string; kind: Kind } {
+    const s = useBloop.getState();
+    const owner = cleanName(s.userName);
+    return {
+      name: cleanName(s.deviceName) ?? this.plain.name,
+      kind: this.plain.kind,
+      ...(owner ? { owner } : {}),
+    };
+  }
+
+  /** Settings changed while in a room: apply them to the connections already open. */
+  private watchSettings() {
+    return useBloop.subscribe((s, prev) => {
+      if (s.userName !== prev.userName || s.deviceName !== prev.deviceName) {
+        patch({ me: { key: this.id.key, ...this.me } });
+        // A name is typed letter by letter: tell the others once it settles.
+        clearTimeout(this.renameTimer);
+        this.renameTimer = setTimeout(() => {
+          const { name, owner } = this.me;
+          for (const p of this.connected()) p.send({ t: 'name', name, owner });
+        }, 400);
+      }
+      if (s.directOnly && !prev.directOnly) this.dropRelayed();
+    });
+  }
+
+  private dropRelayed() {
+    const views = useBloop.getState().peers;
+    for (const p of [...this.peers.values()]) {
+      if (views[p.id]?.via !== 'relay') continue;
+      p.send({ t: 'bye' });
+      patch({
+        warning:
+          '“Direct only” is on, so bloop disconnected a device it could only reach through a relay.',
+      });
+      // Give the goodbye a moment to leave before the connection closes.
+      setTimeout(() => this.gone(p, false), 300);
     }
   }
 
@@ -385,6 +434,8 @@ export class Mesh {
   }
 
   leave() {
+    this.unwatch();
+    clearTimeout(this.renameTimer);
     this.socket?.close();
     for (const p of this.peers.values()) p.close();
     this.peers.clear();
@@ -410,7 +461,7 @@ export class Mesh {
     patch((s) => ({
       joinRequests: [
         ...s.joinRequests.filter((r) => r.id !== p.id),
-        { id: p.id, key: d.key, name: d.name, kind: d.kind },
+        { id: p.id, key: d.key, name: fullName(d), kind: d.kind },
       ],
     }));
     // Test-only: dev builds can be told to say yes to everyone, so tests that aren't about approval stay short.
@@ -551,9 +602,19 @@ export class Mesh {
     }));
   }
 
+  /** A verified device may be renamed: remember its latest name, which is how a changed key is spotted. */
+  private keepVerifiedName(d: Device) {
+    patch((s) =>
+      s.verified.includes(d.key) && s.verifiedNames[d.key] !== d.name
+        ? { verifiedNames: { ...s.verifiedNames, [d.key]: d.name } }
+        : {},
+    );
+  }
+
   ready(p: Peer) {
     this.dropGhosts(p);
     this.checkKeyChange(p);
+    this.keepVerifiedName(p.device!);
     const key = p.device!.key;
     patch((s) => ({
       joined: [...s.joined.filter((k) => k !== key), key],
@@ -946,6 +1007,22 @@ export class Mesh {
     // A device whose key changed since it was verified is ignored until the person re-verifies it.
     if (useBloop.getState().keyChanged[from]) return;
     switch (m.t) {
+      case 'name': {
+        const name = cleanName(m.name);
+        if (!name) break;
+        const device: Device = { key: from, name, kind: p.device.kind, owner: cleanName(m.owner) };
+        p.device = device;
+        patchPeer(p.id, { device });
+        patch((s) => ({ known: { ...s.known, [from]: device } }));
+        this.keepVerifiedName(device);
+        break;
+      }
+      case 'bye':
+        patch({
+          warning: `${fullName(p.device)} only accepts direct connections, so bloop disconnected it.`,
+        });
+        this.gone(p, false);
+        break;
       case 'text':
         patch((s) => ({ inbox: [{ id: m.id, from, at: Date.now(), text: m.body }, ...s.inbox] }));
         bloop('text');
@@ -957,7 +1034,8 @@ export class Mesh {
           return { chat: [...s.chat, { id: m.id, from, body: m.body, at: m.at }], typing };
         });
         {
-          const kind = mentions(String(m.body), this.me.name) ? 'mention' : 'chat';
+          const mine = [this.me.name, this.me.owner ?? ''];
+          const kind = mine.some((n) => mentions(String(m.body), n)) ? 'mention' : 'chat';
           bloop(kind);
           this.alertMe(kind, p.device, String(m.body));
         }
@@ -1405,7 +1483,12 @@ class Peer {
     const appKey = await deriveAppKey(this.base, this.mesh.id.key, m.key);
     this.tx = new Sealer(appKey, this.dir, Stream.ctrl);
     this.rx = new Opener(appKey, this.other, Stream.ctrl);
-    this.device = { key: m.key, name: String(m.name).slice(0, 40), kind: m.kind };
+    this.device = {
+      key: m.key,
+      name: cleanName(m.name) ?? 'Device',
+      kind: m.kind,
+      owner: cleanName(m.owner),
+    };
     this.connected = true;
     if (this.mesh.holds(this)) return this.mesh.hold(this);
     this.finishHi();

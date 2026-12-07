@@ -81,7 +81,7 @@ async function snippet(from: Page, to: Page, body: string) {
   await expect(to.getByTestId('inbox-text').first()).toContainText(body);
 }
 
-const settings = (page: Page) => page.getByTestId('sound-toggle').click();
+const settings = (page: Page) => page.getByTestId('settings').click();
 
 test('permission is asked only by the Allow notifications button', async ({ browser }) => {
   const [a, b] = await pair(browser);

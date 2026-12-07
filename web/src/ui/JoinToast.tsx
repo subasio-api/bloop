@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Pencil, X } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
-import { buildCards, deviceName, rename, tint } from '../lib/people.ts';
+import { buildCards, personName, rename, tint } from '../lib/people.ts';
 import { Orb } from './bits.tsx';
 import { useDevices } from './hooks.ts';
 import { MergeMenu } from './People.tsx';
@@ -74,7 +74,7 @@ export function JoinToast() {
                 />
               ) : (
                 <p className="line-clamp-2 break-words font-display text-lg">
-                  {inGroup ? card.name : deviceName(device, renames)} joined
+                  {inGroup ? card.name : personName(device, renames)} joined
                 </p>
               )}
               <div className="mt-1 flex gap-1 text-sm">

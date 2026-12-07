@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Popover } from 'radix-ui';
-import { Bell, Check, VolumeX } from 'lucide-react';
+import { Bell, Check } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
 import { askPermission, permission, type NotifyLevel, type Permission } from '../lib/notify.ts';
-import { deviceKind, isIOS } from '../lib/env.ts';
-import { SoundSettings, useSound } from './SoundSettings.tsx';
+import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
+import { cleanName } from '../lib/people.ts';
 
 const LEVELS: [NotifyLevel, string, (name: string) => string][] = [
   ['all', 'All', () => 'Files, text, requests and every chat message'],
@@ -16,7 +15,9 @@ const LEVELS: [NotifyLevel, string, (name: string) => string][] = [
 export function NotificationSettings() {
   const level = useBloop((s) => s.notifyLevel);
   const discreet = useBloop((s) => s.discreet);
-  const name = useBloop((s) => s.me?.name ?? 'your name');
+  const name = useBloop(
+    (s) => cleanName(s.userName) ?? cleanName(s.deviceName) ?? KIND_NAMES[deviceKind()],
+  );
   const [allowed, setAllowed] = useState<Permission>();
   useEffect(() => {
     void permission().then(setAllowed);
@@ -82,37 +83,5 @@ export function NotificationSettings() {
         </p>
       )}
     </div>
-  );
-}
-
-/** The header's bell: notifications and sound in one place. */
-export function AlertsMenu() {
-  const { on } = useSound();
-  return (
-    <Popover.Root>
-      <Popover.Trigger
-        aria-label={`Notifications and sound settings. Sounds ${on ? 'on' : 'off'}`}
-        title="Notifications and sound"
-        data-testid="sound-toggle"
-        className="btn btn-quiet !p-3"
-      >
-        {on ? <Bell size={20} /> : <VolumeX size={20} />}
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          sideOffset={8}
-          collisionPadding={12}
-          aria-label="Notifications and sound"
-          className="z-50 max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-1.5rem)] overflow-y-auto rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
-        >
-          <h2 className="mb-1 font-display text-base font-bold">Notifications</h2>
-          <NotificationSettings />
-          <h2 className="mb-1 mt-3 border-t border-line pt-3 font-display text-base font-bold">
-            Sound
-          </h2>
-          <SoundSettings />
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
   );
 }

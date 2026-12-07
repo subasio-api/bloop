@@ -124,7 +124,7 @@ test('sound settings: only things sent to me, off, and they survive a reload', a
   await expect(b.getByTestId('person-card')).toHaveCount(1);
   await hears(a, b, ['soft'], []);
 
-  await b.getByTestId('sound-toggle').click();
+  await b.getByTestId('settings').click();
   await b.getByRole('checkbox', { name: 'Only for things sent to me' }).check();
   await b.keyboard.press('Escape');
   await chat(a, b, 'general chatter');
@@ -135,14 +135,14 @@ test('sound settings: only things sent to me, off, and they survive a reload', a
   await chat(a, b, `@${name} look`);
   await hears(a, b, [], ['soft']);
 
-  await b.getByTestId('sound-toggle').click();
+  await b.getByTestId('settings').click();
   await b.getByRole('checkbox', { name: 'Play sounds' }).uncheck();
   await b.keyboard.press('Escape');
   await snippet(a, b, 'silent now');
   await hears(a, b, [], []);
 
   await b.reload();
-  await b.getByTestId('sound-toggle').click();
+  await b.getByTestId('settings').click();
   await expect(b.getByRole('checkbox', { name: 'Play sounds' })).not.toBeChecked();
   await expect(b.getByRole('checkbox', { name: 'Only for things sent to me' })).toBeChecked();
 });

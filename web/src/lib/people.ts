@@ -4,6 +4,8 @@ export interface Device {
   key: string;
   name: string;
   kind: Kind;
+  /** The name of the person using it, if they set one (Settings, "Your name"). */
+  owner?: string;
 }
 export interface Group {
   id: string;
@@ -44,12 +46,23 @@ export const effectiveExcluded = (present: string[], excluded: string[]): string
 export const setSelected = (excluded: string[], which: string[], on: boolean): string[] =>
   on ? excluded.filter((k) => !which.includes(k)) : [...new Set([...excluded, ...which])];
 
-export const deviceName =(d: Device, renames: Renames) => renames[d.key] ?? d.name;
+export const deviceName = (d: Device, renames: Renames) => renames[d.key] ?? d.name;
+
+/** Who this is, in words: your nickname for them, else the name they gave, else their device's. */
+export const personName = (d: Device, renames: Renames) => renames[d.key] ?? d.owner ?? d.name;
+
+/** A name typed here or sent by another device: trimmed and short, or nothing. */
+export const cleanName = (n: unknown): string | undefined =>
+  (typeof n === 'string' && n.trim().slice(0, 40).trim()) || undefined;
+
+/** "Sam’s iPhone" when they gave a name, otherwise just the device's. */
+export const fullName = (d: { name: string; owner?: string }) =>
+  d.owner ? `${d.owner}’s ${d.name}` : d.name;
 
 /** Who sent something, in words: the merged person, else the (nick)named device. */
 export function senderName(device: Device, groups: Group[], renames: Renames): string {
   const g = groups.find((x) => x.members.includes(device.key));
-  if (!g) return deviceName(device, renames);
+  if (!g) return personName(device, renames);
   // Your own linked device: "You sent you a file" would be nonsense.
   return g.name === 'You' ? `Your ${deviceName(device, renames)}` : g.name;
 }
@@ -66,7 +79,7 @@ export function buildCards(present: Device[], groups: Group[], renames: Renames)
   }
   for (const d of present) {
     if (!used.has(d.key))
-      cards.push({ id: d.key, name: deviceName(d, renames), color: colorFor(d.key), devices: [d] });
+      cards.push({ id: d.key, name: personName(d, renames), color: colorFor(d.key), devices: [d] });
   }
   return cards;
 }

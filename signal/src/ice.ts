@@ -85,7 +85,7 @@ export interface IceEnv {
 export const DEV_SECRET = 'bloop-dev-only-secret';
 export const secretOf = (env: IceEnv) => env.ICE_TOKEN_SECRET || DEV_SECRET;
 
-export const STUN = [{ urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] }];
+export const STUN = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
 
 export type RelayMode = 'turn' | 'do-relay';
 /** `turn` (default): relay through TURN. `do-relay`: no TURN; clients fall back to the room's WebSocket relay. */

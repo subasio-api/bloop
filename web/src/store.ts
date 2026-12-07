@@ -119,10 +119,13 @@ interface State {
   reduceDecor: boolean;
   /** Never use a relay: if no direct path exists the connection is refused. Saved on this device only. */
   directOnly: boolean;
-  /** Show incoming files by name and size and wait for Accept (off by default for now; A13 adds the switch). Saved on this device only. */
+  /** Show incoming files by name and size and wait for Accept (off by default; switch in Settings). Saved on this device only. */
   askFirst: boolean;
   /** With askFirst on, files from my verified devices still arrive without asking. */
   autoAcceptVerified: boolean;
+  /** Your name and this device's name as typed in Settings ('' = not set). Sent, encrypted, to your room only. */
+  userName: string;
+  deviceName: string;
   /** What may notify you. Saved on this device only. */
   notifyLevel: NotifyLevel;
   /** System notifications say only "You have a bloop!". Saved on this device only. */
@@ -173,6 +176,8 @@ export const useBloop = create<State>(() => ({
   directOnly: false,
   askFirst: false,
   autoAcceptVerified: true,
+  userName: '',
+  deviceName: '',
   notifyLevel: 'limited',
   discreet: true,
   decorating: false,
@@ -256,6 +261,8 @@ const PREF_KEYS = [
   'autoAcceptVerified',
   'notifyLevel',
   'discreet',
+  'userName',
+  'deviceName',
 ] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
@@ -308,6 +315,8 @@ export async function loadPrefs() {
     autoAcceptVerified,
     notifyLevel,
     discreet,
+    userName,
+    deviceName,
   ] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
     Group[]?,
     Renames?,
@@ -322,6 +331,8 @@ export async function loadPrefs() {
     boolean?,
     unknown?,
     boolean?,
+    unknown?,
+    unknown?,
   ];
   useBloop.setState({
     groups: groups ?? [],
@@ -337,6 +348,8 @@ export async function loadPrefs() {
     autoAcceptVerified: autoAcceptVerified !== false,
     notifyLevel: notifyLevel === 'all' || notifyLevel === 'none' ? notifyLevel : 'limited',
     discreet: discreet !== false,
+    userName: typeof userName === 'string' ? userName.slice(0, 40) : '',
+    deviceName: typeof deviceName === 'string' ? deviceName.slice(0, 40) : '',
     prefsLoaded: true,
   });
   applyReduce(useBloop.getState().reduceDecor);

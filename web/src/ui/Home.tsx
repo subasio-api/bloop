@@ -4,6 +4,7 @@ import { Lock, LogIn, Plus, WifiOff } from 'lucide-react';
 import { newCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
 import { ThemeToggle, Wordmark } from './bits.tsx';
+import { SettingsButton } from './SettingsButton.tsx';
 
 export function Home() {
   // Both buttons lead to a key exchange: fetch the room code and the wasm while the user decides.
@@ -13,7 +14,10 @@ export function Home() {
   }, []);
   return (
     <main className="relative mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center gap-8 p-5 sm:p-8">
-      <ThemeToggle className="fixed right-4 top-4" />
+      <div className="fixed right-4 top-4 flex gap-2">
+        <ThemeToggle />
+        <SettingsButton />
+      </div>
       <motion.div
         initial={{ opacity: 0, y: -8 }}
         animate={{ opacity: 1, y: 0 }}

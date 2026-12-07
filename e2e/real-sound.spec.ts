@@ -22,7 +22,7 @@ test('a received snippet plays the real bloop after a tap', async ({ browser }, 
     await guest.goto(host.url());
     await expect(host.getByTestId('person-card')).toHaveCount(1);
 
-    await guest.getByTestId('sound-toggle').click(); // the tap that unlocks audio
+    await guest.getByTestId('settings').click(); // the tap that unlocks audio
     await expect(guest.getByRole('checkbox', { name: 'Play sounds' })).toBeChecked();
     await guest.screenshot({ path: info.outputPath('sound-settings-phone.png') });
     await guest.keyboard.press('Escape');

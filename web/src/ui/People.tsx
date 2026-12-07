@@ -34,6 +34,7 @@ import {
 import { patch, useBloop, type PeerView } from '../store.ts';
 import {
   buildCards,
+  cleanName,
   deviceName,
   effectiveExcluded,
   merge,
@@ -464,6 +465,7 @@ export function People() {
 /** Your own desk, front and centre at the bottom of the room. */
 function YouDesk({ geo }: { geo: Geo }) {
   const me = useBloop((s) => s.me);
+  const myName = useBloop((s) => cleanName(s.userName));
   const score = useBloop((s) =>
     s.game && s.game.phase !== 'invited' && me && s.game.players.includes(me.key)
       ? (s.game.scores[me.key] ?? 0)
@@ -490,7 +492,7 @@ function YouDesk({ geo }: { geo: Geo }) {
         style={{ top: at.h * 0.72 }}
       >
         <span className="rounded-full bg-card px-2 text-sm font-extrabold leading-tight text-text">
-          You
+          {myName ? `${myName} (you)` : 'You'}
         </span>
         {score !== undefined && (
           <span

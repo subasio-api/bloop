@@ -61,9 +61,9 @@ test('header controls meet the 44 px touch target and the header has no logo art
   await page.getByRole('button', { name: 'Create Room' }).click();
   await expect(page.getByText('Waiting for someone to join')).toBeVisible();
   const header = page.getByTestId('room-header');
-  for (const name of ['Leave', 'Reduce effects', /dark mode|light mode/, /sounds/i]) {
+  for (const name of ['Leave', 'Settings']) {
     const box = await header.getByRole('button', { name }).first().boundingBox();
-    expect(box, String(name)).not.toBeNull();
+    expect(box, name).not.toBeNull();
     expect(box!.height).toBeGreaterThanOrEqual(43.5);
     expect(box!.width).toBeGreaterThanOrEqual(43.5);
   }
@@ -78,8 +78,10 @@ test('Reduce effects is remembered and calms transitions', async ({ page }) => {
   await page.getByRole('button', { name: 'Create Room' }).click();
   await expect(page.getByText('Waiting for someone to join')).toBeVisible();
   const html = page.locator('html');
-  await page.getByTestId('reduce-toggle').click();
+  await page.getByTestId('settings').click();
+  await page.getByRole('checkbox', { name: 'Reduce effects' }).check();
   await expect(html).toHaveAttribute('data-reduce', 'true');
+  await page.keyboard.press('Escape');
   const dur = await page
     .getByRole('button', { name: 'Leave' })
     .evaluate((el) => parseFloat(getComputedStyle(el).transitionDuration));

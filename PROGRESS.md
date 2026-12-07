@@ -16,7 +16,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A10 Fits on one screen | DONE | Send bar on the first screen at 1366x768, 1440x900 and 390x844 in both themes. Phones have Room / Files / Chat tabs. See run log. |
 | A11 Bloop sound | DONE | Owner's two MP3s, decoded at startup, unlocked on first tap, one per 1.5 s. On by default; speaker button has on/off, volume, "only things sent to me". See run log. |
 | A12 Notifications | DONE | All / Limited (default) / None, Discreet (default on), permission only from a button, in-app popup, tab title + app badge, desktop native. Under the header bell. See run log. |
-| A13 Settings + Diagnostics | | |
+| A13 Settings + Diagnostics | DONE | Gear (home and room) opens one screen: You, Notifications + Sound, Look, Privacy & security, Connection test, About. See run log. **Disk nearly full: see run log.** |
 | A14 Onboarding | | |
 | A15 Standalone app + updates | | |
 | B1 Lines, upgrades, achievements | | |
@@ -220,3 +220,12 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Tests: 153 unit, `e2e/notify.spec.ts` (stubbed Notification and hidden tab). Lint, build (113.2 kB), contrast, chromium + firefox Playwright 172 passed, 12 skipped; e2e:real 16 passed, 2 skipped (the 2 GB test: under 10 GB free disk on this machine).
 - Owner's manual test: real OS notifications (Windows desktop app, browser in the background, Android) and tapping one. Not run here: desktop build, real service-worker notification.
 - For F1: at 1280 px wide the room header wraps onto two rows for a guest.
+
+### A13 (DONE)
+- One settings screen (`ui/Settings.tsx`, loaded on first open) from a gear on the home page and in the room. It replaces the room header's bell, effects and theme buttons. Connection test (`lib/diagnostics.ts`, `ui/Diagnostics.tsx`) shows same-network, UDP, relay over UDP/TCP/TLS and the route in use, and is safe offline.
+- "Your name" and "This device's name" reach the room at once, encrypted (new `name` message); `@yourname` now counts as a mention. Turning on Direct only drops relayed connections on both sides (new `bye` message). Clear history also deletes received files still held by the app.
+- Decisions: "Ask me before receiving files" stays OFF by default so files just arrive (the spec has the receiver pick: flip the default if you want that). Removed the Google STUN server (Worker and client fallback); only stun.cloudflare.com now. "Check for updates" asks the service worker only; the desktop updater is A15.
+- Tests: 159 unit, new `e2e/settings.spec.ts`, one new relay test; older specs now reach the moved controls through the gear. Lint, build (113.4 kB), contrast pass.
+- Full chromium + firefox: 181 passed, 12 skipped, 3 failed while the disk filled up. All 3 passed on rerun (`chat-files` pause and `learning` Send in a rerun of their files; the firefox 120 MB file alone with tracing off, after an ENOSPC error). The chromium pause test failure had no disk error, so treat it as possibly flaky.
+- e2e:real (Edge + Brave): 14 passed. **The 300 MB and 2 GB tests were NOT run: under 500 MB free.**
+- **For the owner: drive C: is almost full.** `%LOCALAPPDATA%\Temp` is about 84 GB. The real-file tests never removed their `bloop-e2e-*` and `bloop-profile-*` folders there (fixed now), so old ones are probably a good part of it; the total of those folders was not measured. Nothing was deleted: please remove them yourself. Later runs (A15 desktop build) need the space.

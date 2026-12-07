@@ -41,6 +41,27 @@ test('"Direct only" refuses the relay and says so', async ({ browser }) => {
   await expect(a.page.getByTestId('save')).toHaveCount(0);
 });
 
+test('turning "Direct only" on in Settings drops a relayed connection on both sides', async ({
+  browser,
+}) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  await a.page.goto('/');
+  await a.page.getByRole('button', { name: 'Create Room' }).click();
+  await expect(a.page.getByText('Waiting for someone to join')).toBeVisible();
+  await b.page.goto(a.page.url());
+  await expect(a.page.getByText('Encrypted relay').first()).toBeVisible();
+  await expect(b.page.getByTestId('person-card')).toHaveCount(1);
+
+  await a.page.getByTestId('settings').click();
+  await a.page.getByRole('checkbox', { name: 'Direct only' }).check();
+  await a.page.keyboard.press('Escape');
+  await expect(a.page.getByTestId('warning')).toContainText('Direct only');
+  await expect(b.page.getByTestId('warning')).toContainText('only accepts direct connections');
+  await expect(a.page.getByTestId('person-card')).toHaveCount(0);
+  await expect(b.page.getByTestId('person-card')).toHaveCount(0);
+});
+
 test('a file crosses the encrypted relay with WebRTC off, and the server only sees ciphertext', async ({
   browser,
 }, info) => {

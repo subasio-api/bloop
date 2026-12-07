@@ -18,8 +18,8 @@ import { identity } from '../lib/identity.ts';
 import { perf } from '../lib/perf.ts';
 import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
 import { patch, useBloop, type RoomError } from '../store.ts';
-import { ReduceToggle, ThemeToggle, Wordmark } from './bits.tsx';
-import { AlertsMenu } from './AlertSettings.tsx';
+import { Wordmark } from './bits.tsx';
+import { SettingsButton } from './SettingsButton.tsx';
 import { BloopToast } from './BloopToast.tsx';
 import { current } from './hooks.ts';
 import { go, roomPath } from './nav.ts';
@@ -137,9 +137,7 @@ export function Room({
                 <Wordmark className="text-3xl" />
               </button>
               <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0">
-                <AlertsMenu />
-                <ReduceToggle />
-                <ThemeToggle />
+                <SettingsButton />
               </div>
               <div className="order-3 w-full sm:order-2 sm:w-auto">
                 <div className="flex flex-wrap items-center gap-1.5">

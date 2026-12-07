@@ -11,14 +11,24 @@ import {
   type Fixture,
 } from './fixtures.ts';
 import { join } from 'node:path';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
 // Runs in the installed browsers (Chrome, Edge, Brave) via `npm run e2e:real`. Files are real paths on disk.
 
 const contexts: BrowserContext[] = [];
+/** On-disk browser profiles made by this test: they can hold gigabytes, so they go when it ends. */
+const profiles: string[] = [];
+const remove = (path: string) => {
+  try {
+    rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch (e) {
+    console.warn(`bloop e2e: could not remove ${path}: ${String(e)}`);
+  }
+};
 test.afterEach(async () => {
   await Promise.all(contexts.splice(0).map((c) => c.close()));
+  profiles.splice(0).forEach(remove);
 });
 
 interface Pair {
@@ -34,13 +44,19 @@ interface Persistent {
   options: Record<string, unknown>;
 }
 
+function newProfile(): string {
+  const path = mkdtempSync(join(tmpdir(), 'bloop-profile-'));
+  profiles.push(path);
+  return path;
+}
+
 async function pair(browser: Browser, persistent?: Persistent): Promise<Pair> {
   const consoleErrors: string[] = [];
   const pages: Page[] = [];
   for (const who of ['a', 'b']) {
     const viewport = { width: 1200, height: 900 };
     const ctx = persistent
-      ? await persistent.type.launchPersistentContext(mkdtempSync(join(tmpdir(), 'bloop-profile-')), {
+      ? await persistent.type.launchPersistentContext(newProfile(), {
           ...persistent.options,
           viewport,
         })
@@ -109,6 +125,7 @@ let dir: string;
 test.beforeAll(() => {
   dir = makeTempDir();
 });
+test.afterAll(() => remove(dir));
 
 test.beforeEach(({ browserName }) => {
   test.skip(browserName === 'webkit', 'real browsers only');

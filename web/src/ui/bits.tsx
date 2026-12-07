@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { Laptop, Monitor, Moon, Smartphone, Sparkles, Sun, Tablet } from 'lucide-react';
-import { patch, useBloop } from '../store.ts';
+import { Laptop, Monitor, Moon, Smartphone, Sun, Tablet } from 'lucide-react';
 import type { Kind } from '../lib/env.ts';
 import { useTheme } from '../lib/theme.ts';
 
@@ -73,23 +72,6 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       >
         {dark ? <Moon size={20} /> : <Sun size={20} />}
       </motion.span>
-    </button>
-  );
-}
-
-/** Reduce effects: calms motion everywhere. Also follows the system's reduced-motion setting. */
-export function ReduceToggle({ className = '' }: { className?: string }) {
-  const on = useBloop((st) => st.reduceDecor);
-  return (
-    <button
-      onClick={() => patch({ reduceDecor: !on })}
-      aria-label={on ? 'Turn effects back on' : 'Reduce effects'}
-      aria-pressed={on}
-      title={on ? 'Effects reduced' : 'Reduce effects'}
-      data-testid="reduce-toggle"
-      className={`btn btn-quiet !p-3 ${className}`}
-    >
-      <Sparkles size={20} />
     </button>
   );
 }

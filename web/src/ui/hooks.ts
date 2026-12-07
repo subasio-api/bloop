@@ -1,5 +1,5 @@
 import { useBloop } from '../store.ts';
-import { colorFor, deviceName, effectiveExcluded, type Device } from '../lib/people.ts';
+import { colorFor, effectiveExcluded, personName, type Device } from '../lib/people.ts';
 import type { Mesh } from '../mesh.ts';
 
 export const current: { mesh?: Mesh } = {};
@@ -31,6 +31,6 @@ export function usePersonOf() {
     const g = groups.find((x) => x.members.includes(key));
     if (g) return { name: g.name, color: colorFor(g.members[0]) };
     const d = known[key];
-    return { name: d ? deviceName(d, renames) : 'Someone', color: colorFor(key) };
+    return { name: d ? personName(d, renames) : 'Someone', color: colorFor(key) };
   };
 }
