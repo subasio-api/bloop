@@ -151,6 +151,8 @@ for (const theme of ['light', 'dark'] as const) {
 
       // A merged person, expanded: hold one orb over another.
       const orbBtn = a.getByTestId('person-card').getByRole('button', { name: /Tap to/ });
+      // On a phone the room is taller than the screen: bring the first desk into view before measuring.
+      await orbBtn.nth(0).scrollIntoViewIfNeeded();
       const src = (await orbBtn.nth(0).boundingBox())!;
       const dst = (await orbBtn.nth(1).boundingBox())!;
       await a.mouse.move(src.x + src.width / 2, src.y + src.height / 2);

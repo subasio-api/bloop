@@ -130,3 +130,10 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - The game table is now tappable outside Decorate mode (role button, keyboard works) and opens Games; it ignores nothing else, other furniture still ignores the pointer. Score badges on desks already existed. New e2e in `furniture.spec.ts`.
 - Checks: lint, 135 unit, build (112.0 kB), chromium + firefox Playwright exit 0 (122 passed, 12 skipped; several firefox specs were listed as flaky under load and passed on retry).
 - Still to do for A7: phone pinch/pan, per-user own-room save when hosting, decorate panel docked, screenshots (empty, 2/4/8 people, decorate, phone, both themes) reviewed for clutter.
+
+### A7 chunk 5 (in progress: stopped here)
+- Regenerated all review screenshots (`npm run shots`, light + dark, desktop + phone). The phone shots failed at the old "merge two orbs" step (the room is now taller than the phone screen, so the second desk was off screen); `e2e/shots.spec.ts` now scrolls the first desk into view before measuring. No app code changed this chunk.
+- Reviewed: the room reads clearly at 390 px (desks are 2 per row, the room grows taller instead of needing pinch/pan, so **pinch/pan is skipped on purpose**). Own-room save when hosting already works (the host's `decor` is saved locally and used when they host; guests use `roomDecor`).
+- Problems seen for later tasks: on phones the room starts below the fold (A10 fixes the layout); the Decorate panel is very tall and pushes the room off screen on desktop (needs docking, which I still owe A7); the old sticker/wallpaper/ring sections in Decorate clutter the new furniture list and furniture buttons have no text labels.
+- Checks: lint, 135 unit tests, phone + desktop shots pass. Full Playwright not re-run (only a screenshot spec changed).
+- Still to do for A7: dock/shrink the Decorate panel (hide wallpapers/ring/stickers, label furniture), then mark DONE with screenshots of 2/4/8 people.
