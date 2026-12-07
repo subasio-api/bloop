@@ -18,7 +18,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A12 Notifications | DONE | All / Limited (default) / None, Discreet (default on), permission only from a button, in-app popup, tab title + app badge, desktop native. Under the header bell. See run log. |
 | A13 Settings + Diagnostics | DONE | Gear (home and room) opens one screen: You, Notifications + Sound, Look, Privacy & security, Connection test, About. See run log. **Disk nearly full: see run log.** |
 | A14 Onboarding | DONE | Three skippable screens on first launch, replay from Settings > About. Some large-file tests could not run: **drive C: is full**. See run log. |
-| A15 Standalone app + updates | | |
+| A15 Standalone app + updates | in progress: stopped after chunk 1 | Web app update prompt and Install button done. Desktop updater, signing key, CI, release script and docs still to do. **Drive C: has about 90 MB free.** See run log. |
 | B1 Lines, upgrades, achievements | | |
 | B2 Web Push | | |
 | B3 Sending extras | | |
@@ -237,3 +237,12 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Full chromium + firefox: 156 passed, 12 skipped, 38 failed as the disk filled (450 MB free at the start, 4 MB at the end). Rerun in groups, all passed except the large-file tests below (one sound and one notify test failed once more, then passed alone).
 - **Not verified, no disk space:** chromium "the sender can cancel a file", "pausing a file", "a 120 MB file"; firefox those three plus "cancelling a file while it arrives", "a 50 MB file", "an interrupted transfer resumes". Transfer code did not change in A14. Rerun them once there is space.
 - **For the owner: please free space on C: before the next run** (see the A13 note about `%LOCALAPPDATA%\Temp`; nothing was deleted by hand). A15's desktop build is unlikely to fit in about 100 MB.
+
+### A15 chunk 1 (in progress: stopped here)
+- **Updates (web):** `registerType: 'prompt'`; `lib/updates.ts` registers the service worker itself. "A new version of bloop is ready. Update" (`ui/Update.tsx`), with a close button; Settings > About keeps an Update button. Hidden while a file is being prepared, offered or moved, or a game is on. It never reloads by itself, because a reload empties the Files list (the popup says to save received files first).
+- **Install bloop** (home and About): the browser's own prompt where offered, three short steps on iPhone/iPad (shown under the button, not a separate sheet), hidden when installed.
+- Tests: 163 unit, new `e2e/updates.spec.ts` (chromium + firefox). Lint, build (118.5 kB), contrast pass. e2e:real (Edge + Brave) 14 passed without 300 MB / 2 GB. A one-off run against the built service worker worked: no popup on first install, new version offered, Update reloads onto it.
+- Full chromium + firefox without the six large-file tests listed under A14: 192 passed, 12 skipped, 2 failed (Firefox pairing; see next line). **The large-file tests are still not verified** (no disk space), and this chunk added a "preparing" counter in `mesh.sendFiles`.
+- **Flaky bug found, for F2:** in Firefox on the dev server a joining page sometimes crashes with "Lazy element type must resolve to a class or function" and never pairs (about 1 run in 12 to 30 of `same-browser.spec`). It also happens with this chunk's startup code unplugged (4 of 48), so it is not from the update popup. Not checked in a production build or on the commit before.
+- **Still to do for A15:** `tauri-plugin-updater` + the signing key at `%USERPROFILE%\.bloop-keys\updater.key` (not generated or looked for yet: a command that included listing that folder was denied), desktop "Check for updates", `ci.yml`, `release.yml`, `npm run release`, `CHANGELOG.md`, `DEPLOY.md`, `RELEASING.md`, the strict Content-Security-Policy gap noted under A11, and `npm run desktop:build` (needs disk space).
+- **For the owner:** free space on C: (see the A13 note). To allow the key step, approve `npx tauri signer generate` for that folder, or run it yourself.

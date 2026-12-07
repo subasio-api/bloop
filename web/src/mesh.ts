@@ -162,6 +162,8 @@ export class Mesh {
   /** Every file offered this session, by offer id, so a receiver's Retry can ask for it again. */
   private sent = new Map<string, Job>();
   private busy = new Set<string>();
+  /** Files being read and hashed before they can be queued. */
+  private preparing = 0;
   private failWrite = false;
   private lastTyping = 0;
   private unwatch: () => void = () => {};
@@ -706,6 +708,7 @@ export class Mesh {
     if (keys.length) patch({ sentOnce: true });
     for (const file of files) {
       let hash: string;
+      this.preparing++;
       try {
         hash = await hashFile(file);
       } catch (e) {
@@ -723,6 +726,8 @@ export class Mesh {
           },
         });
         continue;
+      } finally {
+        this.preparing--;
       }
       const offer: FileOffer = {
         t: 'file',
@@ -735,6 +740,14 @@ export class Mesh {
       this.sent.set(offer.id, { offer, file });
       for (const k of keys) this.enqueue(k, { offer, file });
     }
+  }
+
+  /** A file is being prepared, or is on its way to a device that is here. */
+  transferring(): boolean {
+    return (
+      this.preparing > 0 ||
+      [...this.outbox].some(([key, jobs]) => jobs.length > 0 && this.peerFor(key) !== undefined)
+    );
   }
 
   private enqueue(key: string, job: Job) {

@@ -5,6 +5,7 @@ import { newCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
 import { ThemeToggle, Wordmark } from './bits.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
+import { InstallButton } from './InstallButton.tsx';
 
 export function Home() {
   // Both buttons lead to a key exchange: fetch the room code and the wasm while the user decides.
@@ -47,6 +48,7 @@ export function Home() {
       <button onClick={() => go('/offline')} className="btn btn-quiet">
         <WifiOff size={18} /> Pair offline
       </button>
+      <InstallButton className="items-center" />
       <p className="flex items-center gap-2 text-center text-sm text-muted">
         <Lock size={14} aria-hidden /> Files and messages go straight between devices, end-to-end
         encrypted.

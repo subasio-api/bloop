@@ -24,7 +24,9 @@ export default defineConfig(({ mode }) => ({
     VitePWA({
       // Tauri serves the app itself from disk, so no service worker there (`build:tauri` sets this).
       disable: process.env.VITE_TAURI === '1',
-      registerType: 'autoUpdate',
+      // A new version waits until the person taps Update (see lib/updates.ts, which registers it).
+      registerType: 'prompt',
+      injectRegister: false,
       workbox: {
         globPatterns: ['**/*.{js,css,html,wasm,woff2,svg,png,mp3}'],
         navigateFallback: '/index.html',

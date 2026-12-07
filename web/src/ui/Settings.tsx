@@ -10,6 +10,8 @@ import { NotificationSettings } from './AlertSettings.tsx';
 import { SoundSettings } from './SoundSettings.tsx';
 import { Diagnostics } from './Diagnostics.tsx';
 import { Onboarding } from './Onboarding.tsx';
+import { InstallButton } from './InstallButton.tsx';
+import { UpdateRow } from './Update.tsx';
 
 /** One screen, short sections, plain words. Everything has a sensible default. */
 export function Settings({
@@ -310,6 +312,8 @@ function About({ onIntro }: { onIntro: () => void }) {
       <button className="btn btn-quiet self-start" onClick={onIntro}>
         <Play size={16} /> Show the introduction
       </button>
+      <InstallButton className="items-start" />
+      <UpdateRow />
       <button
         className="btn btn-quiet self-start"
         disabled={update === 'checking'}

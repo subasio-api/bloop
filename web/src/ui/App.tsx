@@ -4,6 +4,7 @@ import { loadPrefs, patch, useBloop } from '../store.ts';
 import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
 import { Join } from './Join.tsx';
+import { UpdateToast } from './Update.tsx';
 
 // The room (and everything it needs: WebRTC, crypto, drag and drop) loads only when someone opens one.
 const Room = lazy(() => import('./Room.tsx').then((m) => ({ default: m.Room })));
@@ -18,6 +19,7 @@ export function App() {
       <Suspense fallback={null}>
         <Screens />
       </Suspense>
+      <UpdateToast />
     </MotionConfig>
   );
 }
