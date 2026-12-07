@@ -18,7 +18,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A12 Notifications | DONE | All / Limited (default) / None, Discreet (default on), permission only from a button, in-app popup, tab title + app badge, desktop native. Under the header bell. See run log. |
 | A13 Settings + Diagnostics | DONE | Gear (home and room) opens one screen: You, Notifications + Sound, Look, Privacy & security, Connection test, About. See run log. **Disk nearly full: see run log.** |
 | A14 Onboarding | DONE | Three skippable screens on first launch, replay from Settings > About. Some large-file tests could not run: **drive C: is full**. See run log. |
-| A15 Standalone app + updates | in progress: stopped after chunk 3 | All code written, incl. the strict Content-Security-Policy. Left: rerun the browser suites (cut off by the full disk). Needs the owner: **free space on C:**, signing key, `npm run desktop:build`. See run log. |
+| A15 Standalone app + updates | BLOCKED: drive C: has 0 bytes free; needs the owner's signing key | All code written. Browser suites and `desktop:build` not verified. **Free space on C: before any more work.** See "A15 blocked" at the end of the run log. |
 | B1 Lines, upgrades, achievements | | |
 | B2 Web Push | | |
 | B3 Sending extras | | |
@@ -263,3 +263,13 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - **Full chromium + firefox did not finish** (six large-file tests left out): it died with ENOSPC at test 170 of 210. Before that, 2 failures: chromium `updates.spec` "no update is offered while a file is on its way" (never paired) and firefox `chat-files` "ask-first" (`damaged` at write). Disk is the likely cause, not proven. A firefox rerun of the remaining specs failed almost everywhere on the full disk and was stopped. **e2e:real (whole set) not run.**
 - **Next run:** after space is freed, run lint, unit, build, the full Playwright suite and `npm run e2e:real`; fix anything real; then mark A15 `BLOCKED: needs the owner's signing key and a desktop:build`. `screenshots/decor-desktop.png` was rewritten by a test run on the full disk and is left uncommitted: do not commit it (restore it). The desktop policy has never run inside the real app.
 - **For the owner: C: is completely full, and nothing more can run until you free space.** See the A13 note about `%LOCALAPPDATA%\Temp` (`bloop-e2e-*`, `bloop-profile-*` folders; the stopped runs may have left more). Several GB are needed for `desktop:build`. If ports 5173 or 8787 are still busy, a stopped test server is holding them.
+
+### A15 blocked (run of 2026-12-07, about 06:25)
+- Drive C: still has **0 bytes free**. Passed: lint, 176 unit, build (118.9 kB). **Not run:** chromium + firefox Playwright and `npm run e2e:real` (they could not run on a full disk last time), and `npm run desktop:build`.
+- `screenshots/decor-desktop.png` is still modified and uncommitted (written on the full disk). Restoring it needed an approval nobody could give. Do not commit this copy; a full test run will rewrite it.
+- Nothing was deleted. The size of the leftover test folders could not be measured (that command also needed approval).
+- **For the owner:**
+  1. Free at least 10 GB on C:. Start with the `bloop-e2e-*` and `bloop-profile-*` folders in `%LOCALAPPDATA%\Temp` (that whole folder was about 84 GB at A13).
+  2. Do RELEASING.md steps 2 and 3 (signing key and public key).
+  3. Restart `overnight.ps1`.
+- **Next run:** check free space first (`df -h /c`). Under 5 GB: do not start B1 or any other task, since none can be verified; change nothing and stop (the runner gives up after 3 such runs). With space: first run the full Playwright suite and `npm run e2e:real`, including the six large-file tests listed under A14, fix anything real, note the result here, then go on to B1.
