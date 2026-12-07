@@ -153,7 +153,7 @@ function Item({ item }: { item: InboxItem }) {
             </div>
             {f.status === 'receiving' && (
               <p className="mt-1 text-xs font-bold text-muted" data-testid="speed">
-                {speed > 0 ? `${formatSize(speed)}/s` : 'Starting…'}
+                {f.paused ? 'Paused' : speed > 0 ? `${formatSize(speed)}/s` : 'Starting…'}
               </p>
             )}
             {f.status === 'receiving' && (
@@ -216,6 +216,15 @@ function Item({ item }: { item: InboxItem }) {
             Decline
           </button>
         </div>
+      )}
+      {f?.status === 'receiving' && (
+        <button
+          data-testid="pause-receive"
+          onClick={() => current.mesh?.setPaused(item.id, !f.paused)}
+          className="btn-ghost !py-1.5"
+        >
+          {f.paused ? 'Resume' : 'Pause'}
+        </button>
       )}
       {f?.status === 'receiving' && (
         <button

@@ -70,6 +70,33 @@ test('cancelling a file while it arrives removes it and shows the sender no erro
   await expect(a.getByText(/Couldn’t send/)).toHaveCount(0);
 });
 
+test('pausing a file stops the bytes and resuming continues', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await device(browser);
+  const b = await device(browser);
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  await b.goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+
+  const path = join(mkdtempSync(join(tmpdir(), 'bloop-pause-')), 'big.bin');
+  writeFileSync(path, Buffer.alloc(300 * 1024 * 1024, 7));
+  await a.locator('input[type=file]').first().setInputFiles(path);
+
+  const card = b.getByTestId('inbox-file');
+  await expect(card.getByTestId('pause-receive')).toBeVisible({ timeout: 30_000 });
+  await card.getByTestId('pause-receive').click();
+  await expect(card.getByTestId('pause-receive')).toHaveText('Resume');
+  await b.waitForTimeout(1500); // bytes already in flight land first
+  const bar = card.getByRole('progressbar');
+  const at = async () => Number(await bar.getAttribute('aria-valuenow'));
+  const frozen = await at();
+  await b.waitForTimeout(1500);
+  expect(await at()).toBe(frozen);
+  await card.getByTestId('pause-receive').click();
+  await expect.poll(at, { timeout: 30_000 }).toBeGreaterThan(frozen);
+});
+
 test('ask-first: a declined file never transfers, an accepted one arrives', async ({ browser }) => {
   const a = await device(browser);
   const b = await device(browser);

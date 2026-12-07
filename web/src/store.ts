@@ -45,6 +45,8 @@ export interface InboxItem {
     store: string;
     received: number;
     status: 'offered' | 'receiving' | 'done' | 'bad';
+    /** The receiver paused this file; the sender holds its chunks. */
+    paused?: boolean;
   };
 }
 /** A send, receive or save that failed. Shown on the side it happened with a Retry button. */

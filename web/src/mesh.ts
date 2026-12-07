@@ -115,7 +115,9 @@ type Ctrl =
   /** The receiver asks the sender to send an offered file again. */
   | { t: 'retry'; id: string }
   /** The sender no longer has the file a receiver asked to retry. */
-  | { t: 'nojob'; id: string };
+  | { t: 'nojob'; id: string }
+  /** The receiver pauses or resumes a file that is still arriving; the sender holds its chunks while paused. */
+  | { t: 'pause'; id: string; on: boolean };
 
 interface Job {
   offer: FileOffer;
@@ -681,6 +683,9 @@ export class Mesh {
         for await (const c of chunks(job.file, accepted.offset, size)) {
           if (p.closed) throw new Error('peer gone');
           if (p.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
+          while (p.paused.has(job.offer.id) && !p.closed && !p.hasEarly(job.offer.id, 'result'))
+            await new Promise((r) => setTimeout(r, 100));
+          if (p.hasEarly(job.offer.id, 'result')) break;
           if (p.data!.bufferedAmount > HIGH_WATER) await p.drained();
           await p.sendChunk(c);
         }
@@ -839,6 +844,16 @@ export class Mesh {
     o?.p.send({ t: 'bad', id, reason: 'cancelled' });
   }
 
+  /** Pause or resume a file that is still arriving. The sender holds its chunks until resumed. */
+  setPaused(id: string, on: boolean) {
+    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    if (!item?.file || item.file.status !== 'receiving') return;
+    const p = this.peerFor(item.from);
+    if (!p) return;
+    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, paused: on } }));
+    p.send({ t: 'pause', id, on });
+  }
+
   /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
   cancelReceive(id: string) {
     const item = useBloop.getState().inbox.find((i) => i.id === id);
@@ -959,6 +974,10 @@ export class Mesh {
         this.enqueue(from, job);
         break;
       }
+      case 'pause':
+        if (m.on) p.paused.add(m.id);
+        else p.paused.delete(m.id);
+        break;
       case 'nojob': {
         const item = useBloop.getState().inbox.find((i) => i.id === m.id);
         if (!item?.file) break;
@@ -1444,6 +1463,8 @@ class Peer {
 
   /** Answers that arrived before anyone waited for them (a receiver can give up mid-transfer). */
   private early = new Map<string, Ctrl>();
+  /** Files the receiver has paused (sender side). */
+  paused = new Set<string>();
 
   hasEarly(id: string, kind: 'accept' | 'result') {
     return this.early.has(`${id}:${kind}`);

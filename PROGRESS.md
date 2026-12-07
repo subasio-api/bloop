@@ -186,3 +186,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Grouped errors: `TransferErrors.tsx` shows at most 3 problems, with a "Show N more problems" / "Show fewer problems" button. Retry on cards already existed (send and receive); a card clears when its retry succeeds.
 - Checks: lint, 140 unit, build (112.1 kB), chat-files specs on chromium pass (4). Firefox and full suite not re-run. No new e2e for the grouping yet.
 - Still to do for A9: Pause/Resume (needs a pause message in mesh.ts; sender must stop chunks while paused), sender-side Cancel on cards, Open after verify, resume-after-disconnect e2e, then mark DONE.
+
+### A9 chunk 7 (in progress: stopped here)
+- Pause / Resume on receiving file cards: new encrypted `pause` message; the sender holds its chunks while paused and the card shows "Paused". New e2e in `chat-files.spec.ts` (progress frozen while paused, grows after resume; chromium + firefox).
+- Checks: lint, 140 unit, build (112.1 kB), chat-files specs on chromium + firefox pass (10). Full suite not re-run.
+- Still to do for A9: sender-side Cancel on sending cards, resume-after-disconnect e2e (mid-transfer connection cut resumes and verifies), then mark DONE. Save (after verification) already exists as the "Open / Save" action.
