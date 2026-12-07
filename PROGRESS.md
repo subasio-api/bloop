@@ -182,11 +182,19 @@ F: finish
 - Intermittent in firefox during P1–P3: `scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names. (step 64)
 
 **NEEDS HUMAN**
-- NEEDS HUMAN: no real iPhone or Safari has been tried. Run Settings > Connection test on the iPhone and paste the report.
+- NEEDS HUMAN: no real iPhone or Safari has been tried. Run Settings > Connection test on the iPhone and paste the report. 
+  Do it later yourself; nothing to answer now
 - NEEDS HUMAN: the setting on the owner's PC that blocked the direct link is unconfirmed. "Copy debug info" shows it.
+  Later: click "Copy debug info" and paste it into a run
 - NEEDS HUMAN: direct speed is 17–28 MB/s, not the 40 target; a bare data channel is no faster here. Accept, or test between two machines.
+  Superseded by the NATIVE FAST TRANSFER milestone. Two-machine test later by me.
 - NEEDS HUMAN: a 2 GB transfer keeps each page under 500 MB, but the whole browser reaches about 850 MB. Does the budget mean the page?
+  Budget means per page. Accept.
 - NEEDS HUMAN: TURN needs a Cloudflare key (maybe a payment method). Until then it is untested.
+  Skip TURN for now, leave untested.
 - NEEDS HUMAN: releasing needs a GitHub repository, the updater public key and `OWNER/REPO` in `tauri.conf.json`, a Cloudflare deploy and its secrets (`RELEASING.md`, `DEPLOY.md`). Deployed relay speed and free-plan use are unmeasured.
+  Do it manually later; runs should not attempt it.
 - NEEDS HUMAN: network tests by hand (eduroam, VPN, mobile data, hotspot).
+  Do it later yourself
 - NEEDS HUMAN: the spec's "Later" extras (smaller copy, contact sheet, handoff pack) are not planned. Add them to Next if wanted.
+  Yes, add to Next
