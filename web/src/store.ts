@@ -36,6 +36,8 @@ export interface InboxItem {
   from: string;
   at: number;
   text?: string;
+  /** Someone asked this device for a file. Grants no access; they only see what you choose to send. */
+  ask?: { note: string };
   file?: {
     name: string;
     size: number;

@@ -18,6 +18,7 @@ import {
   ArrowUp,
   Check,
   Combine,
+  FileUp,
   Gamepad2,
   Globe,
   Trophy,
@@ -60,6 +61,7 @@ import { Orb, useNow } from './bits.tsx';
 import { Avatar, Cables, DeskItem, Floor } from './RoomParts.tsx';
 import { SecurityBody } from './Security.tsx';
 import { PersonDialog } from './PersonDialog.tsx';
+import { RequestDialog } from './RequestDialog.tsx';
 import { current, useDevices } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
 import { isDefault } from '../lib/decor.ts';
@@ -504,6 +506,7 @@ function PersonDesk({
   const drop = useDroppable({ id: card.id });
   const [editing, setEditing] = useState(false);
   const [details, setDetails] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [fileOver, setFileOver] = useState(false);
   const keys = card.devices.map((d) => d.key);
   const selected = keys.every((k) => !excluded.includes(k));
@@ -648,6 +651,7 @@ function PersonDesk({
           </span>
         )}
         <PersonDialog card={card} cards={cards} open={details} onOpenChange={setDetails} />
+        <RequestDialog card={card} open={asking} onOpenChange={setAsking} />
         {!mergeMode && (
           <span className="absolute right-0 top-0 size-6">
             <OrbMenu
@@ -655,6 +659,7 @@ function PersonDesk({
               cards={cards}
               onRename={() => setEditing(true)}
               onDetails={() => setDetails(true)}
+              onAsk={() => setAsking(true)}
               onShove={onShove}
             />
           </span>
@@ -912,12 +917,14 @@ function OrbMenu({
   cards,
   onRename,
   onDetails,
+  onAsk,
   onShove,
 }: {
   card: Card;
   cards: Card[];
   onRename: () => void;
   onDetails: () => void;
+  onAsk: () => void;
   onShove: (how: 'closer' | 'back') => void;
 }) {
   const { groups } = useBloop();
@@ -943,6 +950,9 @@ function OrbMenu({
           </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={onDetails} className={item}>
             <ShieldCheck size={14} /> Devices and safety…
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={onAsk} className={item}>
+            <FileUp size={14} /> Request a file…
           </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={() => onShove('closer')} className={item}>
             <ArrowDown size={14} /> Bring closer

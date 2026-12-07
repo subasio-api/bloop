@@ -176,3 +176,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Accept selected files: with the new `askFirst` pref on, an incoming file shows as a card with name + size and **Accept / Decline** (`Mesh.acceptOffer` / `declineOffer`). Nothing is stored or sent until Accept; Decline tells the sender a quiet "cancelled" (no error). Files from verified devices skip asking while `autoAcceptVerified` (default on). `askFirst` defaults to OFF for now so the existing tests and flows are unchanged; **A13 must add the settings switches and decide the default**.
 - Tests: new e2e in `chat-files.spec.ts` (decline: no speed/progress, no sender error; accept: file arrives, Save shown; chromium + firefox). Lint, 140 unit, build (112.1 kB), chat-files + room specs pass. Full suite not re-run.
 - Still to do for A9: Request a file, Pause/Resume and sender-side Cancel/Retry on cards, Open after verify, grouped errors (max 3), resume e2e.
+
+### A9 chunk 5 (in progress: stopped here)
+- Request a file: the desk menu has "Request a file…" (RequestDialog.tsx, optional note up to 200 characters). The other device gets a card "X is asking for a file" with **Choose files to send** / Not now; choosing sends the files to just that requester (new encrypted `ask` message, no browsing access). New e2e in `chat-files.spec.ts`.
+- Checks: lint, 140 unit, build (112.1 kB), chat-files / person-dialog / room specs on chromium + firefox: 30 passed, 2 skipped. Full suite not re-run.
+- Still to do for A9: Pause/Resume and sender-side Cancel/Retry on cards, Open after verify, grouped errors (max 3), resume e2e, then mark DONE.

@@ -73,6 +73,7 @@ function useSpeed(received: number, active: boolean) {
 function Item({ item }: { item: InboxItem }) {
   const person = usePersonOf()(item.from);
   const f = item.file;
+  const pick = useRef<HTMLInputElement>(null);
   const speed = useSpeed(f?.received ?? 0, f?.status === 'receiving');
   const dismiss = async () => {
     if (f) await forget(f.store).catch(() => {});
@@ -102,7 +103,7 @@ function Item({ item }: { item: InboxItem }) {
       initial={{ opacity: 0, y: 16, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9 }}
-      data-testid={f ? 'inbox-file' : 'inbox-text'}
+      data-testid={f ? 'inbox-file' : item.ask ? 'inbox-ask' : 'inbox-text'}
       className="flex items-start gap-3 rounded-xl border p-4 text-text"
       style={{
         borderColor: person.color,
@@ -122,6 +123,26 @@ function Item({ item }: { item: InboxItem }) {
         {item.text !== undefined && (
           <div className="mt-1 text-lg">
             <FoldedText text={item.text} />
+          </div>
+        )}
+        {item.ask && (
+          <div className="mt-1 text-lg">
+            <p className="font-bold">{person.name} is asking for a file</p>
+            {item.ask.note && <FoldedText text={item.ask.note} />}
+            <input
+              ref={pick}
+              type="file"
+              multiple
+              hidden
+              data-testid="ask-input"
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = '';
+                if (!files.length) return;
+                void current.mesh?.sendFiles(files, [item.from]);
+                void dismiss();
+              }}
+            />
           </div>
         )}
         {f && (
@@ -163,6 +184,20 @@ function Item({ item }: { item: InboxItem }) {
           icon={<Copy size={20} />}
           className="min-h-11 self-center px-5 text-base font-bold"
         />
+      )}
+      {item.ask && (
+        <div className="flex gap-2 self-center">
+          <button
+            data-testid="ask-choose"
+            onClick={() => pick.current?.click()}
+            className="btn tone-lime min-h-11 !py-1.5"
+          >
+            Choose files to send
+          </button>
+          <button onClick={() => void dismiss()} className="btn-ghost min-h-11 !py-1.5">
+            Not now
+          </button>
+        </div>
       )}
       {f?.status === 'offered' && (
         <div className="flex gap-2 self-center">

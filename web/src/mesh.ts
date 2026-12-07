@@ -100,6 +100,8 @@ type Ctrl =
   /** "Link my device": proves the sender scanned this device's one-time code. Never sent to the server. */
   | { t: 'link'; nonce: string }
   | { t: 'linked' }
+  /** "Request a file": a short note; the other person picks what (if anything) to send. */
+  | { t: 'ask'; id: string; note: string }
   /** The host's room style (wallpaper, ring colour, stickers). */
   | { t: 'decor'; d: Decor }
   /** A minigame move, invite or result. */
@@ -569,6 +571,13 @@ export class Mesh {
     return true;
   }
 
+  /** Ask these devices for a file. They get a card with "Choose files to send"; nothing is browsable. */
+  requestFile(keys: string[], note: string) {
+    const clean = note.trim().slice(0, 200);
+    for (const p of this.connected())
+      if (keys.includes(p.device!.key)) p.send({ t: 'ask', id: crypto.randomUUID(), note: clean });
+  }
+
   /** Host only: change the room's look here and for everyone connected. */
   setDecor(d: Decor) {
     if (!useBloop.getState().host) return;
@@ -884,6 +893,13 @@ export class Mesh {
           const { [from]: _, ...typing } = s.typing;
           return { chat: [...s.chat, { id: m.id, from, body: m.body, at: m.at }], typing };
         });
+        break;
+      case 'ask':
+        if (typeof m.note !== 'string' || typeof m.id !== 'string') break;
+        patch((s) => ({
+          inbox: [{ id: m.id, from, at: Date.now(), ask: { note: m.note.slice(0, 200) } }, ...s.inbox],
+        }));
+        play('receive');
         break;
       case 'link':
         // Only the device that showed the code, and only once.

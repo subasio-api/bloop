@@ -102,3 +102,28 @@ test('ask-first: a declined file never transfers, an accepted one arrives', asyn
   await card.getByTestId('accept-file').click();
   await expect(card.getByTestId('save')).toBeVisible({ timeout: 30_000 });
 });
+
+test('request a file: the other person sees a card and choosing files sends them', async ({
+  browser,
+}) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  await b.goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+
+  await a.getByRole('button', { name: /^More for/ }).click();
+  await a.getByRole('menuitem', { name: /Request a file/ }).click();
+  await a.getByRole('textbox', { name: /Short note/ }).fill('the lab report');
+  await a.getByTestId('request-send').click();
+
+  const ask = b.getByTestId('inbox-ask');
+  await expect(ask).toContainText('the lab report');
+  const path = join(mkdtempSync(join(tmpdir(), 'bloop-ask-')), 'report.txt');
+  writeFileSync(path, 'hello report');
+  await ask.getByTestId('ask-input').setInputFiles(path);
+  await expect(b.getByTestId('inbox-ask')).toHaveCount(0);
+  await expect(a.getByTestId('inbox-file')).toContainText('report.txt');
+  await expect(a.getByTestId('save')).toBeVisible({ timeout: 15_000 });
+});
