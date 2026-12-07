@@ -164,6 +164,24 @@ function Item({ item }: { item: InboxItem }) {
           className="min-h-11 self-center px-5 text-base font-bold"
         />
       )}
+      {f?.status === 'offered' && (
+        <div className="flex gap-2 self-center">
+          <button
+            data-testid="accept-file"
+            onClick={() => current.mesh?.acceptOffer(item.id)}
+            className="btn tone-lime min-h-11 !py-1.5"
+          >
+            Accept
+          </button>
+          <button
+            data-testid="decline-file"
+            onClick={() => current.mesh?.declineOffer(item.id)}
+            className="btn-ghost min-h-11 !py-1.5"
+          >
+            Decline
+          </button>
+        </div>
+      )}
       {f?.status === 'receiving' && (
         <button
           data-testid="cancel-receive"

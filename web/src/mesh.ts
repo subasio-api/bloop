@@ -767,6 +767,69 @@ export class Mesh {
     p.send({ t: 'retry', id });
   }
 
+  private offered = new Map<string, { p: Peer; m: FileOffer }>();
+
+  /** Start taking a file: storage, quota check, then tell the sender to go ahead. */
+  private async beginReceive(p: Peer, m: FileOffer) {
+    const from = p.device!.key;
+    // Named by this device, the sender and the transfer, so two tabs of one browser profile (which
+    // share one OPFS) never touch each other's files, and sending the same file twice can't clash.
+    const store = `${this.id.key.slice(0, 16)}-${from.slice(0, 16)}-${m.id}`;
+    clearTransferError(m.id, 'receive');
+    p.incoming = new Incoming(m, storage, store);
+    const file = {
+      name: displayName(m.name),
+      size: m.size,
+      mime: m.mime,
+      store,
+      received: 0,
+      status: 'receiving' as const,
+    };
+    const show = () =>
+      patch((s) =>
+        s.inbox.some((i) => i.id === m.id)
+          ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
+          : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
+      );
+    try {
+      // Refuse up front, with a clear reason, a file the browser's storage can't hold.
+      const q = await storage.quota().catch(() => null);
+      if (q && definitelyTooBig(m.size, q.quota, q.usage)) {
+        const err = new Error(
+          `No space available: file is ${m.size} bytes, browser storage has ${q.quota - q.usage} left`,
+        );
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      await p.startReceive(m);
+      p.lastProgress = await p.incoming.start();
+    } catch (e) {
+      show();
+      this.receiveFailed(p, m, store, reasonFor(e), e, 'worker');
+      return;
+    }
+    if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
+    file.received = p.lastProgress;
+    show();
+    p.send({ t: 'accept', id: m.id, offset: p.lastProgress });
+    if (m.size === 0) await this.onChunk(p, new Uint8Array());
+  }
+
+  acceptOffer(id: string) {
+    const o = this.offered.get(id);
+    if (!o) return;
+    this.offered.delete(id);
+    void this.beginReceive(o.p, o.m);
+  }
+
+  /** The receiver says no: the sender gets a quiet "cancelled" and no byte moves. */
+  declineOffer(id: string) {
+    const o = this.offered.get(id);
+    this.offered.delete(id);
+    patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
+    o?.p.send({ t: 'bad', id, reason: 'cancelled' });
+  }
+
   /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
   cancelReceive(id: string) {
     const item = useBloop.getState().inbox.find((i) => i.id === id);
@@ -847,47 +910,27 @@ export class Mesh {
         patch((s) => ({ typing: { ...s.typing, [from]: Date.now() } }));
         break;
       case 'file': {
-        // Named by this device, the sender and the transfer, so two tabs of one browser profile (which
-        // share one OPFS) never touch each other's files, and sending the same file twice can't clash.
-        const store = `${this.id.key.slice(0, 16)}-${from.slice(0, 16)}-${m.id}`;
-        clearTransferError(m.id, 'receive');
-        p.incoming = new Incoming(m, storage, store);
+        const st = useBloop.getState();
+        if (!st.askFirst || (st.autoAcceptVerified && st.verified.includes(from))) {
+          await this.beginReceive(p, m);
+          break;
+        }
+        // Ask first: the receiver sees the name and size and picks. Nothing is stored or sent until Accept.
+        this.offered.set(m.id, { p, m });
         const file = {
           name: displayName(m.name),
           size: m.size,
           mime: m.mime,
-          store,
+          store: '',
           received: 0,
-          status: 'receiving' as const,
+          status: 'offered' as const,
         };
-        const show = () =>
-          patch((s) =>
-            s.inbox.some((i) => i.id === m.id)
-              ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
-              : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
-          );
-        try {
-          // Refuse up front, with a clear reason, a file the browser's storage can't hold.
-          const q = await storage.quota().catch(() => null);
-          if (q && definitelyTooBig(m.size, q.quota, q.usage)) {
-            const err = new Error(
-              `No space available: file is ${m.size} bytes, browser storage has ${q.quota - q.usage} left`,
-            );
-            err.name = 'QuotaExceededError';
-            throw err;
-          }
-          await p.startReceive(m);
-          p.lastProgress = await p.incoming.start();
-        } catch (e) {
-          show();
-          this.receiveFailed(p, m, store, reasonFor(e), e, 'worker');
-          break;
-        }
-        if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
-        file.received = p.lastProgress;
-        show();
-        p.send({ t: 'accept', id: m.id, offset: p.lastProgress });
-        if (m.size === 0) await this.onChunk(p, new Uint8Array());
+        patch((s) =>
+          s.inbox.some((i) => i.id === m.id)
+            ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
+            : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
+        );
+        play('receive');
         break;
       }
       case 'retry': {

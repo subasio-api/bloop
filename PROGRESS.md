@@ -171,3 +171,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Receiving file cards show a live speed (`/s`) and a **Cancel** button. Cancel (`Mesh.cancelReceive`) stops the transfer, deletes the partial file, removes the card and tells the sender with a new `cancelled` reason; the sender shows no error for it. New e2e in `chat-files.spec.ts` (300 MB file cancelled mid-arrival, sender sees no failure).
 - Checks: lint, 140 unit, build (112.0 kB), chat-files / room specs on chromium + firefox pass (24 passed, 2 skipped). Full suite not re-run.
 - Still to do for A9: Accept selected files (names/sizes, pick, auto-accept for verified setting, declined = 0 bytes), Request a file, Pause/Resume and sender-side Cancel/Retry on cards, Open after verify, grouped errors (max 3).
+
+### A9 chunk 4 (in progress: stopped here)
+- Accept selected files: with the new `askFirst` pref on, an incoming file shows as a card with name + size and **Accept / Decline** (`Mesh.acceptOffer` / `declineOffer`). Nothing is stored or sent until Accept; Decline tells the sender a quiet "cancelled" (no error). Files from verified devices skip asking while `autoAcceptVerified` (default on). `askFirst` defaults to OFF for now so the existing tests and flows are unchanged; **A13 must add the settings switches and decide the default**.
+- Tests: new e2e in `chat-files.spec.ts` (decline: no speed/progress, no sender error; accept: file arrives, Save shown; chromium + firefox). Lint, 140 unit, build (112.1 kB), chat-files + room specs pass. Full suite not re-run.
+- Still to do for A9: Request a file, Pause/Resume and sender-side Cancel/Retry on cards, Open after verify, grouped errors (max 3), resume e2e.

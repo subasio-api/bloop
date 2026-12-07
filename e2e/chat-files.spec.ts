@@ -69,3 +69,36 @@ test('cancelling a file while it arrives removes it and shows the sender no erro
   await a.waitForTimeout(1500);
   await expect(a.getByText(/Couldn’t send/)).toHaveCount(0);
 });
+
+test('ask-first: a declined file never transfers, an accepted one arrives', async ({ browser }) => {
+  const a = await device(browser);
+  const b = await device(browser);
+  await b.addInitScript(() => localStorage.setItem('bloop-pref:askFirst', 'true'));
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  await b.goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+
+  const dir = mkdtempSync(join(tmpdir(), 'bloop-ask-'));
+  const no = join(dir, 'no thanks.bin');
+  const yes = join(dir, 'yes please.bin');
+  writeFileSync(no, Buffer.alloc(3 * 1024 * 1024, 1));
+  writeFileSync(yes, Buffer.alloc(1024 * 1024, 2));
+
+  await a.locator('input[type=file]').first().setInputFiles(no);
+  const card = b.getByTestId('inbox-file');
+  await expect(card).toContainText('no thanks.bin');
+  await expect(card.getByTestId('accept-file')).toBeVisible();
+  // Nothing moves while it waits: no progress, no speed line.
+  await b.waitForTimeout(1000);
+  await expect(card.getByTestId('speed')).toHaveCount(0);
+  await card.getByTestId('decline-file').click();
+  await expect(b.getByTestId('inbox-file')).toHaveCount(0);
+  await a.waitForTimeout(1000);
+  await expect(a.getByText(/Couldn’t send/)).toHaveCount(0);
+
+  await a.locator('input[type=file]').first().setInputFiles(yes);
+  await expect(card).toContainText('yes please.bin');
+  await card.getByTestId('accept-file').click();
+  await expect(card.getByTestId('save')).toBeVisible({ timeout: 30_000 });
+});

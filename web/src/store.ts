@@ -42,7 +42,7 @@ export interface InboxItem {
     mime: string;
     store: string;
     received: number;
-    status: 'receiving' | 'done' | 'bad';
+    status: 'offered' | 'receiving' | 'done' | 'bad';
   };
 }
 /** A send, receive or save that failed. Shown on the side it happened with a Retry button. */
@@ -114,6 +114,10 @@ interface State {
   reduceDecor: boolean;
   /** Never use a relay: if no direct path exists the connection is refused. Saved on this device only. */
   directOnly: boolean;
+  /** Show incoming files by name and size and wait for Accept (off by default for now; A13 adds the switch). Saved on this device only. */
+  askFirst: boolean;
+  /** With askFirst on, files from my verified devices still arrive without asking. */
+  autoAcceptVerified: boolean;
   /** The decorate panel is open. */
   decorating: boolean;
   /** The minigame being played or offered right now, if any. */
@@ -153,6 +157,8 @@ export const useBloop = create<State>(() => ({
   decor: DEFAULT_DECOR,
   reduceDecor: false,
   directOnly: false,
+  askFirst: false,
+  autoAcceptVerified: true,
   decorating: false,
   gaming: false,
   host: false,
@@ -230,6 +236,8 @@ const PREF_KEYS = [
   'decor',
   'reduceDecor',
   'directOnly',
+  'askFirst',
+  'autoAcceptVerified',
 ] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
@@ -278,6 +286,8 @@ export async function loadPrefs() {
     decor,
     reduceDecor,
     directOnly,
+    askFirst,
+    autoAcceptVerified,
   ] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
     Group[]?,
     Renames?,
@@ -286,6 +296,8 @@ export async function loadPrefs() {
     string[]?,
     Record<string, string>?,
     unknown?,
+    boolean?,
+    boolean?,
     boolean?,
     boolean?,
   ];
@@ -299,6 +311,8 @@ export async function loadPrefs() {
     decor: cleanDecor(decor),
     reduceDecor: reduceDecor === true,
     directOnly: directOnly === true,
+    askFirst: askFirst === true,
+    autoAcceptVerified: autoAcceptVerified !== false,
     prefsLoaded: true,
   });
   applyReduce(useBloop.getState().reduceDecor);
