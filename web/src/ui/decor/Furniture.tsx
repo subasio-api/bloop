@@ -20,6 +20,7 @@ export default function Furniture({
   selected,
   onSelect,
   onChange,
+  onPlay,
 }: {
   geo: Geo;
   items: Furn[];
@@ -28,6 +29,8 @@ export default function Furniture({
   selected?: string;
   onSelect?: (id?: string) => void;
   onChange?: (items: Furn[]) => void;
+  /** Tapping the game table (outside Decorate mode) opens the games. */
+  onPlay?: () => void;
 }) {
   const [drag, setDrag] = useState<{ id: string; c: number; r: number }>();
   const boxes = deskBoxes(desks);
@@ -64,7 +67,6 @@ export default function Furniture({
 
   return (
     <div
-      aria-hidden={!editable}
       data-testid="furniture"
       className="absolute inset-0"
       style={{ pointerEvents: 'none', zIndex: 0 }}
@@ -81,6 +83,7 @@ export default function Furniture({
         const top = (f.r + h / 2 - base.h / 2) * geo.cell;
         const moving = drag?.id === f.id;
         const blocked = moving && !fits(geo, f, items, boxes);
+        const playable = !editable && f.k === 'game-table' && !!onPlay;
         return (
           <div
             key={f.id}
@@ -93,13 +96,28 @@ export default function Furniture({
             data-flat={'flat' in base}
             className={`furn ${editable ? 'cursor-grab active:cursor-grabbing' : ''}`}
             onPointerDown={(e) => start(e, f)}
+            {...(playable
+              ? {
+                  role: 'button',
+                  tabIndex: 0,
+                  'aria-label': 'Game table: open games',
+                  onClick: onPlay,
+                  onKeyDown: (e: React.KeyboardEvent) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onPlay?.();
+                    }
+                  },
+                }
+              : {})}
             style={{
               left,
               top,
               width: base.w * geo.cell,
               height: base.h * geo.cell,
               transform: `rotate(${f.t * 90}deg)`,
-              pointerEvents: editable ? 'auto' : 'none',
+              pointerEvents: editable || playable ? 'auto' : 'none',
+              cursor: playable ? 'pointer' : undefined,
               touchAction: editable ? 'none' : undefined,
               opacity: blocked ? 0.45 : 1,
               outline: editable && selected === f.id ? '2px dashed var(--c-violet)' : undefined,

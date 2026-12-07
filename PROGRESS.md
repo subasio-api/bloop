@@ -125,3 +125,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - The old sticker layer is now above furniture so it stays draggable; wallpapers are kept/synced but hidden (they sat under the floor since chunk 1 anyway).
 - Tests: 135 unit (furniture.test.ts), `e2e/furniture.spec.ts` (starter, floor, place/drag/rotate/delete, guest sees it, reload, nothing in signaling frames, rug does not block taps, desk drop springs back). decor.spec drags now scroll the room into view (taller panel). Checks: lint, build (112.0 kB), chromium + firefox 131 passed, 12 skipped, 1 firefox scene drag test failed once under load and passed on rerun.
 - Still to do for A7: game-table click opens Games and score badges, per-user own-room save when hosting (host decor is already saved locally), phone pinch/pan, decorate panel docked so the room stays in view, screenshots (empty, 2/4/8 people, decorate, phone, both themes).
+
+### A7 chunk 4 (in progress: stopped here)
+- The game table is now tappable outside Decorate mode (role button, keyboard works) and opens Games; it ignores nothing else, other furniture still ignores the pointer. Score badges on desks already existed. New e2e in `furniture.spec.ts`.
+- Checks: lint, 135 unit, build (112.0 kB), chromium + firefox Playwright exit 0 (122 passed, 12 skipped; several firefox specs were listed as flaky under load and passed on retry).
+- Still to do for A7: phone pinch/pan, per-user own-room save when hosting, decorate panel docked, screenshots (empty, 2/4/8 people, decorate, phone, both themes) reviewed for clutter.

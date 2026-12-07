@@ -120,3 +120,15 @@ test('a rug never blocks taps, and a solid item dropped on a desk springs back',
   await expect(bean).toHaveAttribute('data-c', c0!);
   await expect(bean).toHaveAttribute('data-r', r0!);
 });
+
+test('tapping the game table opens the games', async ({ browser }) => {
+  const { a } = await room(browser);
+  await a.getByRole('button', { name: 'Decorate' }).click();
+  await a.getByRole('button', { name: 'Place Game table' }).click();
+  await expect(kind(a, 'game-table')).toHaveCount(1);
+  await a.getByRole('button', { name: 'Done' }).click();
+  const games = a.getByRole('button', { name: 'Games', exact: true });
+  await expect(games).toHaveAttribute('aria-pressed', 'false');
+  await a.getByRole('button', { name: 'Game table: open games' }).click();
+  await expect(games).toHaveAttribute('aria-pressed', 'true');
+});

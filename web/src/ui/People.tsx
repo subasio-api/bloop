@@ -314,6 +314,7 @@ export function People() {
                 editable={editing}
                 selected={stickerId}
                 onSelect={setStickerId}
+                onPlay={() => patch({ gaming: true })}
                 onChange={(items) => current.mesh?.setDecor({ ...(look ?? decor), items })}
               />
             </Suspense>
