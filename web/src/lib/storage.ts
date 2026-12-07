@@ -3,7 +3,7 @@ import type { StorageApi } from './storage.worker.ts';
 import { deviceKind, isIOS } from './env.ts';
 import { isTauri, saveFileNative } from './desktop.ts';
 import { blocks, safeFileName } from './transfer.ts';
-import { chooseSaveMethod } from './saveMethod.ts';
+import { chooseSaveMethod, trySave } from './saveMethod.ts';
 
 export const storage = Comlink.wrap<StorageApi>(
   new Worker(new URL('./storage.worker.ts', import.meta.url), { type: 'module' }),
@@ -25,10 +25,9 @@ export async function hashFile(file: Blob): Promise<string> {
   return storage.hashEnd(id);
 }
 
-/** A received file, read straight from OPFS (disk-backed, not loaded into memory). */
+/** A received file, still backed by the browser's storage rather than loaded into memory. */
 export async function storedFile(store: string, name: string, type: string): Promise<File> {
-  const f = await (await (await navigator.storage.getDirectory()).getFileHandle(store)).getFile();
-  return new File([f], name, { type });
+  return new File([await storage.file(store)], name, { type });
 }
 
 export async function forget(store: string) {
@@ -37,7 +36,7 @@ export async function forget(store: string) {
 
 type SavePicker = (o: { suggestedName: string }) => Promise<FileSystemFileHandle>;
 
-/** Chrome/Edge: save to a chosen folder. iOS: the share sheet. Others: a normal download. */
+/** Chrome/Edge: save to a chosen folder. iOS: the share sheet. Others, or if those fail: a download. */
 export async function saveFile(file: File) {
   const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
   const order = chooseSaveMethod({
@@ -46,30 +45,21 @@ export async function saveFile(file: File) {
     ios: isIOS(deviceKind()),
     canShare: !!navigator.canShare?.({ files: [file] }),
   });
-  if (order.includes('native')) {
-    try {
-      await saveFileNative(file);
-      return;
-    } catch {
-      /* fall through to a normal download */
-    }
-  }
-  if (picker && order.includes('picker')) {
-    try {
-      const handle = await picker({ suggestedName: safeFileName(file.name) });
+  await trySave(order, {
+    native: () => saveFileNative(file),
+    picker: async () => {
+      const handle = await picker!({ suggestedName: safeFileName(file.name) });
       const w = await (
         handle as unknown as { createWritable(): Promise<WritableStream> }
       ).createWritable();
       await file.stream().pipeTo(w);
-      return;
-    } catch (e) {
-      if ((e as Error).name === 'AbortError') return;
-    }
-  }
-  if (order.includes('share')) {
-    await navigator.share({ files: [file] }).catch(() => {});
-    return;
-  }
+    },
+    share: () => navigator.share({ files: [file] }),
+    download: async () => download(file),
+  });
+}
+
+function download(file: File) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(file);
   a.download = safeFileName(file.name);

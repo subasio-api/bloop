@@ -309,7 +309,14 @@ function About({ onIntro }: { onIntro: () => void }) {
           bloop, keeping this notice. It comes with no warranty. Built with open-source software.
         </p>
       </details>
-      <button className="btn btn-quiet self-start" onClick={onIntro}>
+      <button
+        className="btn btn-quiet self-start"
+        // Safari doesn't focus a clicked button: do it, so closing the introduction comes back here.
+        onClick={(e) => {
+          e.currentTarget.focus();
+          onIntro();
+        }}
+      >
         <Play size={16} /> Show the introduction
       </button>
       <InstallButton className="items-start" />

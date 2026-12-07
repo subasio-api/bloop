@@ -12,12 +12,7 @@ export async function clearHistory() {
   const stores = new Set(keep.map((i) => i.file!.store));
   try {
     // Includes leftovers of earlier visits, which no list shows any more.
-    const dir = (await navigator.storage.getDirectory()) as FileSystemDirectoryHandle & {
-      keys(): AsyncIterable<string>;
-    };
-    const names: string[] = [];
-    for await (const name of dir.keys()) if (!stores.has(name)) names.push(name);
-    for (const name of names) await storage.remove(name);
+    for (const name of await storage.names()) if (!stores.has(name)) await storage.remove(name);
   } catch (e) {
     console.warn('bloop: could not remove stored files', e);
   }

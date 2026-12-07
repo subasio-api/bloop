@@ -14,3 +14,24 @@ export function chooseSaveMethod(env: {
   order.push('download');
   return order;
 }
+
+/**
+ * Tries each way in turn: a share sheet or folder picker that refuses falls through to the next one.
+ * Closing the sheet or picker (AbortError) is the person's choice, so nothing else happens.
+ */
+export async function trySave(
+  order: SaveMethod[],
+  ways: Record<SaveMethod, () => Promise<unknown>>,
+): Promise<SaveMethod | 'cancelled'> {
+  let failure: unknown;
+  for (const method of order) {
+    try {
+      await ways[method]();
+      return method;
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return 'cancelled';
+      failure = e;
+    }
+  }
+  throw failure;
+}

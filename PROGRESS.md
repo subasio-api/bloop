@@ -6,7 +6,7 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 |---|---|---|
 | P1 "As a person" suite + real root cause | DONE | `npm run e2e:human` (Brave + Edge, default settings). Both screenshots reproduced; root causes below. "Copy debug info" now has a connection report. |
 | P2 Always connects (relay first, then direct) | DONE | Every session starts on the encrypted relay and moves to direct when it can, and back if it drops, mid-file too. Waiting screen, Allow banner, approval survives reloads. `e2e:human` 9/9, and the full flow 20/20 in a row. |
-| P3 iPhone/Safari + self-test | | |
+| P3 iPhone/Safari + self-test | DONE | Settings > Connection test > "Run a full self-test": pass/fail per step with Copy report. Passes in Edge and Brave in `e2e:human`. Received files now work without OPFS. Not tried on a real iPhone. |
 | P4 Fast, unlimited files | | |
 | P5 Dev tools behave (Ctrl+C, stop, clean) | | |
 | Q1 Lean, modular foundation + budgets | | |
@@ -65,7 +65,22 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 - With "Direct only" on one side and no direct path, the other side only sees "isn't answering".
 - No iPhone tried (P3).
 
+## P3: iPhone and Safari
+
+- **Found:** in WebKit without OPFS (Playwright's behaves like a private Safari window), received files never arrived. The app now stores them in OPFS, else the browser database (raw bytes if it refuses Blobs), else memory (up to 256 MB) (`web/src/platform/stores/`).
+- **Also fixed:** a share sheet that refuses now falls back to a download instead of doing nothing; older iPhones' prefixed audio context; Safari not returning focus after replaying the introduction.
+- **Self-test** (`web/src/selftest/`): server, key exchange, storage, 5 MB over the relay, direct link, 5 MB direct, sound. Hashes are checked.
+- **Decided:** both ends of the self-test run in the same page, each with its own socket to a private room, instead of a server echo or a second tab. It needs no server code, one tap, and can test the direct link too. So "direct" proves this browser can make one, not that another device is reachable.
+- **For the owner, on the iPhone:** Settings > Open connection test > Run a full self-test > Copy report.
+
+**Known limits:**
+- No real iPhone or Safari tried. The share sheet is only unit tested.
+- In the database fallback with raw bytes, saving a large file loads it into memory.
+
 ## Run log
+- P3: lint, 200 unit tests, build OK. Chromium + firefox: 221 passed, 12 skipped, 1 failed: firefox `scene.spec.ts` device drag (the intermittent seen in P2; then 4/4 alone). WebKit: 31 passed, 86 skipped. `e2e:human` 12/12.
+- P3: `fits.spec.ts` never closed its browser contexts, which hung one WebKit case. Now closes them (assertions unchanged).
+- P3 sizes: initial JS 119.0 kB gzipped (budget 100), room chunk 88.2 kB (budget 90; down from 98.1 partly because shared code now sits in its own small chunks), self-test 2.8 kB, loaded only when run.
 - P2: lint, 185 unit tests, build OK. Chromium + firefox: 214 passed, 12 skipped, 0 failed. `e2e:human` 9/9.
 - P2 sizes: initial JS 119.0 kB gzipped (budget 100), room chunk 98.1 kB (budget 90). Both over; for Q1.
 - Seen once during P2: firefox `notify.spec.ts` (second device never appeared) and `scene.spec.ts` device drag. Both passed 4/4 alone and in the final full run, and 40 fresh firefox pairs all connected. Likely but unproven for the first: the test opens the link before the new room has reached the server.

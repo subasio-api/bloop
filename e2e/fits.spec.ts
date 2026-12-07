@@ -23,8 +23,15 @@ async function onScreen(page: Page, target: Locator) {
     .toBe('on screen');
 }
 
+const contexts: { close(): Promise<void> }[] = [];
+// Left open, a dozen live rooms pile up and WebKit grinds to a halt part way through the file.
+test.afterEach(async () => {
+  await Promise.all(contexts.splice(0).map((c) => c.close()));
+});
+
 async function open(browser: Browser, viewport: (typeof SIZES)[number], theme: 'light' | 'dark') {
   const ctx = await browser.newContext({ viewport, colorScheme: theme });
+  contexts.push(ctx);
   return ctx.newPage();
 }
 

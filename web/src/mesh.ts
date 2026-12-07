@@ -65,6 +65,8 @@ import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
 import { definitelyTooBig } from './lib/storageFit.ts';
 import { routeOf } from './lib/route.ts';
 import { Direct } from './transport/direct.ts';
+import { selectedPair } from './transport/pair.ts';
+import { hasWebRtc } from './platform/webrtc.ts';
 import type { Seat } from './transport/seat.ts';
 import { Link, REROUTED, type RouteName } from './transport/link.ts';
 import { RELAY_CHUNK, RelayChannel, openFrame, unwrap, wrap } from './lib/relayChannel.ts';
@@ -76,11 +78,6 @@ const OFFLINE_PEER = 'offline';
 const textEnc = new TextEncoder();
 const DIRECT_ONLY_BLOCKED =
   'A direct connection wasn’t possible, and “Direct only” is on, so bloop didn’t use a relay.';
-/** False where WebRTC is missing, or when the test switch pretends it can't work (relay only). */
-const hasWebRtc = () =>
-  typeof RTCPeerConnection !== 'undefined' &&
-  (globalThis as { __bloopForceRelay?: boolean }).__bloopForceRelay !== true;
-
 /** Offline there is no trickle ICE: wait until every candidate is in the local description. */
 function gathered(pc: RTCPeerConnection, timeout = 4000): Promise<void> {
   return new Promise((resolve) => {
@@ -1731,21 +1728,10 @@ class Peer {
   }
 
   private async updateVia() {
-    const stats = await this.webrtc!.pc.getStats();
-    let pairId: string | undefined;
-    stats.forEach((s) => {
-      if (s.type === 'transport' && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId;
-    });
-    stats.forEach((s) => {
-      if (!pairId && s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded')
-        pairId = s.id;
-    });
-    const pair = pairId ? stats.get(pairId) : undefined;
-    const typeOf = (id?: string) => (id ? stats.get(id)?.candidateType : undefined);
-    if (pair)
-      this.pair = `${typeOf(pair.localCandidateId)} to ${typeOf(pair.remoteCandidateId)}`;
+    const pair = await selectedPair(this.webrtc!.pc);
+    if (pair) this.pair = `${pair.local} to ${pair.remote}`;
     this.note(`selected pair ${this.pair ?? 'unknown'}`);
-    const via = pair ? routeOf(typeOf(pair.localCandidateId), typeOf(pair.remoteCandidateId)) : undefined;
+    const via = pair ? routeOf(pair.local, pair.remote) : undefined;
     if (via === 'relay' && useBloop.getState().directOnly) {
       // "Direct only" means never a relay: drop this connection and say why.
       patch({ warning: DIRECT_ONLY_BLOCKED });

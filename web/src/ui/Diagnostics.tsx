@@ -6,6 +6,7 @@ import { ROUTE_LABEL } from '../lib/route.ts';
 import { personName } from '../lib/people.ts';
 import { current } from './hooks.ts';
 import { CopyButton } from './CopyButton.tsx';
+import { SelfTest } from './SelfTest.tsx';
 
 const ICONS = { works: Check, blocked: X, 'not tested': Minus };
 
@@ -39,6 +40,8 @@ export function Diagnostics() {
   const connected = Object.values(peers).filter((p) => p.device && !p.held && p.via);
   return (
     <div className="flex flex-col gap-3 py-4 text-[13px]">
+      <SelfTest />
+      <h3 className="font-bold">What your network allows</h3>
       <p className="text-muted">
         This runs on your device and reports to nobody. To test the internet paths it asks the
         connection helper which routes your network allows.

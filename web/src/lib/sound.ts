@@ -82,7 +82,11 @@ export function onSoundChange(f: () => void) {
 }
 
 let ctx: AudioContext | undefined;
-const context = () => (ctx ??= new AudioContext());
+/** Older iPhones only have the prefixed name. */
+const AudioCtx = () =>
+  globalThis.AudioContext ??
+  (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+const context = () => (ctx ??= new (AudioCtx())());
 const buffers: Partial<Record<Sound, Promise<AudioBuffer>>> = {};
 
 function buffer(name: Sound): Promise<AudioBuffer> {
@@ -107,6 +111,18 @@ function unlock() {
     s.start();
   } catch {
     /* no audio available */
+  }
+}
+
+/** For the self-test: is sound allowed to play yet? Gives a tap's unlock a moment to finish. */
+export async function audioState(): Promise<string> {
+  try {
+    const c = context();
+    if (c.state !== 'running')
+      await Promise.race([c.resume(), new Promise((r) => setTimeout(r, 1000))]);
+    return c.state;
+  } catch {
+    return 'not available';
   }
 }
 
