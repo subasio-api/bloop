@@ -55,6 +55,10 @@ test('Send says why it is disabled', async ({ browser }) => {
   await b.goto(a.url());
   await expect(a.getByTestId('person-card')).toHaveCount(1);
   const send = a.getByRole('button', { name: 'Send', exact: true });
+  // A lone device is always picked, so a second one is needed to be able to pick nobody.
+  const c = await device(browser);
+  await c.goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(2);
   // Everyone present starts picked, so the first reason is the empty message.
   await expect(send).toBeDisabled();
   await expect(a.getByTestId('send-why')).toHaveText('Add a file or message');

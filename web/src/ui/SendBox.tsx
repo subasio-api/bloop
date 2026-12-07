@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Paperclip, Send } from 'lucide-react';
 import { current, useTargets } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
+import { RecipientPicker } from './RecipientPicker.tsx';
 
 export function SendBox() {
   const targets = useTargets();
@@ -57,6 +58,9 @@ export function SendBox() {
         }
         className="w-full resize-none bg-transparent text-lg text-text outline-none placeholder:text-muted"
       />
+      <div className="mt-3">
+        <RecipientPicker />
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button
           onClick={open}
@@ -66,9 +70,6 @@ export function SendBox() {
         >
           <Paperclip size={18} /> Pick files
         </button>
-        <span className="text-sm font-bold text-muted">
-          {none ? 'Nobody picked' : `To ${targets.length} device${targets.length > 1 ? 's' : ''}`}
-        </span>
         {why && (
           <span data-testid="send-why" role="status" className="ml-auto text-sm font-bold text-muted">
             {why}

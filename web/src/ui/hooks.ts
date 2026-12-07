@@ -1,5 +1,5 @@
 import { useBloop } from '../store.ts';
-import { colorFor, deviceName, type Device } from '../lib/people.ts';
+import { colorFor, deviceName, effectiveExcluded, type Device } from '../lib/people.ts';
 import type { Mesh } from '../mesh.ts';
 
 export const current: { mesh?: Mesh } = {};
@@ -15,7 +15,12 @@ export function useDevices(): Device[] {
 
 export function useTargets(): Device[] {
   const excluded = useBloop((s) => s.excluded);
-  return useDevices().filter((d) => !excluded.includes(d.key));
+  const devices = useDevices();
+  const out = effectiveExcluded(
+    devices.map((d) => d.key),
+    excluded,
+  );
+  return devices.filter((d) => !out.includes(d.key));
 }
 
 /** Name and color for whoever owns a device key: their merged person if any, else the device. */

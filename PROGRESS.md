@@ -11,7 +11,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A5 Join approval, lock, rate limits | DONE | Server-enforced host approval (Allow/Deny), per-IP join limit, empty-room grace. See run log. |
 | A6 Design system + "bloop" wordmark | DONE | Neutral tokens + brand gradient, Inter, 12-px radius, flat 44-px buttons, text wordmark, b-lettermark icons, Reduce effects, contrast + keyboard e2e. See run log. |
 | A7 Top-down room | DONE | Desks, avatars, devices, cables, merge/split, furniture + floors, decorate mode, game table, compact labelled Decorate panel. Pinch/pan skipped on purpose; one flaky firefox drag test noted. |
-| A8 People, devices, recipients | | |
+| A8 People, devices, recipients | in progress | Recipient picker + lone-device auto-select done (chunk 1). Person popup, nicknames UI, Link my device still to do. |
 | A9 Files vs Chat, accept, request, pause/resume | | |
 | A10 Fits on one screen | | |
 | A11 Bloop sound | | |
@@ -141,3 +141,9 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 ### A7 chunk 6 (DONE)
 - Decorate panel shrunk: furniture buttons have text labels, wallpaper / ring colour / stickers sit in a collapsed "More" section, and the panel is capped at 45% of screen height (scrolls) so the room stays in view. The decor and shots specs open "More" first (assertions unchanged).
 - Checks: lint, 135 unit, build (112.0 kB), chromium + firefox Playwright 133 passed, 12 skipped, 1 failed: firefox `scene.spec` "dragging a device onto another desk merges it" is flaky (passes 2 of 3 alone; flagged flaky under load in earlier chunks; it never opens the Decorate panel). Worth a look in F1/F2. e2e:real not re-run (no transfer changes). Pinch/pan skipped on purpose (chunk 5).
+
+### A8 chunk 1 (in progress: stopped here)
+- Recipient picker in the send bar (`web/src/ui/RecipientPicker.tsx`): `To: [Person] [device chips for merged people] [All]`, per-person toggle, per-device checkboxes. Exactly one other device is always selected (`effectiveExcluded`, used by the picker, desks, `useTargets` and `mesh.targets`; the All chip is hidden then). The selection is the existing `excluded` pref (saved on this device, keyed by device key, survives sends and reloads; it is not separate per room).
+- Tests: 2 new unit tests (137 total), `e2e/recipients.spec.ts` (lone auto-select, unpick, persists after a send and a reload, All chip; chromium + firefox pass). Because a lone device can no longer be unpicked, `learning`, `decor` and `furniture` specs now add a second device before unpicking (same assertions).
+- Checks: lint, unit, build (112.0 kB), full chromium + firefox Playwright: only failures were those 3 (fixed, rerun passes) plus the known flaky firefox `scene.spec` device-merge drag (about half pass with or without the picker).
+- Still to do for A8: person popup (devices with OS icon, chip, safety code + Verify, rename person/device, Merge with, Split), "Link my device" QR auto-merge as "You", e2e that no nickname/merge data reaches the server.

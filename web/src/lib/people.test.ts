@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildCards,
+  effectiveExcluded,
+  setSelected,
   merge,
   moveDevice,
   rename,
@@ -64,5 +66,17 @@ describe('people', () => {
     expect(buildCards([mac], [], renames)[0].name).toBe('Work Mac');
     const groups = merge([], b, a);
     expect(buildCards([mac, phone], split(groups, groups[0].id), {})).toHaveLength(2);
+  });
+});
+
+describe('recipient selection', () => {
+  it('always selects a lone device, even if it was unticked', () => {
+    expect(effectiveExcluded(['a'], ['a'])).toEqual([]);
+    expect(effectiveExcluded(['a', 'b'], ['a'])).toEqual(['a']);
+  });
+  it('sets and clears selection without duplicates', () => {
+    const off = setSelected([], ['a', 'b'], false);
+    expect(setSelected(off, ['a'], false).sort()).toEqual(['a', 'b']);
+    expect(setSelected(off, ['a'], true)).toEqual(['b']);
   });
 });

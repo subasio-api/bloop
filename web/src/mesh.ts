@@ -58,7 +58,7 @@ import {
 } from './store.ts';
 import { cleanDecor, type Decor } from './lib/decor.ts';
 import { GameCtl, type GameMsg } from './lib/gameCtl.ts';
-import { deviceName } from './lib/people.ts';
+import { deviceName, effectiveExcluded } from './lib/people.ts';
 import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
 import { definitelyTooBig } from './lib/storageFit.ts';
 import { routeOf } from './lib/route.ts';
@@ -564,10 +564,9 @@ export class Mesh {
   }
 
   targets(): string[] {
-    const { excluded } = useBloop.getState();
-    return [...new Set(this.connected().map((p) => p.device!.key))].filter(
-      (k) => !excluded.includes(k),
-    );
+    const present = [...new Set(this.connected().map((p) => p.device!.key))];
+    const excluded = effectiveExcluded(present, useBloop.getState().excluded);
+    return present.filter((k) => !excluded.includes(k));
   }
 
   sendText(body: string, keys = this.targets()) {

@@ -34,9 +34,11 @@ import { markVerified, patch, useBloop, type PeerView } from '../store.ts';
 import {
   buildCards,
   deviceName,
+  effectiveExcluded,
   merge,
   moveDevice,
   rename,
+  setSelected,
   split,
   splitOut,
   type Card,
@@ -488,7 +490,9 @@ function PersonDesk({
   deviceDragging: boolean;
   onShove: (how: 'closer' | 'back') => void;
 }) {
-  const { peers, excluded, sending, groups, renames, verified, game } = useBloop();
+  const { peers, excluded: savedExcluded, sending, groups, renames, verified, game } = useBloop();
+  const presentKeys = cards.flatMap((c) => c.devices.map((d) => d.key));
+  const excluded = effectiveExcluded(presentKeys, savedExcluded);
   const calm = useReducedMotion();
   // Rounds won in the current game, shown as a small badge on the person's desk.
   const score =
@@ -505,11 +509,7 @@ function PersonDesk({
   const viewOf = (d: Device) => Object.values(peers).find((p) => p.device?.key === d.key);
   const view = viewOf(card.devices[0]);
   const toggle = (on: boolean, which = keys) =>
-    patch({
-      excluded: on
-        ? excluded.filter((k) => !which.includes(k))
-        : [...new Set([...excluded, ...which])],
-    });
+    patch({ excluded: setSelected(savedExcluded, which, on) });
   const door = doorAt(geo);
 
   const save = (name: string) => {

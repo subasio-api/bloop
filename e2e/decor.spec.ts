@@ -115,6 +115,11 @@ test('a sticker never blocks taps on an orb, and "reduce decorations" hides stic
   browser,
 }) => {
   const { a, b } = await room(browser);
+  // A lone device is always picked, so a second one is needed to see a tap unpick someone.
+  const extra = await browser.newContext({ viewport: { width: 1200, height: 1000 } });
+  open.push(extra);
+  await (await extra.newPage()).goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(2);
   await a.getByRole('button', { name: 'Decorate' }).click();
   await a.getByTestId('decor-extras').locator('summary').click();
   await a.getByRole('button', { name: 'Add Rug' }).click();
@@ -122,7 +127,7 @@ test('a sticker never blocks taps on an orb, and "reduce decorations" hides stic
   await a.getByRole('button', { name: 'Bigger' }).click();
 
   // Park the sticker right on top of the orb, then tap the orb through it.
-  const orb = a.getByTestId('person-card').getByRole('button', { name: /Tap to/ });
+  const orb = a.getByTestId('person-card').getByRole('button', { name: /Tap to/ }).first();
   await a.getByTestId('scene').scrollIntoViewIfNeeded();
   const o = (await orb.boundingBox())!;
   const s = stickers(a).first();

@@ -94,13 +94,18 @@ test('a rug never blocks taps, and a solid item dropped on a desk springs back',
   browser,
 }) => {
   const { a } = await room(browser);
+  // A lone device is always picked, so a second one is needed to see a tap unpick someone.
+  const extra = await browser.newContext({ viewport: { width: 1200, height: 1000 } });
+  open.push(extra);
+  await (await extra.newPage()).goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(2);
   await a.getByRole('button', { name: 'Decorate' }).click();
   const rug = kind(a, 'rug-rect').first();
   await expect(rug).toBeVisible();
   await a.getByRole('button', { name: 'Done' }).click();
   // Out of decorate mode furniture ignores the pointer, so people stay tappable.
   await expect(rug).toHaveCSS('pointer-events', 'none');
-  const orb = a.getByTestId('person-card').getByRole('button', { name: /Tap to/ });
+  const orb = a.getByTestId('person-card').getByRole('button', { name: /Tap to/ }).first();
   await expect(orb).toHaveAttribute('aria-pressed', 'true');
   await orb.click();
   await expect(orb).toHaveAttribute('aria-pressed', 'false');

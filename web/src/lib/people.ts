@@ -36,7 +36,15 @@ export const onColor = (color: string) => color.replace('--c-', '--on-');
 export const tint = (color: string, pct: number, base = 'var(--card)') =>
   `color-mix(in srgb, ${color} calc(${pct}% * var(--k)), ${base})`;
 
-export const deviceName = (d: Device, renames: Renames) => renames[d.key] ?? d.name;
+/** With exactly one other device here there is nothing to choose, so it is always selected. */
+export const effectiveExcluded = (present: string[], excluded: string[]): string[] =>
+  present.length === 1 ? [] : excluded;
+
+/** Select (on) or unselect (off) the given devices. */
+export const setSelected = (excluded: string[], which: string[], on: boolean): string[] =>
+  on ? excluded.filter((k) => !which.includes(k)) : [...new Set([...excluded, ...which])];
+
+export const deviceName =(d: Device, renames: Renames) => renames[d.key] ?? d.name;
 
 /** One card per group with someone present, then one per ungrouped present device. */
 export function buildCards(present: Device[], groups: Group[], renames: Renames): Card[] {
