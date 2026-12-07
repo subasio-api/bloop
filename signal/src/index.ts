@@ -34,6 +34,9 @@ export class Room extends Server {
     const params = new URL(ctx.request.url).searchParams;
     const mode = params.get('mode');
     const others = [...this.getConnections()].filter((c) => c.id !== conn.id);
+    // A reloaded tab keeps its id and can be back before its old socket is gone: drop the old one.
+    for (const old of this.getConnections())
+      if (old.id === conn.id && this.member(old)) old.close(4004, 'replaced');
     // Nameplates are short, so an empty room never blocks a new one: creating starts from nothing.
     // (Its old host can still come back with its token until then; see EMPTY_MS.)
     if (mode === 'create' && others.length === 0) await this.ctx.storage.deleteAll();
@@ -52,7 +55,8 @@ export class Room extends Server {
     const ip = ctx.request.headers.get('cf-connecting-ip') ?? 'local';
     if (!approved && !this.joinLimit.allow(ip)) return reject('rate-limited');
     if (mode === 'create' && (others.length > 0 || (hostToken && !isHost))) return reject('taken');
-    if (mode !== 'create' && !isHost && !others.some((c) => this.member(c)?.approved))
+    // A room whose host has stepped out still exists: a newcomer waits for them to come back.
+    if (mode !== 'create' && !isHost && !hostToken && !others.some((c) => this.member(c)?.approved))
       return reject('no-room');
     if (others.length >= MAX_PEERS) return reject('full');
     // A locked room only lets its creator back in (for example after a dropped connection).
@@ -60,8 +64,9 @@ export class Room extends Server {
     if (locked && !approved) return reject('room-locked');
     const me: Member = { host: isHost, approved };
     conn.setState(me);
-    if (mode === 'create' && isHost) {
-      const token = newHostToken();
+    // Whoever is the host is told so (and a new room gets its token now).
+    if (isHost) {
+      const token = mode === 'create' ? newHostToken() : hostToken!;
       await this.ctx.storage.put('host', token);
       send(conn, { t: 'host', token });
     }
@@ -110,12 +115,12 @@ export class Room extends Server {
       return;
     }
     if (msg.t === 'relay') {
-      const to = this.getConnection(String(msg.to));
+      const to = this.find(String(msg.to));
       if (to && canSee(this.member(conn), this.member(to)))
         send(to, { t: 'relay', from: conn.id, data: msg.data });
     } else if (msg.t === 'approve' || msg.t === 'deny') {
       if (!canLock(await this.ctx.storage.get<string>('host'), msg.token)) return;
-      const target = this.getConnection(String(msg.id));
+      const target = this.find(String(msg.id));
       if (!target || this.member(target)?.approved) return;
       if (msg.t === 'deny') {
         send(target, { t: 'error', code: 'denied' });
@@ -139,7 +144,7 @@ export class Room extends Server {
       this.broadcast(JSON.stringify({ t: 'lock', on } satisfies ServerMsg));
     } else if (msg.t === 'bad') {
       if (!this.member(conn)?.approved) return; // a waiting device can't kick anyone
-      const bad = this.getConnection(String(msg.id));
+      const bad = this.find(String(msg.id));
       if (!bad) return;
       await this.ctx.storage.put('fails', ((await this.ctx.storage.get<number>('fails')) ?? 0) + 1);
       send(bad, { t: 'error', code: 'kicked' });
@@ -154,7 +159,7 @@ export class Room extends Server {
     const bytes = new Uint8Array(raw);
     const n = bytes[0];
     if (1 + n >= bytes.length) return;
-    const to = this.getConnection(new TextDecoder().decode(bytes.subarray(1, 1 + n)));
+    const to = this.find(new TextDecoder().decode(bytes.subarray(1, 1 + n)));
     if (!to || !canSee(this.member(conn), this.member(to))) return;
     const from = new TextEncoder().encode(conn.id);
     const out = new Uint8Array(1 + from.length + bytes.length - 1 - n);
@@ -164,7 +169,15 @@ export class Room extends Server {
     to.send(out);
   }
 
+  /** The open connection with this id. (`getConnection` throws while a replaced socket is closing.) */
+  private find(id: string): Connection | undefined {
+    for (const c of this.getConnections()) if (c.id === id) return c;
+    return undefined;
+  }
+
   async onClose(conn: Connection) {
+    // Replaced by the same tab reloading: it never left.
+    if (this.find(conn.id)) return;
     const me = this.member(conn);
     const rest = [...this.getConnections()].filter((c) => c.id !== conn.id);
     // Only those who knew this device hear that it left.

@@ -35,6 +35,8 @@ import { CopyButton } from './CopyButton.tsx';
 import { DropAnywhere } from './DropAnywhere.tsx';
 import { OfflinePair } from './Offline.tsx';
 import { ServerStatus } from './ServerStatus.tsx';
+import { JoinBanner, WaitingToBeLetIn } from './Door.tsx';
+import { takeSeat, type Seat } from '../transport/seat.ts';
 
 const ERRORS: Record<RoomError, string> = {
   'no-room': 'There’s no room with that code. Check the number, or ask for a new code.',
@@ -65,6 +67,7 @@ export function Room({
 }) {
   const { status, error, peers, sending, inbox, warning, host, locked, waiting, joinRequests } =
     useBloop();
+  const hostName = useBloop((s) => s.hostName);
   const [mesh, setMesh] = useState<Mesh>();
   // Phones show one section at a time; desktop shows them all and ignores this.
   const [tab, setTab] = useState<Tab>('room');
@@ -81,13 +84,16 @@ export function Room({
 
   useEffect(() => {
     let mesh: Mesh | undefined;
+    let seat: Seat | undefined;
     let cancelled = false;
     if (!offline && !navigator.onLine) patch({ status: 'error', error: 'offline' });
     else
-      identity().then((id) => {
-        if (cancelled) return;
+      Promise.all([identity(), takeSeat(code.nameplate)]).then(([id, taken]) => {
+        if (cancelled) return taken.release();
+        seat = taken;
         const kind = deviceKind();
-        mesh = current.mesh = new Mesh(code, create, id, { name: KIND_NAMES[kind], kind }, offline);
+        const me = { name: KIND_NAMES[kind], kind };
+        mesh = current.mesh = new Mesh(code, create, id, me, seat, offline);
         (window as unknown as { __bloop: Mesh }).__bloop = mesh;
         setMesh(mesh);
         perf.roomShown();
@@ -95,6 +101,7 @@ export function Room({
     return () => {
       cancelled = true;
       mesh?.leave();
+      seat?.release();
       current.mesh = undefined;
       setMesh(undefined);
       patch({ status: 'idle', error: undefined });
@@ -113,6 +120,8 @@ export function Room({
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
   const [w1, num, w2] = formatCode(code).split('-');
   const empty = status === 'open' && others.length === 0 && !offline && !waiting;
+  // A newcomer sees the door, not the room. Only the host is visible from there.
+  const atDoor = waiting && status === 'open';
 
   return (
     <div className="flex h-dvh flex-col lg:flex-row">
@@ -157,6 +166,7 @@ export function Room({
                   </span>
                   <p data-testid="status" className="text-muted">
                     {locked ? 'Locked · ' : ''}Encrypted · {connected} connected
+                    {joinRequests.length > 0 && ` · ${joinRequests.length} waiting at the door`}
                   </p>
                 </div>
                 <span data-testid="room-code" className="sr-only">
@@ -164,7 +174,7 @@ export function Room({
                 </span>
               </div>
               <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
-                {!offline && !empty && (
+                {!offline && !empty && !atDoor && (
                   <>
                     <CopyButton
                       text={link}
@@ -242,34 +252,6 @@ export function Room({
                 </motion.p>
               )}
               {status === 'connecting' && <ServerStatus />}
-              {waiting && status === 'open' && (
-                <p
-                  data-testid="waiting"
-                  role="status"
-                  className="surface border border-edge p-4 font-bold"
-                >
-                  Waiting for the person who made this room to let you in…
-                </p>
-              )}
-              {joinRequests.map((r) => (
-                <div
-                  key={r.id}
-                  data-testid="join-request"
-                  role="alertdialog"
-                  aria-label={`${r.name} wants to join`}
-                  className="surface flex flex-wrap items-center gap-3 border border-violet p-4"
-                >
-                  <p className="min-w-0 flex-1 text-lg font-bold">
-                    <span className="break-words">{r.name}</span> wants to join.
-                  </p>
-                  <button onClick={() => mesh?.allow(r.id)} className="btn tone-violet">
-                    Allow
-                  </button>
-                  <button onClick={() => mesh?.deny(r.id)} className="btn btn-quiet">
-                    Deny
-                  </button>
-                </div>
-              ))}
               {busy && isIOS(deviceKind()) && (
                 <p className="flex items-center gap-2 rounded-xl bg-lime p-4 font-bold text-on-lime">
                   <Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.
@@ -286,7 +268,12 @@ export function Room({
             <div
               className={`flex shrink-0 flex-col gap-3 lg:flex-1 lg:shrink ${tab === 'room' ? '' : 'max-lg:hidden'}`}
             >
-              {empty ? (
+              {atDoor ? (
+                <WaitingToBeLetIn
+                  hostName={hostName}
+                  hostHere={Object.keys(peers).length > 0}
+                />
+              ) : empty ? (
                 <EmptyRoom link={link} tiles={[w1, num, w2]} />
               ) : (
                 <>
@@ -296,7 +283,7 @@ export function Room({
               )}
             </div>
           </div>
-          {!empty && (
+          {!empty && !atDoor && (
             <div className={`shrink-0 max-lg:order-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
               <SendBox />
             </div>
@@ -342,6 +329,11 @@ export function Room({
           </button>
         ))}
       </nav>
+      <JoinBanner
+        requests={joinRequests}
+        onAllow={(id) => mesh?.allow(id)}
+        onDeny={(id) => mesh?.deny(id)}
+      />
       <JoinToast />
       <BloopToast onOpen={setTab} />
       <DropAnywhere />

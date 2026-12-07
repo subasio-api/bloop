@@ -2,7 +2,7 @@
 // Everything is local: nothing about a notification leaves this device.
 import { isTauri } from './desktop.ts';
 
-export type NoteEvent = 'file' | 'text' | 'request' | 'chat' | 'mention';
+export type NoteEvent = 'file' | 'text' | 'request' | 'chat' | 'mention' | 'door';
 export type NotifyLevel = 'all' | 'limited' | 'none';
 
 export const TITLE = 'You have a bloop!';
@@ -17,6 +17,7 @@ const WHAT: Record<NoteEvent, string> = {
   request: 'asked you for a file',
   chat: 'wrote in chat',
   mention: 'mentioned you in chat',
+  door: 'wants to join your room',
 };
 
 /** The in-app line: who and what. */

@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { makeTempDir, pdfBytes } from '../fixtures.ts';
 import {
   browserPath,
@@ -53,9 +53,15 @@ for (const script of ['dev', 'dev:phone'] as const) {
         people.push(guest);
 
         await ui.joinByLink(guest, await ui.createRoom(host, server.url));
+        await expect(host.page.getByTestId('join-request')).toBeVisible({ timeout: 3000 });
         await ui.allow(host);
-        await ui.connectedCount(host, 2);
-        await ui.connectedCount(guest, 2);
+        // Connected (over the relay) within 3 s, and moved to a direct path within 15 s.
+        for (const p of [host, guest])
+          await expect(p.page.getByTestId('status')).toContainText('2 connected', { timeout: 3000 });
+        for (const p of [host, guest]) {
+          await ui.showTab(p, 'Room');
+          await expect(ui.route(p)).toHaveText(/^Direct/, { timeout: 15_000 });
+        }
 
         for (const [from, to] of [
           [host, guest],

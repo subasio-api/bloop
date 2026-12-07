@@ -65,6 +65,7 @@ import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
 import { definitelyTooBig } from './lib/storageFit.ts';
 import { routeOf } from './lib/route.ts';
 import { Direct } from './transport/direct.ts';
+import type { Seat } from './transport/seat.ts';
 import { Link, REROUTED, type RouteName } from './transport/link.ts';
 import { RELAY_CHUNK, RelayChannel, openFrame, unwrap, wrap } from './lib/relayChannel.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
@@ -72,7 +73,6 @@ import { ConnectionLog, candidateKind, formatReport } from './transport/connecti
 
 /** The only peer an offline pairing ever has. */
 const OFFLINE_PEER = 'offline';
-const HOST_KEY = 'bloop-host:';
 const textEnc = new TextEncoder();
 const DIRECT_ONLY_BLOCKED =
   'A direct connection wasn’t possible, and “Direct only” is on, so bloop didn’t use a relay.';
@@ -149,7 +149,7 @@ const PROGRESS_STEP = 1024 * 1024;
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
 export class Mesh {
-  readonly myId = crypto.randomUUID();
+  readonly myId: string;
   readonly log = new ConnectionLog();
   readonly iceServers: Promise<RTCIceServer[]>;
   private resolveIce!: (s: RTCIceServer[]) => void;
@@ -177,7 +177,7 @@ export class Mesh {
   private unwatch: () => void = () => {};
   private renameTimer?: ReturnType<typeof setTimeout>;
   private mode: 'create' | 'join' | 'rejoin';
-  /** Proof that this tab created the room; lets it lock the room. */
+  /** Set once the server confirms this device made the room: lets it approve and lock. */
   private hostToken?: string;
   /** Signaling ids of devices whose safety code the person said didn't match: never reconnect to them. */
   private blocked = new Set<string>();
@@ -202,9 +202,12 @@ export class Mesh {
     readonly id: Identity,
     /** This device's kind, and the name it goes by until the person types one. */
     private readonly plain: { name: string; kind: Kind },
+    /** This tab's place in the room, kept across reloads. */
+    private readonly seat: Seat,
     /** Pair over QR codes with no server: the host shows the first code, the guest makes the offer. */
     readonly offline?: 'host' | 'guest',
   ) {
+    this.myId = seat.id;
     this.mode = create ? 'create' : 'join';
     this.unwatch = this.watchSettings();
     perf.joinStart();
@@ -230,6 +233,7 @@ export class Mesh {
       host: false,
       locked: false,
       waiting: false,
+      hostName: undefined,
       joinRequests: [],
       warning: undefined,
       keyChanged: {},
@@ -238,12 +242,6 @@ export class Mesh {
       game: undefined,
       gaming: false,
     });
-    // Reloading the creator's tab keeps the right to lock (a tab, not a device, is the host).
-    try {
-      this.hostToken = sessionStorage.getItem(HOST_KEY + code.nameplate) ?? undefined;
-    } catch {
-      /* blocked: the host just can't lock after a reload */
-    }
     // Without WebRTC the relay still works; offline pairing has nothing but WebRTC.
     if (offline && typeof RTCPeerConnection === 'undefined') {
       this.fail('unsupported');
@@ -257,7 +255,10 @@ export class Mesh {
         party: 'room',
         room: code.nameplate,
         id: this.myId,
-        query: () => ({ mode: this.mode, ...(this.hostToken ? { host: this.hostToken } : {}) }),
+        query: () => {
+          const host = this.hostToken ?? this.seat.hostToken;
+          return { mode: this.mode, ...(host ? { host } : {}) };
+        },
       });
       this.socket.binaryType = 'arraybuffer';
       this.socket.addEventListener('open', () => this.log.add('signaling open'));
@@ -407,15 +408,11 @@ export class Mesh {
         break;
       case 'host':
         this.hostToken = m.token;
-        try {
-          sessionStorage.setItem(HOST_KEY + this.code.nameplate, m.token);
-        } catch {
-          /* blocked */
-        }
+        this.seat.keepHostToken(m.token);
         patch({ host: true });
         break;
       case 'lock':
-        patch({ locked: m.on, host: !!this.hostToken });
+        patch({ locked: m.on });
         break;
       case 'join':
         if (this.blocked.has(m.id)) return;
@@ -446,6 +443,8 @@ export class Mesh {
         break;
       }
       case 'error':
+        // Turned away: the host ignores this id from now on, so the next visit takes a new one.
+        if (m.code === 'denied' || m.code === 'kicked') this.seat.forget();
         this.fail(m.code === 'kicked' ? 'wrong-code' : m.code);
     }
   }
@@ -499,9 +498,9 @@ export class Mesh {
     p.note(this.waiting ? 'held: we are waiting to be let in' : 'held: asking the host to allow');
     p.held = true;
     patchPeer(p.id, { held: true });
-    if (this.waiting) return;
-    this.announce(p);
     const d = p.device!;
+    if (this.waiting) return patch({ hostName: d.owner ?? d.name });
+    this.knock(p);
     patch((s) => ({
       joinRequests: [
         ...s.joinRequests.filter((r) => r.id !== p.id),
@@ -517,6 +516,14 @@ export class Mesh {
     if (!this.newcomers.has(p.id) || this.announced.has(p.id)) return;
     this.announced.add(p.id);
     bloop('join');
+  }
+
+  /** Someone is at the door: one bloop, and a notification if the host is looking elsewhere. */
+  private knock(p: Peer) {
+    if (this.announced.has(p.id)) return;
+    this.announced.add(p.id);
+    bloop('join');
+    this.alertMe('door', p.device!);
   }
 
   /** The held connection is cleared to go: it now looks and behaves like any other device. */
@@ -1092,7 +1099,9 @@ export class Mesh {
     if (!wants(e, notifyLevel)) return;
     const who = senderName(device, groups, renames);
     const tab = e === 'chat' || e === 'mention' ? 'chat' : 'files';
-    patch((s) => ({ toast: { id: (s.toast?.id ?? 0) + 1, text: noteLine(e, who), tab } }));
+    // Someone at the door already has the Allow banner on screen: no popup on top of it.
+    if (e !== 'door')
+      patch((s) => ({ toast: { id: (s.toast?.id ?? 0) + 1, text: noteLine(e, who), tab } }));
     if (!isAway()) return;
     addUnread();
     void showSystem(systemNote(e, who, detail, discreet));

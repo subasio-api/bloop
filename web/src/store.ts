@@ -144,6 +144,8 @@ interface State {
   locked: boolean;
   /** This device joined and is waiting for the host to let it in. */
   waiting: boolean;
+  /** While waiting: the host's name, once they have said hello. */
+  hostName?: string;
   /** Host only: devices waiting to be let in. */
   joinRequests: JoinRequest[];
   /** A plain-language warning to show above the room (for example after a code mismatch). */

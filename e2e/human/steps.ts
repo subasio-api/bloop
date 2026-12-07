@@ -45,8 +45,11 @@ export const allow = (host: Person) =>
 export const connectedCount = (p: Person, n: number) =>
   expect(p.page.getByTestId('status')).toContainText(`${n} connected`);
 
+/** The chip on the other person's desk that says which way the data goes. */
+export const route = (p: Person) => p.page.getByTestId('via');
+
 /** Narrow windows show one section at a time: tap its tab, as a person would. */
-async function showTab(p: Person, tab: 'Room' | 'Files' | 'Chat') {
+export async function showTab(p: Person, tab: 'Room' | 'Files' | 'Chat') {
   const button = p.page.getByRole('navigation', { name: 'Sections' }).getByRole('button', {
     name: new RegExp(`^${tab}`),
   });

@@ -5,7 +5,7 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 | Task | Status | Notes |
 |---|---|---|
 | P1 "As a person" suite + real root cause | DONE | `npm run e2e:human` (Brave + Edge, default settings). Both screenshots reproduced; root causes below. "Copy debug info" now has a connection report. |
-| P2 Always connects (relay first, then direct) | | |
+| P2 Always connects (relay first, then direct) | DONE | Every session starts on the encrypted relay and moves to direct when it can, and back if it drops, mid-file too. Waiting screen, Allow banner, approval survives reloads. `e2e:human` 9/9, and the full flow 20/20 in a row. |
 | P3 iPhone/Safari + self-test | | |
 | P4 Fast, unlimited files | | |
 | P5 Dev tools behave (Ctrl+C, stop, clean) | | |
@@ -51,7 +51,24 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 
 **For P2:** in `failures.spec.ts`, both tests are marked `test.fail()`. They turn red when fixed: remove the mark then. Also seen: a guest's approval is tied to a per-page-load id, so a guest reload needs approving again (from reading the code).
 
+## P2: what changed
+
+- **Routes** (`web/src/transport/`): `link.ts` holds relay and direct in one session, `direct.ts` is the WebRTC side, `seat.ts` keeps a tab's place across reloads. A browser without WebRTC now connects over the relay (checked in Playwright WebKit).
+- **"Can't reach"** only appears when the bloop server itself doesn't answer. A device that stays silent is described as not answering.
+- **Joining:** the host stays host after closing and reopening the window. A newcomer is told if the host isn't there, and the room now waits for them instead of saying "no room".
+- **Tests changed on purpose**, because they described the old behaviour: the 20 s "Can't reach" test in `connect.spec.ts` (now three tests: relay, fallback mid-file, server down), the WebKit "no WebRTC" test (it looked for text the app didn't have), and the two `test.fail()` cases in `human/failures.spec.ts`.
+
+**Known limits:**
+- Relay speed is not measured, and the server writes its idle alarm on every relayed frame. Both for P4.
+- Every session now sends a little through the server before going direct, and all of it where no direct path exists. That counts against the free plan.
+- TURN is not configured here, so its UDP/TCP/TLS ladder is untested.
+- With "Direct only" on one side and no direct path, the other side only sees "isn't answering".
+- No iPhone tried (P3).
+
 ## Run log
+- P2: lint, 185 unit tests, build OK. Chromium + firefox: 214 passed, 12 skipped, 0 failed. `e2e:human` 9/9.
+- P2 sizes: initial JS 119.0 kB gzipped (budget 100), room chunk 98.1 kB (budget 90). Both over; for Q1.
+- Seen once during P2: firefox `notify.spec.ts` (second device never appeared) and `scene.spec.ts` device drag. Both passed 4/4 alone and in the final full run, and 40 fresh firefox pairs all connected. Likely but unproven for the first: the test opens the link before the new room has reached the server.
 - P1: lint, 180 unit tests, build OK. `e2e:human` 6/6 (two of them expected failures). Chromium + firefox: 209 passed, 12 skipped, 1 failed: firefox `settings.spec.ts` "names reach the others at once" (second device never appeared); it then passed 10/10 alone. Intermittent, watch it in P2.
 - Initial JS is 118.9 kB gzipped, over the new 100 kB budget (the build's own limit is still 150). For Q1.
 - Older specs leave temp folders (`bloop-ask-*`, `-cancel-*`, `-pause-*`, `-scancel-*`, `-sound-*`; 162 at the end of P1). For P5. `e2e:human` leaves none.

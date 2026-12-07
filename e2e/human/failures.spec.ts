@@ -1,19 +1,26 @@
-// The owner's two screenshots, reproduced. Each test describes what SHOULD happen and is marked
-// `test.fail()` while the bug is there: it turns red as soon as the bug is fixed, so remove the mark then.
+// The owner's two screenshots (found in P1, fixed in P2): a browser that can't make a direct link
+// still gets asked in, and talks through the encrypted relay.
 import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { person, startDev, type DevServer, type Person } from './harness.ts';
+import { makeTempDir, pdfBytes } from '../fixtures.ts';
+import { person, removeDir, startDev, type DevServer, type Person } from './harness.ts';
 import * as ui from './steps.ts';
 
 /** A common privacy setting (also set by VPNs and extensions): WebRTC may not use plain UDP. */
 const NO_UDP = { webrtc: { ip_handling_policy: 'disable_non_proxied_udp' } };
 
 let server: DevServer;
+let files: string;
 const people: Person[] = [];
 test.beforeAll(async () => {
+  files = makeTempDir();
   server = await startDev('dev');
 });
-test.afterAll(() => server?.stop());
+test.afterAll(() => {
+  server?.stop();
+  removeDir(files);
+});
 test.afterEach(async () => {
   await Promise.all(people.splice(0).map((p) => p.close()));
 });
@@ -28,51 +35,44 @@ async function pair(guestPreferences?: object) {
   return { host, guest, link };
 }
 
-/** What each person sees, and the app's own connection report, saved with the test results. */
-async function evidence(label: string) {
-  for (const p of people) {
-    const screen = await p.page.locator('body').innerText();
-    const report = await p.page.evaluate(() =>
-      (window as unknown as { __bloop: { report(): string } }).__bloop.report(),
-    );
-    writeFileSync(test.info().outputPath(`${label}-${p.name}.txt`), `${screen}\n\n${report}\n`);
-  }
-}
-
-test('a browser without UDP still reaches the host, who can let it in', async () => {
-  test.fail(true, 'known bug until P2');
+test('a browser without UDP is asked in, and files go through the relay', async () => {
   const { host, guest } = await pair(NO_UDP);
-
-  // Screenshot 1: "1 connected", "To: nobody here yet" on both sides, and no Allow / Deny.
-  await host.page.waitForTimeout(5000);
-  await evidence('at-5s');
-  for (const p of [host, guest]) {
-    await expect(p.page.getByTestId('status')).toContainText('1 connected');
-    await expect(p.page.getByTestId('recipients')).toContainText('nobody here yet');
-  }
-  // Screenshot 2: after 20 s, "Can't reach this device", and the relay never takes over.
-  await host.page.waitForTimeout(20_000);
-  await evidence('at-25s');
-  await expect(guest.page.getByText('Can’t reach this device')).toBeVisible();
-
-  await expect(host.page.getByTestId('join-request')).toBeVisible();
+  await expect(host.page.getByTestId('join-request')).toBeVisible({ timeout: 3000 });
   await ui.allow(host);
+  await ui.connectedCount(host, 2);
   await ui.connectedCount(guest, 2);
+
+  for (const [from, to] of [
+    [host, guest],
+    [guest, host],
+  ]) {
+    const name = `relay-from-${from.name}.pdf`;
+    writeFileSync(join(files, name), pdfBytes(20 * 1024 * 1024));
+    await ui.sendFile(from, to, join(files, name), name);
+    await ui.chat(from, to, `through the relay from ${from.name}`);
+  }
+  // Long past the old 20 s "Can't reach this device".
+  await host.page.waitForTimeout(22_000);
+  for (const p of [host, guest]) {
+    await ui.connectedCount(p, 2);
+    await ui.showTab(p, 'Room');
+    await expect(ui.route(p)).toHaveText('Encrypted relay');
+    await expect(p.page.getByText(/Can’t reach/)).toHaveCount(0);
+  }
 });
 
 test('a host who closed the window can come back and still be in charge', async () => {
-  test.fail(true, 'known bug until P2');
   const { host, guest, link } = await pair();
   await ui.allow(host);
   await ui.connectedCount(guest, 2);
 
-  // The window is closed and the link opened again (a reload keeps the host's token; this doesn't).
+  // The window is closed and the link opened again.
   const again = await host.context.newPage();
   await host.page.close();
   host.page = again;
   await ui.visit(host, link);
 
-  await host.page.waitForTimeout(8000);
-  await evidence('reopened');
   await ui.connectedCount(host, 2);
+  await ui.connectedCount(guest, 2);
+  await expect(host.page.getByRole('button', { name: 'Lock room' })).toBeVisible();
 });
