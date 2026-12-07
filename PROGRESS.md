@@ -181,3 +181,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Request a file: the desk menu has "Request a file…" (RequestDialog.tsx, optional note up to 200 characters). The other device gets a card "X is asking for a file" with **Choose files to send** / Not now; choosing sends the files to just that requester (new encrypted `ask` message, no browsing access). New e2e in `chat-files.spec.ts`.
 - Checks: lint, 140 unit, build (112.1 kB), chat-files / person-dialog / room specs on chromium + firefox: 30 passed, 2 skipped. Full suite not re-run.
 - Still to do for A9: Pause/Resume and sender-side Cancel/Retry on cards, Open after verify, grouped errors (max 3), resume e2e, then mark DONE.
+
+### A9 chunk 6 (in progress: stopped here)
+- Grouped errors: `TransferErrors.tsx` shows at most 3 problems, with a "Show N more problems" / "Show fewer problems" button. Retry on cards already existed (send and receive); a card clears when its retry succeeds.
+- Checks: lint, 140 unit, build (112.1 kB), chat-files specs on chromium pass (4). Firefox and full suite not re-run. No new e2e for the grouping yet.
+- Still to do for A9: Pause/Resume (needs a pause message in mesh.ts; sender must stop chunks while paused), sender-side Cancel on cards, Open after verify, resume-after-disconnect e2e, then mark DONE.

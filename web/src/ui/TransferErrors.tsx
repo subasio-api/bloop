@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
 import { useBloop } from '../store.ts';
@@ -5,10 +6,16 @@ import { failureText } from '../lib/transferErrors.ts';
 import { debugText } from '../lib/debugInfo.ts';
 import { CopyButton } from './CopyButton.tsx';
 
+const MAX_VISIBLE = 3;
+
 /** Every failed send, receive or save, in plain words, each with a Retry. Never fails silently. */
 export function TransferErrors() {
-  const errors = useBloop((s) => s.transferErrors);
-  if (!errors.length) return null;
+  const all = useBloop((s) => s.transferErrors);
+  const [showAll, setShowAll] = useState(false);
+  if (!all.length) return null;
+  // At most 3 are visible; the rest are grouped behind one button.
+  const errors = showAll ? all : all.slice(0, MAX_VISIBLE);
+  const hidden = all.length - errors.length;
   return (
     <section aria-label="Problems" className="flex flex-col gap-2">
       <AnimatePresence initial={false}>
@@ -47,6 +54,15 @@ export function TransferErrors() {
           </motion.div>
         ))}
       </AnimatePresence>
+      {(hidden > 0 || (showAll && all.length > MAX_VISIBLE)) && (
+        <button
+          data-testid="errors-more"
+          onClick={() => setShowAll((v) => !v)}
+          className="btn-ghost min-h-11 self-start !py-1.5"
+        >
+          {showAll ? 'Show fewer problems' : `Show ${hidden} more problem${hidden === 1 ? '' : 's'}`}
+        </button>
+      )}
     </section>
   );
 }
