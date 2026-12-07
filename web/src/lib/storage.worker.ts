@@ -48,6 +48,7 @@ const api = {
   },
   /** Also closes the file for writing, so it can be read and saved. */
   async hash(name: string) {
+    openers.delete(name);
     return digest(await (await store()).file(name));
   },
   async file(name: string) {

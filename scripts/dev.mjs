@@ -42,6 +42,8 @@ async function main() {
       '--port',
       String(webPort),
       '--strictPort',
+      // Moved to another port: an older server is running, and Vite would refuse to start a second one.
+      ...(webPort !== 5173 ? ['--bypass-lock'] : []),
       ...(phone ? ['--mode', 'phone'] : []),
     ]),
   ];

@@ -1,0 +1,69 @@
+import { describe, expect, it } from 'vitest';
+import { AT_ONCE, SendQueue } from './sendQueue.ts';
+
+const job = (id: string, size = 100) => ({ offer: { id, size } });
+const filled = (n: number) => {
+  const q = new SendQueue<ReturnType<typeof job>>();
+  for (let i = 0; i < n; i++) q.add('them', job(`f${i}`));
+  return q;
+};
+
+describe('SendQueue', () => {
+  it('starts a few files at once, oldest first, and the next when one is finished', () => {
+    const q = filled(AT_ONCE + 2);
+    const link = { closed: false };
+    const taken = Array.from({ length: AT_ONCE }, () => q.take('them', link)!);
+    expect(taken.map((e) => e.job.offer.id)).toEqual(['f0', 'f1', 'f2', 'f3']);
+    expect(q.take('them', link)).toBeUndefined();
+    q.finish('them', taken[2]);
+    expect(q.take('them', link)!.job.offer.id).toBe('f4');
+    expect(q.head('them')!.offer.id).toBe('f0');
+  });
+
+  it('gives a file again after its attempt stopped or its connection closed', () => {
+    const q = filled(1);
+    const old = { closed: false };
+    const first = q.take('them', old)!;
+    q.release(first, old);
+    expect(q.take('them', old)).toBe(first);
+    old.closed = true;
+    const fresh = { closed: false };
+    expect(q.take('them', fresh)).toBe(first);
+    // The old attempt winding down late must not free the file the new one is sending.
+    q.release(first, old);
+    expect(q.take('them', fresh)).toBeUndefined();
+  });
+
+  it('never sends the same file twice at once', () => {
+    const q = new SendQueue<ReturnType<typeof job>>();
+    const same = job('again');
+    q.add('them', same);
+    q.add('them', same);
+    const link = { closed: false };
+    const first = q.take('them', link)!;
+    expect(q.take('them', link)).toBeUndefined();
+    q.finish('them', first);
+    expect(q.take('them', link)).toBeDefined();
+  });
+
+  it('shows the progress of the oldest unfinished file', () => {
+    const q = filled(2);
+    const link = { closed: false };
+    const a = q.take('them', link)!;
+    q.take('them', link);
+    q.progress('them', 'f1', 50);
+    expect(q.fraction('them')).toBeUndefined();
+    q.progress('them', 'f0', 25);
+    expect(q.fraction('them')).toBe(0.25);
+    q.finish('them', a);
+    expect(q.fraction('them')).toBe(0.5);
+  });
+
+  it('forgets a device once nothing is left for it', () => {
+    const q = filled(1);
+    expect(q.keys()).toEqual(['them']);
+    q.finish('them', q.take('them', { closed: false })!);
+    expect(q.keys()).toEqual([]);
+    expect(q.head('them')).toBeUndefined();
+  });
+});

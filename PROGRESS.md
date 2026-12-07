@@ -7,7 +7,7 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 | P1 "As a person" suite + real root cause | DONE | `npm run e2e:human` (Brave + Edge, default settings). Both screenshots reproduced; root causes below. "Copy debug info" now has a connection report. |
 | P2 Always connects (relay first, then direct) | DONE | Every session starts on the encrypted relay and moves to direct when it can, and back if it drops, mid-file too. Waiting screen, Allow banner, approval survives reloads. `e2e:human` 9/9, and the full flow 20/20 in a row. |
 | P3 iPhone/Safari + self-test | DONE | Settings > Connection test > "Run a full self-test": pass/fail per step with Copy report. Passes in Edge and Brave in `e2e:human`. Received files now work without OPFS. Not tried on a real iPhone. |
-| P4 Fast, unlimited files | in progress: stopped after chunk 1 | Chunk 1 done: `npm run bench`, speed and CPU work, 2 GB verified in `e2e:human`. 40 MB/s not reached (the browser is the limit, below). **Left: chunk 2, send several files at once.** |
+| P4 Fast, unlimited files | DONE | `npm run bench`, speed and CPU work, up to 4 files at once, 2 GB verified. 40 MB/s not reached: the browser is the limit (below). |
 | P5 Dev tools behave (Ctrl+C, stop, clean) | | |
 | Q1 Lean, modular foundation + budgets | | |
 | N1 Vibrant fiber-optic look | | |
@@ -94,11 +94,22 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 
 **Changed:** chunks up to 256 KB (relay 252 KB, was 192); encryption in a worker (`web/src/transfer/`); the storage worker decrypts as it writes; progress redraws at most every 150 ms; the server resets its idle alarm once a minute during relaying instead of on every frame. A self-test message that came out 1 byte too big at 256 KB was caught and fixed.
 
-**For chunk 2:** one file at a time per device today (`Mesh.pump`, one `incoming` per peer). Each attempt already has its own tag and key, so the receiver can tell files apart by tag; progress, cancel and pause still assume one. More channels did not help speed, so keep one data channel. The gain will be for many small files, not big ones.
+**Several files at once (chunk 2):** up to 4 per device over the one data channel, told apart by each attempt's tag (`transfer/sendQueue.ts`, `transfer/inbound.ts`). The device card shows, and Cancel stops, the oldest unfinished file.
+
+| 100 files of 100 KB | one at a time | 4 at once |
+|---|---|---|
+| Direct | 15.6 s | 12.8 s |
+| Relay | 17.7 s | 14.8 s |
+
+Still only about 8 files/s. Not profiled: files are hashed one by one before queuing, and each has its own offer and accept. "One at a time" is today's code with the limit set to 1.
+
+Latest runs: 200 MB direct 17.9 MB/s, relay 20.4; 2 GB 28.0 MB/s, peak page memory 387 MB sending, 235 MB receiving. The **whole** browser peaked at 856 / 612 MB, so the 500 MB budget is met per page only.
 
 **Also seen:** "Ask before receiving files" is still off by default; the owner decision (on for others) is N5.
 
 ## Run log
+- P4 chunk 2: lint, 212 unit tests, build OK. Chromium + firefox: 228 passed, 12 skipped, 0 failed. WebKit: 32 passed, 88 skipped. `e2e:human` 13/13. Initial JS 119.1 kB (budget 100), room chunk 88.8 kB (budget 90).
+- Something holds ports 8787 and 8788 on this PC, and 8787 does not serve the app: likely leftover Workers from an interrupted run (not inspected or stopped). The first full suite run reused 8787 and failed widely; the rerun used `E2E_WEB_PORT=5190 SIGNAL_PORT=8799`.
 - P4 chunk 1: lint, 204 unit tests, build OK. Chromium + firefox: 222 passed, 12 skipped, 0 failed (before `no-webrtc.spec.ts` was added; it passes in chromium, firefox and WebKit). WebKit: 31 passed, 86 skipped. `e2e:human` 13/13.
 - P4 sizes: initial JS 119.1 kB gzipped (budget 100), room chunk 88.4 kB (budget 90), cipher worker 2.3 kB.
 - `chunkSize` unit test now expects 256 KB instead of 64 KB (the task asks for it).

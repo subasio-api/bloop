@@ -46,6 +46,8 @@ import { startPake } from './lib/pake.ts';
 import { hashFile, sealedStorage, storage } from './lib/storage.ts';
 import { cipher } from './transfer/cipher.ts';
 import { ahead } from './transfer/sealed.ts';
+import { Inbound, type Arriving } from './transfer/inbound.ts';
+import { SendQueue, type Queued } from './transfer/sendQueue.ts';
 import { Incoming, chunkSize, chunks, displayName, type FileOffer } from './lib/transfer.ts';
 import type { Device } from './lib/people.ts';
 import {
@@ -167,10 +169,9 @@ export class Mesh {
   /** Joiners only: true until the host says yes. */
   private waiting = false;
   private fails = 0;
-  private outbox = new Map<string, Job[]>();
+  private outbox = new SendQueue<Job>();
   /** Every file offered this session, by offer id, so a receiver's Retry can ask for it again. */
   private sent = new Map<string, Job>();
-  private busy = new Set<string>();
   /** Files being read and hashed before they can be queued. */
   private preparing = 0;
   private failWrite = false;
@@ -598,13 +599,9 @@ export class Mesh {
     if (this.peers.get(p.id) === p) this.peers.delete(p.id);
     removePeer(p.id);
     if (p.device) {
-      this.busy.delete(p.device.key);
       const key = p.device.key;
       if (!this.peerFor(key)) this.games.peerGone(key);
-      patch((s) => {
-        const { [key]: _, ...sending } = s.sending;
-        return { sending };
-      });
+      this.setSending(key, undefined);
     }
     // Only one side restarts, so the two never race each other's handshakes.
     if (
@@ -815,29 +812,36 @@ export class Mesh {
 
   /** A file is being prepared, or is on its way to a device that is here. */
   transferring(): boolean {
-    return (
-      this.preparing > 0 ||
-      [...this.outbox].some(([key, jobs]) => jobs.length > 0 && this.peerFor(key) !== undefined)
-    );
+    return this.preparing > 0 || this.outbox.keys().some((key) => this.peerFor(key) !== undefined);
   }
 
   private enqueue(key: string, job: Job) {
-    this.outbox.set(key, [...(this.outbox.get(key) ?? []), job]);
-    void this.pump(key);
+    this.outbox.add(key, job);
+    this.pump(key);
   }
 
-  /** Sends queued files to one device, one at a time. A job stays queued until confirmed, so a reconnect resumes it. */
-  private async pump(key: string) {
-    const job = this.outbox.get(key)?.[0];
+  /** Starts as many queued files to one device as may go at once. */
+  private pump(key: string) {
     const p = this.peerFor(key);
-    if (!job || !p || this.busy.has(key)) return;
-    this.busy.add(key);
+    if (!p) return;
+    for (let e; (e = this.outbox.take(key, p)); ) void this.sendOne(key, p, e);
+  }
+
+  /** Progress shown on a device's card; nothing to show takes it away. */
+  private setSending(key: string, fraction: number | undefined) {
+    patch((s) => {
+      const { [key]: _, ...rest } = s.sending;
+      return { sending: fraction === undefined ? rest : { ...rest, [key]: fraction } };
+    });
+  }
+
+  /** One attempt at one file. It stays queued until confirmed, so a reconnect resumes it. */
+  private async sendOne(key: string, p: Peer, entry: Queued<Job>) {
+    const { job } = entry;
     const startedAt = performance.now();
     // If the route changes under this attempt it starts again, from the last chunk the receiver stored.
     const epoch = p.link.epoch;
     const moved = () => p.link.epoch !== epoch;
-    let rerouted = false;
-    let failed = false;
     let ks: string | undefined;
     try {
       // Every attempt gets a fresh transfer key, so a resume never reuses a nonce.
@@ -869,23 +873,14 @@ export class Mesh {
         }
         if (!p.aborted.has(job.offer.id)) result = await p.wait(job.offer.id, 'result');
       }
-      this.outbox.get(key)!.shift();
+      this.outbox.finish(key, entry);
       if (p.aborted.delete(job.offer.id)) {
         // The sender cancelled: not an error, so nothing is shown.
-        failed = true;
-        patch((s) => {
-          const { [key]: _, ...sending } = s.sending;
-          return { sending };
-        });
+        this.setSending(key, this.outbox.fraction(key));
       } else if (result.t === 'bad' && result.reason === 'cancelled') {
         // The receiver chose not to take this file: that's not an error, so nothing is shown.
-        failed = true;
-        patch((s) => {
-          const { [key]: _, ...sending } = s.sending;
-          return { sending };
-        });
+        this.setSending(key, this.outbox.fraction(key));
       } else if (result.t === 'bad') {
-        failed = true;
         this.sendFailed(key, job, result.reason ?? 'other', {
           step: 'write',
           errorName: 'ReceiverReported',
@@ -894,29 +889,23 @@ export class Mesh {
           type: job.offer.mime || undefined,
         });
       } else {
-        patch((s) => ({ sending: { ...s.sending, [key]: 1 } }));
         if (result.t === 'ok') {
           perf.transfer(job.offer.size, performance.now() - startedAt);
           bloop('finished');
           celebrate();
         }
-        setTimeout(
-          () =>
-            patch((s) => {
-              const { [key]: _, ...sending } = s.sending;
-              return { sending };
-            }),
-          1200,
-        );
+        // The last one shows a full bar for a moment.
+        const last = !this.outbox.head(key);
+        this.setSending(key, last ? 1 : this.outbox.fraction(key));
+        if (last) setTimeout(() => this.outbox.head(key) || this.setSending(key, undefined), 1200);
       }
     } catch (e) {
-      // Connection dropped: the job stays queued and resumes when the device reconnects.
-      if (p.closed || /^(closed|peer gone)$/.test((e as Error)?.message ?? '')) return;
-      if ((e as Error)?.message === REROUTED) rerouted = true;
-      if (rerouted) return;
+      // Connection dropped or route changed: the file stays queued, and starts again from the last
+      // chunk the receiver stored.
+      const why = (e as Error)?.message ?? '';
+      if (p.closed || why === 'closed' || why === 'peer gone' || why === REROUTED) return;
       // Anything else is a real failure (the file can't be read): say so instead of retrying forever.
-      this.outbox.get(key)?.shift();
-      failed = true;
+      this.outbox.finish(key, entry);
       this.sendFailed(
         key,
         job,
@@ -925,21 +914,14 @@ export class Mesh {
       );
     } finally {
       if (ks) void cipher.end(ks);
-      this.busy.delete(key);
-      // The same job again, on the new route.
-      if (rerouted) void this.pump(key);
+      this.outbox.release(entry, p);
+      this.pump(key);
     }
-    // Bytes already in flight for a failed file must land (and be ignored) before the next offer starts.
-    if (failed) await p.settle();
-    void this.pump(key);
   }
 
   private sendFailed(key: string, job: Job, reason: FailReason, detail?: FailDetail) {
     const id = `${job.offer.id}:${key}`;
-    patch((s) => {
-      const { [key]: _, ...sending } = s.sending;
-      return { sending };
-    });
+    this.setSending(key, this.outbox.fraction(key));
     addTransferError({
       id,
       dir: 'send',
@@ -981,11 +963,12 @@ export class Mesh {
     const store = `${this.id.key.slice(0, 16)}-${from.slice(0, 16)}-${m.id}`;
     clearTransferError(m.id, 'receive');
     // The same file offered again (the route changed): let the last write land before reading the size.
-    p.incoming = undefined;
+    p.inbound.drop(m.id);
     await p.flushWrites();
     const before = useBloop.getState().inbox.find((i) => i.id === m.id)?.file;
     if (before?.status === 'done') return p.send({ t: 'ok', id: m.id });
-    p.incoming = new Incoming(m, sealedStorage, store, DATA_OVERHEAD);
+    const incoming = new Incoming(m, sealedStorage, store, DATA_OVERHEAD);
+    let arriving: Arriving;
     const file = {
       name: displayName(m.name),
       size: m.size,
@@ -1004,25 +987,28 @@ export class Mesh {
     try {
       // Refuse up front, with a clear reason, a file the browser's storage can't hold.
       const q = await storage.quota().catch(() => null);
-      if (q && definitelyTooBig(m.size, q.quota, q.usage)) {
+      // Other files still arriving will take their share too.
+      if (q && definitelyTooBig(m.size, q.quota, q.usage + p.inbound.stillToCome())) {
         const err = new Error(
           `No space available: file is ${m.size} bytes, browser storage has ${q.quota - q.usage} left`,
         );
         err.name = 'QuotaExceededError';
         throw err;
       }
-      await p.startReceive(m, store);
-      p.lastProgress = await p.incoming.start();
+      const tag = await p.startReceive(m, store);
+      await incoming.start();
+      arriving = p.inbound.add(tag, incoming);
     } catch (e) {
       show();
       this.receiveFailed(p, m, store, reasonFor(e), e, 'worker');
       return;
     }
-    if (p.lastProgress) console.info(`bloop: resuming ${m.name} at ${p.lastProgress}`);
-    file.received = p.lastProgress;
+    const have = incoming.received;
+    if (have) console.info(`bloop: resuming ${m.name} at ${have}`);
+    file.received = have;
     show();
-    p.send({ t: 'accept', id: m.id, offset: p.lastProgress, ks: m.ks });
-    if (m.size === 0) await this.onChunk(p, new Uint8Array());
+    p.send({ t: 'accept', id: m.id, offset: have, ks: m.ks });
+    if (m.size === 0) await this.onChunk(p, arriving, new Uint8Array());
   }
 
   acceptOffer(id: string) {
@@ -1050,13 +1036,15 @@ export class Mesh {
     p.send({ t: 'pause', id, on });
   }
 
-  /** The sender's own Cancel on the file currently going to this device: stop, and tell the receiver to drop it. */
+  /** The sender's own Cancel on the file whose progress is shown: stop, and tell the receiver to drop it. */
   cancelSend(key: string) {
-    const job = this.outbox.get(key)?.[0];
+    const job = this.outbox.head(key);
     const p = this.peerFor(key);
     if (!job || !p) return;
     p.aborted.add(job.offer.id);
     p.send({ t: 'abort', id: job.offer.id });
+    // The receiver doesn't answer for a file it was told to drop, so stop waiting for one.
+    p.resolve(job.offer.id, 'result', { t: 'bad', id: job.offer.id, reason: 'cancelled' });
   }
 
   /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
@@ -1065,7 +1053,7 @@ export class Mesh {
     const f = item?.file;
     if (!item || !f || f.status !== 'receiving') return;
     const p = this.peerFor(item.from);
-    if (p?.incoming?.offer.id === id) p.incoming = undefined;
+    p?.inbound.drop(id);
     void storage.remove(f.store).catch(() => {});
     clearTransferError(id, 'receive');
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
@@ -1080,7 +1068,7 @@ export class Mesh {
     cause?: unknown,
     step: Step = 'write',
   ) {
-    p.incoming = undefined;
+    p.inbound.drop(offer.id);
     void storage.remove(store).catch(() => {});
     p.send({ t: 'bad', id: offer.id, reason });
     const key = p.device?.key;
@@ -1233,7 +1221,7 @@ export class Mesh {
       case 'abort': {
         const item = useBloop.getState().inbox.find((i) => i.id === m.id);
         if (!item?.file || item.file.status === 'done') break;
-        if (p.incoming?.offer.id === m.id) p.incoming = undefined;
+        p.inbound.drop(m.id);
         void storage.remove(item.file.store).catch(() => {});
         clearTransferError(m.id, 'receive');
         patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== m.id) }));
@@ -1258,12 +1246,8 @@ export class Mesh {
         break;
       }
       case 'prog':
-        patch((s) => ({
-          sending: {
-            ...s.sending,
-            [from]: m.bytes / Math.max(1, this.outbox.get(from)?.[0]?.offer.size ?? 1),
-          },
-        }));
+        this.outbox.progress(from, m.id, m.bytes);
+        this.setSending(from, this.outbox.fraction(from));
         break;
       case 'accept':
         p.resolve(m.id, 'accept', m);
@@ -1278,13 +1262,12 @@ export class Mesh {
   /** After re-checking the safety code of a device whose key changed: talk to it again. */
   trust(deviceKey: string, name: string) {
     trustNewKey(deviceKey, name);
-    void this.pump(deviceKey);
+    this.pump(deviceKey);
   }
 
-  /** One encrypted chunk of the incoming file. The storage worker opens it as it writes it. */
-  async onChunk(p: Peer, chunk: Uint8Array) {
-    const inc = p.incoming;
-    if (!inc) return;
+  /** One encrypted chunk of an incoming file. The storage worker opens it as it writes it. */
+  async onChunk(p: Peer, arriving: Arriving, chunk: Uint8Array) {
+    const inc = arriving.incoming;
     let r: Awaited<ReturnType<Incoming['push']>>;
     try {
       if (this.failWrite) {
@@ -1299,15 +1282,16 @@ export class Mesh {
     if (r === 'bad') return this.receiveFailed(p, inc.offer, inc.store, 'damaged');
     if (r === 'more') {
       const now = performance.now();
-      if (inc.received - p.lastProgress >= PROGRESS_STEP && now - p.progressAt >= PROGRESS_MS) {
-        p.progressAt = now;
-        p.lastProgress = inc.received;
+      const moved = inc.received - arriving.reported;
+      if (moved >= PROGRESS_STEP && now - arriving.reportedAt >= PROGRESS_MS) {
+        arriving.reportedAt = now;
+        arriving.reported = inc.received;
         p.send({ t: 'prog', id, bytes: inc.received });
         updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: inc.received } }));
       }
       return;
     }
-    p.incoming = undefined;
+    p.inbound.drop(id);
     p.send({ t: 'ok', id });
     updateInbox(id, (i) => ({
       ...i,
@@ -1330,9 +1314,7 @@ class Peer {
   private webrtc?: Direct;
   /** Control messages that arrived while we were still waiting to be let in. */
   deferred: Ctrl[] = [];
-  incoming?: Incoming;
-  lastProgress = 0;
-  progressAt = 0;
+  readonly inbound = new Inbound();
   /** Waiting for the host's OK (see Mesh.hold): nothing is shown, sent or accepted yet. */
   held = false;
   private relayCh: RelayChannel[] = [];
@@ -1345,8 +1327,6 @@ class Peer {
   private hiRx?: Opener;
   private tx?: Sealer;
   private rx?: Opener;
-  /** The tag on the incoming file's chunks. */
-  private rxTag?: Uint8Array;
   private ctrlTail: Promise<unknown> = Promise.resolve();
   private hash?: Uint8Array;
   /** The other side's candidates that arrived before there was a connection to give them to. */
@@ -1679,14 +1659,13 @@ class Peer {
     await this.mesh.onCtrl(this, m);
   }
 
-  /** One data frame: [4-byte transfer tag][counter][ciphertext]. Frames of an older transfer are skipped. */
+  /** One data frame: [4-byte transfer tag][counter][ciphertext]. Frames of an older attempt are skipped. */
   private onDataWire(raw: ArrayBuffer) {
     this.writes = this.writes
       .then(async () => {
-        const tag = this.rxTag;
         const buf = new Uint8Array(raw);
-        if (!tag || !this.incoming || buf.length < 4 || tag.some((b, i) => b !== buf[i])) return;
-        await this.mesh.onChunk(this, buf);
+        const arriving = this.inbound.of(buf);
+        if (arriving) await this.mesh.onChunk(this, arriving, buf);
       })
       .catch((err) => console.warn('bloop write', err));
   }
@@ -1711,13 +1690,13 @@ class Peer {
     return { ...offer, ks };
   }
 
-  /** Receiver: the key for the incoming file, from the salt in its offer. */
+  /** Receiver: the key for an incoming file, from the salt in its offer. Returns its chunks' tag. */
   async startReceive(offer: FileOffer, store: string) {
     const salt = offer.ks ? unb64(offer.ks) : undefined;
     if (!salt || salt.length !== 16) throw new Error('the offer carries no transfer key');
     const key = await deriveTransferKey(this.base!, this.mesh.id.key, this.device!.key, salt);
     await storage.openWith(store, key, this.other);
-    this.rxTag = salt.slice(0, 4);
+    return salt.slice(0, 4);
   }
 
   private async updateVia() {
@@ -1813,13 +1792,6 @@ class Peer {
     w.resolve(m);
   }
 
-  /** After a failed file: let bytes already in flight arrive, so they can't leak into the next file. */
-  async settle() {
-    for (let i = 0; i < 100 && !this.closed && (this.link.data?.bufferedAmount ?? 0) > 0; i++)
-      await new Promise((r) => setTimeout(r, 50));
-    await new Promise((r) => setTimeout(r, 300));
-  }
-
   drained(): Promise<void> {
     return new Promise((resolve, reject) => {
       const ch = this.link.data;
@@ -1861,7 +1833,7 @@ class Peer {
     for (const w of this.waiters.values()) w.reject(new Error('closed'));
     this.waiters.clear();
     // Chunks still queued here must not be written under a newer connection's feet.
-    this.incoming = undefined;
+    this.inbound.clear();
     for (const f of [...this.onClose]) f();
     this.timers.forEach(clearTimeout);
     this.relayCh.forEach((c) => c.close());

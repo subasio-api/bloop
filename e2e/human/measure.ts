@@ -86,14 +86,14 @@ function watchMemory(p: Person) {
  * What choosing a file in the picker does. Playwright's own setInputFiles refuses files over 50 MB for a
  * browser it only attached to.
  */
-export async function pickFile(p: Person, path: string) {
+export async function pickFile(p: Person, ...paths: string[]) {
   const session = await p.context.newCDPSession(p.page);
   const { root } = await session.send('DOM.getDocument');
   const { nodeId } = await session.send('DOM.querySelector', {
     nodeId: root.nodeId,
     selector: '[data-testid="file-input"]',
   });
-  await session.send('DOM.setFileInputFiles', { files: [path], nodeId });
+  await session.send('DOM.setFileInputFiles', { files: paths, nodeId });
   await session.detach();
 }
 
