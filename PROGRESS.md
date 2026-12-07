@@ -161,3 +161,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Chat and Files wording/separation: Chat header has the subtitle "Talk with everyone here", Files send box has a visible "Send text to copy" label and a **Choose files** button. Show more / Show less (`ShowMore.tsx`, over 6 lines or 500 characters) on chat bubbles and on snippet cards in the feed. Chat text already stayed out of the feed and snippets out of chat; `e2e/chat-files.spec.ts` now proves it plus the 2,000-character fold (chromium + firefox).
 - Checks: lint, 140 unit, build (112.0 kB), chat-files / learning / recipients / room specs pass on chromium + firefox. Full suite not re-run this chunk. Chat as a phone tab beside Files is left to A10.
 - Still to do for A9: snippet card with big Copy button, Accept selected files (names/sizes, pick, auto-accept for verified setting, declined = 0 bytes), Request a file, file cards (type icon, speed, Pause/Resume/Cancel/Retry, Open/Save after verify), resume after disconnect, grouped errors (max 3).
+
+### A9 chunk 2 (in progress: stopped here)
+- Snippet card now has a big (44 px) Copy button; file cards in the feed show a type icon (image, video, audio, document, archive, other).
+- Checks: lint, 140 unit, build (112.0 kB), chat-files / room / learning specs on chromium pass. Firefox and full suite not re-run.
+- Still to do for A9: Accept selected files (names/sizes, pick, auto-accept for verified setting, declined = 0 bytes), Request a file, Pause/Resume/Cancel/Retry on file cards with speed, Open after verify, grouped errors (max 3), resume e2e.

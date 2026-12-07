@@ -1,5 +1,15 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { Copy, Download, FileIcon, X } from 'lucide-react';
+import {
+  Archive,
+  Copy,
+  Download,
+  File as FileGlyph,
+  FileText,
+  Film,
+  Image as ImageGlyph,
+  Music,
+  X,
+} from 'lucide-react';
 import { addTransferError, clearTransferError, patch, useBloop, type InboxItem } from '../store.ts';
 import { detailOf } from '../lib/debugInfo.ts';
 import { reasonFor, sayReason } from '../lib/transferErrors.ts';
@@ -23,6 +33,18 @@ export function Inbox() {
       </AnimatePresence>
     </section>
   );
+}
+
+function TypeIcon({ mime, name }: { mime: string; name: string }) {
+  const m = mime || '';
+  const n = name.toLowerCase();
+  if (m.startsWith('image/')) return <ImageGlyph size={18} aria-hidden />;
+  if (m.startsWith('video/')) return <Film size={18} aria-hidden />;
+  if (m.startsWith('audio/')) return <Music size={18} aria-hidden />;
+  if (m === 'application/pdf' || m.startsWith('text/') || /\.(docx?|txt|md|pdf)$/.test(n))
+    return <FileText size={18} aria-hidden />;
+  if (/\.(zip|rar|7z|tar|gz)$/.test(n)) return <Archive size={18} aria-hidden />;
+  return <FileGlyph size={18} aria-hidden />;
 }
 
 function Item({ item }: { item: InboxItem }) {
@@ -81,7 +103,7 @@ function Item({ item }: { item: InboxItem }) {
         {f && (
           <div className="mt-1">
             <div className="flex items-center gap-2">
-              <FileIcon size={18} /> <span className="truncate font-medium">{f.name}</span>{' '}
+              <TypeIcon mime={f.mime} name={f.name} /> <span className="truncate font-medium">{f.name}</span>{' '}
               <span className="text-sm text-muted">{formatSize(f.size)}</span>
             </div>
             {f.status === 'receiving' && (
@@ -106,7 +128,12 @@ function Item({ item }: { item: InboxItem }) {
         )}
       </div>
       {item.text !== undefined && (
-        <CopyButton text={item.text} label="Copy" icon={<Copy size={16} />} className="text-sm" />
+        <CopyButton
+          text={item.text}
+          label="Copy"
+          icon={<Copy size={20} />}
+          className="min-h-11 self-center px-5 text-base font-bold"
+        />
       )}
       {f?.status === 'done' && (
         <button
