@@ -41,6 +41,49 @@ Rules:
   - Your own linked devices auto-accept.
   - "Always accept from this person" can be set per contact.
 
+## Engineering standards (every task, every commit)
+The owner wants bloop to be **insanely lightweight, smooth and efficient on every platform, with clean modular code.** Treat these as acceptance criteria for every task, not a separate phase:
+- **Modular:** one job per module, with clear boundaries:
+  - `transport/` (signaling, relay, WebRTC, route switching)
+  - `crypto/`
+  - `transfer/` (chunking, queue, resume, storage)
+  - `people/` (contacts, presence, merges)
+  - `room/` (scene, furniture)
+  - `platform/` (web, iOS, desktop adapters)
+  - `ui/` by feature
+  - Keep files under ~300 lines and functions small. No feature reaches into another's internals; it goes through a typed interface.
+  - Pure logic stays framework-free and unit tested.
+- **Refactor as you go:** when you touch messy code, leave it cleaner (same behaviour, tests green). Delete dead code, unused dependencies, old styles and leftover run 1–3 features that nothing uses.
+- **Lightweight:**
+  - Every dependency must earn its place (check its size). Prefer the platform's built-in APIs.
+  - Lazy-load everything not needed for the first screen.
+  - No large images: SVG/CSS art, subset fonts.
+- **Smooth:**
+  - 60 fps animations, transform/opacity only. No layout thrash.
+  - Heavy work (crypto, hashing, chunking) in workers with transferable buffers.
+  - Pause animations and timers when hidden or idle. Debounce saves.
+  - No memory growth during long transfers or long sessions.
+- **Native per platform:** a `platform/` adapter layer, so each platform uses its best native path:
+  - **Desktop (Tauri):** native file dialogs, streaming saves to disk, tray, notifications, autostart; no service worker; minimal idle work.
+  - **iPhone/Safari:** PWA, share sheet, audio unlock, Safari-safe storage.
+  - **Android/Chromium:** PWA, the File System Access API where available.
+  - Platform checks live only in `platform/`, never scattered through the UI.
+- **Budgets** (enforced by `npm run budget`, which fails the build):
+
+  | What | Budget |
+  |---|---|
+  | Initial JS | ≤ 100 kB gzipped |
+  | Room chunk | ≤ 90 kB gz |
+  | CSS | ≤ 25 kB gz |
+  | First screen interactive (local) | < 1 s |
+  | Room animation | ≥ 55 fps on desktop |
+  | Desktop installer | ≤ 12 MB |
+  | Tray app idle CPU (after 1 min) | < 1 % |
+  | Tray app idle RAM | < 200 MB |
+  | Memory during a 2 GB transfer | < 500 MB |
+
+  Record actual numbers in PROGRESS.md whenever a task changes them. If a budget can't be met, explain the bottleneck rather than loosening it.
+
 ---
 
 ## Tier 0: it must work (nothing else starts until P1–P5 are DONE)
@@ -112,6 +155,17 @@ WebKit has no WebRTC in Playwright on Windows, so:
 - Tests clean up their temp folders, and `npm run clean:temp` deletes any `bloop-*` leftovers in the OS temp folder.
 
 **Check:** a script test starts `dev`, sends Ctrl+C (or the Windows equivalent), and confirms no bloop processes remain and the ports are free. `clean:temp` works.
+
+### Q1: Lean, modular foundation (before any new feature)
+With P1–P5 done, restructure the codebase into the module layout from "Engineering standards", so the Tier 1 features are built on clean ground:
+- **Split the big files** (`mesh.ts`, `store.ts`, `Room.tsx` and anything over ~300 lines) into focused modules behind typed interfaces.
+- **Create `platform/`**, and move every browser, desktop or iOS check into it.
+- **Remove dead code** and unused dependencies (check with a tool like `knip` or `depcheck`, run via npx, with no new runtime dependency).
+- **Add `npm run budget`,** which measures the bundle, CSS and first-screen timing and fails over budget. Add a long-session test (30 minutes with chat and 50 transfers, or a faster equivalent) that checks memory doesn't grow.
+
+Behaviour stays identical: every existing test passes **without edits to its assertions**.
+
+**Check:** all suites green, including `e2e:human` 3 times. `npm run budget` passes, with the before and after numbers recorded. A dependency list with a reason for each one is in `docs/architecture.md`, along with a one-page module map.
 
 ---
 
@@ -197,11 +251,11 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
 - Review each one for "a first-timer understands it in 3 seconds" and "vibrant but trustworthy".
 
 ### F2: Final check and summary
-- Run lint, unit tests, build (initial JS under 150 kB gz), the chromium + firefox suite twice, `e2e:real` once, and **`e2e:human` 3 times in a row with zero failures**, plus `npm run bench`.
+- Run lint, unit tests, build, `npm run budget` (every budget met, or the bottleneck explained), the chromium + firefox suite twice, `e2e:real` once, and **`e2e:human` 3 times in a row with zero failures**, plus `npm run bench`.
 - Run pr-review-toolkit and fix real issues. Rebuild the desktop app (updater artifacts off). Update `TESTING.md`.
 - `MORNING.md` in plain words:
   - The **root causes from P1**.
-  - The bench numbers.
+  - The bench numbers, and every budget's actual value.
   - What's done per tier, and what's blocked.
   - **The owner's 10-minute manual test:** Brave↔Edge, the iPhone self-test with its report pasted back, iPhone↔PC file send, installing the desktop app, closing it to the tray, receiving a file while hidden, and the offline queue.
   - Risks.

@@ -9,6 +9,7 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 | P3 iPhone/Safari + self-test | | |
 | P4 Fast, unlimited files | | |
 | P5 Dev tools behave (Ctrl+C, stop, clean) | | |
+| Q1 Lean, modular foundation + budgets | | |
 | N1 Vibrant fiber-optic look | | |
 | N2 Room fixes from screenshots | | |
 | N3 People you know, presence, offline queue | | |
