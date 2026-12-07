@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest';
-import { applyUpdate, checkForUpdate, isBusy, useUpdate, watchUpdates } from './updates.ts';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  applyUpdate,
+  checkDesktopUpdate,
+  checkForUpdate,
+  isBusy,
+  useUpdate,
+  watchUpdates,
+  type DesktopUpdater,
+} from './updates.ts';
 
 const idle = { sending: {}, inbox: [] };
 const file = (status: 'offered' | 'receiving' | 'done' | 'bad') => ({
@@ -88,5 +96,60 @@ describe('check for updates', () => {
       throw new Error('network');
     };
     expect(await checkForUpdate(nav({ update }))).toBe('unavailable');
+  });
+});
+
+// Last in the file: once a desktop update has downloaded, the module remembers it.
+describe('desktop updates', () => {
+  const log: string[] = [];
+  let installFails = true;
+  const updater = (found: boolean) => async (): Promise<DesktopUpdater> => ({
+    check: async () =>
+      found
+        ? {
+            download: async () => void log.push('download'),
+            install: async () => {
+              if (installFails) throw new Error('disk full');
+              log.push('install');
+            },
+          }
+        : null,
+    relaunch: async () => void log.push('relaunch'),
+  });
+  const settle = () => new Promise((done) => setTimeout(done));
+
+  it('says when it is offline, up to date or unable to check', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    useUpdate.setState({ ready: false });
+    expect(await checkDesktopUpdate(updater(true), false)).toBe('offline');
+    expect(await checkDesktopUpdate(updater(false), true)).toBe('latest');
+    const broken = async () => {
+      throw new Error('no releases');
+    };
+    expect(await checkDesktopUpdate(broken, true)).toBe('unavailable');
+    expect(useUpdate.getState().ready).toBe(false);
+  });
+
+  it('downloads at once, and installs and relaunches only when idle', async () => {
+    const both = [checkDesktopUpdate(updater(true), true), checkDesktopUpdate(updater(true), true)];
+    expect(await Promise.all(both)).toEqual(['ready', 'ready']);
+    expect(log).toEqual(['download']);
+    expect(useUpdate.getState().ready).toBe(true);
+
+    expect(applyUpdate(true)).toBe(false);
+    await settle();
+    expect(log).toEqual(['download']);
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(applyUpdate(false)).toBe(true);
+    await settle();
+    expect(useUpdate.getState().failed).toBe(true);
+    expect(log).toEqual(['download']);
+
+    installFails = false;
+    expect(applyUpdate(false)).toBe(true);
+    await settle();
+    expect(log).toEqual(['download', 'install', 'relaunch']);
+    expect(useUpdate.getState().failed).toBe(false);
   });
 });

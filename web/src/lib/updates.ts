@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { InboxItem } from '../store.ts';
+import { isTauri } from './desktop.ts';
 
 export type UpdateState = 'latest' | 'ready' | 'offline' | 'unavailable';
 
@@ -43,15 +44,74 @@ export function isBusy(
   );
 }
 
-export const useUpdate = create<{ ready: boolean; later: boolean }>(() => ({
+export const useUpdate = create<{ ready: boolean; later: boolean; failed: boolean }>(() => ({
   ready: false,
   later: false,
+  failed: false,
 }));
 
 let registration: ServiceWorkerRegistration | undefined;
 let reloadPage = () => location.reload();
 
 const offer = () => useUpdate.setState({ ready: true, later: false });
+
+/** The parts of Tauri's updater bloop uses (a stand-in replaces them in tests). */
+export interface DesktopUpdater {
+  check(): Promise<{ download(): Promise<void>; install(): Promise<void> } | null>;
+  relaunch(): Promise<void>;
+}
+
+const tauriUpdater = async (): Promise<DesktopUpdater> => {
+  const [{ check }, { relaunch }] = await Promise.all([
+    import('@tauri-apps/plugin-updater'),
+    import('@tauri-apps/plugin-process'),
+  ]);
+  return { check: () => check(), relaunch };
+};
+
+/** Installs the downloaded desktop update and starts the new version. */
+let installDesktop: (() => Promise<void>) | undefined;
+let desktopCheck: Promise<UpdateState> | undefined;
+let installing = false;
+
+/**
+ * Desktop app: looks for a newer release and downloads it. Downloading disturbs nothing;
+ * installing waits for the Update button (`applyUpdate`). Calls made meanwhile share one check.
+ */
+export function checkDesktopUpdate(
+  load: () => Promise<DesktopUpdater> = tauriUpdater,
+  onLine = navigator.onLine,
+): Promise<UpdateState> {
+  if (installDesktop) {
+    offer();
+    return Promise.resolve('ready');
+  }
+  if (!onLine) return Promise.resolve('offline');
+  desktopCheck ??= (async (): Promise<UpdateState> => {
+    try {
+      const updater = await load();
+      const update = await updater.check();
+      if (!update) return 'latest';
+      await update.download();
+      installDesktop = async () => {
+        await update.install();
+        await updater.relaunch();
+      };
+      offer();
+      return 'ready';
+    } catch (e) {
+      // No releases yet, or this build has no updater key (see RELEASING.md).
+      console.warn('bloop: could not check for updates', e);
+      return 'unavailable';
+    } finally {
+      desktopCheck = undefined;
+    }
+  })();
+  return desktopCheck;
+}
+
+/** "Check for updates", for whichever kind of app this is. */
+export const checkNow = () => (isTauri() ? checkDesktopUpdate() : checkForUpdate());
 
 /** Watches for a new version that has downloaded and is waiting to take over. */
 export function watchUpdates(
@@ -80,6 +140,19 @@ export function watchUpdates(
 /** Switches to the new version and reloads. Does nothing, and returns false, while busy. */
 export function applyUpdate(busy: boolean): boolean {
   if (busy) return false;
+  if (installDesktop) {
+    if (!installing) {
+      installing = true;
+      useUpdate.setState({ failed: false });
+      void installDesktop()
+        .catch((e: unknown) => {
+          console.error('bloop: the update did not install', e);
+          useUpdate.setState({ failed: true });
+        })
+        .finally(() => (installing = false));
+    }
+    return true;
+  }
   const next = registration?.waiting;
   if (!next) {
     reloadPage();
@@ -92,10 +165,16 @@ export function applyUpdate(busy: boolean): boolean {
   return true;
 }
 
-/** Registers the service worker. The dev server has none, so there it only picks up an existing one. */
+/**
+ * On launch: the desktop app asks for a newer release, the web app registers its service worker.
+ * The dev server has none, so there it only picks up an existing one.
+ */
 export async function initUpdates() {
   // The desktop app is served from disk and has its own updater.
-  if (import.meta.env.VITE_TAURI === '1') return;
+  if (import.meta.env.VITE_TAURI === '1') {
+    await checkDesktopUpdate();
+    return;
+  }
   const container = navigator.serviceWorker;
   if (!container) return;
   try {

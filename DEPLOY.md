@@ -2,6 +2,8 @@
 
 Two pieces: the **signal Worker** (Cloudflare Workers + Durable Object) and the **web app** (Cloudflare Pages). Nothing here has been deployed yet. You run these steps.
 
+Desktop releases, and having Pages deploy itself on every push to `main`, are in [RELEASING.md](RELEASING.md). If you want the automatic deploy, stop after step 6 here and continue there: steps 7 and 8 make a Pages project that can't be connected to GitHub later.
+
 ## Secrets and variables
 
 | Name                 | Where                                      | Required      | What it is                                                                                                                       |
@@ -9,6 +11,7 @@ Two pieces: the **signal Worker** (Cloudflare Workers + Durable Object) and the 
 | `ICE_TOKEN_SECRET`   | Worker secret                              | **yes**       | Random string that signs the 5-minute `/ice` tokens. If unset, the Worker uses a public dev constant, which is not safe.         |
 | `TURN_KEY_ID`        | Worker secret                              | for TURN      | Id of the Cloudflare Realtime TURN key. Without it (and the token below), `/ice` returns STUN only and strict networks may fail. |
 | `TURN_KEY_API_TOKEN` | Worker secret                              | for TURN      | API token of that TURN key.                                                                                                      |
+| `RELAY_MODE`         | Worker variable or secret                  | no            | `turn` (default) or `do-relay`. Use `do-relay` if you can't get TURN free: strict networks then pass encrypted data through the room's server. |
 | `VITE_SIGNAL_HOST`   | `web/.env.production.local` or environment | **yes** (web) | Host of the deployed Worker, no `https://`. Baked into the web build.                                                            |
 | `PAGES_PROJECT`      | `web/.env.production.local` or environment | **yes** (web) | Your Pages project name, e.g. `bloop-yourname`. Plain `bloop` is likely taken.                                                   |
 
@@ -28,7 +31,7 @@ Two pieces: the **signal Worker** (Cloudflare Workers + Durable Object) and the 
    npx wrangler secret put TURN_KEY_API_TOKEN
    cd ..
    ```
-   Skip the two TURN ones if you skipped step 3.
+   Skip the two TURN ones if you skipped step 3, and run `npx wrangler secret put RELAY_MODE` with the value `do-relay` instead. Changing it later needs no code change.
 7. Copy `web/.env.production.example` to `web/.env.production.local`. Set `VITE_SIGNAL_HOST` to the Worker host from step 5 and `PAGES_PROJECT` to a unique name.
 8. Deploy the web app: `npm run deploy:web`. The first run asks to create the Pages project; accept. It builds with your signal host and uploads `web/dist`.
 9. Open the Pages URL on two devices (HTTPS is required for crypto and the service worker). Create a room on one, join from the other, and send a file.

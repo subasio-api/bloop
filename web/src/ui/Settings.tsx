@@ -5,7 +5,7 @@ import { patch, useBloop } from '../store.ts';
 import { KIND_NAMES, deviceKind } from '../lib/env.ts';
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from '../lib/theme.ts';
 import { clearHistory } from '../lib/history.ts';
-import { UPDATE_TEXT, checkForUpdate, type UpdateState } from '../lib/updates.ts';
+import { UPDATE_TEXT, checkNow, type UpdateState } from '../lib/updates.ts';
 import { NotificationSettings } from './AlertSettings.tsx';
 import { SoundSettings } from './SoundSettings.tsx';
 import { Diagnostics } from './Diagnostics.tsx';
@@ -319,7 +319,7 @@ function About({ onIntro }: { onIntro: () => void }) {
         disabled={update === 'checking'}
         onClick={() => {
           setUpdate('checking');
-          void checkForUpdate().then(setUpdate);
+          void checkNow().then(setUpdate);
         }}
       >
         <RefreshCw size={16} /> Check for updates

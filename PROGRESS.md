@@ -18,7 +18,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A12 Notifications | DONE | All / Limited (default) / None, Discreet (default on), permission only from a button, in-app popup, tab title + app badge, desktop native. Under the header bell. See run log. |
 | A13 Settings + Diagnostics | DONE | Gear (home and room) opens one screen: You, Notifications + Sound, Look, Privacy & security, Connection test, About. See run log. **Disk nearly full: see run log.** |
 | A14 Onboarding | DONE | Three skippable screens on first launch, replay from Settings > About. Some large-file tests could not run: **drive C: is full**. See run log. |
-| A15 Standalone app + updates | in progress: stopped after chunk 1 | Web app update prompt and Install button done. Desktop updater, signing key, CI, release script and docs still to do. **Drive C: has about 90 MB free.** See run log. |
+| A15 Standalone app + updates | in progress: stopped after chunk 2 | Update prompt, Install button, desktop updater code, CI, release script and docs written. Left: Content-Security-Policy. Needs the owner: signing key, `npm run desktop:build` (**C: is full**). See run log. |
 | B1 Lines, upgrades, achievements | | |
 | B2 Web Push | | |
 | B3 Sending extras | | |
@@ -246,3 +246,12 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - **Flaky bug found, for F2:** in Firefox on the dev server a joining page sometimes crashes with "Lazy element type must resolve to a class or function" and never pairs (about 1 run in 12 to 30 of `same-browser.spec`). It also happens with this chunk's startup code unplugged (4 of 48), so it is not from the update popup. Not checked in a production build or on the commit before.
 - **Still to do for A15:** `tauri-plugin-updater` + the signing key at `%USERPROFILE%\.bloop-keys\updater.key` (not generated or looked for yet: a command that included listing that folder was denied), desktop "Check for updates", `ci.yml`, `release.yml`, `npm run release`, `CHANGELOG.md`, `DEPLOY.md`, `RELEASING.md`, the strict Content-Security-Policy gap noted under A11, and `npm run desktop:build` (needs disk space).
 - **For the owner:** free space on C: (see the A13 note). To allow the key step, approve `npx tauri signer generate` for that folder, or run it yourself.
+
+### A15 chunk 2 (in progress: stopped here)
+- **Desktop updater:** `tauri-plugin-updater` + `tauri-plugin-process`. It checks on launch and from Settings > About, downloads in the background, and installs and relaunches only from the Update button while idle; a failed install says so. `tauri.conf.json` holds placeholders for the public key and `OWNER/REPO`.
+- **Release:** `ci.yml`, `release.yml` (draft release; stops early while setup is unfinished), `npm run release -- x.y.z` (never pushes), `CHANGELOG.md`, `RELEASING.md`, `DEPLOY.md` updated. Both workflows parse as YAML and were reviewed. **CI not executed: needs GitHub.**
+- Checks: lint, 169 unit, web build (118.8 kB) and desktop-flavour web build, contrast, chromium + firefox 194 passed, 12 skipped (the six large-file tests listed under A14 left out: no disk space, still unverified), e2e:real (Edge + Brave) 14 passed without 300 MB / 2 GB.
+- **Not verified: the Rust changes have never been compiled** and `npm run desktop:build` was not run (under 90 MB free). `Cargo.lock` resolves with the new crates.
+- **Signing key not generated.** `.claude/settings.json` forbids reading `~/.bloop-keys`, where the public key would have to be read from. RELEASING.md steps 2 and 3 have the owner do it.
+- **Next run:** add the strict Content-Security-Policy (web and `tauri.conf.json`, see A11), then mark A15 `BLOCKED: needs the owner's signing key and disk space for desktop:build` and move on.
+- For C2: a macOS build has no Bluetooth usage description (`Info.plist`), so the experimental Bluetooth toggle would likely crash there.

@@ -16,6 +16,7 @@
     "lint": "eslint . && tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
     "desktop:dev": "npm run dev -w desktop",
     "desktop:build": "npm run build -w desktop",
+    "release": "node scripts/release.mjs",
     "deploy:signal": "node scripts/deploy.mjs signal",
     "deploy:web": "node scripts/deploy.mjs web",
     "format": "prettier --write .",

@@ -34,6 +34,16 @@ function SaveFirst() {
   ) : null;
 }
 
+/** The desktop installer can fail (the web update can't: it only reloads). */
+function Failed() {
+  const failed = useUpdate((s) => s.failed);
+  return failed ? (
+    <span role="alert" className="block text-[13px] font-normal">
+      The update didn’t install. Try again, or restart bloop later.
+    </span>
+  ) : null;
+}
+
 /** "A new version is ready". Stays out of the way until nothing is being sent or played. */
 export function UpdateToast() {
   const { ready, later } = useUpdate();
@@ -54,6 +64,7 @@ export function UpdateToast() {
             <p className="min-w-0 flex-1 text-sm font-bold">
               A new version of bloop is ready.
               <SaveFirst />
+              <Failed />
             </p>
             <button className="btn tone-violet" onClick={() => applyUpdate(busyNow())}>
               Update
@@ -87,6 +98,7 @@ export function UpdateRow() {
           </span>
         )}
         <SaveFirst />
+        <Failed />
       </p>
       <button
         className="btn tone-violet self-start"
