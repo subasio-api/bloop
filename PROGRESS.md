@@ -11,9 +11,9 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A5 Join approval, lock, rate limits | DONE | Server-enforced host approval (Allow/Deny), per-IP join limit, empty-room grace. See run log. |
 | A6 Design system + "bloop" wordmark | DONE | Neutral tokens + brand gradient, Inter, 12-px radius, flat 44-px buttons, text wordmark, b-lettermark icons, Reduce effects, contrast + keyboard e2e. See run log. |
 | A7 Top-down room | DONE | Desks, avatars, devices, cables, merge/split, furniture + floors, decorate mode, game table, compact labelled Decorate panel. Pinch/pan skipped on purpose; one flaky firefox drag test noted. |
-| A8 People, devices, recipients | in progress | Recipient picker + lone-device auto-select done (chunk 1). Person popup, nicknames UI, Link my device still to do. |
+| A8 People, devices, recipients | DONE | Recipient picker, lone-device auto-select, person dialog, nicknames, Link my device. See run log. |
 | A9 Files vs Chat, accept, request, pause/resume | DONE | Chat/Files split, Show more, snippets, ask-first Accept/Decline, Request a file, Pause/Resume/Cancel (both sides), Retry, grouped errors. Phone Chat tab is A10. See run log. |
-| A10 Fits on one screen | | |
+| A10 Fits on one screen | DONE | Send bar on the first screen at 1366x768, 1440x900 and 390x844 in both themes. Phones have Room / Files / Chat tabs. See run log. |
 | A11 Bloop sound | | |
 | A12 Notifications | | |
 | A13 Settings + Diagnostics | | |
@@ -197,3 +197,11 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Resume after a cut connection was already covered by `room.spec.ts` "an interrupted transfer resumes where it stopped" (drops the connection mid-file, resumes from the stored offset, file verified before Save); it passes on chromium + firefox.
 - Not built: Cancel only shows for the file currently sending, not for queued ones; no grouped-errors e2e (limit of 3 is only unit-visible by code). Default for `askFirst` is still off (A13 decides).
 - Checks: lint, 140 unit, build (112.1 kB), chat-files + room specs on chromium + firefox: 32 passed, 2 skipped. Full suite and e2e:real not re-run this chunk (slow on this machine); no transfer-path changes beyond the abort branch.
+
+### A10 (DONE)
+- Desktop (1024 px and up): header, room, send bar and the top of the Files feed share one screen, chat on the right. The room's height follows the window height (fewer spare rows, then cells down to 56 px; a crowded room scrolls in place). One-row header at laptop widths: QR / Link / Lock / Leave are icon-only (with tooltips and the same accessible names) below 1536 px, and chat is narrower from 1280 to 1535 px. Compact send bar; the join toast now sits over the chat column instead of the send bar.
+- Phones and tablets: Room / Files / Chat tabs with unread counts (replaces the swipe-up chat drawer), send bar pinned above them on Room and Files, room tools moved under the room. The first-visit hint also closes after the first send. The Files feed now shows its heading and an empty-state line.
+- Fixed on the way: the safety-code popup could open taller than the screen, leaving "They match, trust it" unreachable; desk popups now scroll.
+- Tests: new `e2e/fits.spec.ts` (3 sizes x 2 themes), 3 new geometry unit tests; `shots.spec.ts` updated for the tabs and screenshots regenerated.
+- Checks: lint, 143 unit, build (111.7 kB), contrast, e2e:real 16 passed (Edge + Brave). Full chromium + firefox run: 163 passed, 12 skipped, 1 failed (the popup bug above). After the fix that test passed 3/3 in firefox and the secure/verify/fits/person-dialog/room specs passed (50, 2 skipped); the full suite was not run again after that small fix.
+- For F1: on a phone's very first visit the hint pushes your own desk just below the fold until it's dismissed; the icon-only header buttons may need words once A13 moves the three toggles into Settings.

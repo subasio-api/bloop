@@ -6,27 +6,20 @@ import { TypingDots, useNow } from './bits.tsx';
 import { tint } from '../lib/people.ts';
 import { FoldedText } from './ShowMore.tsx';
 
-/** Side panel on desktop, swipe-up drawer on phones. Messages go peer to peer and vanish with the room. */
-export function Chat() {
+/** Side panel on desktop, its own tab on phones. Messages go peer to peer and vanish with the room. */
+export function Chat({ active }: { active: boolean }) {
   const { chat, typing, me } = useBloop();
   const personOf = usePersonOf();
   const now = useNow(1000);
-  const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
-  const [seen, setSeen] = useState(0);
   const list = useRef<HTMLDivElement>(null);
-  const startY = useRef<number | null>(null);
   const typers = Object.entries(typing)
     .filter(([, t]) => now - t < 3500)
     .map(([k]) => personOf(k).name);
-  const unread = open ? 0 : chat.filter((m) => m.from !== me?.key).length - seen;
 
   useEffect(() => {
     list.current?.scrollTo({ top: list.current.scrollHeight, behavior: 'smooth' });
-    // Syncs the unread counter with the visible list while the drawer is open.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (open) setSeen(chat.filter((m) => m.from !== me?.key).length);
-  }, [chat, open, me]);
+  }, [chat, active]);
 
   const send = () => {
     if (!text.trim()) return;
@@ -37,31 +30,12 @@ export function Chat() {
   return (
     <aside
       aria-label="Room chat"
-      className={`fixed inset-x-0 bottom-0 z-30 flex h-[75vh] flex-col rounded-t-[2rem] border border-b-0 border-edge bg-card text-text shadow-[var(--elev-lg)] transition-transform duration-300 lg:static lg:z-auto lg:h-auto lg:w-96 lg:translate-y-0 lg:rounded-none lg:border-y-0 lg:border-r-0 lg:shadow-none ${open ? 'translate-y-0' : 'translate-y-[calc(100%-3.75rem)]'}`}
+      className={`flex min-h-0 flex-col bg-card text-text lg:w-96 lg:border-l lg:border-edge xl:max-2xl:w-80 ${active ? 'max-lg:flex-1' : 'max-lg:hidden'}`}
     >
-      <button
-        onClick={() => setOpen((o) => !o)}
-        onPointerDown={(e) => (startY.current = e.clientY)}
-        onPointerUp={(e) => {
-          const dy = startY.current === null ? 0 : e.clientY - startY.current;
-          if (dy < -30) setOpen(true);
-          if (dy > 30) setOpen(false);
-          startY.current = null;
-        }}
-        aria-expanded={open}
-        className="flex h-[3.75rem] shrink-0 items-center gap-2 px-5 font-display text-lg font-bold lg:pointer-events-none"
-      >
-        <span className="absolute left-1/2 top-2 h-1.5 w-12 -translate-x-1/2 rounded-full bg-line lg:hidden" />
-        <MessageCircle size={22} /> Chat
-        <span className="ml-1 hidden text-sm font-normal text-muted sm:inline">
-          Talk with everyone here
-        </span>
-        {unread > 0 && (
-          <span className="rounded-full border-2 border-edge bg-coral px-2 text-sm text-on-coral lg:hidden">
-            {unread}
-          </span>
-        )}
-      </button>
+      <h2 className="flex h-[3.75rem] shrink-0 items-center gap-2 px-5 font-display text-lg font-bold">
+        <MessageCircle size={22} aria-hidden /> Chat
+        <span className="ml-1 text-sm font-normal text-muted">Talk with everyone here</span>
+      </h2>
       <div
         ref={list}
         data-testid="chat-list"

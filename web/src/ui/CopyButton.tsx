@@ -6,11 +6,14 @@ export function CopyButton({
   label,
   icon,
   className = '',
+  labelClass,
 }: {
   text: string;
   label: string;
   icon?: React.ReactNode;
   className?: string;
+  /** For places that hide the words on small screens; the button keeps its name. */
+  labelClass?: string;
 }) {
   const [done, setDone] = useState(false);
   return (
@@ -23,7 +26,9 @@ export function CopyButton({
       className={`btn btn-quiet ${className}`}
     >
       {done ? <Check size={18} /> : icon}
-      <span aria-live="polite">{done ? 'Copied' : label}</span>
+      <span aria-live="polite" className={labelClass}>
+        {done ? 'Copied' : label}
+      </span>
     </button>
   );
 }

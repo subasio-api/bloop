@@ -26,23 +26,30 @@ export interface Geo {
   phone: boolean;
 }
 
-/** `people` is how many desks must fit; a phone's room grows taller to hold more of them. */
-export function geometry(W: number, people = 6): Geo {
-  const phone = W < 560;
-  const cols = Math.max(6, Math.floor(W / 64));
-  const cell = W / cols;
-  const perRow = Math.max(1, Math.floor(cols / DESK_COLS));
-  const need = WALL_ROWS + Math.ceil(people / perRow) * DESK_ROWS + DESK_ROWS + 1;
-  const rows = Math.max(8, need);
-  return {
-    W,
-    H: Math.round(rows * cell),
-    cols,
-    rows,
-    cell,
-    you: { c: Math.floor((cols - DESK_COLS) / 2), r: rows - DESK_ROWS - 1 },
-    phone,
-  };
+/**
+ * `people` is how many desks must fit; a phone's room grows taller to hold more of them.
+ * With `maxH` the room tries to be no taller than that: fewer spare rows first, then slightly
+ * smaller cells (never so small that a desk's contents stop fitting).
+ */
+export function geometry(W: number, people = 6, maxH = Infinity): Geo {
+  for (let size = 64; ; size -= 4) {
+    const cols = Math.max(6, Math.floor(W / size));
+    const cell = W / cols;
+    const perRow = Math.max(1, Math.floor(cols / DESK_COLS));
+    const need = WALL_ROWS + Math.ceil(people / perRow) * DESK_ROWS + DESK_ROWS + 1;
+    // Eight rows when there is height for them, never fewer than six or than the desks need.
+    const rows = Math.max(6, need, Math.min(8, Math.floor(maxH / cell)));
+    if (rows * cell > maxH && size > 56) continue;
+    return {
+      W,
+      H: Math.round(rows * cell),
+      cols,
+      rows,
+      cell,
+      you: { c: Math.floor((cols - DESK_COLS) / 2), r: rows - DESK_ROWS - 1 },
+      phone: W < 560,
+    };
+  }
 }
 
 export interface Placed extends Spot {

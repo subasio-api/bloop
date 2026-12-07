@@ -60,7 +60,10 @@ for (const theme of ['light', 'dark'] as const) {
       await shot(a, 'room-3-peers');
 
       // Security panel on the first orb.
-      await a.getByRole('button', { name: /^Security with/ }).first().click();
+      await a
+        .getByRole('button', { name: /^Security with/ })
+        .first()
+        .click();
       await expect(a.getByTestId('security-panel')).toBeVisible();
       await shot(a, 'security-panel');
       await a.keyboard.press('Escape');
@@ -142,13 +145,27 @@ for (const theme of ['light', 'dark'] as const) {
 
       await a.getByLabel('Message or text to send').fill('Hello there');
       await a.getByRole('button', { name: 'Send', exact: true }).click();
+      await b
+        .getByRole('navigation', { name: 'Sections' })
+        .getByRole('button', { name: /^Chat/ })
+        .click();
       await b.getByLabel('Chat message', { exact: true }).fill('hi!');
       await b.getByLabel('Chat message', { exact: true }).press('Enter');
       await c.getByLabel('Chat message', { exact: true }).pressSequentially('typing a reply');
-      if (vp === 'phone') await a.getByRole('button', { name: /Chat/ }).click();
+      // Phones show one section at a time.
+      const section = async (name: 'Room' | 'Files' | 'Chat') => {
+        if (vp === 'phone')
+          await a
+            .getByRole('navigation', { name: 'Sections' })
+            .getByRole('button', { name })
+            .click();
+      };
+      await section('Chat');
       await a.waitForTimeout(700);
       await shot(a, 'chat');
-      if (vp === 'phone') await a.getByRole('button', { name: /Chat/ }).click();
+      await section('Files');
+      await shot(a, 'files');
+      await section('Room');
 
       // A merged person, expanded: hold one orb over another.
       const orbBtn = a.getByTestId('person-card').getByRole('button', { name: /Tap to/ });

@@ -17,7 +17,13 @@ export function SendBox() {
 
   const sendFiles = (files: File[]) => {
     if (none) return;
-    if (sendFilesTo(files, targets.map((t) => t.key))) setWhoosh((n) => n + 1);
+    if (
+      sendFilesTo(
+        files,
+        targets.map((t) => t.key),
+      )
+    )
+      setWhoosh((n) => n + 1);
   };
   const sendText = () => {
     if (none || !text.trim()) return;
@@ -39,10 +45,10 @@ export function SendBox() {
     <section
       {...getRootProps()}
       aria-label="Send files or text"
-      className={`relative overflow-hidden rounded-xl border border-dashed p-4 text-text shadow-[var(--elev)] sm:p-6 border-violet bg-card`}
+      className={`relative overflow-hidden rounded-xl border border-dashed border-violet bg-card p-3 text-text shadow-[var(--elev)]`}
     >
       <input {...getInputProps()} data-testid="file-input" />
-      <label htmlFor="send-text" className="mb-1 block text-sm font-bold text-muted">
+      <label htmlFor="send-text" className="block text-sm font-bold text-muted">
         Send text to copy
       </label>
       <textarea
@@ -55,27 +61,30 @@ export function SendBox() {
             sendText();
           }
         }}
-        rows={2}
+        rows={1}
         aria-label="Message or text to send"
-        placeholder={
-          none ? 'Tap someone above to pick them' : 'Drop files anywhere, or type text for them to copy'
-        }
+        placeholder={none ? 'Tap someone above to pick them' : 'Type text, or drop files anywhere'}
         className="w-full resize-none bg-transparent text-lg text-text outline-none placeholder:text-muted"
       />
-      <div className="mt-3">
-        <RecipientPicker />
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        {/* With many people the chips scroll, so the buttons never leave the screen. */}
+        <div className="max-h-[6.5rem] min-w-0 overflow-y-auto p-0.5 max-sm:w-full">
+          <RecipientPicker />
+        </div>
         <button
           onClick={open}
           disabled={none}
           title={none ? 'Pick someone first' : 'Choose files to send'}
-          className="btn btn-quiet"
+          className="btn btn-quiet ml-auto max-sm:ml-0 max-sm:flex-1"
         >
           <Paperclip size={18} /> Choose files
         </button>
         {why && (
-          <span data-testid="send-why" role="status" className="ml-auto text-sm font-bold text-muted">
+          <span
+            data-testid="send-why"
+            role="status"
+            className="text-sm font-bold text-muted max-sm:sr-only"
+          >
             {why}
           </span>
         )}
@@ -83,9 +92,9 @@ export function SendBox() {
           onClick={sendText}
           disabled={!!why}
           title={why || 'Send (Enter)'}
-          className={`btn tone-pink px-7 py-2.5 text-2xl ${why ? '' : 'ml-auto'}`}
+          className="btn tone-pink px-6 text-lg"
         >
-          <Send size={22} /> Send
+          <Send size={20} /> Send
         </button>
       </div>
       <AnimatePresence>

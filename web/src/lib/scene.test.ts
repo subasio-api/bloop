@@ -28,6 +28,27 @@ describe('bring closer / move to back', () => {
   });
 });
 
+describe('fitting the room on one screen', () => {
+  it('keeps the usual cells and drops spare rows first', () => {
+    const g = geometry(1088, 2, 480);
+    expect(g.cell).toBe(64);
+    expect(g.rows).toBe(7);
+    expect(g.H).toBeLessThanOrEqual(480);
+  });
+
+  it('shrinks the cells on a short screen, but never below 56 px', () => {
+    const g = geometry(982, 2, 348);
+    expect(g.H).toBeLessThanOrEqual(348);
+    expect(g.cell).toBeGreaterThanOrEqual(56);
+    expect(geometry(982, 2, 0).cell).toBeGreaterThanOrEqual(56);
+  });
+
+  it('still makes room for every desk when they cannot fit the height', () => {
+    const g = geometry(366, 6, 0);
+    expect(g.rows).toBeGreaterThanOrEqual(10);
+  });
+});
+
 describe('top-down room geometry', () => {
   for (const W of [360, 390, 800, 1200]) {
     const g = geometry(W, 8);

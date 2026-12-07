@@ -10,7 +10,7 @@ import { Scanner } from './Scanner.tsx';
  * Both then show as one person called "You". The code travels only over the encrypted device-to-device
  * channel and the merge is saved on each device; the server never sees any of it.
  */
-export function LinkDevice() {
+export function LinkDevice({ labelClass }: { labelClass?: string }) {
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<'show' | 'enter'>('show');
   const [code, setCode] = useState('');
@@ -50,8 +50,8 @@ export function LinkDevice() {
       }}
     >
       <Dialog.Trigger asChild>
-        <button className="btn btn-quiet">
-          <Link2 size={18} /> Link my device
+        <button className="btn btn-quiet" title="Link my device">
+          <Link2 size={18} /> <span className={labelClass}>Link my device</span>
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>

@@ -23,10 +23,12 @@ import { FoldedText } from './ShowMore.tsx';
 
 export function Inbox() {
   const inbox = useBloop((s) => s.inbox);
-  if (!inbox.length) return null;
   return (
     <section aria-label="Received and sent" className="flex flex-col gap-3">
-      <h2 className="font-display text-2xl">Sent and received</h2>
+      <h2 className="font-display text-xl">Sent and received</h2>
+      {!inbox.length && (
+        <p className="text-sm text-muted">Files and text people send you show up here.</p>
+      )}
       <AnimatePresence initial={false}>
         {inbox.map((i) => (
           <Item key={i.id} item={i} />

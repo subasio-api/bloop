@@ -609,6 +609,7 @@ export class Mesh {
   }
 
   sendText(body: string, keys = this.targets()) {
+    if (keys.length) patch({ sentOnce: true });
     const id = crypto.randomUUID();
     for (const p of this.connected())
       if (keys.includes(p.device!.key)) p.send({ t: 'text', id, body });
@@ -628,6 +629,7 @@ export class Mesh {
   }
 
   async sendFiles(files: File[], keys = this.targets()) {
+    if (keys.length) patch({ sentOnce: true });
     for (const file of files) {
       let hash: string;
       try {

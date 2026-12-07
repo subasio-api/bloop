@@ -139,10 +139,13 @@ interface State {
   /** A plain-language warning to show above the room (for example after a code mismatch). */
   warning?: string;
   prefsLoaded: boolean;
+  /** Something was sent since the app opened: the first-visit hint has done its job. */
+  sentOnce: boolean;
 }
 
 export const useBloop = create<State>(() => ({
   status: 'idle',
+  sentOnce: false,
   peers: {},
   inbox: [],
   chat: [],

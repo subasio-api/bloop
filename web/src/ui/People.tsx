@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   DndContext,
@@ -87,7 +87,11 @@ function useWidth() {
   const [w, setW] = useState(0);
   useEffect(() => {
     if (!el) return;
-    const read = () => setW(Math.round(el.getBoundingClientRect().width));
+    const read = () => {
+      const next = Math.round(el.getBoundingClientRect().width);
+      // A hidden tab measures 0: keep the last width so the desks don't leave and walk in again.
+      if (next) setW(next);
+    };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(el);
@@ -95,6 +99,17 @@ function useWidth() {
   }, [el]);
   return [el, setEl, w] as const;
 }
+
+const onResize = (changed: () => void) => {
+  window.addEventListener('resize', changed);
+  return () => window.removeEventListener('resize', changed);
+};
+/**
+ * The tallest the room may be so the send bar and the top of the feed share its screen: the window
+ * minus everything else in the side-by-side desktop layout. It follows the window only, so opening
+ * a panel never re-grids the furniture. 0 means keep the room compact (phones and tablets).
+ */
+const roomHeight = () => (window.innerWidth >= 1024 ? Math.max(336, window.innerHeight - 420) : 0);
 
 /** Draggable devices have ids of their own, so they never collide with a desk's id. */
 const DEVICE_PREFIX = 'dev:';
@@ -115,10 +130,16 @@ export function People() {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
   const keys = devices.map((d) => d.key);
   const [scene, sceneRef, width] = useWidth();
+  const maxH = useSyncExternalStore(onResize, roomHeight);
   const geo = useMemo(
-    () => (width ? geometry(width, cards.length) : undefined),
-    [width, cards.length],
+    () => (width ? geometry(width, cards.length, maxH) : undefined),
+    [width, cards.length, maxH],
   );
+  // A crowded desktop room scrolls in place, starting at your own desk (the bottom).
+  const scroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
+  }, [geo?.H]);
   const [dragging, setDragging] = useState<string>();
   const [hover, setHover] = useState<string>();
   const [armed, setArmed] = useState<string>();
@@ -198,7 +219,12 @@ export function People() {
   const shove = (card: Card, how: 'closer' | 'back') => {
     if (!geo || !placed[card.id]) return;
     const from = placed[card.id];
-    const others = [geo.you, ...Object.entries(placed).filter(([id]) => id !== card.id).map(([, p]) => p)];
+    const others = [
+      geo.you,
+      ...Object.entries(placed)
+        .filter(([id]) => id !== card.id)
+        .map(([, p]) => p),
+    ];
     const spot = how === 'closer' ? closerSpot(geo, others) : backSpot(geo, from, others);
     if (spot) patch({ layout: { ...layout, [keyOf(card)]: { c: spot.c, r: spot.r } } });
   };
@@ -230,7 +256,12 @@ export function People() {
     const dx = start ? rect.left - start.left : 0;
     const dy = start ? rect.top - start.top : 0;
     const want = snap(geo, was.x + dx, was.y + dy);
-    const others = [geo.you, ...Object.entries(placed).filter(([id]) => id !== from.id).map(([, p]) => p)];
+    const others = [
+      geo.you,
+      ...Object.entries(placed)
+        .filter(([id]) => id !== from.id)
+        .map(([, p]) => p),
+    ];
     const spot = nearestFree(geo, want, others) ?? was;
     patch({ layout: { ...layout, [keyOf(from)]: { c: spot.c, r: spot.r } } });
   };
@@ -243,8 +274,9 @@ export function People() {
 
   if (!cards.length && !pending.length) return null;
   return (
-    <section aria-label="People in this room" className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
+    <section aria-label="People in this room" className="flex flex-col gap-3 lg:gap-2">
+      {/* On phones the room comes first and these tools sit under it. */}
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted max-lg:order-1">
         <span className="font-display text-xl text-text">Send to</span>
         <button
           className="btn-ghost"
@@ -258,6 +290,13 @@ export function People() {
         >
           Clear
         </button>
+        <p
+          title="Tap a person to pick them. Drag a desk to move it. Hold one desk on another to merge them."
+          className="max-lg:order-1 max-lg:w-full lg:min-w-0 lg:flex-1 lg:truncate"
+        >
+          Tap a person to pick them. Drag a desk to move it.
+          {cards.length > 1 && ' Hold one desk on another to merge them.'}
+        </p>
         <button
           className="btn-ghost ml-auto"
           aria-pressed={gaming}
@@ -282,11 +321,6 @@ export function People() {
           <Wand2 size={14} /> Tidy up
         </button>
       </div>
-      <p className="-mt-1 text-sm text-muted">
-        Tap a person to pick them. Drag a desk to move it.
-        {cards.length > 1 && ' Hold one desk on another to merge them.'}
-      </p>
-
       <DndContext
         sensors={sensors}
         collisionDetection={overOthers}
@@ -299,93 +333,99 @@ export function People() {
         }}
       >
         <div
-          ref={sceneRef}
-          data-testid="scene"
-          data-ring-color={look?.ring ?? 'cyan'}
-          className="relative isolate w-full select-none overflow-hidden rounded-xl border border-edge"
-          style={{
-            height: geo?.H ?? 480,
-            boxShadow: 'var(--elev)',
-            ['--ring-color' as string]: `var(--c-${look?.ring ?? 'cyan'})`,
-          }}
+          ref={scroller}
+          className="rounded-xl lg:overflow-y-auto"
+          style={{ maxHeight: maxH || undefined }}
         >
-          {geo && <Floor geo={geo} floor={look?.floor} />}
-          {geo && (
-            <Suspense fallback={null}>
-              <Furniture
-                geo={geo}
-                items={look?.items ?? starterItems(geo)}
-                desks={[geo.you, ...Object.values(placed)]}
-                editable={editing}
-                selected={stickerId}
-                onSelect={setStickerId}
-                onPlay={() => patch({ gaming: true })}
-                onChange={(items) => current.mesh?.setDecor({ ...(look ?? decor), items })}
-              />
-            </Suspense>
-          )}
-          {look && (!isDefault(look) || editing) && (
-            <Suspense fallback={null}>
-              <DecorLayer
-                decor={look}
-                calm={calm}
-                editable={editing}
-                selected={stickerId}
-                onSelect={setStickerId}
-                onChange={(d) => current.mesh?.setDecor(d)}
-              />
-            </Suspense>
-          )}
-          {geo && (
-            <>
-              <Cables
-                geo={geo}
-                you={rectOf(geo, geo.you)}
-                desks={cards.flatMap((c) =>
-                  placed[c.id]
-                    ? [
-                        {
-                          id: c.id,
-                          at: placed[c.id],
-                          color: c.color,
-                          busy: c.devices.some((d) => (sending[d.key] ?? 0) > 0),
-                        },
-                      ]
-                    : [],
-                )}
-              />
-              <YouDesk geo={geo} />
-              <AnimatePresence>
-                {cards.map((c) => {
-                  const p = placed[c.id];
-                  return (
-                    p && (
-                      <PersonDesk
-                        key={c.id}
-                        card={c}
-                        cards={cards}
-                        at={p}
-                        geo={geo}
-                        dragging={dragging === c.id}
-                        hovered={hover === c.id && dragging !== c.id}
-                        armed={armed === c.id && dragging !== c.id}
-                        expanded={expanded === c.id}
-                        setExpanded={(on) => setExpanded(on ? c.id : undefined)}
-                        justDragged={() => Date.now() - lastDrag.current < 250}
-                        mergeMode={dragging !== undefined}
-                        deviceDragging={
-                          !!dragging &&
-                          isDevice(dragging) &&
-                          c.devices.some((d) => dragging === DEVICE_PREFIX + d.key)
-                        }
-                        onShove={(how) => shove(c, how)}
-                      />
-                    )
-                  );
-                })}
-              </AnimatePresence>
-            </>
-          )}
+          <div
+            ref={sceneRef}
+            data-testid="scene"
+            data-ring-color={look?.ring ?? 'cyan'}
+            className="relative isolate w-full select-none overflow-hidden rounded-xl border border-edge"
+            style={{
+              height: geo?.H ?? 336,
+              boxShadow: 'var(--elev)',
+              ['--ring-color' as string]: `var(--c-${look?.ring ?? 'cyan'})`,
+            }}
+          >
+            {geo && <Floor geo={geo} floor={look?.floor} />}
+            {geo && (
+              <Suspense fallback={null}>
+                <Furniture
+                  geo={geo}
+                  items={look?.items ?? starterItems(geo)}
+                  desks={[geo.you, ...Object.values(placed)]}
+                  editable={editing}
+                  selected={stickerId}
+                  onSelect={setStickerId}
+                  onPlay={() => patch({ gaming: true })}
+                  onChange={(items) => current.mesh?.setDecor({ ...(look ?? decor), items })}
+                />
+              </Suspense>
+            )}
+            {look && (!isDefault(look) || editing) && (
+              <Suspense fallback={null}>
+                <DecorLayer
+                  decor={look}
+                  calm={calm}
+                  editable={editing}
+                  selected={stickerId}
+                  onSelect={setStickerId}
+                  onChange={(d) => current.mesh?.setDecor(d)}
+                />
+              </Suspense>
+            )}
+            {geo && (
+              <>
+                <Cables
+                  geo={geo}
+                  you={rectOf(geo, geo.you)}
+                  desks={cards.flatMap((c) =>
+                    placed[c.id]
+                      ? [
+                          {
+                            id: c.id,
+                            at: placed[c.id],
+                            color: c.color,
+                            busy: c.devices.some((d) => (sending[d.key] ?? 0) > 0),
+                          },
+                        ]
+                      : [],
+                  )}
+                />
+                <YouDesk geo={geo} />
+                <AnimatePresence>
+                  {cards.map((c) => {
+                    const p = placed[c.id];
+                    return (
+                      p && (
+                        <PersonDesk
+                          key={c.id}
+                          card={c}
+                          cards={cards}
+                          at={p}
+                          geo={geo}
+                          dragging={dragging === c.id}
+                          hovered={hover === c.id && dragging !== c.id}
+                          armed={armed === c.id && dragging !== c.id}
+                          expanded={expanded === c.id}
+                          setExpanded={(on) => setExpanded(on ? c.id : undefined)}
+                          justDragged={() => Date.now() - lastDrag.current < 250}
+                          mergeMode={dragging !== undefined}
+                          deviceDragging={
+                            !!dragging &&
+                            isDevice(dragging) &&
+                            c.devices.some((d) => dragging === DEVICE_PREFIX + d.key)
+                          }
+                          onShove={(how) => shove(c, how)}
+                        />
+                      )
+                    );
+                  })}
+                </AnimatePresence>
+              </>
+            )}
+          </div>
         </div>
       </DndContext>
 
@@ -449,7 +489,9 @@ function YouDesk({ geo }: { geo: Geo }) {
         className="absolute left-1/2 flex -translate-x-1/2 flex-col items-center gap-0.5"
         style={{ top: at.h * 0.72 }}
       >
-        <span className="rounded-full bg-card px-2 text-sm font-extrabold leading-tight text-text">You</span>
+        <span className="rounded-full bg-card px-2 text-sm font-extrabold leading-tight text-text">
+          You
+        </span>
         {score !== undefined && (
           <span
             data-testid="score"
@@ -598,7 +640,10 @@ function PersonDesk({
           }}
         >
           {progress > 0 && (
-            <span className="absolute inset-x-2 -bottom-1 h-1 overflow-hidden rounded-full bg-bg2" aria-hidden>
+            <span
+              className="absolute inset-x-2 -bottom-1 h-1 overflow-hidden rounded-full bg-bg2"
+              aria-hidden
+            >
               <span
                 className="block h-full rounded-full"
                 style={{ width: `${Math.round(progress * 100)}%`, background: card.color }}
@@ -657,7 +702,10 @@ function PersonDesk({
           </span>
         )}
         {armed && (
-          <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-text px-2 text-xs font-extrabold text-card" style={{ top: at.h * 0.2 }}>
+          <span
+            className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-text px-2 text-xs font-extrabold text-card"
+            style={{ top: at.h * 0.2 }}
+          >
             Merge
           </span>
         )}
@@ -1012,7 +1060,7 @@ function ConnectionBadge({ view }: { view: PeerView }) {
       <Popover.Trigger
         data-testid="via"
         aria-label={`Connection: ${ROUTE_LABEL[view.via]}. Tap for details`}
-        className={`inline-flex items-center gap-0.5 rounded-full border-2 border-edge px-1.5 text-[11px] font-extrabold ${direct ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
+        className={`inline-flex items-center gap-0.5 whitespace-nowrap rounded-full border-2 border-edge px-1.5 text-[11px] font-extrabold ${direct ? 'bg-lime text-on-lime' : 'bg-cyan text-on-cyan'}`}
       >
         {direct ? <Zap size={11} aria-hidden /> : <Globe size={11} aria-hidden />}
         {ROUTE_LABEL[view.via]}
@@ -1022,7 +1070,7 @@ function ConnectionBadge({ view }: { view: PeerView }) {
           data-testid="via-panel"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
+          className="z-50 max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
         >
           <p className="font-display text-lg">{ROUTE_LABEL[view.via]}</p>
           <p className="text-sm text-muted">{ROUTE_EXPLAIN[view.via]}</p>
@@ -1057,12 +1105,10 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
           data-testid="security-panel"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 w-72 max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
+          className="z-50 max-h-(--radix-popover-content-available-height) w-72 overflow-y-auto max-w-[calc(100vw-1.5rem)] rounded-xl border border-edge bg-card p-4 text-text shadow-[var(--elev-lg)]"
         >
           <p className="font-display text-lg">End-to-end encrypted</p>
-          <p className="text-sm text-muted">
-            {view.via ? ROUTE_LABEL[view.via] : 'Connecting…'}
-          </p>
+          <p className="text-sm text-muted">{view.via ? ROUTE_LABEL[view.via] : 'Connecting…'}</p>
           <SecurityBody view={view} name={name} onDone={() => setOpen(false)} />
         </Popover.Content>
       </Popover.Portal>

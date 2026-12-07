@@ -1,6 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Copy, Lock, LockOpen, LogOut, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
+import {
+  Copy,
+  Files,
+  Lock,
+  LockOpen,
+  LogOut,
+  MessageCircle,
+  QrCode,
+  ShieldCheck,
+  Smartphone,
+  Users,
+} from 'lucide-react';
 import { formatCode, newCode, roomLink, type RoomCode } from '@bloop/shared';
 import { Mesh } from '../mesh.ts';
 import { identity } from '../lib/identity.ts';
@@ -53,6 +64,17 @@ export function Room({
   const { status, error, peers, sending, inbox, warning, host, locked, waiting, joinRequests } =
     useBloop();
   const [mesh, setMesh] = useState<Mesh>();
+  // Phones show one section at a time; desktop shows them all and ignores this.
+  const [tab, setTab] = useState<Tab>('room');
+  const newFiles = useUnread(
+    useBloop((s) => s.inbox.length + s.transferErrors.length),
+    tab === 'files',
+  );
+  const newChat = useUnread(
+    useBloop((s) => s.chat.filter((m) => m.from !== s.me?.key).length),
+    tab === 'chat',
+  );
+  const invited = useBloop((s) => s.game?.phase === 'invited');
   const link = roomLink(location.origin, code);
 
   useEffect(() => {
@@ -98,182 +120,251 @@ export function Room({
   const empty = status === 'open' && others.length === 0 && !offline && !waiting;
 
   return (
-    <div className="flex min-h-full flex-col lg:h-full lg:flex-row">
-      <main className="flex flex-1 flex-col gap-5 overflow-y-auto p-3 pb-24 sm:p-6 lg:pb-6">
-        <header
-          data-testid="room-header"
-          className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-card p-3 shadow-[var(--elev)] sm:px-4"
+    <div className="flex h-dvh flex-col lg:flex-row">
+      <main
+        className={`flex min-h-0 flex-col gap-3 p-3 lg:flex-1 lg:overflow-y-auto lg:p-4 ${tab === 'chat' ? '' : 'max-lg:flex-1'}`}
+      >
+        {/* Desktop: everything needed to send fits one screen, with the top of the feed below it. */}
+        <div
+          className={`contents lg:flex lg:shrink-0 lg:flex-col lg:gap-3 ${empty ? 'lg:min-h-[calc(100%-5rem)]' : ''}`}
         >
-          <button
-            onClick={() => go('/')}
-            aria-label="bloop home"
-            className="order-1 min-h-11 rounded-xl px-1"
+          <div
+            className={`flex flex-col gap-3 max-lg:order-1 lg:flex-1 ${tab === 'room' ? 'max-lg:min-h-0 max-lg:flex-1 max-lg:overflow-y-auto' : 'max-lg:shrink-0'}`}
           >
-            <Wordmark className="text-3xl" />
-          </button>
-          <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0">
-            <SoundToggle />
-            <ReduceToggle />
-            <ThemeToggle />
-          </div>
-          <div className="order-3 w-full sm:order-2 sm:w-auto">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="text-[13px] font-medium text-muted">Room</span>
-              {!empty && (
-                <span className="flex items-center gap-1.5" aria-hidden>
-                  <CodeTile text={w1} />
-                  <CodeTile text={num} />
-                  <CodeTile text={w2} />
-                </span>
-              )}
-              <span className="flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[13px] font-medium text-text">
-                <Lock size={13} aria-hidden /> End-to-end encrypted
-              </span>
-            </div>
-            <p
-              data-testid="status"
-              className="mt-1 flex w-fit items-center gap-1.5 text-[13px] text-muted"
+            <header
+              data-testid="room-header"
+              className={`flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-card p-2 shadow-[var(--elev)] sm:px-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}
             >
-              <Lock size={12} aria-hidden />
-              {locked ? 'Locked · ' : ''}Encrypted · {connected} connected
-            </p>
-            <span data-testid="room-code" className="sr-only">
-              {formatCode(code)}
-            </span>
-          </div>
-          <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
-            {!offline && !empty && (
-              <>
-                <CopyButton text={link} label="Copy link" icon={<Copy size={18} />} />
-                <QrDialog link={link}>
-                  <button className="btn btn-quiet">
-                    <QrCode size={18} /> QR
-                  </button>
-                </QrDialog>
-                <LinkDevice />
-              </>
-            )}
-            {host && !offline && (
               <button
-                onClick={() => mesh?.setLocked(!locked)}
-                aria-pressed={locked}
-                title={locked ? 'Let new devices join again' : 'Stop new devices from joining'}
-                className="btn btn-quiet"
+                onClick={() => go('/')}
+                aria-label="bloop home"
+                className="order-1 min-h-11 rounded-xl px-1"
               >
-                {locked ? <LockOpen size={18} /> : <Lock size={18} />}{' '}
-                {locked ? 'Unlock room' : 'Lock room'}
+                <Wordmark className="text-3xl" />
               </button>
-            )}
-            <button onClick={() => go('/')} className="btn btn-quiet">
-              <LogOut size={18} /> Leave
-            </button>
-          </div>
-        </header>
-
-        <AnimatePresence>
-          {status === 'error' && error && (
-            <motion.div
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              role="alert"
-              className="surface border border-coral p-5"
-            >
-              <p className="text-lg font-bold">{ERRORS[error]}</p>
-              <div className="mt-3 flex gap-3">
-                <button
-                  onClick={() => go(roomPath(newCode()), { create: true })}
-                  className="btn tone-violet"
-                >
-                  Create a room
-                </button>
-                <button onClick={() => go('/join')} className="btn btn-quiet">
-                  Join another
+              <div className="order-2 ml-auto flex gap-2 sm:order-4 sm:ml-0">
+                <SoundToggle />
+                <ReduceToggle />
+                <ThemeToggle />
+              </div>
+              <div className="order-3 w-full sm:order-2 sm:w-auto">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[13px] font-medium text-muted">Room</span>
+                  {!empty && (
+                    <span className="flex items-center gap-1.5" aria-hidden>
+                      <CodeTile text={w1} />
+                      <CodeTile text={num} />
+                      <CodeTile text={w2} />
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 text-[13px]">
+                  <span className="flex items-center gap-1 font-medium text-text">
+                    <Lock size={13} aria-hidden /> End-to-end encrypted
+                  </span>
+                  <p data-testid="status" className="text-muted">
+                    {locked ? 'Locked · ' : ''}Encrypted · {connected} connected
+                  </p>
+                </div>
+                <span data-testid="room-code" className="sr-only">
+                  {formatCode(code)}
+                </span>
+              </div>
+              <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
+                {!offline && !empty && (
+                  <>
+                    <CopyButton
+                      text={link}
+                      label="Copy link"
+                      icon={<Copy size={18} />}
+                      labelClass="max-sm:sr-only"
+                    />
+                    <QrDialog link={link}>
+                      <button className="btn btn-quiet" title="Show a QR code to join">
+                        <QrCode size={18} /> <span className={COMPACT}>QR</span>
+                      </button>
+                    </QrDialog>
+                    <LinkDevice labelClass={COMPACT} />
+                  </>
+                )}
+                {host && !offline && (
+                  <button
+                    onClick={() => mesh?.setLocked(!locked)}
+                    aria-pressed={locked}
+                    title={locked ? 'Let new devices join again' : 'Stop new devices from joining'}
+                    className="btn btn-quiet"
+                  >
+                    {locked ? <LockOpen size={18} /> : <Lock size={18} />}{' '}
+                    <span className={COMPACT}>{locked ? 'Unlock room' : 'Lock room'}</span>
+                  </button>
+                )}
+                <button onClick={() => go('/')} className="btn btn-quiet" title="Leave the room">
+                  <LogOut size={18} /> <span className={COMPACT}>Leave</span>
                 </button>
               </div>
-            </motion.div>
-          )}
-          {status !== 'error' && error === 'tampered' && (
-            <p role="alert" className="surface border border-coral p-4 font-bold">
-              {ERRORS.tampered}
-            </p>
-          )}
-          {warning && (
-            <motion.p
-              initial={{ opacity: 0, y: -8 }}
-              animate={{ opacity: 1, y: 0 }}
-              role="alert"
-              data-testid="warning"
-              className="surface border border-coral p-4 font-bold"
-            >
-              {warning}
-              <button
-                className="btn btn-quiet ml-3 !py-1"
-                onClick={() => patch({ warning: undefined })}
-              >
-                Dismiss
-              </button>
-            </motion.p>
-          )}
-          {status === 'connecting' && <Pulse text="Connecting to the room…" />}
-          {waiting && status === 'open' && (
-            <p
-              data-testid="waiting"
-              role="status"
-              className="surface border border-edge p-4 font-bold"
-            >
-              Waiting for the person who made this room to let you in…
-            </p>
-          )}
-          {joinRequests.map((r) => (
-            <div
-              key={r.id}
-              data-testid="join-request"
-              role="alertdialog"
-              aria-label={`${r.name} wants to join`}
-              className="surface flex flex-wrap items-center gap-3 border border-violet p-4"
-            >
-              <p className="min-w-0 flex-1 text-lg font-bold">
-                <span className="break-words">{r.name}</span> wants to join.
-              </p>
-              <button onClick={() => mesh?.allow(r.id)} className="btn tone-violet">
-                Allow
-              </button>
-              <button onClick={() => mesh?.deny(r.id)} className="btn btn-quiet">
-                Deny
-              </button>
-            </div>
-          ))}
-          {busy && isIOS(deviceKind()) && (
-            <p className="flex items-center gap-2 rounded-xl bg-lime p-4 font-bold text-on-lime">
-              <Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.
-            </p>
-          )}
-        </AnimatePresence>
+            </header>
 
-        {offline && mesh && status === 'open' && !others.some((p) => p.state === 'connected') && (
-          <OfflinePair mesh={mesh} role={offline} />
-        )}
-        {empty ? (
-          <EmptyRoom link={link} tiles={[w1, num, w2]} />
-        ) : (
-          <>
-            {others.some((p) => p.state === 'connected') && <FirstVisitHint />}
-            <People />
-            <SendBox />
-          </>
-        )}
-        <TransferErrors />
-        <Inbox />
-        <p className="mt-auto flex items-center gap-2 text-xs text-muted">
-          <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four fruits on
-          a card match the ones on that device, the connection is verified.
-        </p>
+            <AnimatePresence>
+              {status === 'error' && error && (
+                <motion.div
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  role="alert"
+                  className="surface border border-coral p-5"
+                >
+                  <p className="text-lg font-bold">{ERRORS[error]}</p>
+                  <div className="mt-3 flex gap-3">
+                    <button
+                      onClick={() => go(roomPath(newCode()), { create: true })}
+                      className="btn tone-violet"
+                    >
+                      Create a room
+                    </button>
+                    <button onClick={() => go('/join')} className="btn btn-quiet">
+                      Join another
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+              {status !== 'error' && error === 'tampered' && (
+                <p role="alert" className="surface border border-coral p-4 font-bold">
+                  {ERRORS.tampered}
+                </p>
+              )}
+              {warning && (
+                <motion.p
+                  initial={{ opacity: 0, y: -8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  role="alert"
+                  data-testid="warning"
+                  className="surface border border-coral p-4 font-bold"
+                >
+                  {warning}
+                  <button
+                    className="btn btn-quiet ml-3 !py-1"
+                    onClick={() => patch({ warning: undefined })}
+                  >
+                    Dismiss
+                  </button>
+                </motion.p>
+              )}
+              {status === 'connecting' && <Pulse text="Connecting to the room…" />}
+              {waiting && status === 'open' && (
+                <p
+                  data-testid="waiting"
+                  role="status"
+                  className="surface border border-edge p-4 font-bold"
+                >
+                  Waiting for the person who made this room to let you in…
+                </p>
+              )}
+              {joinRequests.map((r) => (
+                <div
+                  key={r.id}
+                  data-testid="join-request"
+                  role="alertdialog"
+                  aria-label={`${r.name} wants to join`}
+                  className="surface flex flex-wrap items-center gap-3 border border-violet p-4"
+                >
+                  <p className="min-w-0 flex-1 text-lg font-bold">
+                    <span className="break-words">{r.name}</span> wants to join.
+                  </p>
+                  <button onClick={() => mesh?.allow(r.id)} className="btn tone-violet">
+                    Allow
+                  </button>
+                  <button onClick={() => mesh?.deny(r.id)} className="btn btn-quiet">
+                    Deny
+                  </button>
+                </div>
+              ))}
+              {busy && isIOS(deviceKind()) && (
+                <p className="flex items-center gap-2 rounded-xl bg-lime p-4 font-bold text-on-lime">
+                  <Smartphone size={18} /> Keep Bloop open on screen until the transfer finishes.
+                </p>
+              )}
+            </AnimatePresence>
+
+            {offline &&
+              mesh &&
+              status === 'open' &&
+              !others.some((p) => p.state === 'connected') && (
+                <OfflinePair mesh={mesh} role={offline} />
+              )}
+            <div
+              className={`flex shrink-0 flex-col gap-3 lg:flex-1 lg:shrink ${tab === 'room' ? '' : 'max-lg:hidden'}`}
+            >
+              {empty ? (
+                <EmptyRoom link={link} tiles={[w1, num, w2]} />
+              ) : (
+                <>
+                  {others.some((p) => p.state === 'connected') && <FirstVisitHint />}
+                  <People />
+                </>
+              )}
+            </div>
+          </div>
+          {!empty && (
+            <div className={`shrink-0 max-lg:order-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
+              <SendBox />
+            </div>
+          )}
+        </div>
+        <div
+          className={`flex flex-col gap-3 max-lg:order-2 ${tab === 'files' ? 'max-lg:min-h-0 max-lg:flex-1 max-lg:overflow-y-auto' : 'max-lg:hidden'}`}
+        >
+          <TransferErrors />
+          <Inbox />
+          <p className="flex items-center gap-2 text-xs text-muted">
+            <ShieldCheck size={14} className="shrink-0" /> End-to-end encrypted. If the four fruits
+            on a card match the ones on that device, the connection is verified.
+          </p>
+        </div>
       </main>
-      <Chat />
+      <Chat active={tab === 'chat'} />
+      <nav
+        aria-label="Sections"
+        className="flex shrink-0 border-t border-line bg-card pb-[env(safe-area-inset-bottom)] lg:hidden"
+      >
+        {(
+          [
+            ['room', 'Room', Users, invited ? 1 : 0],
+            ['files', 'Files', Files, newFiles],
+            ['chat', 'Chat', MessageCircle, newChat],
+          ] as const
+        ).map(([id, label, Icon, badge]) => (
+          <button
+            key={id}
+            onClick={() => setTab(id)}
+            aria-current={tab === id ? 'page' : undefined}
+            className={`flex min-h-14 flex-1 items-center justify-center gap-2 border-t-2 text-sm font-bold ${tab === id ? 'border-violet text-text' : 'border-transparent text-muted'}`}
+          >
+            <Icon size={20} aria-hidden />
+            {label}
+            {badge > 0 && (
+              <span className="rounded-full bg-coral px-1.5 text-xs text-on-coral">
+                {badge}
+                <span className="sr-only"> new</span>
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
       <JoinToast />
       <DropAnywhere />
     </div>
   );
+}
+
+type Tab = 'room' | 'files' | 'chat';
+
+/** Header button words that make way for the icon on phones and laptop-width desktops. */
+const COMPACT = 'max-sm:sr-only lg:max-2xl:sr-only';
+
+/** How many of `count` arrived since this section was last on screen. */
+function useUnread(count: number, viewing: boolean) {
+  const [seen, setSeen] = useState(0);
+  if (seen !== count && (viewing || seen > count)) setSeen(count);
+  return viewing ? 0 : Math.max(0, count - seen);
 }
 
 function CodeTile({ text, big = false }: { text: string; big?: boolean }) {
@@ -339,6 +430,7 @@ const seenHint = () => {
 /** Three short steps, shown on the very first visit only. */
 function FirstVisitHint() {
   const [show, setShow] = useState(() => !seenHint());
+  const sent = useBloop((s) => s.sentOnce);
   useEffect(() => {
     // Seen as soon as it appears, so it never comes back after a reload.
     if (show)
@@ -348,13 +440,13 @@ function FirstVisitHint() {
         /* blocked: it just won't be remembered */
       }
   }, [show]);
-  if (!show) return null;
+  if (!show || sent) return null;
   const steps = ['Share the code', 'Tap someone to pick them', 'Drop a file or type to send'];
   return (
     <aside
       aria-label="How it works"
       data-testid="first-hint"
-      className="surface flex flex-wrap items-center gap-x-5 gap-y-2 border-2 border-dashed border-violet p-3 text-sm font-bold"
+      className="surface flex flex-wrap items-center gap-x-5 gap-y-2 border-2 border-dashed border-violet px-3 py-1 text-sm font-bold"
     >
       <ol className="flex flex-1 flex-wrap gap-x-5 gap-y-1">
         {steps.map((s, i) => (
