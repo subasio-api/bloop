@@ -1,11 +1,13 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tempDirs } from './fixtures.ts';
 
+const temp = tempDirs();
 const open: { close(): Promise<void> }[] = [];
 test.afterEach(async () => {
   await Promise.all(open.splice(0).map((c) => c.close()));
+  temp.remove();
 });
 test.beforeEach(({ browserName }) => {
   test.skip(browserName === 'webkit', 'Playwright WebKit on Windows has no WebRTC');
@@ -93,7 +95,7 @@ test('each event plays its own bloop, and your own actions are silent', async ({
   await snippet(a, b, 'copy me');
   await hears(a, b, [], ['bloop']);
 
-  const path = join(mkdtempSync(join(tmpdir(), 'bloop-sound-')), 'note.txt');
+  const path = join(temp.make(), 'note.txt');
   writeFileSync(path, 'a small file');
   await a.locator('input[type=file]').first().setInputFiles(path);
   await expect(b.getByTestId('inbox-file')).toContainText('note.txt');

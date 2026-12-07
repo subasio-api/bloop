@@ -1,11 +1,13 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tempDirs } from './fixtures.ts';
 
+const temp = tempDirs();
 const open: { close(): Promise<void> }[] = [];
 test.afterEach(async () => {
   await Promise.all(open.splice(0).map((c) => c.close()));
+  temp.remove();
 });
 test.beforeEach(({ browserName }) => {
   test.skip(browserName === 'webkit', 'Playwright WebKit on Windows has no WebRTC');
@@ -57,7 +59,7 @@ test('cancelling a file while it arrives removes it and shows the sender no erro
   await b.goto(a.url());
   await expect(a.getByTestId('person-card')).toHaveCount(1);
 
-  const path = join(mkdtempSync(join(tmpdir(), 'bloop-cancel-')), 'big.bin');
+  const path = join(temp.make(), 'big.bin');
   writeFileSync(path, Buffer.alloc(300 * 1024 * 1024, 7));
   await a.locator('input[type=file]').first().setInputFiles(path);
 
@@ -79,7 +81,7 @@ test('the sender can cancel a file while it is going out', async ({ browser }) =
   await b.goto(a.url());
   await expect(a.getByTestId('person-card')).toHaveCount(1);
 
-  const path = join(mkdtempSync(join(tmpdir(), 'bloop-scancel-')), 'big.bin');
+  const path = join(temp.make(), 'big.bin');
   writeFileSync(path, Buffer.alloc(300 * 1024 * 1024, 7));
   await a.locator('input[type=file]').first().setInputFiles(path);
 
@@ -101,7 +103,7 @@ test('pausing a file stops the bytes and resuming continues', async ({ browser }
   await b.goto(a.url());
   await expect(a.getByTestId('person-card')).toHaveCount(1);
 
-  const path = join(mkdtempSync(join(tmpdir(), 'bloop-pause-')), 'big.bin');
+  const path = join(temp.make(), 'big.bin');
   writeFileSync(path, Buffer.alloc(300 * 1024 * 1024, 7));
   await a.locator('input[type=file]').first().setInputFiles(path);
 
@@ -128,7 +130,7 @@ test('ask-first: a declined file never transfers, an accepted one arrives', asyn
   await b.goto(a.url());
   await expect(a.getByTestId('person-card')).toHaveCount(1);
 
-  const dir = mkdtempSync(join(tmpdir(), 'bloop-ask-'));
+  const dir = temp.make();
   const no = join(dir, 'no thanks.bin');
   const yes = join(dir, 'yes please.bin');
   writeFileSync(no, Buffer.alloc(3 * 1024 * 1024, 1));
@@ -169,7 +171,7 @@ test('request a file: the other person sees a card and choosing files sends them
 
   const ask = b.getByTestId('inbox-ask');
   await expect(ask).toContainText('the lab report');
-  const path = join(mkdtempSync(join(tmpdir(), 'bloop-ask-')), 'report.txt');
+  const path = join(temp.make(), 'report.txt');
   writeFileSync(path, 'hello report');
   await ask.getByTestId('ask-input').setInputFiles(path);
   await expect(b.getByTestId('inbox-ask')).toHaveCount(0);

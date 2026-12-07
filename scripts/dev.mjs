@@ -1,44 +1,68 @@
 // Starts the signaling Worker and the web app together. `node scripts/dev.mjs phone` serves HTTPS for phones.
 // If a port is already taken (often a stale server from an earlier run), the next free one is used and printed,
 // so the web app always talks to the Worker that was just started. Fails loudly if nothing is free.
+// Ctrl+C ends both servers and everything they started.
 import { spawn } from 'node:child_process';
-import net from 'node:net';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { freePort } from './ports.mjs';
+import { ROOT, devProcesses, killTree, listProcesses } from './procs.mjs';
 
-/** True when something is listening on the port, on either IPv4 or IPv6 loopback. */
-export function isBusy(port) {
-  const tryHost = (host) =>
-    new Promise((resolve) => {
-      const s = net.connect({ port, host });
-      s.once('connect', () => (s.destroy(), resolve(true)));
-      s.once('error', () => resolve(false));
-    });
-  return Promise.all([tryHost('127.0.0.1'), tryHost('::1')]).then((r) => r.some(Boolean));
+/**
+ * Another bloop dev server is already running: say so, and offer to stop it if someone can answer
+ * (`ask` is left out when there is no terminal to type into).
+ */
+export async function offerToStopOld({ find, ask, kill, log }) {
+  let old;
+  try {
+    old = find();
+  } catch {
+    return; // Only a courtesy: starting must not depend on it.
+  }
+  if (!old.length) return;
+  log('[dev] An older bloop dev server is still running.');
+  if (!ask) return log('[dev] To stop it: npm run stop');
+  if (/^n/i.test((await ask('[dev] Stop it first? [Y/n] ')).trim())) return;
+  for (const p of old) kill(p.pid);
+  // Its ports take a moment to come free.
+  await new Promise((r) => setTimeout(r, 500));
 }
 
-export async function freePort(start, tries = 20) {
-  for (let p = start; p < start + tries; p++) if (!(await isBusy(p))) return p;
-  throw new Error(
-    `No free port between ${start} and ${start + tries - 1}. Close old dev servers and retry.`,
-  );
+async function askInTerminal(question) {
+  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  prompt.on('SIGINT', () => process.exit(130));
+  const answer = await prompt.question(question);
+  prompt.close();
+  return answer;
 }
 
 async function main() {
   const phone = process.argv[2] === 'phone';
+  await offerToStopOld({
+    find: () => devProcesses(listProcesses()),
+    ask: process.stdin.isTTY ? askInTerminal : undefined,
+    kill: killTree,
+    log: console.log,
+  });
   const signalPort = await freePort(Number(process.env.SIGNAL_PORT ?? 8787));
   const webPort = await freePort(Number(process.env.WEB_PORT ?? 5173));
   if (signalPort !== 8787)
     console.log(`[dev] port 8787 is busy: signaling Worker on ${signalPort}`);
   if (webPort !== 5173) console.log(`[dev] port 5173 is busy: web app on ${webPort}`);
   const env = { ...process.env, SIGNAL_PORT: String(signalPort) };
-  const run = (args) => spawn('npm', args, { stdio: 'inherit', shell: true, env });
+  // Run by Node directly: no `npm` or `cmd` in between that could end and leave the server behind.
+  const run = (workspace, tool, args) =>
+    spawn(process.execPath, [join(ROOT, 'node_modules', tool), ...args], {
+      cwd: join(ROOT, workspace),
+      stdio: 'inherit',
+      env,
+      // Its own process group, so it can be ended with all it started (Windows uses taskkill instead).
+      detached: process.platform !== 'win32',
+    });
   const procs = [
-    run(['exec', '-w', 'signal', '--', 'wrangler', 'dev', '--port', String(signalPort)]),
-    run([
-      'run',
-      'dev',
-      '-w',
-      'web',
-      '--',
+    run('signal', 'wrangler/bin/wrangler.js', ['dev', '--port', String(signalPort)]),
+    run('web', 'vite/bin/vite.js', [
+      '--host',
       '--port',
       String(webPort),
       '--strictPort',
@@ -47,9 +71,17 @@ async function main() {
       ...(phone ? ['--mode', 'phone'] : []),
     ]),
   ];
-  const stop = () => procs.forEach((p) => p.kill());
-  process.on('SIGINT', stop);
-  procs.forEach((p) => p.on('exit', stop));
+  let stopping = false;
+  /** Either server ending, or the terminal asking us to, ends everything. */
+  const stop = (code) => {
+    if (stopping) return;
+    stopping = true;
+    for (const p of procs) killTree(p.pid);
+    process.exit(code);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'])
+    process.on(signal, () => stop(0));
+  for (const p of procs) p.on('exit', (code) => stop(code ?? 1));
 }
 
 // Only start servers when run directly, not when imported by a test.

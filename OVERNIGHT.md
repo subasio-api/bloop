@@ -260,3 +260,22 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
   - **The owner's 10-minute manual test:** Brave↔Edge, the iPhone self-test with its report pasted back, iPhone↔PC file send, installing the desktop app, closing it to the tray, receiving a file while hidden, and the offline queue.
   - Risks.
 - Then `ALL DONE` as the last line of `PROGRESS.md`.
+
+## Working rules (every run)
+1. Start: read PROGRESS.md and `git log --oneline -5`. If "In progress" is not empty, finish or revert that item FIRST.
+2. Take the top item from "Next". Before coding, move it to "In progress" and commit.
+3. Work in small steps. After each step: build, run relevant tests, commit with a clear message.
+4. A step is only done when it builds and its tests pass. Never mark something done that you haven't verified.
+5. When an item is done: move it to "Done" (one line), clear "In progress", commit.
+6. If you hit a blocker, write it under "Known issues", commit, and move to the next item.
+7. Never end a step with uncommitted changes.
+8. Keep PROGRESS.md short: when "Done" gets long, collapse old entries into a one-paragraph summary.
+9. Only read the files you need for the current item. Don't re-explore the whole codebase each run.
+
+## Testing rules
+- NEVER run test suites in the background. Run them in the foreground and wait for the result.
+- Every test command must have a timeout (max 10 minutes). If it times out, treat it as a failure.
+- While working, run ONLY the tests related to your change. Run the full browser suites (chromium/firefox/real-browser) ONCE at the end of an item, not repeatedly.
+- Before running browser tests, make sure no previous test servers or browsers are still running. Kill them after tests finish.
+- If the same test or suite fails or hangs twice, STOP: record it under Known issues with the error, commit your work, and move on.
+- Commit working code BEFORE running the slow full suites, so progress is never lost.

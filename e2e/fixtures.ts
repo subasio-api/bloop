@@ -1,11 +1,26 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { createWriteStream, mkdtempSync, statfsSync, writeFileSync } from 'node:fs';
+import { createWriteStream, mkdtempSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
 /** A fresh OS-temp folder, so tests read real files from disk (path-based), never in-memory buffers. */
 export const makeTempDir = () => mkdtempSync(join(tmpdir(), 'bloop-e2e-'));
+
+/** Temp folders for one spec file. Call `remove` after each test, so a failure leaves nothing either. */
+export function tempDirs() {
+  const made: string[] = [];
+  return {
+    make(): string {
+      made.push(makeTempDir());
+      return made[made.length - 1];
+    },
+    remove() {
+      for (const dir of made.splice(0))
+        rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    },
+  };
+}
 
 /** Free disk space in GB for the temp folder's drive. */
 export function freeGB(): number {

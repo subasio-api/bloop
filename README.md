@@ -15,6 +15,8 @@ npm install
 npm run dev          # signaling on :8787, web app on http://localhost:5173
 ```
 
+Ctrl+C stops both servers. If one is ever left running, `npm run stop` ends this project's dev servers and frees their ports.
+
 Open two browser windows (or a normal and a private window) on http://localhost:5173, then create a room in one and join from the other.
 
 **On a phone on the same Wi-Fi:** run `npm run dev:phone` and open the `https://<your computer's IP>:5173` address it prints. Accept the self-signed certificate warning once. It needs HTTPS because browsers only allow encryption, storage and service workers on secure pages.
@@ -25,6 +27,8 @@ Open two browser windows (or a normal and a private window) on http://localhost:
 npm test             # unit tests: room codes, crypto, merges, chunking, resume, hash checks
 npm run lint         # TypeScript typecheck of all packages
 npm run build        # production PWA build
+npm run check:dev    # Ctrl+C and `npm run stop` leave no dev processes behind
+npm run clean:temp   # delete bloop-* folders left in the OS temp folder
 npm run e2e:human    # real Edge and Brave with default settings, against the real `npm run dev`
 npm run bench        # MB/s, CPU and memory for Edge to Brave (direct, relay, and the browser's own ceiling)
 npm run e2e          # Playwright: 2- and 3-device rooms, wrong code, 50 MB transfer, resume, merge, chat

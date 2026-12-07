@@ -11,6 +11,9 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:phone": "node scripts/dev.mjs phone",
+    "stop": "node scripts/stop.mjs",
+    "clean:temp": "node scripts/clean-temp.mjs",
+    "check:dev": "node scripts/check-dev.mjs",
     "build": "npm run build -w web",
     "test": "vitest run",
     "lint": "eslint . && tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
