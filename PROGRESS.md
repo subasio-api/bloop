@@ -10,7 +10,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 | A4 App-layer encryption + key-change protection | DONE | AES-256-GCM on every control message and file chunk, HKDF keys, counter nonces, per-transfer keys, safety fruits + 6-digit number, key-change block. See run log. |
 | A5 Join approval, lock, rate limits | DONE | Server-enforced host approval (Allow/Deny), per-IP join limit, empty-room grace. See run log. |
 | A6 Design system + "bloop" wordmark | DONE | Neutral tokens + brand gradient, Inter, 12-px radius, flat 44-px buttons, text wordmark, b-lettermark icons, Reduce effects, contrast + keyboard e2e. See run log. |
-| A7 Top-down room | in progress | Chunks 1-2 done: desks, avatars, devices, cables, snap drag, device merge/split by drag, closer/back. Chunk 3: furniture + floors. Game-table click, host-room per-user save, pinch/pan, screenshots remain. |
+| A7 Top-down room | DONE | Desks, avatars, devices, cables, merge/split, furniture + floors, decorate mode, game table, compact labelled Decorate panel. Pinch/pan skipped on purpose; one flaky firefox drag test noted. |
 | A8 People, devices, recipients | | |
 | A9 Files vs Chat, accept, request, pause/resume | | |
 | A10 Fits on one screen | | |
@@ -137,3 +137,7 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Problems seen for later tasks: on phones the room starts below the fold (A10 fixes the layout); the Decorate panel is very tall and pushes the room off screen on desktop (needs docking, which I still owe A7); the old sticker/wallpaper/ring sections in Decorate clutter the new furniture list and furniture buttons have no text labels.
 - Checks: lint, 135 unit tests, phone + desktop shots pass. Full Playwright not re-run (only a screenshot spec changed).
 - Still to do for A7: dock/shrink the Decorate panel (hide wallpapers/ring/stickers, label furniture), then mark DONE with screenshots of 2/4/8 people.
+
+### A7 chunk 6 (DONE)
+- Decorate panel shrunk: furniture buttons have text labels, wallpaper / ring colour / stickers sit in a collapsed "More" section, and the panel is capped at 45% of screen height (scrolls) so the room stays in view. The decor and shots specs open "More" first (assertions unchanged).
+- Checks: lint, 135 unit, build (112.0 kB), chromium + firefox Playwright 133 passed, 12 skipped, 1 failed: firefox `scene.spec` "dragging a device onto another desk merges it" is flaky (passes 2 of 3 alone; flagged flaky under load in earlier chunks; it never opens the Decorate panel). Worth a look in F1/F2. e2e:real not re-run (no transfer changes). Pinch/pan skipped on purpose (chunk 5).

@@ -67,6 +67,7 @@ for (const theme of ['light', 'dark'] as const) {
 
       // Decor editor: ocean wallpaper plus a few stickers.
       await a.getByRole('button', { name: 'Decorate' }).click();
+      await a.getByTestId('decor-extras').locator('summary').click();
       await a.getByRole('button', { name: 'Wallpaper: Ocean' }).click();
       await a.getByRole('button', { name: 'Add Plant' }).click();
       await a.getByRole('button', { name: 'Add Fish tank' }).click();

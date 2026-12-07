@@ -46,6 +46,7 @@ test('the host picks a wallpaper, ring colour and a sticker; the guest sees them
   await b.getByRole('button', { name: 'Done' }).click();
 
   await a.getByRole('button', { name: 'Decorate' }).click();
+  await a.getByTestId('decor-extras').locator('summary').click();
   await a.getByRole('button', { name: 'Wallpaper: Ocean' }).click();
   await a.getByRole('button', { name: 'Ring colour: pink' }).click();
   await a.getByRole('button', { name: 'Add Trophy' }).click();
@@ -68,6 +69,7 @@ test('the host can resize, turn, drag and delete a sticker, and the guest follow
 }) => {
   const { a, b } = await room(browser);
   await a.getByRole('button', { name: 'Decorate' }).click();
+  await a.getByTestId('decor-extras').locator('summary').click();
   await a.getByRole('button', { name: 'Add Lamp' }).click();
   const s = stickers(a).first();
   const size = Number(await s.getAttribute('data-size'));
@@ -96,6 +98,7 @@ test('the host can resize, turn, drag and delete a sticker, and the guest follow
 test('the host’s decor survives a reload and reaches the guest again', async ({ browser }) => {
   const { a, b } = await room(browser);
   await a.getByRole('button', { name: 'Decorate' }).click();
+  await a.getByTestId('decor-extras').locator('summary').click();
   await a.getByRole('button', { name: 'Wallpaper: Neon grid' }).click();
   await a.getByRole('button', { name: 'Add Cactus' }).click();
   await expect(wall(b)).toHaveAttribute('data-wall', 'neon');
@@ -113,6 +116,7 @@ test('a sticker never blocks taps on an orb, and "reduce decorations" hides stic
 }) => {
   const { a, b } = await room(browser);
   await a.getByRole('button', { name: 'Decorate' }).click();
+  await a.getByTestId('decor-extras').locator('summary').click();
   await a.getByRole('button', { name: 'Add Rug' }).click();
   await a.getByRole('button', { name: 'Bigger' }).click();
   await a.getByRole('button', { name: 'Bigger' }).click();
@@ -149,6 +153,7 @@ test('desktop and phone screenshots of a decorated room', async ({ browser }, in
   test.skip(info.project.name !== 'chromium', 'screenshots come from one browser');
   const { a } = await room(browser);
   await a.getByRole('button', { name: 'Decorate' }).click();
+  await a.getByTestId('decor-extras').locator('summary').click();
   await a.getByRole('button', { name: 'Wallpaper: Retro arcade' }).click();
   for (const k of ['Neon sign', 'Plant', 'Beanbag', 'Disco ball'])
     await a.getByRole('button', { name: `Add ${k}` }).click();

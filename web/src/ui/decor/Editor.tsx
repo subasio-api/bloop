@@ -97,7 +97,7 @@ export default function Editor({
       data-testid="decor-panel"
       role="group"
       aria-label="Decorate the room"
-      className="surface flex flex-col gap-3 border border-edge p-3 sm:p-4"
+      className="surface flex max-h-[45vh] flex-col gap-3 overflow-y-auto border border-edge p-3 sm:p-4"
     >
       <div className="flex flex-wrap items-center gap-3">
         <h2 className="font-display text-xl">Decorate</h2>
@@ -144,9 +144,12 @@ export default function Editor({
               aria-label={`Place ${FURNITURE[k].name}`}
               title={FURNITURE[k].name}
               onClick={() => addFurn(k)}
-              className={`${chip} size-12`}
+              className={`${chip} flex w-[4.5rem] flex-col items-center gap-0.5 text-[11px] font-bold`}
             >
-              <FurnitureArt kind={k} />
+              <span className="block size-10">
+                <FurnitureArt kind={k} />
+              </span>
+              <span className="w-full truncate text-center">{FURNITURE[k].name}</span>
             </button>
           ))}
         </div>
@@ -181,6 +184,11 @@ export default function Editor({
         )}
       </fieldset>
 
+      <details data-testid="decor-extras">
+        <summary className="min-h-11 cursor-pointer select-none py-2 text-sm font-bold text-muted">
+          More: wallpaper, ring colour, stickers
+        </summary>
+        <div className="flex flex-col gap-3">
       <fieldset className="m-0 border-0 p-0">
         <legend className="mb-1 text-xs font-extrabold uppercase tracking-widest text-muted">
           Wallpaper
@@ -315,6 +323,8 @@ export default function Editor({
           </button>
         </div>
       )}
+        </div>
+      </details>
     </div>
   );
 }
