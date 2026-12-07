@@ -147,3 +147,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Tests: 2 new unit tests (137 total), `e2e/recipients.spec.ts` (lone auto-select, unpick, persists after a send and a reload, All chip; chromium + firefox pass). Because a lone device can no longer be unpicked, `learning`, `decor` and `furniture` specs now add a second device before unpicking (same assertions).
 - Checks: lint, unit, build (112.0 kB), full chromium + firefox Playwright: only failures were those 3 (fixed, rerun passes) plus the known flaky firefox `scene.spec` device-merge drag (about half pass with or without the picker).
 - Still to do for A8: person popup (devices with OS icon, chip, safety code + Verify, rename person/device, Merge with, Split), "Link my device" QR auto-merge as "You", e2e that no nickname/merge data reaches the server.
+
+### A8 chunk 2 (in progress: stopped here)
+- Person dialog (PersonDialog.tsx, opened from the orb menu "Devices and safety…"): devices with OS icon, route chip, Verify / Safety code (shared Security.tsx body, also used by the lock popover), rename person and device (local nicknames only), Merge with…, Split. New e2e/person-dialog.spec.ts (chromium + firefox) also checks the nickname never appears in signaling frames.
+- Checks: lint, 137 unit, build (112.0 kB), person-dialog / recipients / scene / verify specs pass on chromium + firefox. The full Playwright suite crawled on this machine (about one test per few minutes) and was stopped, so it was NOT run in full this chunk. scene.spec:65 failed once under load and passed on rerun.
+- Still to do for A8: "Link my device" QR auto-merge as "You", e2e that no merge data reaches the server.

@@ -30,7 +30,7 @@ import {
   Wand2,
   Zap,
 } from 'lucide-react';
-import { markVerified, patch, useBloop, type PeerView } from '../store.ts';
+import { patch, useBloop, type PeerView } from '../store.ts';
 import {
   buildCards,
   deviceName,
@@ -58,7 +58,8 @@ import {
 } from '../lib/scene.ts';
 import { Orb, useNow } from './bits.tsx';
 import { Avatar, Cables, DeskItem, Floor } from './RoomParts.tsx';
-import { SafetyCode } from './Fruit.tsx';
+import { SecurityBody } from './Security.tsx';
+import { PersonDialog } from './PersonDialog.tsx';
 import { current, useDevices } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
 import { isDefault } from '../lib/decor.ts';
@@ -502,6 +503,7 @@ function PersonDesk({
   const drag = useDraggable({ id: card.id, data: { size: at.h } });
   const drop = useDroppable({ id: card.id });
   const [editing, setEditing] = useState(false);
+  const [details, setDetails] = useState(false);
   const [fileOver, setFileOver] = useState(false);
   const keys = card.devices.map((d) => d.key);
   const selected = keys.every((k) => !excluded.includes(k));
@@ -645,12 +647,14 @@ function PersonDesk({
             Merge
           </span>
         )}
+        <PersonDialog card={card} cards={cards} open={details} onOpenChange={setDetails} />
         {!mergeMode && (
           <span className="absolute right-0 top-0 size-6">
             <OrbMenu
               card={card}
               cards={cards}
               onRename={() => setEditing(true)}
+              onDetails={() => setDetails(true)}
               onShove={onShove}
             />
           </span>
@@ -907,11 +911,13 @@ function OrbMenu({
   card,
   cards,
   onRename,
+  onDetails,
   onShove,
 }: {
   card: Card;
   cards: Card[];
   onRename: () => void;
+  onDetails: () => void;
   onShove: (how: 'closer' | 'back') => void;
 }) {
   const { groups } = useBloop();
@@ -934,6 +940,9 @@ function OrbMenu({
         >
           <DropdownMenu.Item onSelect={onRename} className={item}>
             <Pencil size={14} /> Rename
+          </DropdownMenu.Item>
+          <DropdownMenu.Item onSelect={onDetails} className={item}>
+            <ShieldCheck size={14} /> Devices and safety…
           </DropdownMenu.Item>
           <DropdownMenu.Item onSelect={() => onShove('closer')} className={item}>
             <ArrowDown size={14} /> Bring closer
@@ -1012,11 +1021,7 @@ function ConnectionBadge({ view }: { view: PeerView }) {
 
 /** The lock on an orb opens what protects the connection, with the four-fruit code to compare. */
 function SecurityLock({ view, name }: { view: PeerView; name: string }) {
-  const verified = useBloop((s) => s.verified);
-  const changed = useBloop((s) => (view.device ? s.keyChanged[view.device.key] : undefined));
   const [open, setOpen] = useState(false);
-  const key = view.device?.key;
-  const isVerified = !!key && verified.includes(key);
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger
@@ -1037,66 +1042,7 @@ function SecurityLock({ view, name }: { view: PeerView; name: string }) {
           <p className="text-sm text-muted">
             {view.via ? ROUTE_LABEL[view.via] : 'Connecting…'}
           </p>
-          {view.code && (
-            <>
-              <p className="mt-3 text-sm font-bold">
-                Do these four fruits match on {name}’s screen?
-              </p>
-              <div className="mt-2">
-                <SafetyCode code={view.code} size={36} />
-              </div>
-              {view.number && (
-                <p className="mt-2 text-sm text-muted">
-                  Or read the number:{' '}
-                  <span data-testid="safety-number" className="font-mono font-bold tracking-widest text-text">
-                    {view.number}
-                  </span>
-                </p>
-              )}
-              {changed ? (
-                <div data-testid="key-changed" className="mt-3 rounded-xl border-2 border-edge p-3 text-sm">
-                  <p className="font-bold">This device’s key changed since you verified it.</p>
-                  <p className="text-muted">
-                    bloop is not sending anything to it. If the fruits and number match on its screen, you can trust the new key.
-                  </p>
-                  <button
-                    className="btn tone-lime mt-2"
-                    onClick={() => {
-                      if (key && view.device) current.mesh?.trust(key, view.device.name);
-                      setOpen(false);
-                    }}
-                  >
-                    They match, trust it
-                  </button>
-                </div>
-              ) : isVerified ? (
-                <p className="mt-3 flex items-center gap-2 text-sm font-extrabold">
-                  <ShieldCheck size={16} /> Verified
-                </p>
-              ) : (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    className="btn tone-lime"
-                    onClick={() => {
-                      if (key && view.device) markVerified(key, view.device.name);
-                      setOpen(false);
-                    }}
-                  >
-                    They match
-                  </button>
-                  <button
-                    className="btn btn-quiet"
-                    onClick={() => {
-                      setOpen(false);
-                      if (key) current.mesh?.reject(key);
-                    }}
-                  >
-                    They don’t match
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+          <SecurityBody view={view} name={name} onDone={() => setOpen(false)} />
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
