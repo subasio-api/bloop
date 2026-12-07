@@ -10,6 +10,7 @@ import {
   Music,
   X,
 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { addTransferError, clearTransferError, patch, useBloop, type InboxItem } from '../store.ts';
 import { detailOf } from '../lib/debugInfo.ts';
 import { reasonFor, sayReason } from '../lib/transferErrors.ts';
@@ -17,7 +18,7 @@ import { forget, saveFile, storedFile } from '../lib/storage.ts';
 import { formatSize } from './bits.tsx';
 import { tint } from '../lib/people.ts';
 import { CopyButton } from './CopyButton.tsx';
-import { usePersonOf } from './hooks.ts';
+import { current, usePersonOf } from './hooks.ts';
 import { FoldedText } from './ShowMore.tsx';
 
 export function Inbox() {
@@ -47,9 +48,32 @@ function TypeIcon({ mime, name }: { mime: string; name: string }) {
   return <FileGlyph size={18} aria-hidden />;
 }
 
+/** Bytes per second, smoothed over the progress updates seen so far. */
+function useSpeed(received: number, active: boolean) {
+  const last = useRef<{ at: number; bytes: number }>({ at: 0, bytes: received });
+  const [speed, setSpeed] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const now = performance.now();
+    if (!last.current.at) {
+      last.current = { at: now, bytes: received };
+      return;
+    }
+    const dt = (now - last.current.at) / 1000;
+    const db = received - last.current.bytes;
+    if (dt > 0.25 && db >= 0) {
+      const inst = db / dt;
+      setSpeed((s) => (s ? s * 0.6 + inst * 0.4 : inst));
+      last.current = { at: now, bytes: received };
+    }
+  }, [received, active]);
+  return active ? speed : 0;
+}
+
 function Item({ item }: { item: InboxItem }) {
   const person = usePersonOf()(item.from);
   const f = item.file;
+  const speed = useSpeed(f?.received ?? 0, f?.status === 'receiving');
   const dismiss = async () => {
     if (f) await forget(f.store).catch(() => {});
     clearTransferError(item.id, 'receive');
@@ -107,6 +131,11 @@ function Item({ item }: { item: InboxItem }) {
               <span className="text-sm text-muted">{formatSize(f.size)}</span>
             </div>
             {f.status === 'receiving' && (
+              <p className="mt-1 text-xs font-bold text-muted" data-testid="speed">
+                {speed > 0 ? `${formatSize(speed)}/s` : 'Starting…'}
+              </p>
+            )}
+            {f.status === 'receiving' && (
               <div
                 className="mt-2 h-3 overflow-hidden rounded-full border-2 border-edge bg-card"
                 role="progressbar"
@@ -134,6 +163,15 @@ function Item({ item }: { item: InboxItem }) {
           icon={<Copy size={20} />}
           className="min-h-11 self-center px-5 text-base font-bold"
         />
+      )}
+      {f?.status === 'receiving' && (
+        <button
+          data-testid="cancel-receive"
+          onClick={() => current.mesh?.cancelReceive(item.id)}
+          className="btn-ghost !py-1.5"
+        >
+          Cancel
+        </button>
       )}
       {f?.status === 'done' && (
         <button

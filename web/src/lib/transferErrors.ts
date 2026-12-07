@@ -1,5 +1,5 @@
 /** Why a file transfer failed, in terms a person can act on. */
-export type FailReason = 'storage' | 'damaged' | 'read' | 'other';
+export type FailReason = 'storage' | 'damaged' | 'read' | 'other' | 'cancelled';
 
 export function reasonFor(e: unknown): FailReason {
   const name = (e as { name?: string } | undefined)?.name ?? '';
@@ -13,6 +13,7 @@ export function reasonFor(e: unknown): FailReason {
 
 /** `side` is who is reading the message: the sender sees the other device's problem, the receiver its own. */
 export function sayReason(r: FailReason, side: 'send' | 'receive' | 'save'): string {
+  if (r === 'cancelled') return 'it was cancelled';
   if (r === 'read') return 'the file couldn’t be read, maybe it was moved or deleted';
   if (side === 'send') {
     if (r === 'storage') return 'the other device is out of storage space';

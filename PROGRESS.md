@@ -166,3 +166,8 @@ Baseline: runs 1 and 2 merged into main. Their notes are in git history. Spec: d
 - Snippet card now has a big (44 px) Copy button; file cards in the feed show a type icon (image, video, audio, document, archive, other).
 - Checks: lint, 140 unit, build (112.0 kB), chat-files / room / learning specs on chromium pass. Firefox and full suite not re-run.
 - Still to do for A9: Accept selected files (names/sizes, pick, auto-accept for verified setting, declined = 0 bytes), Request a file, Pause/Resume/Cancel/Retry on file cards with speed, Open after verify, grouped errors (max 3), resume e2e.
+
+### A9 chunk 3 (in progress: stopped here)
+- Receiving file cards show a live speed (`/s`) and a **Cancel** button. Cancel (`Mesh.cancelReceive`) stops the transfer, deletes the partial file, removes the card and tells the sender with a new `cancelled` reason; the sender shows no error for it. New e2e in `chat-files.spec.ts` (300 MB file cancelled mid-arrival, sender sees no failure).
+- Checks: lint, 140 unit, build (112.0 kB), chat-files / room specs on chromium + firefox pass (24 passed, 2 skipped). Full suite not re-run.
+- Still to do for A9: Accept selected files (names/sizes, pick, auto-accept for verified setting, declined = 0 bytes), Request a file, Pause/Resume and sender-side Cancel/Retry on cards, Open after verify, grouped errors (max 3).

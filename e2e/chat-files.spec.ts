@@ -1,4 +1,7 @@
 import { expect, test, type Browser } from '@playwright/test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const open: { close(): Promise<void> }[] = [];
 test.afterEach(async () => {
@@ -43,4 +46,26 @@ test('chat text stays in Chat, snippets stay in Files, long text folds', async (
   await expect(list).toContainText(long);
   await list.getByRole('button', { name: 'Show less' }).click();
   await expect(list).not.toContainText(long);
+});
+
+test('cancelling a file while it arrives removes it and shows the sender no error', async ({ browser }) => {
+  test.setTimeout(120_000);
+  const a = await device(browser);
+  const b = await device(browser);
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  await b.goto(a.url());
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+
+  const path = join(mkdtempSync(join(tmpdir(), 'bloop-cancel-')), 'big.bin');
+  writeFileSync(path, Buffer.alloc(300 * 1024 * 1024, 7));
+  await a.locator('input[type=file]').first().setInputFiles(path);
+
+  const card = b.getByTestId('inbox-file');
+  await expect(card.getByTestId('cancel-receive')).toBeVisible({ timeout: 30_000 });
+  await card.getByTestId('cancel-receive').click();
+  await expect(b.getByTestId('inbox-file')).toHaveCount(0);
+  // Give the sender time to hear it; it must not report a failure.
+  await a.waitForTimeout(1500);
+  await expect(a.getByText(/Couldn’t send/)).toHaveCount(0);
 });

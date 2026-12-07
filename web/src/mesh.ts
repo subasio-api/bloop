@@ -678,7 +678,14 @@ export class Mesh {
         result = await p.wait(job.offer.id, 'result');
       }
       this.outbox.get(key)!.shift();
-      if (result.t === 'bad') {
+      if (result.t === 'bad' && result.reason === 'cancelled') {
+        // The receiver chose not to take this file: that's not an error, so nothing is shown.
+        failed = true;
+        patch((s) => {
+          const { [key]: _, ...sending } = s.sending;
+          return { sending };
+        });
+      } else if (result.t === 'bad') {
         failed = true;
         this.sendFailed(key, job, result.reason ?? 'other', {
           step: 'write',
@@ -758,6 +765,19 @@ export class Mesh {
     clearTransferError(id, 'receive');
     updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: 0, status: 'receiving' } }));
     p.send({ t: 'retry', id });
+  }
+
+  /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
+  cancelReceive(id: string) {
+    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    const f = item?.file;
+    if (!item || !f || f.status !== 'receiving') return;
+    const p = this.peerFor(item.from);
+    if (p?.incoming?.offer.id === id) p.incoming = undefined;
+    void storage.remove(f.store).catch(() => {});
+    clearTransferError(id, 'receive');
+    patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
+    p?.send({ t: 'bad', id, reason: 'cancelled' });
   }
 
   private receiveFailed(
