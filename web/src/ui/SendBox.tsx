@@ -42,7 +42,11 @@ export function SendBox() {
       className={`relative overflow-hidden rounded-xl border border-dashed p-4 text-text shadow-[var(--elev)] sm:p-6 border-violet bg-card`}
     >
       <input {...getInputProps()} data-testid="file-input" />
+      <label htmlFor="send-text" className="mb-1 block text-sm font-bold text-muted">
+        Send text to copy
+      </label>
       <textarea
+        id="send-text"
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
@@ -54,7 +58,7 @@ export function SendBox() {
         rows={2}
         aria-label="Message or text to send"
         placeholder={
-          none ? 'Tap someone above to pick them' : 'Drop files here, paste, or type text…'
+          none ? 'Tap someone above to pick them' : 'Drop files anywhere, or type text for them to copy'
         }
         className="w-full resize-none bg-transparent text-lg text-text outline-none placeholder:text-muted"
       />
@@ -68,7 +72,7 @@ export function SendBox() {
           title={none ? 'Pick someone first' : 'Choose files to send'}
           className="btn btn-quiet"
         >
-          <Paperclip size={18} /> Pick files
+          <Paperclip size={18} /> Choose files
         </button>
         {why && (
           <span data-testid="send-why" role="status" className="ml-auto text-sm font-bold text-muted">

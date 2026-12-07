@@ -8,6 +8,7 @@ import { formatSize } from './bits.tsx';
 import { tint } from '../lib/people.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { usePersonOf } from './hooks.ts';
+import { FoldedText } from './ShowMore.tsx';
 
 export function Inbox() {
   const inbox = useBloop((s) => s.inbox);
@@ -73,7 +74,9 @@ function Item({ item }: { item: InboxItem }) {
           {new Date(item.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </div>
         {item.text !== undefined && (
-          <p className="mt-1 whitespace-pre-wrap break-words text-lg">{item.text}</p>
+          <div className="mt-1 text-lg">
+            <FoldedText text={item.text} />
+          </div>
         )}
         {f && (
           <div className="mt-1">

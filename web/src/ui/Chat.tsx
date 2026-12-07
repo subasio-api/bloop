@@ -4,6 +4,7 @@ import { useBloop } from '../store.ts';
 import { current, usePersonOf } from './hooks.ts';
 import { TypingDots, useNow } from './bits.tsx';
 import { tint } from '../lib/people.ts';
+import { FoldedText } from './ShowMore.tsx';
 
 /** Side panel on desktop, swipe-up drawer on phones. Messages go peer to peer and vanish with the room. */
 export function Chat() {
@@ -52,6 +53,9 @@ export function Chat() {
       >
         <span className="absolute left-1/2 top-2 h-1.5 w-12 -translate-x-1/2 rounded-full bg-line lg:hidden" />
         <MessageCircle size={22} /> Chat
+        <span className="ml-1 hidden text-sm font-normal text-muted sm:inline">
+          Talk with everyone here
+        </span>
         {unread > 0 && (
           <span className="rounded-full border-2 border-edge bg-coral px-2 text-sm text-on-coral lg:hidden">
             {unread}
@@ -81,7 +85,7 @@ export function Chat() {
                 {p.name} ·{' '}
                 {new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </div>
-              <p className="whitespace-pre-wrap break-words">{m.body}</p>
+              <FoldedText text={m.body} />
             </div>
           );
         })}
@@ -107,7 +111,7 @@ export function Chat() {
             current.mesh?.typing();
           }}
           aria-label="Chat message"
-          placeholder="Message the room"
+          placeholder="Write a message"
           className="min-w-0 flex-1 rounded-xl border-2 border-line bg-bg px-4 py-3 text-text outline-none placeholder:text-muted focus:border-violet"
         />
         <button aria-label="Send chat message" className="btn tone-violet !px-4">
