@@ -2,10 +2,14 @@
 // Received files and hashing, off the main thread.
 import * as Comlink from 'comlink';
 import { createBLAKE3 } from 'hash-wasm';
+import { Opener, Stream } from './appCrypto.ts';
+import { DAMAGED } from './transferErrors.ts';
 import type { Backend } from '../platform/stores/backend.ts';
 import { openBackend } from '../platform/stores/open.ts';
 
 const hashers = new Map<string, Awaited<ReturnType<typeof createBLAKE3>>>();
+/** The key of each file arriving encrypted, by its name in the store. */
+const openers = new Map<string, Opener>();
 let backend: Promise<Backend> | undefined;
 const store = () => (backend ??= openBackend());
 
@@ -26,6 +30,22 @@ const api = {
   async write(name: string, offset: number, bytes: Uint8Array) {
     await (await store()).write(name, offset, bytes);
   },
+  /** `dir` is the sender's direction. */
+  openWith(name: string, key: CryptoKey, dir: 0 | 1) {
+    openers.set(name, new Opener(key, dir, Stream.data));
+  },
+  /** Decrypts a chunk and writes it. A chunk that fails its check is refused and nothing is written. */
+  async writeSealed(name: string, offset: number, frame: Uint8Array) {
+    const opener = openers.get(name);
+    if (!opener) throw new Error('no key for this transfer');
+    let plain: Uint8Array;
+    try {
+      plain = await opener.open(frame.subarray(4));
+    } catch (e) {
+      throw new DOMException(String(e), DAMAGED);
+    }
+    await (await store()).write(name, offset, plain);
+  },
   /** Also closes the file for writing, so it can be read and saved. */
   async hash(name: string) {
     return digest(await (await store()).file(name));
@@ -34,6 +54,7 @@ const api = {
     return (await store()).file(name);
   },
   async remove(name: string) {
+    openers.delete(name);
     await (await store()).remove(name);
   },
   async names() {

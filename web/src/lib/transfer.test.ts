@@ -35,7 +35,8 @@ const offer = async (): Promise<FileOffer> => ({
 
 describe('transfer', () => {
   it('caps chunk size at 64 KB and respects smaller SCTP limits', () => {
-    expect(chunkSize(262144)).toBe(65536);
+    expect(chunkSize(262144)).toBe(262144);
+    expect(chunkSize(1024 ** 3)).toBe(262144);
     expect(chunkSize(16384)).toBe(16384);
     expect(chunkSize(undefined)).toBe(16384);
   });

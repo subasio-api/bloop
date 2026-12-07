@@ -18,9 +18,9 @@ export interface Sink {
   remove(name: string): Promise<void>;
 }
 
-export const MAX_CHUNK = 64 * 1024;
+export const MAX_CHUNK = 256 * 1024;
 
-/** Chunk size the connection can carry: 64 KB, or less if the browser's SCTP limit is smaller. */
+/** Chunk size the connection can carry: 256 KB, or less if the browser's SCTP limit is smaller. */
 export const chunkSize = (maxMessageSize?: number | null) =>
   Math.min(MAX_CHUNK, maxMessageSize || 16 * 1024);
 
@@ -100,6 +100,8 @@ export class Incoming {
     readonly offer: FileOffer,
     private sink: Sink,
     readonly store: string,
+    /** Bytes a pushed piece carries on top of the file's own (when the sink is the one that decrypts). */
+    private overhead = 0,
   ) {}
 
   /** Returns the offset to ask the sender to start from. */
@@ -113,9 +115,11 @@ export class Incoming {
   }
 
   async push(chunk: Uint8Array): Promise<'more' | 'done' | 'bad'> {
-    if (this.received + chunk.length > this.offer.size) return this.fail();
+    // An empty file has no pieces at all, only the empty one that finishes it.
+    const length = chunk.length ? chunk.length - this.overhead : 0;
+    if (length < 0 || this.received + length > this.offer.size) return this.fail();
     await this.sink.write(this.store, this.received, chunk);
-    this.received += chunk.length;
+    this.received += length;
     if (this.received < this.offer.size) return 'more';
     return (await this.sink.hash(this.store)) === this.offer.hash ? 'done' : this.fail();
   }

@@ -2,12 +2,24 @@ import * as Comlink from 'comlink';
 import type { StorageApi } from './storage.worker.ts';
 import { deviceKind, isIOS } from './env.ts';
 import { isTauri, saveFileNative } from './desktop.ts';
-import { blocks, safeFileName } from './transfer.ts';
+import { blocks, safeFileName, type Sink } from './transfer.ts';
 import { chooseSaveMethod, trySave } from './saveMethod.ts';
 
 export const storage = Comlink.wrap<StorageApi>(
   new Worker(new URL('./storage.worker.ts', import.meta.url), { type: 'module' }),
 );
+
+/** Takes chunks as they come off the wire: the worker decrypts each one as it stores it. */
+export const sealedStorage: Sink = {
+  size: (name) => storage.size(name),
+  write: (name, offset, frame) =>
+    // An empty file has no chunks, so nothing to decrypt: the empty write just creates it.
+    frame.length
+      ? storage.writeSealed(name, offset, Comlink.transfer(frame, [frame.buffer]))
+      : storage.write(name, offset, frame),
+  hash: (name) => storage.hash(name),
+  remove: (name) => storage.remove(name),
+};
 
 /** BLAKE3 of a picked file. The main thread reads it as a stream; only plain bytes go to the worker. */
 export async function hashFile(file: Blob): Promise<string> {

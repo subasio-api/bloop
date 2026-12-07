@@ -43,7 +43,9 @@ import {
   type Relay,
 } from './lib/offline.ts';
 import { startPake } from './lib/pake.ts';
-import { hashFile, storage } from './lib/storage.ts';
+import { hashFile, sealedStorage, storage } from './lib/storage.ts';
+import { cipher } from './transfer/cipher.ts';
+import { ahead } from './transfer/sealed.ts';
 import { Incoming, chunkSize, chunks, displayName, type FileOffer } from './lib/transfer.ts';
 import type { Device } from './lib/people.ts';
 import {
@@ -69,7 +71,7 @@ import { selectedPair } from './transport/pair.ts';
 import { hasWebRtc } from './platform/webrtc.ts';
 import type { Seat } from './transport/seat.ts';
 import { Link, REROUTED, type RouteName } from './transport/link.ts';
-import { RELAY_CHUNK, RelayChannel, openFrame, unwrap, wrap } from './lib/relayChannel.ts';
+import { RELAY_CHUNK, RelayChannel, unwrap, wrap } from './lib/relayChannel.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 import { ConnectionLog, candidateKind, formatReport } from './transport/connectionLog.ts';
 
@@ -143,6 +145,8 @@ export const STALL_MS = 20_000;
 const HIGH_WATER = 4 * 1024 * 1024;
 const LOW_WATER = 1024 * 1024;
 const PROGRESS_STEP = 1024 * 1024;
+/** Progress is reported at most this often: every report redraws both screens. */
+const PROGRESS_MS = 150;
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
 export class Mesh {
@@ -834,9 +838,11 @@ export class Mesh {
     const moved = () => p.link.epoch !== epoch;
     let rerouted = false;
     let failed = false;
+    let ks: string | undefined;
     try {
       // Every attempt gets a fresh transfer key, so a resume never reuses a nonce.
       const attempt = await p.startSend(job.offer);
+      ks = attempt.ks;
       p.offer(attempt);
       let accepted = await p.wait(job.offer.id, 'accept');
       // An answer to an earlier attempt, still on its way when the route changed: not ours.
@@ -844,7 +850,8 @@ export class Mesh {
         accepted = await p.wait(job.offer.id, 'accept');
       let result = accepted;
       if (accepted.t === 'accept') {
-        for await (const c of chunks(job.file, accepted.offset, p.chunkSize())) {
+        const pieces = chunks(job.file, accepted.offset, p.chunkSize());
+        for await (const frame of ahead(pieces, (c) => cipher.seal(attempt.ks!, c))) {
           if (p.closed) throw new Error('peer gone');
           if (p.aborted.has(job.offer.id)) break; // the sender cancelled this file
           if (p.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
@@ -858,7 +865,7 @@ export class Mesh {
           if (p.aborted.has(job.offer.id) || p.hasEarly(job.offer.id, 'result')) break;
           if ((p.link.data?.bufferedAmount ?? 0) > HIGH_WATER) await p.drained();
           if (moved()) throw new Error(REROUTED);
-          await p.sendChunk(c);
+          p.link.sendData(frame);
         }
         if (!p.aborted.has(job.offer.id)) result = await p.wait(job.offer.id, 'result');
       }
@@ -917,6 +924,7 @@ export class Mesh {
         detailOf(e, 'read', job.file),
       );
     } finally {
+      if (ks) void cipher.end(ks);
       this.busy.delete(key);
       // The same job again, on the new route.
       if (rerouted) void this.pump(key);
@@ -977,7 +985,7 @@ export class Mesh {
     await p.flushWrites();
     const before = useBloop.getState().inbox.find((i) => i.id === m.id)?.file;
     if (before?.status === 'done') return p.send({ t: 'ok', id: m.id });
-    p.incoming = new Incoming(m, storage, store);
+    p.incoming = new Incoming(m, sealedStorage, store, DATA_OVERHEAD);
     const file = {
       name: displayName(m.name),
       size: m.size,
@@ -1003,7 +1011,7 @@ export class Mesh {
         err.name = 'QuotaExceededError';
         throw err;
       }
-      await p.startReceive(m);
+      await p.startReceive(m, store);
       p.lastProgress = await p.incoming.start();
     } catch (e) {
       show();
@@ -1273,12 +1281,7 @@ export class Mesh {
     void this.pump(deviceKey);
   }
 
-  /** A data frame failed its integrity check: the file can't be trusted. */
-  chunkBad(p: Peer) {
-    const inc = p.incoming;
-    if (inc) this.receiveFailed(p, inc.offer, inc.store, 'damaged');
-  }
-
+  /** One encrypted chunk of the incoming file. The storage worker opens it as it writes it. */
   async onChunk(p: Peer, chunk: Uint8Array) {
     const inc = p.incoming;
     if (!inc) return;
@@ -1295,7 +1298,9 @@ export class Mesh {
     const id = inc.offer.id;
     if (r === 'bad') return this.receiveFailed(p, inc.offer, inc.store, 'damaged');
     if (r === 'more') {
-      if (inc.received - p.lastProgress >= PROGRESS_STEP) {
+      const now = performance.now();
+      if (inc.received - p.lastProgress >= PROGRESS_STEP && now - p.progressAt >= PROGRESS_MS) {
+        p.progressAt = now;
         p.lastProgress = inc.received;
         p.send({ t: 'prog', id, bytes: inc.received });
         updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: inc.received } }));
@@ -1327,6 +1332,7 @@ class Peer {
   deferred: Ctrl[] = [];
   incoming?: Incoming;
   lastProgress = 0;
+  progressAt = 0;
   /** Waiting for the host's OK (see Mesh.hold): nothing is shown, sent or accepted yet. */
   held = false;
   private relayCh: RelayChannel[] = [];
@@ -1339,8 +1345,8 @@ class Peer {
   private hiRx?: Opener;
   private tx?: Sealer;
   private rx?: Opener;
-  private xferTx?: { tag: Uint8Array; s: Sealer };
-  private xferRx?: { tag: Uint8Array; o: Opener };
+  /** The tag on the incoming file's chunks. */
+  private rxTag?: Uint8Array;
   private ctrlTail: Promise<unknown> = Promise.resolve();
   private hash?: Uint8Array;
   /** The other side's candidates that arrived before there was a connection to give them to. */
@@ -1546,8 +1552,9 @@ class Peer {
   private openRelay() {
     const put = (f: Uint8Array) => this.mesh.signalFrame(this.id, f);
     const backlog = () => this.mesh.socketBacklog;
-    const ctrl = new RelayChannel(0, put, () => this.key!, backlog);
-    const data = new RelayChannel(1, put, () => this.key!, backlog);
+    const key = () => this.key!;
+    const ctrl = new RelayChannel(0, put, key, backlog, cipher.sealRelay);
+    const data = new RelayChannel(1, put, key, backlog, cipher.sealRelay);
     data.bufferedAmountLowThreshold = LOW_WATER;
     this.relayCh = [ctrl, data];
     ctrl.onmessage = (e) => this.run(() => this.onCtrlWire(e.data));
@@ -1581,7 +1588,7 @@ class Peer {
   onFrame(frame: Uint8Array) {
     this.run(async () => {
       if (!this.key || !this.canRelay()) return;
-      const f = await openFrame(this.key, frame).catch(() => null);
+      const f = await cipher.openRelay(this.key, frame).catch(() => null);
       if (!f) return;
       this.relayCh[f.ch]?.receive(f.bytes);
     });
@@ -1672,20 +1679,14 @@ class Peer {
     await this.mesh.onCtrl(this, m);
   }
 
-  /** Opens one data frame: [4-byte transfer tag][counter][ciphertext]. Frames of an older transfer are skipped. */
+  /** One data frame: [4-byte transfer tag][counter][ciphertext]. Frames of an older transfer are skipped. */
   private onDataWire(raw: ArrayBuffer) {
     this.writes = this.writes
       .then(async () => {
-        const x = this.xferRx;
+        const tag = this.rxTag;
         const buf = new Uint8Array(raw);
-        if (!x || !this.incoming || buf.length < 4 || x.tag.some((b, i) => b !== buf[i])) return;
-        let plain: Uint8Array;
-        try {
-          plain = await x.o.open(buf.subarray(4));
-        } catch {
-          return this.mesh.chunkBad(this);
-        }
-        await this.mesh.onChunk(this, plain);
+        if (!tag || !this.incoming || buf.length < 4 || tag.some((b, i) => b !== buf[i])) return;
+        await this.mesh.onChunk(this, buf);
       })
       .catch((err) => console.warn('bloop write', err));
   }
@@ -1705,26 +1706,18 @@ class Peer {
   async startSend(offer: FileOffer): Promise<FileOffer> {
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const key = await deriveTransferKey(this.base!, this.mesh.id.key, this.device!.key, salt);
-    this.xferTx = { tag: salt.slice(0, 4), s: new Sealer(key, this.dir, Stream.data) };
-    return { ...offer, ks: b64(salt) };
-  }
-
-  /** Sender: seals one chunk and puts it on the data channel. */
-  async sendChunk(chunk: Uint8Array) {
-    const x = this.xferTx!;
-    const frame = await x.s.seal(chunk);
-    const out = new Uint8Array(4 + frame.length);
-    out.set(x.tag);
-    out.set(frame, 4);
-    this.link.sendData(out);
+    const ks = b64(salt);
+    await cipher.start(ks, key, this.dir, salt.slice(0, 4));
+    return { ...offer, ks };
   }
 
   /** Receiver: the key for the incoming file, from the salt in its offer. */
-  async startReceive(offer: FileOffer) {
+  async startReceive(offer: FileOffer, store: string) {
     const salt = offer.ks ? unb64(offer.ks) : undefined;
     if (!salt || salt.length !== 16) throw new Error('the offer carries no transfer key');
     const key = await deriveTransferKey(this.base!, this.mesh.id.key, this.device!.key, salt);
-    this.xferRx = { tag: salt.slice(0, 4), o: new Opener(key, this.other, Stream.data) };
+    await storage.openWith(store, key, this.other);
+    this.rxTag = salt.slice(0, 4);
   }
 
   private async updateVia() {

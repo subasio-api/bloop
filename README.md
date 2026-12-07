@@ -26,6 +26,7 @@ npm test             # unit tests: room codes, crypto, merges, chunking, resume,
 npm run lint         # TypeScript typecheck of all packages
 npm run build        # production PWA build
 npm run e2e:human    # real Edge and Brave with default settings, against the real `npm run dev`
+npm run bench        # MB/s, CPU and memory for Edge to Brave (direct, relay, and the browser's own ceiling)
 npm run e2e          # Playwright: 2- and 3-device rooms, wrong code, 50 MB transfer, resume, merge, chat
 npm run pake         # rebuild the SPAKE2 WebAssembly (needs Rust + wasm-pack)
 cd pake && cargo test
@@ -37,7 +38,7 @@ cd pake && cargo test
 - **PAKE (SPAKE2).** Each pair of devices runs a SPAKE2 exchange keyed by the two words, so a wrong code produces a different key. Everything after that (WebRTC offers, answers and ICE candidates) is encrypted with AES-GCM under that key. Even someone running the signaling server can't swap in their own DTLS certificate without knowing the code, and each guess costs one live attempt. After 3 failed joins the room locks.
 - **Safety emojis.** Four emojis derived from BLAKE3(PAKE key ‖ both DTLS certificate fingerprints). If they match on both screens, you're connected to the right device over the exact connection you see.
 - **Device keys.** Each browser makes an Ed25519 key once and signs the session with it, so renames and merges stay tied to the right devices. They're stored only on your device.
-- **Transfers.** WebRTC data channels (DTLS-encrypted, including through a relay). 64 KB chunks with flow control. Files are written to the browser's private file storage (OPFS) and checked with BLAKE3 before "Save" appears. Interrupted transfers resume from the last byte stored.
+- **Transfers.** WebRTC data channels (DTLS-encrypted, including through a relay). Chunks of up to 256 KB with flow control, encrypted and decrypted in background workers. Files are written to the browser's private file storage (OPFS) and checked with BLAKE3 before "Save" appears. Interrupted transfers resume from the last byte stored.
 - **Pair offline (no server).** On the home screen, "Pair offline" connects two devices on the same Wi-Fi with no internet. They trade three QR codes (or paste the text): the first device shows its PAKE message, the second answers with its PAKE message and an offer, the first replies with the answer. The offer and answer are shrunk to what a data-channel connection needs, deflated, then encrypted under the PAKE key, so pairing still needs the code words. Local network addresses only (no STUN or relay). The app shell is cached by the service worker, so it loads offline once it has been opened once.
 - **Nothing on servers.** The signaling Durable Object relays opaque messages and forgets the room when the last device leaves or after 30 idle minutes.
 

@@ -18,8 +18,10 @@ import { RateLimiter, handleIce, secretOf, signToken, type RoomCheck } from './i
 import { canLock, newHostToken } from './lock.ts';
 
 const MAX_RELAY_BYTES = 64 * 1024;
-/** Encrypted relay frames (WebRTC fallback): one frame is at most ~192 KB plus a small header. */
+/** Encrypted relay frames (WebRTC fallback): one frame is at most 252 KB plus a small header. */
 const MAX_FRAME_BYTES = 256 * 1024;
+/** How often a stream of relayed frames puts the idle alarm back: writing it on each one is slow. */
+const TOUCH_EVERY_MS = 60_000;
 const send = (c: Connection, m: ServerMsg) => c.send(JSON.stringify(m));
 
 /** One room per nameplate. Introduces devices and relays opaque (PAKE or encrypted SDP) messages; never sees content. */
@@ -105,7 +107,9 @@ export class Room extends Server {
   async onMessage(conn: Connection, raw: string | ArrayBuffer) {
     if (typeof raw !== 'string') {
       this.relayFrame(conn, raw);
-      return this.touch(); // a long relayed transfer keeps the room from idling out
+      // A long relayed transfer keeps the room from idling out.
+      if (Date.now() - this.touchedAt >= TOUCH_EVERY_MS) await this.touch();
+      return;
     }
     if (raw.length > MAX_RELAY_BYTES) return;
     let msg: ClientMsg;
@@ -183,7 +187,10 @@ export class Room extends Server {
     // Only those who knew this device hear that it left.
     for (const c of rest) if (!me || canSee(me, this.member(c))) send(c, { t: 'leave', id: conn.id });
     // An empty room is forgotten after a few minutes (its host can come back until then).
-    if (rest.length === 0) await this.ctx.storage.setAlarm(Date.now() + EMPTY_MS);
+    if (rest.length === 0) {
+      this.touchedAt = 0;
+      await this.ctx.storage.setAlarm(Date.now() + EMPTY_MS);
+    }
   }
 
   async onAlarm() {
@@ -194,7 +201,10 @@ export class Room extends Server {
     await this.ctx.storage.deleteAll();
   }
 
+  private touchedAt = 0;
+
   private touch() {
+    this.touchedAt = Date.now();
     return this.ctx.storage.setAlarm(Date.now() + IDLE_MS);
   }
 }

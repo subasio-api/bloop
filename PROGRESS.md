@@ -7,7 +7,7 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 | P1 "As a person" suite + real root cause | DONE | `npm run e2e:human` (Brave + Edge, default settings). Both screenshots reproduced; root causes below. "Copy debug info" now has a connection report. |
 | P2 Always connects (relay first, then direct) | DONE | Every session starts on the encrypted relay and moves to direct when it can, and back if it drops, mid-file too. Waiting screen, Allow banner, approval survives reloads. `e2e:human` 9/9, and the full flow 20/20 in a row. |
 | P3 iPhone/Safari + self-test | DONE | Settings > Connection test > "Run a full self-test": pass/fail per step with Copy report. Passes in Edge and Brave in `e2e:human`. Received files now work without OPFS. Not tried on a real iPhone. |
-| P4 Fast, unlimited files | | |
+| P4 Fast, unlimited files | in progress: stopped after chunk 1 | Chunk 1 done: `npm run bench`, speed and CPU work, 2 GB verified in `e2e:human`. 40 MB/s not reached (the browser is the limit, below). **Left: chunk 2, send several files at once.** |
 | P5 Dev tools behave (Ctrl+C, stop, clean) | | |
 | Q1 Lean, modular foundation + budgets | | |
 | N1 Vibrant fiber-optic look | | |
@@ -77,7 +77,31 @@ Baseline: run 3 on branch overnight-3 (A1–A14 DONE, A15 code written but unver
 - No real iPhone or Safari tried. The share sheet is only unit tested.
 - In the database fallback with raw bytes, saving a large file loads it into memory.
 
+## P4: speed
+
+`npm run bench`, Edge to Brave on this PC, 200 MB, `npm run dev`. CPU is both browsers' total for the transfer.
+
+| | before | after |
+|---|---|---|
+| Direct | 17.1 MB/s (a second run: 15.5) | 16.5 MB/s |
+| Relay | 19.8 MB/s | 21.5 MB/s |
+| CPU, direct (sender / receiver) | 29.2 / 27.7 s | 25.8 / 22.5 s |
+| 2 GB direct | not measured | 20.9 MB/s, hash verified, peak page memory 399 MB sending, 264 MB receiving |
+
+**Why not 40 MB/s:** a bare data channel with none of bloop's code (`e2e/bench/raw.spec.ts`) manages 17–29 MB/s here, usually about 19. Several channels or connections don't raise it. In the 2 GB send, the sender's browser network process was busy 90 s of 98 s, so the likely limit is the browser sending WebRTC's small UDP packets. bloop is at that ceiling. Not tried between two machines.
+
+**Relay limit:** measured on the local Worker only, with the test tool watching every frame (which costs browser CPU). The deployed Worker's speed and the free plan's allowance under heavy use are unmeasured.
+
+**Changed:** chunks up to 256 KB (relay 252 KB, was 192); encryption in a worker (`web/src/transfer/`); the storage worker decrypts as it writes; progress redraws at most every 150 ms; the server resets its idle alarm once a minute during relaying instead of on every frame. A self-test message that came out 1 byte too big at 256 KB was caught and fixed.
+
+**For chunk 2:** one file at a time per device today (`Mesh.pump`, one `incoming` per peer). Each attempt already has its own tag and key, so the receiver can tell files apart by tag; progress, cancel and pause still assume one. More channels did not help speed, so keep one data channel. The gain will be for many small files, not big ones.
+
+**Also seen:** "Ask before receiving files" is still off by default; the owner decision (on for others) is N5.
+
 ## Run log
+- P4 chunk 1: lint, 204 unit tests, build OK. Chromium + firefox: 222 passed, 12 skipped, 0 failed (before `no-webrtc.spec.ts` was added; it passes in chromium, firefox and WebKit). WebKit: 31 passed, 86 skipped. `e2e:human` 13/13.
+- P4 sizes: initial JS 119.1 kB gzipped (budget 100), room chunk 88.4 kB (budget 90), cipher worker 2.3 kB.
+- `chunkSize` unit test now expects 256 KB instead of 64 KB (the task asks for it).
 - P3: lint, 200 unit tests, build OK. Chromium + firefox: 221 passed, 12 skipped, 1 failed: firefox `scene.spec.ts` device drag (the intermittent seen in P2; then 4/4 alone). WebKit: 31 passed, 86 skipped. `e2e:human` 12/12.
 - P3: `fits.spec.ts` never closed its browser contexts, which hung one WebKit case. Now closes them (assertions unchanged).
 - P3 sizes: initial JS 119.0 kB gzipped (budget 100), room chunk 88.2 kB (budget 90; down from 98.1 partly because shared code now sits in its own small chunks), self-test 2.8 kB, loaded only when run.

@@ -4,8 +4,10 @@
  */
 
 /** Largest plaintext piece sent in one relay frame (spec: 256 KB or less). */
-export const RELAY_CHUNK = 192 * 1024;
+export const RELAY_CHUNK = 252 * 1024;
 const IV = 12;
+/** Bytes a relay frame adds to its plaintext: 1 channel + IV + 16 GCM tag. */
+export const FRAME_OVERHEAD = 1 + IV + 16;
 
 export type ChannelId = 0 | 1; // 0 = ctrl (JSON), 1 = data (file bytes)
 
@@ -82,6 +84,8 @@ export class RelayChannel {
     private key: () => CryptoKey,
     /** Bytes the socket underneath hasn't sent yet, so a slow network holds the sender back. */
     private backlog: () => number = () => 0,
+    /** In the app this runs in a worker. */
+    private seal: typeof sealFrame = sealFrame,
   ) {}
 
   get bufferedAmount() {
@@ -91,10 +95,14 @@ export class RelayChannel {
   send(data: string | Uint8Array) {
     if (this.readyState !== 'open') return;
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data;
-    this.sealing += bytes.length;
+    // Read now: sealing may hand the buffer to a worker.
+    const { length } = bytes;
+    this.sealing += length;
+    // Sealing starts at once; only the sending waits its turn.
+    const sealed = this.seal(this.key(), this.id, bytes);
     this.tail = this.tail.then(async () => {
-      this.put(await sealFrame(this.key(), this.id, bytes));
-      this.sealing -= bytes.length;
+      this.put(await sealed);
+      this.sealing -= length;
       if (this.bufferedAmount <= this.bufferedAmountLowThreshold) this.emit('bufferedamountlow');
     });
   }

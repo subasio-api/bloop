@@ -7,7 +7,13 @@ import { SIGNAL_HTTP } from '../lib/env.ts';
 import { b64, open, seal, signalKey, unb64 } from '../lib/crypto.ts';
 import { startPake } from '../lib/pake.ts';
 import { DATA_OVERHEAD } from '../lib/appCrypto.ts';
-import { RELAY_CHUNK, RelayChannel, openFrame, sealFrame } from '../lib/relayChannel.ts';
+import {
+  FRAME_OVERHEAD,
+  RELAY_CHUNK,
+  RelayChannel,
+  openFrame,
+  sealFrame,
+} from '../lib/relayChannel.ts';
 import { STUN_ONLY } from '../lib/diagnostics.ts';
 import { storage } from '../lib/storage.ts';
 import { audioState, soundSettings } from '../lib/sound.ts';
@@ -158,7 +164,7 @@ export function selfTest(opts: { directOnly: boolean }) {
 
   async function directFile() {
     const f = await testFile();
-    const size = chunkSize(links[0].pc.sctp?.maxMessageSize) - DATA_OVERHEAD;
+    const size = chunkSize(links[0].pc.sctp?.maxMessageSize) - FRAME_OVERHEAD;
     const from = Date.now();
     await transferTest(f, size, (receive) => {
       let opening: Promise<unknown> = Promise.resolve();

@@ -28,8 +28,9 @@ const EDGE = firstExisting([
   under(PF, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
   '/usr/bin/microsoft-edge',
 ]);
-// real-*.spec.ts needs installed browsers; human/ has its own config (npm run e2e:human).
-const NOT_HERE = [/real-.*\.spec\.ts/, /human[\\/]/];
+// real-*.spec.ts needs installed browsers; human/ and bench/ have their own configs
+// (npm run e2e:human, npm run bench).
+const NOT_HERE = [/real-.*\.spec\.ts/, /human[\\/]/, /bench[\\/]/];
 const realArgs = ['--disable-features=WebRtcHideLocalIpsWithMdns'];
 // Real installed browsers, used only by `npm run e2e:real` (the specs named real-*.spec.ts).
 const realProjects = [
