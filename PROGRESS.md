@@ -39,6 +39,8 @@
 - 31 C6 file layer (2026-12-08): `net/src/chunks.rs` (sans-IO `Sealer` and `Opener`), `file_key.rs`, `file_error.rs`. A random 256-bit transfer key; each file's key is HKDF-SHA256 of it, the file number and the cipher. Chunks are 1 MiB (only the last may be shorter), each frame `kind | suite | random nonce | ciphertext | tag`, sealed with AES-256-GCM when the CPU has AES and carry-less multiply, else XChaCha20-Poly1305; the associated data binds the kind, cipher, file number and place, so a moved, repeated or foreign frame doesn't open. An end frame carries the count, length and a BLAKE3 digest over every chunk's BLAKE3 hash; no end frame means `Truncated`. A refused frame changes nothing, so the right one can still follow. `net/tests/file_layer.rs` (10): round trips for both ciphers at 0, 1, 1000, 1 MiB ±1 and 3 MiB+ bytes; every flipped bit (2 per byte, every frame) refused; reordered chunks, an early end frame, repeated chunks and frames after the end refused; cut short at every point (`Truncated`) or with the end frame moved up; cut-off frames; frames from another file number, transfer key or cipher, unknown kinds and ciphers refused. Unit tests (6) cover what only a holder of the key could forge: a chunk after a short one, empty or oversized chunks, an end frame lying about count, length or digest, a cipher change mid-file, the chunk limit. The previous three runs wrote this but could not compile it (runner permissions); this run fixed the one compile error (a match arm in a test). New crates: `chacha20poly1305` with `chacha20` 0.9 and `poly1305` (`blake3` was already in the tree). `cargo test` (88) and the desktop `cargo check` passed; no ring.
 
 ## In progress
+32. [hard] C6: encrypted manifest (names, sizes, folders) and resume from any chunk.
+   Done when: tests resume from several points and no name is readable on the wire.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -50,8 +52,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 - Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
 - One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-32. [hard] C6: encrypted manifest (names, sizes, folders) and resume from any chunk.
-   Done when: tests resume from several points and no name is readable on the wire.
 33. [hard] C6: stream to and from disk; partial name until verified; clean file names, refuse path escapes, never overwrite.
    Done when: hostile-name tests pass and an interrupted file never appears under its real name.
 34. [hard] C6: seal benchmark; tune the release settings for the crypto (`opt-level = "s"` now).
