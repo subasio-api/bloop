@@ -4,7 +4,7 @@ import { mentions } from './lib/mention.ts';
 import { perf } from './lib/perf.ts';
 import { addUnread, isAway, noteLine, showSystem, systemNote, wants } from './lib/notify.ts';
 import type { NoteEvent } from './lib/notify.ts';
-import { MAX_FAILS, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
+import { type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, SIGNAL_WS_PROTOCOL, type Kind } from './lib/env.ts';
 import type { Identity } from './lib/identity.ts';
 import { decodeBundle, encodeBundle, type Relay } from './lib/offline.ts';
@@ -20,6 +20,7 @@ import { unwrap, wrap } from './lib/relayChannel.ts';
 import { ConnectionLog, formatReport } from './transport/connectionLog.ts';
 import type { Ctrl } from './transport/ctrl.ts';
 import { Peer } from './transport/peer.ts';
+import { Door } from './transport/door.ts';
 import { Receiver } from './transfer/receiver.ts';
 import { Sender } from './transfer/sender.ts';
 import type { PeerHost } from './transport/peerHost.ts';
@@ -38,15 +39,18 @@ export class Mesh implements PeerHost {
   private socket?: PartySocket;
   private peers = new Map<string, Peer>();
   private present = new Set<string>();
-  /** Peers that arrived after us: if they fail the code check, we report them. */
-  private newcomers = new Set<string>();
-  /** Newcomers whose arrival already made its sound. */
-  private announced = new Set<string>();
-  /** Host only: devices still waiting to be let in. */
-  private pendingIds = new Set<string>();
-  /** Joiners only: true until the host says yes. */
-  private waiting = false;
-  private fails = 0;
+  /** Who gets in: Allow and Deny, waiting for the host, devices turned away. */
+  private door = new Door({
+    note: (line) => this.log.add(line),
+    signal: (m) => this.signal(m),
+    peer: (id) => this.peers.get(id),
+    peers: () => [...this.peers.values()],
+    gone: (p, retry) => this.gone(p, retry),
+    hangUp: (p, why) => this.hangUp(p, why),
+    onCtrl: (p, m) => this.onCtrl(p, m),
+    alert: (e, device) => this.alertMe(e, device),
+    fail: (error) => this.fail(error),
+  });
   private sender = new Sender((key) => this.peerFor(key));
   private receiver = new Receiver({
     myKey: () => this.id.key,
@@ -57,10 +61,6 @@ export class Mesh implements PeerHost {
   private unwatch: () => void = () => {};
   private renameTimer?: ReturnType<typeof setTimeout>;
   private mode: 'create' | 'join' | 'rejoin';
-  /** Set once the server confirms this device made the room: lets it approve and lock. */
-  private hostToken?: string;
-  /** Signaling ids of devices whose safety code the person said didn't match: never reconnect to them. */
-  private blocked = new Set<string>();
   /** Minigames. Their messages only ever go over the encrypted data channel. */
   readonly games = new GameCtl({
     me: () => this.id.key,
@@ -136,7 +136,7 @@ export class Mesh implements PeerHost {
         room: code.nameplate,
         id: this.myId,
         query: () => {
-          const host = this.hostToken ?? this.seat.hostToken;
+          const host = this.door.hostToken ?? this.seat.hostToken;
           return { mode: this.mode, ...(host ? { host } : {}) };
         },
       });
@@ -225,8 +225,8 @@ export class Mesh implements PeerHost {
       signaling: this.offline
         ? 'offline pairing'
         : ['connecting', 'open', 'closing', 'closed'][this.socket?.readyState ?? 3],
-      role: this.hostToken ? 'host' : 'guest',
-      waiting: this.waiting,
+      role: this.door.hostToken ? 'host' : 'guest',
+      waiting: this.door.waiting,
       peers: [...this.peers.values()].map((p) => p.report(directOnly)),
       log: this.log.lines(),
     });
@@ -267,7 +267,7 @@ export class Mesh implements PeerHost {
         // From now on a reconnect must not create a new room or fail on an empty one.
         this.mode = 'rejoin';
         patch({ status: 'open' });
-        for (const id of m.pending ?? []) this.pendingIds.add(id);
+        this.door.stillWaiting(m.pending ?? []);
         // After a dropped signaling connection a direct link may still be working: leave those alone.
         for (const p of [...this.peers.values()])
           if (!m.ids.includes(p.id) && !p.direct) this.gone(p, false);
@@ -277,17 +277,14 @@ export class Mesh implements PeerHost {
         }
         break;
       case 'pending':
-        this.waiting = true;
-        patch({ waiting: true });
+        this.door.waitForHost();
         break;
       case 'approved':
-        this.waiting = false;
-        patch({ waiting: false });
-        for (const p of [...this.peers.values()]) if (p.held) this.release(p);
+        this.door.letIn();
         for (const id of m.ids) if (!this.peers.has(id)) this.connect(id);
         break;
       case 'host':
-        this.hostToken = m.token;
+        this.door.setHost(m.token);
         this.seat.keepHostToken(m.token);
         patch({ host: true });
         break;
@@ -295,16 +292,13 @@ export class Mesh implements PeerHost {
         patch({ locked: m.on });
         break;
       case 'join':
-        if (this.blocked.has(m.id)) return;
-        this.newcomers.add(m.id);
-        if (m.pending) this.pendingIds.add(m.id);
-        if (this.fails >= MAX_FAILS) return; // someone kept guessing codes: stop letting new devices in
+        if (!this.door.arrived(m.id, m.pending)) return;
+        if (this.door.shut) return; // someone kept guessing codes: stop letting new devices in
         if (!this.peers.get(m.id)?.connected) this.connect(m.id);
         break;
       case 'leave': {
         this.present.delete(m.id);
-        this.pendingIds.delete(m.id);
-        patch((s) => ({ joinRequests: s.joinRequests.filter((r) => r.id !== m.id) }));
+        this.door.left(m.id);
         // A device whose signaling dropped can still be connected directly; keep it until WebRTC says otherwise.
         const p = this.peers.get(m.id);
         // But a game with them can't go on: the room says they left, which beats waiting for WebRTC to time out.
@@ -314,7 +308,7 @@ export class Mesh implements PeerHost {
         break;
       }
       case 'relay': {
-        if (this.blocked.has(m.from)) break;
+        if (this.door.isBlocked(m.from)) break;
         const d = m.data as Relay;
         let p = this.peers.get(m.from);
         // A fresh PAKE message on a finished peer means the other side restarted the connection.
@@ -365,101 +359,36 @@ export class Mesh implements PeerHost {
 
   /** Host only: stop (or resume) letting new devices into the room. */
   setLocked(on: boolean) {
-    if (this.hostToken) this.signal({ t: 'lock', token: this.hostToken, on });
+    this.door.setLocked(on);
   }
 
   /** Is this connection on hold: we are waiting to be let in, or it is waiting for us (the host)? */
   holds(p: Peer): boolean {
-    return this.waiting || this.pendingIds.has(p.id);
+    return this.door.holds(p);
   }
 
   /** Called once a held device has proved who it is: the host sees it as a request; a joiner just waits. */
   hold(p: Peer) {
-    p.note(this.waiting ? 'held: we are waiting to be let in' : 'held: asking the host to allow');
-    p.held = true;
-    patchPeer(p.id, { held: true });
-    const d = p.device!;
-    if (this.waiting) return patch({ hostName: d.owner ?? d.name });
-    this.knock(p);
-    patch((s) => ({
-      joinRequests: [
-        ...s.joinRequests.filter((r) => r.id !== p.id),
-        { id: p.id, key: d.key, name: fullName(d), kind: d.kind },
-      ],
-    }));
-    // Test-only: dev builds can be told to say yes to everyone, so tests that aren't about approval stay short.
-    if (import.meta.env.DEV && localStorage.getItem('bloop-test-autoallow') === '1')
-      this.allow(p.id);
-  }
-
-  /** Someone new arrived (not the people already here when we came in): one soft bloop. */
-  private announce(p: Peer) {
-    if (!this.newcomers.has(p.id) || this.announced.has(p.id)) return;
-    this.announced.add(p.id);
-    bloop('join');
-  }
-
-  /** Someone is at the door: one bloop, and a notification if the host is looking elsewhere. */
-  private knock(p: Peer) {
-    if (this.announced.has(p.id)) return;
-    this.announced.add(p.id);
-    bloop('join');
-    this.alertMe('door', p.device!);
-  }
-
-  /** The held connection is cleared to go: it now looks and behaves like any other device. */
-  private release(p: Peer) {
-    if (!p.held) return;
-    p.held = false;
-    patchPeer(p.id, { held: false });
-    p.finishHi();
-    for (const m of p.deferred.splice(0)) void this.onCtrl(p, m);
+    this.door.hold(p);
   }
 
   /** Host only: let a waiting device in. */
   allow(id: string) {
-    if (!this.hostToken || !this.pendingIds.has(id)) return;
-    this.pendingIds.delete(id);
-    this.log.add(`host allowed ${id.slice(0, 8)}`);
-    patch((s) => ({ joinRequests: s.joinRequests.filter((r) => r.id !== id) }));
-    this.signal({ t: 'approve', token: this.hostToken, id });
-    const p = this.peers.get(id);
-    if (p) this.release(p);
+    this.door.allow(id);
   }
 
   /** Host only: turn a waiting device away. It is disconnected and never meets the others. */
   deny(id: string) {
-    if (!this.hostToken || !this.pendingIds.has(id)) return;
-    this.pendingIds.delete(id);
-    this.blocked.add(id);
-    patch((s) => ({ joinRequests: s.joinRequests.filter((r) => r.id !== id) }));
-    this.signal({ t: 'deny', token: this.hostToken, id });
-    const p = this.peers.get(id);
-    if (p) this.gone(p, false);
+    this.door.deny(id);
   }
 
   /** The person says this device's safety code doesn't match: disconnect it now and don't talk to it again. */
   reject(deviceKey: string) {
-    const name = useBloop.getState().known[deviceKey]?.name ?? 'That device';
-    for (const p of [...this.peers.values()]) {
-      if (p.device?.key !== deviceKey) continue;
-      this.blocked.add(p.id);
-      this.hangUp(p, 'rejected');
-    }
-    patch((s) => ({
-      verified: s.verified.filter((k) => k !== deviceKey),
-      warning: `The safety codes didn’t match, so ${name} was disconnected. Someone may be listening in. Make a new room and share the code another way.`,
-    }));
+    this.door.reject(deviceKey);
   }
 
   wrongCode(p: Peer) {
-    if (this.newcomers.has(p.id)) {
-      this.fails++;
-      this.signal({ t: 'bad', id: p.id });
-      this.gone(p, false);
-    } else {
-      this.fail('wrong-code');
-    }
+    this.door.wrongCode(p);
   }
 
   /** Tell the other side we are leaving it, take it off the screen, then close. */
@@ -569,7 +498,7 @@ export class Mesh implements PeerHost {
       joined: [...s.joined.filter((k) => k !== key), key],
       known: { ...s.known, [key]: p.device! },
     }));
-    this.announce(p);
+    this.door.announce(p);
     this.sender.pump(key);
     // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
     if (useBloop.getState().host && !useBloop.getState().keyChanged[key])
@@ -701,12 +630,7 @@ export class Mesh implements PeerHost {
   async onCtrl(p: Peer, m: Ctrl) {
     if (m.t === 'hi') return p.verifyHi(m);
     if (!p.device) return;
-    if (p.held) {
-      // The host's first messages can beat the server's "you're in": keep them. A host ignores
-      // everything from a device it hasn't let in.
-      if (this.waiting && p.deferred.length < 100) p.deferred.push(m);
-      return;
-    }
+    if (this.door.defer(p, m)) return;
     const from = p.device.key;
     // A device whose key changed since it was verified is ignored until the person re-verifies it.
     if (useBloop.getState().keyChanged[from]) return;
