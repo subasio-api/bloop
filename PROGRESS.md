@@ -9,10 +9,9 @@
 - P5: Ctrl+C stops everything; `npm run stop`, `check:dev`, `clean:temp`; specs remove their temp folders.
 - Prep: `CLAUDE.md`, `test:quick`, `test:full`. First full run 2026-12-07: 10 of 12 stages passed (see Known issues).
 - Full P1–P4 notes (root causes, evidence, speed tables): `git show 2ad748e:PROGRESS.md`.
+- Q1 "stays at 1 connected" (2026-12-07): `test:full -- human` passes (13/13, 370 s). Cause found: `hash-wasm` is used only in the storage worker, so Vite's startup scan missed it. On a cold cache (each `dev`↔`dev:phone` switch) it was found mid-session, the deps folder was swapped, and a lazy room module (`Furniture.tsx`) fetched then failed. That unmounted the whole app, its connection dropped, and the other side stayed at "1 connected" (caught in `connect.spec`, Brave→Edge). Fix: Vite scans `*.worker.ts`; furniture, wallpaper, games and the editor sit in `ui/Optional.tsx`, which hides only that part when its code can't download (e2e test in `furniture.spec.ts`). The reopen case itself never failed again: 6× alone, 8× with its file, 25 reopens in a row (~0.9 s each), and the host's locks free in 1–26 ms. If it comes back, the human specs now save both sides' debug report.
 
 ## In progress
-1. [hard] Q: find why `e2e/human/failures.spec.ts` "a host who closed the window" can stay at "1 connected", and fix the cause.
-   Done when: the cause is written here and `npm run test:full -- human` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
@@ -308,7 +307,6 @@ FINISH
 
 ## Known issues
 **Open (a step above handles each)**
-- `test:full` 2026-12-07, `human`: "a host who closed the window can come back" expected "2 connected", stayed "Encrypted · 1 connected" for 30 s. It passed earlier the same day. (step 1)
 - `test:full` 2026-12-07, `chromium-1`: "pausing a file stops the bytes" expected 0, received 1. Intermittent. (step 2)
 - `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: the pause test, `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag.
 - Initial JS is 119.1 kB gzipped (budget 100). Room chunk is 88.8 kB (budget 90). (steps 3–4)
