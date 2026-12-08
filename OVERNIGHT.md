@@ -239,6 +239,7 @@ Rooms are temporary. Add **people you know** so bloop works like a messenger for
 ---
 
 ## Carried over from run 3 (after Tier 1)
+**Owner decision:** the extras (B1–B5, the guest pass and the spec's "Later" items) come after the F items, just before FINAL. The order in `PROGRESS.md` is the one to follow.
 
 ### A15-finish: Updates, verified
 Run the tests that never ran because of the full disk: the six large-file tests (A14 list), the full chromium + firefox suite, and `e2e:real`. Build the desktop app locally with updater artifacts off. The public key may be in `tauri.conf.json` (owner step), with `OWNER/REPO` still a placeholder. Mark A15 DONE when everything passes.

@@ -238,6 +238,25 @@ A: updates
 100. A15-finish: build the desktop app with updater artifacts off, then `test:full` (includes the large-file tests).
    Done when: the build succeeds and all stages pass.
 
+F: finish
+
+119. F: Safari database fallback: save large files without holding them in memory, or write down why it can't.
+   Done when: a unit test covers it, or the limit is under Known issues as NEEDS HUMAN.
+120. F: profile 100 small files (about 8 per second now) and fix what is cheap to fix.
+   Done when: before and after numbers are in the Done line.
+121. F: run the intermittent firefox tests (`scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names) with `--repeat-each=5` and fix what fails.
+   Done when: they pass 5 times each.
+122. F: 10 GB transfer test (skip unless 45 GB is free), with memory measured.
+   Done when: it verifies with each page under 500 MB, or the reason it was skipped is recorded.
+123. F1: contrast, and regenerate every screenshot listed in OVERNIGHT.md F1.
+   Done when: `npm run contrast` passes and each screenshot has been looked at.
+124. F2: pr-review-toolkit on the branch; fix real issues.
+   Done when: findings are fixed or noted, and `test:quick` passes.
+125. F2: rebuild the desktop app; write `TESTING.md` (the hand tests in `docs/connectivity.md`) and `MORNING.md` (contents in OVERNIGHT.md F2).
+   Done when: both files exist and the build succeeds.
+
+Nice-to-have extras (B, G, L) come last, so core work and connectivity are done first. Order is by position, not number.
+
 B: extras (spec sections 5, 6, 8)
 
 101. B1: connection line styles by time connected, and transfer tiers with a skippable celebration, as fiber strands.
@@ -282,23 +301,6 @@ L: the spec's "Later" extras (owner decision 2026-12-07)
    Done when: e2e shows the note and files arriving together.
 118. L: check: `test:full`, every stage once.
    Done when: all stages pass, or each failure is under Known issues.
-
-F: finish
-
-119. F: Safari database fallback: save large files without holding them in memory, or write down why it can't.
-   Done when: a unit test covers it, or the limit is under Known issues as NEEDS HUMAN.
-120. F: profile 100 small files (about 8 per second now) and fix what is cheap to fix.
-   Done when: before and after numbers are in the Done line.
-121. F: run the intermittent firefox tests (`scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names) with `--repeat-each=5` and fix what fails.
-   Done when: they pass 5 times each.
-122. F: 10 GB transfer test (skip unless 45 GB is free), with memory measured.
-   Done when: it verifies with each page under 500 MB, or the reason it was skipped is recorded.
-123. F1: contrast, and regenerate every screenshot listed in OVERNIGHT.md F1.
-   Done when: `npm run contrast` passes and each screenshot has been looked at.
-124. F2: pr-review-toolkit on the branch; fix real issues.
-   Done when: findings are fixed or noted, and `test:quick` passes.
-125. F2: rebuild the desktop app; write `TESTING.md` (the hand tests in `docs/connectivity.md`) and `MORNING.md` (contents in OVERNIGHT.md F2).
-   Done when: both files exist and the build succeeds.
 
 FINISH
 
