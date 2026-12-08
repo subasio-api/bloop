@@ -45,6 +45,8 @@
 - 34 C6 seal benchmark (2026-12-08): `net/examples/seal_bench.rs` (`cargo run --release --manifest-path net/Cargo.toml --example seal_bench`) seals 1 GiB of 1 MiB chunks on one thread (random nonce, encryption, tag, BLAKE3 chunk hash, new frame), then opens them, for both ciphers. `net/` now builds with the desktop app's release settings (`codegen-units = 1` added) so it measures what ships. At `opt-level = "s"`: **AES-256-GCM seal 304 MB/s, open 292; XChaCha20-Poly1305 seal 429, open 404.** Both `Cargo.toml`s now build `bloop-net` (where the generic cipher code is instantiated), `aes`, `aes-gcm`, `ghash`, `polyval`, `chacha20`, `poly1305`, `chacha20poly1305` and `blake3` at `opt-level = 3`, the rest still at "s": **AES-256-GCM seal 918 MB/s, open 833; XChaCha20-Poly1305 seal 1007, open 884** (two runs, within 2%; this PC picks AES). `cargo test` (115, which also builds the example) and the desktop build passed: NSIS 4.11 MiB, MSI 5.34 (were 4.09 and 5.33; the app doesn't call the file layer yet, so most of it is still stripped).
 
 ## In progress
+35. [hard] C6: send files between two iroh endpoints with the file layer, with no size or count limit.
+   Done when: `cargo test` sends 1 GB on localhost (skipped under 15 GB free) and 10,000 small files; hashes match and memory stays flat.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -56,8 +58,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 - Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
 - One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-35. [hard] C6: send files between two iroh endpoints with the file layer, with no size or count limit.
-   Done when: `cargo test` sends 1 GB on localhost (skipped under 15 GB free) and 10,000 small files; hashes match and memory stays flat.
 36. [hard] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
 37. Desktop: real file paths (native picker and drag-and-drop) behind a `platform/` adapter.
