@@ -1,11 +1,16 @@
 //! What a rendezvous record says: how to reach this device right now.
 //!
+//! What goes in depends on how far this device trusts the contact ([`Record::for_contact`]):
+//! a Trusted contact gets everything (endpoint id, relays, IP addresses); an Untrusted contact
+//! gets only the onion address, so it can reach this device over Tor and nothing else.
+//!
 //! The plain record is always padded to [`PLAIN_LEN`] bytes before it is sealed, so every sealed
-//! record has the same size. Whether it holds direct addresses (Trusted contacts only, C4 item 28)
-//! or just an onion address cannot be told from its length.
+//! record has the same size. Whether it holds direct addresses or just an onion address cannot be
+//! told from its length.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
+use iroh::address_lookup::EndpointData;
 use iroh::{PublicKey, RelayUrl};
 
 /// Bytes of every padded plain record: 2 for the body length, then the body, then zeros.
@@ -14,12 +19,23 @@ const FORMAT: u8 = 1;
 const V4: u8 = 4;
 const V6: u8 = 6;
 
+/// How far this device trusts a contact (`docs/connectivity.md`, "Trust levels decide the mode").
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Trust {
+    /// Every contact starts here: it gets only Tor and Nearby, so it never learns an IP address.
+    #[default]
+    Untrusted,
+    /// Marked Trusted by the user: every path, at full speed, which shows it this device's IP.
+    Trusted,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
     /// When it was made, in seconds since 1970: a newer record replaces an older one.
     pub published: u64,
-    /// The iroh endpoint id the device answers on now (it changes daily).
-    pub endpoint: PublicKey,
+    /// The iroh endpoint id the device answers on now (it changes daily). Only for Trusted
+    /// contacts: with it, anyone could try the public relays and then be shown the IP address.
+    pub endpoint: Option<PublicKey>,
     /// Relays it can be reached through, best first.
     pub relays: Vec<RelayUrl>,
     /// Its own IP addresses and ports, only ever for Trusted contacts.
@@ -39,11 +55,37 @@ pub enum RecordError {
 }
 
 impl Record {
+    /// The record this device publishes for one contact. A Trusted contact gets the endpoint id,
+    /// relays and IP addresses from `data`; an Untrusted contact gets only `onion` (and the time),
+    /// so nothing in its record leads to an IP address.
+    pub fn for_contact(
+        trust: Trust,
+        published: u64,
+        endpoint: PublicKey,
+        data: &EndpointData,
+        onion: Option<&str>,
+    ) -> Self {
+        let onion = onion.map(str::to_owned);
+        match trust {
+            Trust::Trusted => Self {
+                published,
+                endpoint: Some(endpoint),
+                relays: data.relay_urls().cloned().collect(),
+                direct: data.ip_addrs().copied().collect(),
+                onion,
+            },
+            Trust::Untrusted => Self { published, endpoint: None, relays: Vec::new(), direct: Vec::new(), onion },
+        }
+    }
+
     /// The padded plain bytes, always [`PLAIN_LEN`] long.
     pub(crate) fn encode(&self) -> Result<Vec<u8>, RecordError> {
         let mut body = vec![FORMAT];
         body.extend_from_slice(&self.published.to_be_bytes());
-        body.extend_from_slice(self.endpoint.as_bytes());
+        put_list(&mut body, self.endpoint.as_slice(), |out, key| {
+            out.extend_from_slice(key.as_bytes());
+            Ok(())
+        })?;
         let relays: Vec<&str> = self.relays.iter().map(|r| r.as_str()).collect();
         put_list(&mut body, &relays, |out, relay| put_text(out, relay))?;
         put_list(&mut body, &self.direct, |out, addr| {
@@ -85,7 +127,11 @@ impl Record {
             return Err(RecordError::BadRecord);
         }
         let published = u64::from_be_bytes(r.array()?);
-        let endpoint = PublicKey::from_bytes(&r.array()?).map_err(|_| RecordError::BadRecord)?;
+        let endpoint = match r.byte()? {
+            0 => None,
+            1 => Some(PublicKey::from_bytes(&r.array()?).map_err(|_| RecordError::BadRecord)?),
+            _ => return Err(RecordError::BadRecord),
+        };
         let mut relays = Vec::new();
         for _ in 0..r.byte()? {
             relays.push(r.text()?.parse().map_err(|_| RecordError::BadRecord)?);
@@ -151,7 +197,7 @@ mod tests {
     fn sample() -> Record {
         Record {
             published: 7,
-            endpoint: iroh::SecretKey::from_bytes(&[3; 32]).public(),
+            endpoint: Some(iroh::SecretKey::from_bytes(&[3; 32]).public()),
             relays: vec![RELAY.parse().expect("url")],
             direct: vec!["192.0.2.1:9".parse().expect("v4"), "[2001:db8::1]:10".parse().expect("v6")],
             onion: None,
@@ -163,6 +209,45 @@ mod tests {
         let plain = sample().encode().expect("encode");
         assert_eq!(plain.len(), PLAIN_LEN);
         assert_eq!(Record::decode(&plain), Ok(sample()));
+        let no_endpoint = Record { endpoint: None, ..sample() };
+        assert_eq!(Record::decode(&no_endpoint.encode().expect("encode")), Ok(no_endpoint));
+    }
+
+    fn addresses() -> EndpointData {
+        let mut data = EndpointData::new(Vec::new());
+        data.add_relay_url(RELAY.parse().expect("url"));
+        data.add_ip_addrs(sample().direct);
+        data
+    }
+
+    #[test]
+    fn contacts_start_untrusted() {
+        assert_eq!(Trust::default(), Trust::Untrusted);
+    }
+
+    #[test]
+    fn an_untrusted_contact_gets_only_the_onion_address() {
+        let endpoint = iroh::SecretKey::from_bytes(&[3; 32]).public();
+        let onion = Some("vww6ybal4bd7szmgncyruucpgfkqahzddi37ktceo3ah7ngmcopnpyyd.onion");
+        let untrusted = Record::for_contact(Trust::Untrusted, 7, endpoint, &addresses(), onion);
+        let expected =
+            Record { published: 7, endpoint: None, relays: vec![], direct: vec![], onion: onion.map(Into::into) };
+        assert_eq!(untrusted, expected);
+        // Nothing in its plain bytes is an address, a port, a relay or the endpoint id.
+        let plain = untrusted.encode().expect("encode");
+        for bytes in [&[192, 0, 2, 1][..], &[0x20, 0x01, 0x0d, 0xb8], b"relay", endpoint.as_bytes()] {
+            assert!(!plain.windows(bytes.len()).any(|w| w == bytes), "{bytes:?}");
+        }
+        // Without an onion service yet, it holds only the time.
+        let bare = Record::for_contact(Trust::Untrusted, 7, endpoint, &addresses(), None);
+        assert_eq!(bare, Record { onion: None, ..expected });
+    }
+
+    #[test]
+    fn a_trusted_contact_gets_every_way_in() {
+        let endpoint = iroh::SecretKey::from_bytes(&[3; 32]).public();
+        let trusted = Record::for_contact(Trust::Trusted, 7, endpoint, &addresses(), None);
+        assert_eq!(trusted, sample());
     }
 
     /// Only the contact can seal a record, but a buggy or hostile contact's bytes still must not
@@ -172,8 +257,9 @@ mod tests {
         let good = sample().encode().expect("encode");
         let body = usize::from(u16::from_be_bytes([good[0], good[1]]));
         let length = |b: &mut Vec<u8>, n: usize| b[0..2].copy_from_slice(&(n as u16).to_be_bytes());
-        let first_address = 2 + 1 + 8 + 32 + 1 + 1 + RELAY.len() + 1;
-        let edits: [&dyn Fn(&mut Vec<u8>); 7] = [
+        let endpoint_count = 2 + 1 + 8;
+        let first_address = endpoint_count + 1 + 32 + 1 + 1 + RELAY.len() + 1;
+        let edits: [&dyn Fn(&mut Vec<u8>); 8] = [
             &|b| b.truncate(PLAIN_LEN - 1),
             &|b| b[2 + body] = 1,           // something in the padding
             &|b| length(b, PLAIN_LEN),      // a length past the end
@@ -181,6 +267,7 @@ mod tests {
             &|b| length(b, body + 1),       // a trailing byte
             &|b| b[2] = 2,                  // a format this version doesn't know
             &|b| b[first_address] = 5,      // an address neither IPv4 nor IPv6
+            &|b| b[endpoint_count] = 2,     // two endpoint ids
         ];
         for (i, edit) in edits.iter().enumerate() {
             let mut bad = good.clone();

@@ -36,7 +36,7 @@ fn record(direct: usize) -> Record {
     let v6: SocketAddr = "[2001:db8:85a3::8a2e:370:7334]:41641".parse().expect("v6");
     Record {
         published: 1_765_000_000,
-        endpoint: SecretKey::generate().public(),
+        endpoint: Some(SecretKey::generate().public()),
         relays: ["https://relay.home.example/", "https://use1-1.relay.n0.iroh-canary.iroh.link./"]
             .iter()
             .map(|r| r.parse().expect("relay url"))
@@ -90,7 +90,7 @@ fn slots_change_daily_and_cannot_be_linked() {
     let mut secrets: Vec<Vec<u8>> = vec![
         a.as_bytes().to_vec(),
         b.as_bytes().to_vec(),
-        sent.endpoint.as_bytes().to_vec(),
+        sent.endpoint.expect("a trusted record").as_bytes().to_vec(),
         ONION.as_bytes()[..16].to_vec(),
         b"relay".to_vec(),
         [203, 0, 113, 7].to_vec(),
@@ -137,7 +137,7 @@ fn every_record_has_the_same_size_under_the_dht_limit() {
     let slot = Slot::outgoing(&ab, &alice.public(), &bob.public(), 20_000);
     // Room for the DNS packet or Nostr event around it within the DHT's 1,000-byte values.
     assert!(SEALED_LEN <= 900, "{SEALED_LEN}");
-    let onion_only = Record { relays: vec![], direct: vec![], ..record(0) };
+    let onion_only = Record { endpoint: None, relays: vec![], direct: vec![], ..record(0) };
     let full = record(16);
     for r in [&onion_only, &record(2), &full] {
         let sealed = slot.seal(r).expect("seal");

@@ -7,6 +7,11 @@
 //! tomorrow; it then knows the contact's endpoint id, and iroh's `resolve` for that id is answered
 //! from the record. Endpoints of strangers are never looked up.
 //!
+//! What each contact's record holds follows that contact's [`Trust`]: a Trusted contact gets the
+//! endpoint id, relays and IP addresses, an Untrusted one only the onion address
+//! ([`Record::for_contact`]). Changing a contact's trust republishes its record at once, with a
+//! higher sequence number, so the new record replaces the old one on the DHT.
+//!
 //! The DHT sees only slot keys that change daily and sealed records of one fixed size.
 
 use std::collections::HashMap;
@@ -22,7 +27,7 @@ use n0_future::{StreamExt, stream};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
-use crate::record::{Record, RecordError};
+use crate::record::{Record, RecordError, Trust};
 use crate::rendezvous::{Slot, day_of};
 
 /// How often records are put on the DHT again.
@@ -39,10 +44,12 @@ struct Inner {
     me: PublicKey,
     /// The endpoint id this device answers on (it goes in the records it publishes).
     endpoint: EndpointId,
-    /// Contacts by identity key, with their pair secret.
-    contacts: RwLock<HashMap<PublicKey, Zeroizing<[u8; 32]>>>,
+    /// Contacts by identity key, and the publish time of the last records made for them.
+    contacts: RwLock<Contacts>,
     /// What iroh last asked to publish.
     latest: Mutex<Option<EndpointData>>,
+    /// This device's onion service address, once Tor runs.
+    onion: RwLock<Option<String>>,
     /// Endpoint ids learned from contacts' records, and the contact each belongs to.
     found: Mutex<HashMap<EndpointId, (PublicKey, Record)>>,
     republish: Mutex<Option<JoinHandle<()>>>,
@@ -70,6 +77,19 @@ pub enum DhtError {
     Put(String),
 }
 
+#[derive(Default)]
+struct Contacts {
+    by_identity: HashMap<PublicKey, Contact>,
+    /// The publish time (and DHT sequence number) of the last records made. Each new set gets a
+    /// later one, even within the same second, so a record made after a trust change always wins.
+    last_published: u64,
+}
+
+struct Contact {
+    pair_secret: Zeroizing<[u8; 32]>,
+    trust: Trust,
+}
+
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -83,47 +103,79 @@ impl DhtLookup {
             endpoint,
             contacts: RwLock::default(),
             latest: Mutex::default(),
+            onion: RwLock::default(),
             found: Mutex::default(),
             republish: Mutex::default(),
         }))
     }
 
-    /// Adds a contact; once the endpoint has addresses, its record is published at once.
-    pub fn add_contact(&self, identity: PublicKey, pair_secret: [u8; 32]) {
-        let mut contacts = self.0.contacts.write().unwrap_or_else(|p| p.into_inner());
-        contacts.insert(identity, Zeroizing::new(pair_secret));
-        drop(contacts);
+    /// Adds a contact (or replaces its secret and trust). Its record is published at once once the
+    /// endpoint has addresses. New contacts are [`Trust::Untrusted`]; pass the saved trust when
+    /// restoring a contact, so a Trusted one is never published as Untrusted first or the other way.
+    pub fn add_contact(&self, identity: PublicKey, pair_secret: [u8; 32], trust: Trust) {
+        let contact = Contact { pair_secret: Zeroizing::new(pair_secret), trust };
+        self.contacts_mut().by_identity.insert(identity, contact);
+        self.restart_publishing();
+    }
+
+    /// Changes how far a contact is trusted and republishes its record at once, so removing trust
+    /// takes the IP addresses out of the record on the DHT straight away. Returns false for an
+    /// unknown contact.
+    pub fn set_trust(&self, identity: &PublicKey, trust: Trust) -> bool {
+        match self.contacts_mut().by_identity.get_mut(identity) {
+            Some(contact) => contact.trust = trust,
+            None => return false,
+        }
+        self.restart_publishing();
+        true
+    }
+
+    /// How far a contact is trusted, or `None` for someone who isn't a contact.
+    pub fn trust(&self, identity: &PublicKey) -> Option<Trust> {
+        self.0.contacts.read().unwrap_or_else(|p| p.into_inner()).by_identity.get(identity).map(|c| c.trust)
+    }
+
+    /// Sets the onion service address put in every record (for Trusted and Untrusted contacts
+    /// alike), and republishes.
+    pub fn set_onion(&self, onion: Option<String>) {
+        *self.0.onion.write().unwrap_or_else(|p| p.into_inner()) = onion;
         self.restart_publishing();
     }
 
     /// Stops publishing for this contact (what is already on the DHT expires on its own).
     pub fn remove_contact(&self, identity: &PublicKey) {
-        self.0.contacts.write().unwrap_or_else(|p| p.into_inner()).remove(identity);
+        self.contacts_mut().by_identity.remove(identity);
         self.0.found.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, (who, _)| who != identity);
     }
 
-    fn secret(&self, contact: &PublicKey) -> Option<Zeroizing<[u8; 32]>> {
-        self.0.contacts.read().unwrap_or_else(|p| p.into_inner()).get(contact).cloned()
+    fn contacts_mut(&self) -> std::sync::RwLockWriteGuard<'_, Contacts> {
+        self.0.contacts.write().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Puts this device's record in every contact's slot for today. Returns how many were stored.
+    fn secret(&self, contact: &PublicKey) -> Option<Zeroizing<[u8; 32]>> {
+        let contacts = self.0.contacts.read().unwrap_or_else(|p| p.into_inner());
+        contacts.by_identity.get(contact).map(|c| c.pair_secret.clone())
+    }
+
+    /// Puts this device's record in every contact's slot for today, holding what that contact's
+    /// trust allows. Returns how many were stored.
     pub async fn publish_now(&self, data: &EndpointData) -> Result<usize, DhtError> {
-        let contacts: Vec<(PublicKey, Zeroizing<[u8; 32]>)> = {
-            let contacts = self.0.contacts.read().unwrap_or_else(|p| p.into_inner());
-            contacts.iter().map(|(k, s)| (*k, s.clone())).collect()
+        // The snapshot and its publish time are taken together, so records made from a later
+        // snapshot (after a trust change) always carry a later time and replace these.
+        let (contacts, published) = {
+            let mut contacts = self.contacts_mut();
+            let published = now_secs().max(contacts.last_published + 1);
+            contacts.last_published = published;
+            let list: Vec<(PublicKey, Zeroizing<[u8; 32]>, Trust)> =
+                contacts.by_identity.iter().map(|(k, c)| (*k, c.pair_secret.clone(), c.trust)).collect();
+            (list, published)
         };
-        let published = now_secs();
+        let onion = self.0.onion.read().unwrap_or_else(|p| p.into_inner()).clone();
         let day = day_of(SystemTime::now());
-        let mut record = Record {
-            published,
-            endpoint: self.0.endpoint,
-            relays: data.relay_urls().cloned().collect(),
-            direct: data.ip_addrs().copied().collect(),
-            onion: None,
-        };
         let mut stored = 0;
         let mut last_error = None;
-        for (contact, secret) in contacts {
+        for (contact, secret, trust) in contacts {
+            let mut record = Record::for_contact(trust, published, self.0.endpoint, data, onion.as_deref());
             let slot = Slot::outgoing(&secret, &self.0.me, &contact, day);
             let sealed = loop {
                 match slot.seal(&record) {
@@ -149,7 +201,8 @@ impl DhtLookup {
     }
 
     /// Reads a contact's newest record (today's slot, or yesterday's or tomorrow's for clocks on
-    /// either side of midnight). Only a record sealed for this device opens.
+    /// either side of midnight). Only a record sealed for this device opens. iroh can dial the
+    /// contact only if the record holds an endpoint id (the contact trusts this device).
     pub async fn find(&self, contact: &PublicKey) -> Option<Record> {
         let secret = self.secret(contact)?;
         let today = day_of(SystemTime::now());
@@ -164,7 +217,9 @@ impl DhtLookup {
         let best = n0_future::join_all(reads).await.into_iter().flatten().max_by_key(|r| r.published)?;
         let mut found = self.0.found.lock().unwrap_or_else(|p| p.into_inner());
         found.retain(|_, (who, _)| who != contact);
-        found.insert(best.endpoint, (*contact, best.clone()));
+        if let Some(endpoint) = best.endpoint {
+            found.insert(endpoint, (*contact, best.clone()));
+        }
         Some(best)
     }
 
@@ -223,7 +278,7 @@ impl AddressLookup for DhtLookup {
         let lookup = self.clone();
         let cached = stream::once(Ok(Self::item(endpoint, &record)));
         let fresh = stream::once_future(async move {
-            lookup.find(&contact).await.filter(|r| r.endpoint == endpoint && *r != record)
+            lookup.find(&contact).await.filter(|r| r.endpoint == Some(endpoint) && *r != record)
         })
         .filter_map(move |r| r.map(|r| Ok(Self::item(endpoint, &r))));
         Some(cached.chain(fresh).boxed())
