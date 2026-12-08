@@ -51,6 +51,8 @@
 - 37 Desktop real file paths (2026-12-08): `web/src/platform/nativeFiles.ts` gives the desktop app paths instead of `File` objects: `pickNativeFiles` (system picker, files or folders), `watchNativeDrops` (window drop and hover, from Tauri's drag-drop event; the app already has Tauri's drop on, so the browser-style `File` drop never fires there) and `describePaths` (name, size, folder or not, through `plugin-fs` `stat`; an unreadable path is skipped). All return null in a browser, so browsers are unchanged; nothing in the UI calls them yet (item 38 adds the commands that read the paths in Rust). The Tauri calls sit behind a small `NativeApi` so tests replace them. Capabilities gained `dialog:allow-open` and `fs:allow-stat`; `@tauri-apps/api` is now a declared dependency (already installed through the plugins, listed in `docs/architecture.md`). 10 unit tests (path names with either slash, folder and file sizes, cancel, skipped and repeated paths, hover and drop, empty drop, browser null); `lint`, `knip` (nothing new) and the desktop `cargo check` passed; `test:quick` passed (one known timing failure, `scene.spec.ts` desks never overlap, passed on its rerun).
 
 ## In progress
+38. [hard] Desktop: Tauri commands to offer, accept and report progress; nothing is sent before approval and no file bytes enter the webview.
+   Done when: command tests pass and the desktop build succeeds.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -64,8 +66,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-38. [hard] Desktop: Tauri commands to offer, accept and report progress; nothing is sent before approval and no file bytes enter the webview.
-   Done when: command tests pass and the desktop build succeeds.
 39. [hard] Desktop: use the iroh path in the send queue when both ends are the app (capability swapped inside the existing encrypted channel), falling back to the current path.
    Done when: unit tests cover app, browser and mixed pairs, and with iroh blocked the file arrives the old way with no error.
 40. [hard] Desktop: pause, resume (from verified chunks) and cancel on the new path.
