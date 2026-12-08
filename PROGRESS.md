@@ -15,12 +15,11 @@
 - Q4 lazy loading (2026-12-07): `npm run budget` passes (initial JS 119.5 → 81.6 kB, room chunk 89.0, CSS 10.9) and `test:quick` passes (116 passed, 5 skipped). The `motion` library, the Join screen and the update popup load when needed; anything using `motion` goes through `ui/lazyAnimated.tsx`. The code moved rather than shrank: opening a room now downloads 169.5 kB (was 130.9).
 
 ## In progress
+5. [hard] Q: move the `Peer` class out of `web/src/mesh.ts` into `transport/`.
+   Done when: build, lint and `test:quick` pass.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
-
-5. [hard] Q: move the `Peer` class out of `web/src/mesh.ts` into `transport/`.
-   Done when: build, lint and `test:quick` pass.
 6. [hard] Q: split that `Peer` module (handshake, channel messages, file waits).
    Done when: each new file is about 300 lines or less and `test:quick` passes.
 7. [hard] Q: move sending out of `mesh.ts` into `transfer/`.
