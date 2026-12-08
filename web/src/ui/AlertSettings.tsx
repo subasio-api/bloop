@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Bell, Check } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
-import { askPermission, permission, type NotifyLevel, type Permission } from '../lib/notify.ts';
-import { KIND_NAMES, deviceKind, isIOS } from '../lib/env.ts';
+import type { NotifyLevel } from '../lib/notify.ts';
+import { askPermission, permission, type Permission } from '../platform/notifications.ts';
+import { KIND_NAMES, deviceKind, isIOS } from '../platform/device.ts';
 import { cleanName } from '../lib/people.ts';
 
 const LEVELS: [NotifyLevel, string, (name: string) => string][] = [

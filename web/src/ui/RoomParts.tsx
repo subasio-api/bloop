@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import type { Kind } from '../lib/env.ts';
+import type { Kind } from '../platform/device.ts';
 import { WALL_ROWS, type Geo, type Placed } from '../lib/scene.ts';
 
 /** Floor, walls, a window and a door. Pure decoration: it never catches a tap. */

@@ -3,8 +3,8 @@ import { Dialog } from 'radix-ui';
 import { motion } from 'motion/react';
 import { Bell, Check, FilePlus, Lock, Send, ServerOff, Share, UserX, Users } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
-import { deviceKind, isIOS, isInstalled } from '../lib/env.ts';
-import { askPermission, permission, type Permission } from '../lib/notify.ts';
+import { deviceKind, isIOS, isInstalled } from '../platform/device.ts';
+import { askPermission, permission, type Permission } from '../platform/notifications.ts';
 import { Wordmark } from './bits.tsx';
 
 const TITLES = ['Send files and text, straight across', 'Private by design', 'What’s your name?'];

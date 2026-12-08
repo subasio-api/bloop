@@ -23,7 +23,7 @@ import {
   type Card,
   type Device,
 } from '../lib/people.ts';
-import type { Kind } from '../lib/env.ts';
+import type { Kind } from '../platform/device.ts';
 import { ROUTE_EXPLAIN, ROUTE_LABEL } from '../lib/route.ts';
 import { SecurityBody } from './Security.tsx';
 

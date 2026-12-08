@@ -1,3 +1,5 @@
+import { browserInfo } from '../platform/device.ts';
+
 /** Where in a transfer something went wrong. Shown under Details and in the debug text. */
 export type Step = 'pick' | 'hash' | 'read' | 'worker' | 'encrypt' | 'write' | 'save';
 
@@ -25,13 +27,8 @@ export function detailOf(
   };
 }
 
-function readEnv() {
-  const nav = typeof navigator === 'undefined' ? undefined : navigator;
-  return { ua: nav?.userAgent ?? 'unknown', platform: nav?.platform ?? 'unknown' };
-}
-
 /** Plain text a person can paste into a bug report. */
-export function debugText(d: FailDetail, env = readEnv()): string {
+export function debugText(d: FailDetail, env = browserInfo()): string {
   return [
     'bloop debug info',
     `browser: ${env.ua}`,

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { Smartphone } from 'lucide-react';
 import { newCode } from '@bloop/shared';
-import { deviceKind, isIOS } from '../../lib/env.ts';
+import { deviceKind, isIOS } from '../../platform/device.ts';
 import { patch, useBloop, type RoomError } from '../../store.ts';
 import { go, roomPath } from '../nav.ts';
 import { ServerStatus } from '../ServerStatus.tsx';

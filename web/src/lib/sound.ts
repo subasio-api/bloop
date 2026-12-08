@@ -1,5 +1,6 @@
 // The bloop sound: the owner's two files, decoded once and played with Web Audio.
 // Only things that happen *to* you make a sound; your own taps never do.
+import { audioContextClass } from '../platform/audio.ts';
 
 export type SoundEvent = 'file' | 'text' | 'request' | 'finished' | 'chat' | 'mention' | 'join';
 export type Sound = 'bloop' | 'bloop-soft';
@@ -82,11 +83,7 @@ export function onSoundChange(f: () => void) {
 }
 
 let ctx: AudioContext | undefined;
-/** Older iPhones only have the prefixed name. */
-const AudioCtx = () =>
-  globalThis.AudioContext ??
-  (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-const context = () => (ctx ??= new (AudioCtx())());
+const context = () => (ctx ??= new (audioContextClass())());
 const buffers: Partial<Record<Sound, Promise<AudioBuffer>>> = {};
 
 function buffer(name: Sound): Promise<AudioBuffer> {

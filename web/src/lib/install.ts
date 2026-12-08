@@ -1,6 +1,6 @@
 import { create } from 'zustand';
-import { isTauri } from './desktop.ts';
-import { deviceKind, isIOS, isInstalled } from './env.ts';
+import { isTauri } from '../platform/desktop.ts';
+import { deviceKind, isIOS, isInstalled } from '../platform/device.ts';
 
 /** Chromium's install offer (not in the TypeScript DOM types). */
 interface InstallPrompt extends Event {

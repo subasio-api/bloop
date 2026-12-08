@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Dialog } from 'radix-ui';
 import { Activity, ArrowLeft, X } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
-import { KIND_NAMES, deviceKind } from '../lib/env.ts';
+import { KIND_NAMES, deviceKind } from '../platform/device.ts';
 import { setThemeChoice, useThemeChoice, type ThemeChoice } from '../lib/theme.ts';
 import { NotificationSettings } from './AlertSettings.tsx';
 import { SoundSettings } from './SoundSettings.tsx';

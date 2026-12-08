@@ -1,13 +1,6 @@
-import {
-  addUnread,
-  isAway,
-  noteLine,
-  showSystem,
-  systemNote,
-  wants,
-  type NoteEvent,
-} from '../lib/notify.ts';
+import { addUnread, isAway, noteLine, systemNote, wants, type NoteEvent } from '../lib/notify.ts';
 import { senderName, type Device } from '../lib/people.ts';
+import { showSystem } from '../platform/notifications.ts';
 import { patch, useBloop } from '../store.ts';
 
 /** Something was sent your way: an in-app popup, and a system notification if you're away. */

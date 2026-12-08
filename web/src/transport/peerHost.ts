@@ -1,5 +1,5 @@
 import type { ClientMsg, RoomCode } from '@bloop/shared';
-import type { Kind } from '../lib/env.ts';
+import type { Kind } from '../platform/device.ts';
 import type { Identity } from '../lib/identity.ts';
 import type { Arriving } from '../transfer/inbound.ts';
 import type { ConnectionLog } from './connectionLog.ts';

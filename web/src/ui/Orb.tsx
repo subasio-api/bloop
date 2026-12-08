@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { Laptop, Monitor, Smartphone, Tablet } from 'lucide-react';
-import type { Kind } from '../lib/env.ts';
+import type { Kind } from '../platform/device.ts';
 
 function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
   if (kind === 'iphone' || kind === 'android') return <Smartphone size={size} />;

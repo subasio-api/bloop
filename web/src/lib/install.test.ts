@@ -1,8 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { installWay } from './install.ts';
-
-// env.ts reads the page address as soon as it is imported.
-vi.hoisted(() => vi.stubGlobal('location', { host: 'localhost', protocol: 'http:' }));
 
 describe('the Install bloop button', () => {
   it('shows only when there is a way to install and bloop is not installed yet', () => {

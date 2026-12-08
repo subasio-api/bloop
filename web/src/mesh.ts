@@ -1,5 +1,6 @@
 import type { ClientMsg, RoomCode } from '@bloop/shared';
-import type { Kind } from './lib/env.ts';
+import { browserInfo, type Kind } from './platform/device.ts';
+import { hasPeerConnection } from './platform/webrtc.ts';
 import { GameCtl } from './lib/gameCtl.ts';
 import type { Identity } from './lib/identity.ts';
 import { cleanName, fullName, personName } from './lib/people.ts';
@@ -95,7 +96,7 @@ export class Mesh implements PeerHost {
       // Offline there is no server and no internet: local candidates only.
       this.iceServers = Promise.resolve([]);
       // Without WebRTC the relay still works; offline pairing has nothing but WebRTC.
-      if (typeof RTCPeerConnection === 'undefined') this.fail('unsupported');
+      if (!hasPeerConnection()) this.fail('unsupported');
       else {
         patch({ status: 'open' });
         this.peers.connect(OFFLINE_PEER);
@@ -165,7 +166,7 @@ export class Mesh implements PeerHost {
   report(): string {
     const { directOnly } = useBloop.getState();
     return formatReport({
-      browser: navigator.userAgent,
+      browser: browserInfo().ua,
       page: location.origin,
       signaling: this.offline ? 'offline pairing' : (this.signaling?.state ?? 'closed'),
       role: this.door.hostToken ? 'host' : 'guest',

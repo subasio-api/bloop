@@ -1,4 +1,4 @@
-import type { Kind } from '../lib/env.ts';
+import type { Kind } from '../platform/device.ts';
 import type { Decor } from '../lib/decor.ts';
 import type { GameMsg } from '../lib/gameCtl.ts';
 import type { FileOffer } from '../lib/transfer.ts';

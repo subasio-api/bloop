@@ -1,7 +1,7 @@
 import { logFailure, type FailDetail } from './lib/debugInfo.ts';
 import { create } from 'zustand';
 import type { RoomCode } from '@bloop/shared';
-import type { Kind } from './lib/env.ts';
+import type { Kind } from './platform/device.ts';
 import type { FruitToken } from './lib/fruit.ts';
 import type { Device, Group, Renames } from './lib/people.ts';
 import type { Layout } from './lib/scene.ts';

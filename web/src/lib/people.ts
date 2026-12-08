@@ -1,4 +1,4 @@
-import type { Kind } from './env.ts';
+import type { Kind } from '../platform/device.ts';
 
 export interface Device {
   key: string;

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { useBloop } from '../store.ts';
-import { isIOS } from '../lib/env.ts';
+import { isIOS } from '../platform/device.ts';
 import { current } from './hooks.ts';
 import { formatSize } from './bits.tsx';
 

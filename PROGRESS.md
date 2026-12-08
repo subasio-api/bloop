@@ -13,10 +13,9 @@
 - Q11 `People.tsx` split (2026-12-08): `ui/People.tsx` is 212 lines (was 1169), with desks, drag logic, toolbar, menus, badges and the pending chip in `ui/people/` (largest: `PersonDesk.tsx`, 289). The "Devices and safety" dialog now loads on first open, keeping the room chunk at 89.5 kB (90.4 without that). Lint, budget and `test:quick` pass (116 passed, 5 skipped, no reruns).
 - Q12 `Room.tsx` and `store.ts` split (2026-12-08): `ui/Room.tsx` is 122 lines (was 452), with the header, alerts, phone tabs, empty room, first-visit hint and session hook in `ui/room/`. `store.ts` is 253 lines; loading and saving preferences moved to `prefs.ts`. Lint, budget (room chunk 89.7 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
 - Q13 games, settings and decor editor split (2026-12-08): `gameCtl.ts` 225 lines (rules in `lib/game/`), `Games.tsx` 176 (one file per game), `Settings.tsx` 162 (`ui/settings/`), `Editor.tsx` 244 (`decor/Stickers.tsx`). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (114 passed; `connect.spec` relay-to-direct and `recipients.spec` failed with 4 workers and passed alone; `recipients.spec` then passed 8/8 with 4 workers).
+- Q14 platform checks (2026-12-08): device, desktop, notification, saving, audio and WebRTC checks live in `web/src/platform/`; in `web/`, `userAgent` and `__TAURI` are found only there (e2e specs still set a `userAgent` to pose as an iPhone). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (74 on the first run; the dev server then refused connections and the other 42 passed on the rerun).
 
 ## In progress
-14. Q: move browser, desktop and iOS checks into `platform/`.
-   Done when: a search for `userAgent` and `__TAURI` finds them only in `platform/`, and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)

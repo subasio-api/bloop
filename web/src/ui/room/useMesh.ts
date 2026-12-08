@@ -3,7 +3,7 @@ import { newCode, type RoomCode } from '@bloop/shared';
 import { Mesh } from '../../mesh.ts';
 import { identity } from '../../lib/identity.ts';
 import { perf } from '../../lib/perf.ts';
-import { KIND_NAMES, deviceKind } from '../../lib/env.ts';
+import { KIND_NAMES, deviceKind } from '../../platform/device.ts';
 import { patch, useBloop } from '../../store.ts';
 import { takeSeat, type Seat } from '../../transport/seat.ts';
 import { current } from '../hooks.ts';

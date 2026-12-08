@@ -1,7 +1,8 @@
 import * as Comlink from 'comlink';
 import type { StorageApi } from './storage.worker.ts';
-import { deviceKind, isIOS } from './env.ts';
-import { isTauri, saveFileNative } from './desktop.ts';
+import { isTauri, saveFileNative } from '../platform/desktop.ts';
+import { deviceKind, isIOS } from '../platform/device.ts';
+import { canShareFile, savePicker } from '../platform/save.ts';
 import { blocks, safeFileName, type Sink } from './transfer.ts';
 import { chooseSaveMethod, trySave } from './saveMethod.ts';
 
@@ -46,16 +47,14 @@ export async function forget(store: string) {
   await storage.remove(store);
 }
 
-type SavePicker = (o: { suggestedName: string }) => Promise<FileSystemFileHandle>;
-
 /** Chrome/Edge: save to a chosen folder. iOS: the share sheet. Others, or if those fail: a download. */
 export async function saveFile(file: File) {
-  const picker = (window as unknown as { showSaveFilePicker?: SavePicker }).showSaveFilePicker;
+  const picker = savePicker();
   const order = chooseSaveMethod({
     tauri: isTauri(),
     picker: !!picker,
     ios: isIOS(deviceKind()),
-    canShare: !!navigator.canShare?.({ files: [file] }),
+    canShare: canShareFile(file),
   });
   await trySave(order, {
     native: () => saveFileNative(file),

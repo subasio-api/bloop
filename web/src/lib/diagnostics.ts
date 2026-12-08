@@ -1,4 +1,6 @@
 /** The connection test: which kinds of network path this device can open. Nothing is reported anywhere. */
+import { hasPeerConnection } from '../platform/webrtc.ts';
+
 export type RelayKind = 'udp' | 'tcp' | 'tls';
 
 export interface Findings {
@@ -68,7 +70,7 @@ export async function gather(
 }
 
 export async function runTest(servers: RTCIceServer[]): Promise<Findings> {
-  const webrtc = typeof RTCPeerConnection !== 'undefined';
+  const webrtc = hasPeerConnection();
   const online = navigator.onLine;
   const findings: Findings = { webrtc, online, local: false, udp: false, relay: {} };
   if (!webrtc) return findings;

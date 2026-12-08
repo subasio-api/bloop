@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { InboxItem } from '../store.ts';
-import { isTauri } from './desktop.ts';
+import { isTauri } from '../platform/desktop.ts';
 
 export type UpdateState = 'latest' | 'ready' | 'offline' | 'unavailable';
 

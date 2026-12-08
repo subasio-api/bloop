@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader, Minus, Play, X } from 'lucide-react';
 import { useBloop } from '../store.ts';
-import { deviceKind } from '../lib/env.ts';
+import { browserInfo, deviceKind } from '../platform/device.ts';
 import { formatSelfTest, runSteps, summary, type Result } from '../selftest/steps.ts';
 import { CopyButton } from './CopyButton.tsx';
 
@@ -48,7 +48,7 @@ export function SelfTest() {
       version: __APP_VERSION__,
       when: new Date().toISOString(),
       device: deviceKind(),
-      browser: navigator.userAgent,
+      browser: browserInfo().ua,
       page: location.origin,
     });
 
