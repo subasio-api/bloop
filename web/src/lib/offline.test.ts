@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { b64 } from './crypto.ts';
-import {
-  decodeBundle,
-  deflate,
-  encodeBundle,
-  inflate,
-  packSdp,
-  unpackSdp,
-  type Relay,
-} from './offline.ts';
+import { decodeBundle, encodeBundle } from './bundle.ts';
+import { deflate, inflate, packSdp, unpackSdp, type Relay } from './offline.ts';
 
 const FP =
   '5A:1F:0C:99:AB:CD:EF:01:23:45:67:89:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:A0:B1:C2:D3';

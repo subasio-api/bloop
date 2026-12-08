@@ -7,7 +7,7 @@ import type { NoteEvent } from './lib/notify.ts';
 import { type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
 import { SIGNAL_HOST, SIGNAL_HTTP, SIGNAL_WS_PROTOCOL, type Kind } from './lib/env.ts';
 import type { Identity } from './lib/identity.ts';
-import { decodeBundle, encodeBundle, type Relay } from './lib/offline.ts';
+import type { Relay } from './lib/offline.ts';
 import type { Arriving } from './transfer/inbound.ts';
 import type { Device } from './lib/people.ts';
 import { patch, patchPeer, removePeer, trustNewKey, useBloop, type RoomError } from './store.ts';
@@ -235,11 +235,14 @@ export class Mesh implements PeerHost {
   /** Offline: the next payload to show the other device (empty if nothing is waiting). */
   async offlineNext(): Promise<string> {
     const out = (await this.peers.get(OFFLINE_PEER)?.takeOut()) ?? [];
-    return out.length ? encodeBundle(out) : '';
+    if (!out.length) return '';
+    const { encodeBundle } = await import('./lib/bundle.ts');
+    return encodeBundle(out);
   }
 
   /** Offline: handles a payload scanned or pasted from the other device. Throws if it isn't one. */
   async offlineAccept(text: string): Promise<string> {
+    const { decodeBundle } = await import('./lib/bundle.ts');
     const msgs = decodeBundle(text);
     if (!msgs.length) throw new Error('empty pairing code');
     let p = this.peers.get(OFFLINE_PEER) ?? this.connect(OFFLINE_PEER);
