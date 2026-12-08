@@ -13,6 +13,8 @@ const STAGE_MS = 9.5 * MINUTE;
 const RESULTS = join(ROOT, '.test-full.json');
 
 const unit = 'npx vitest run --reporter=dot --silent';
+/** The Rust connectivity crate (`net/`). It includes two endpoints connecting over loopback. */
+const rust = 'cargo test --quiet --manifest-path net/Cargo.toml';
 const playwright = (...args) => ({ playwright: args });
 const shards = (project, n) =>
   Object.fromEntries(
@@ -23,7 +25,7 @@ const shards = (project, n) =>
   );
 
 const FULL = {
-  base: ['npm run -s lint', unit, 'npm run -s build', 'npm run -s check:dev'],
+  base: ['npm run -s lint', unit, rust, 'npm run -s build', 'npm run -s check:dev'],
   ...shards('chromium', 3),
   ...shards('firefox', 3),
   webkit: [playwright('--project=webkit')],

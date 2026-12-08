@@ -32,6 +32,7 @@ desktop/ = the built web/ in a Tauri window
 | `shared/src/`                  | Room codes, word list, signaling message types                                                                                                                                                               |
 | `desktop/src-tauri/`           | Rust: starts Tauri and its plugins                                                                                                                                                                           |
 | `pake/`                        | Rust source of SPAKE2                                                                                                                                                                                        |
+| `net/`                         | Rust: account-free connectivity (`docs/connectivity.md`). Now: iroh endpoints with post-quantum TLS (`endpoint.rs`, `tls.rs`); not yet linked into the desktop app                                           |
 
 Rules: outside `ui/`, only `main.tsx` imports from it (and one test). Heavy work (file encryption, hashing, disk writes) runs in
 `transfer/cipher.worker.ts` and `lib/storage.worker.ts`.
@@ -87,6 +88,16 @@ and offline pairing compresses with the built-in `CompressionStream`.
 | `wasm-bindgen`     | Calls between the WebAssembly and JavaScript               |
 | `getrandom` (`js`) | Randomness in the browser for `spake2`                     |
 
+### Connectivity (`net/Cargo.toml`)
+
+| Crate                                         | Why it is here                                                                                                         |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `iroh` (no default features, `tls-aws-lc-rs`) | QUIC between endpoint keys, relays and hole punching. Without defaults so ring stays out (it would win over aws-lc-rs) |
+| `rustls` (`aws_lc_rs`, `prefer-post-quantum`) | The TLS provider handed to iroh, with the hybrid X25519MLKEM768 key exchange first                                     |
+| `noq` (no default features)                   | iroh's QUIC library; only its handshake data type, to read which key exchange a connection used                        |
+
+`tokio` is a test-only dependency (iroh already runs on it).
+
 ### Desktop app (`desktop/src-tauri/Cargo.toml`)
 
 | Crate                                                                 | Why it is here                                                                                                                              |
@@ -99,4 +110,4 @@ and offline pairing compresses with the built-in `CompressionStream`.
 
 Vite with the React, Tailwind, PWA and self-signed HTTPS (`dev:phone`) plugins; TypeScript; ESLint and
 Prettier; Vitest; Playwright; wrangler and the Workers types; the Tauri CLI and `tauri-build`;
-wasm-pack (installed with cargo, only to rebuild `pake/`).
+wasm-pack (installed with cargo, only to rebuild `pake/`); `cargo test` for `net/`.
