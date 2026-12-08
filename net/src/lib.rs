@@ -8,10 +8,12 @@
 //! and a separate endpoint key for the network, replaced daily so relays cannot link sessions.
 //!
 //! Files get a second layer inside the connection: a random key per transfer, 1 MiB chunks
-//! sealed one by one and checked with BLAKE3 ([`Sealer`], [`Opener`]).
+//! sealed one by one and checked with BLAKE3 ([`Sealer`], [`Opener`]), resumable from any chunk,
+//! with names, sizes and folders in an encrypted manifest ([`ManifestSealer`], [`ManifestOpener`]).
 
 mod auth;
 mod board;
+mod chunk_progress;
 mod chunks;
 mod contact_book;
 mod endpoint;
@@ -21,6 +23,8 @@ mod identity;
 mod keystore;
 mod local;
 mod lookup;
+mod manifest;
+mod manifest_entry;
 mod nostr;
 mod nostr_relays;
 mod pair_code;
@@ -35,7 +39,8 @@ pub use auth::{
     Answer, AuthError, CHALLENGE_LEN, Challenge, PROOF_LEN, Role, authenticate, channel_binding,
 };
 pub use board::Board;
-pub use chunks::{CHUNK_LEN, Chunk, Frame, MAX_CHUNKS, MAX_FRAME_LEN, Opener, Sealer, Summary};
+pub use chunk_progress::{Summary, chunk_hash};
+pub use chunks::{CHUNK_LEN, Chunk, Frame, MAX_CHUNKS, MAX_FRAME_LEN, Opener, Sealer};
 pub use endpoint::{ALPN, builder};
 pub use file_error::FileError;
 pub use file_key::{FILE_KEY_LEN, FileKey, Suite};
@@ -43,6 +48,8 @@ pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Or
 pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, StoreError};
 pub use local::{LocalNetwork, MAX_TAGS};
 pub use lookup::{LookupError, REPUBLISH, RendezvousLookup};
+pub use manifest::{MANIFEST_PAD, ManifestOpener, ManifestSealer};
+pub use manifest_entry::{Entry, EntryKind, MAX_DEPTH, MAX_NAME_LEN};
 pub use nostr::{KIND as NOSTR_KIND, LIFETIME as NOSTR_LIFETIME};
 pub use nostr_relays::{NostrError, NostrRelays, PUBLIC_RELAYS};
 pub use pair_code::{MAX_NAMEPLATE, PairCode};

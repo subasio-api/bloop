@@ -3,14 +3,19 @@
 //!
 //! A file is a run of chunk frames followed by one end frame. Each frame is
 //! `kind (1) | suite (1) | random nonce | ciphertext | tag (16)`. The associated data binds the
-//! kind, the cipher, the file's number and the frame's place in the file, so a frame moved
-//! elsewhere, sent twice or taken from another file or transfer does not open. Every chunk but
-//! the last is exactly [`CHUNK_LEN`] bytes. The end frame carries the chunk count, the length
-//! and a BLAKE3 digest over the chunks' BLAKE3 hashes, so a file cut short or put together
-//! wrong is refused instead of looking complete.
+//! kind, the cipher, the stream (which file, or the manifest) and the frame's place in it, so a
+//! frame moved elsewhere, sent twice or taken from another file or transfer does not open. Every
+//! chunk but the last is exactly [`CHUNK_LEN`] bytes. The end frame carries the chunk count, the
+//! length and a BLAKE3 digest over the chunks' BLAKE3 hashes, so a file cut short or put
+//! together wrong is refused instead of looking complete.
+//!
+//! An interrupted file resumes from any chunk, on any path: both sides start again from the
+//! hashes of the full chunks the receiver kept ([`Sealer::resume`], [`Opener::resume`]), and the
+//! end frame's digest proves they agreed on every one of them.
 
+use crate::chunk_progress::{Progress, Summary, chunk_hash};
 use crate::file_error::FileError;
-use crate::file_key::{CONTEXT, Cipher, FileKey, Suite, TAG_LEN};
+use crate::file_key::{Cipher, FileKey, Stream, Suite, TAG_LEN};
 
 /// Plain bytes in every chunk but the last.
 pub const CHUNK_LEN: usize = 1 << 20;
@@ -19,21 +24,9 @@ pub const MAX_FRAME_LEN: usize = 2 + 24 + CHUNK_LEN + TAG_LEN;
 /// Most chunks in one file (4 PiB): with random 96-bit nonces one key seals at most 2^32 frames.
 pub const MAX_CHUNKS: u64 = u32::MAX as u64;
 
-const KIND_CHUNK: u8 = 1;
+pub(crate) const KIND_CHUNK: u8 = 1;
 const KIND_END: u8 = 2;
 const END_LEN: usize = 8 + 8 + 32;
-const DIGEST_CONTEXT: &str = "bloop file layer v1 digest";
-
-/// What a finished file was: checked by the receiver against the sender's end frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Summary {
-    /// Number of chunks.
-    pub chunks: u64,
-    /// Length in bytes.
-    pub len: u64,
-    /// BLAKE3 (derive-key mode) over every chunk's BLAKE3 hash, in order.
-    pub digest: [u8; 32],
-}
 
 /// One opened chunk.
 #[derive(Debug)]
@@ -44,7 +37,7 @@ pub struct Chunk {
     pub offset: u64,
     /// The plain bytes.
     pub data: Vec<u8>,
-    /// BLAKE3 hash of `data`.
+    /// BLAKE3 hash of `data`: keep it to resume later.
     pub hash: [u8; 32],
 }
 
@@ -57,60 +50,11 @@ pub enum Frame {
     End(Summary),
 }
 
-/// Running state both sides keep: where the file is, and its digest so far.
-struct Progress {
-    file: u64,
-    next: u64,
-    len: u64,
-    short: bool,
-    digest: blake3::Hasher,
-}
-
-impl Progress {
-    fn new(file: u64) -> Self {
-        Self { file, next: 0, len: 0, short: false, digest: blake3::Hasher::new_derive_key(DIGEST_CONTEXT) }
-    }
-
-    /// Checks a chunk of `len` bytes may come next.
-    fn check(&self, len: usize) -> Result<(), FileError> {
-        if len == 0 || len > CHUNK_LEN {
-            Err(FileError::BadLength)
-        } else if self.short {
-            Err(FileError::AfterShort)
-        } else if self.next >= MAX_CHUNKS {
-            Err(FileError::TooMany)
-        } else {
-            Ok(())
-        }
-    }
-
-    fn add(&mut self, len: usize, hash: &[u8; 32]) {
-        self.digest.update(hash);
-        self.next += 1;
-        self.len += len as u64;
-        self.short = len < CHUNK_LEN;
-    }
-
-    fn summary(&self) -> Summary {
-        Summary { chunks: self.next, len: self.len, digest: *self.digest.finalize().as_bytes() }
-    }
-
-    fn aad(&self, kind: u8, suite: Suite) -> Vec<u8> {
-        let mut aad = Vec::with_capacity(CONTEXT.len() + 18);
-        aad.extend_from_slice(CONTEXT);
-        aad.push(kind);
-        aad.push(suite.byte());
-        aad.extend_from_slice(&self.file.to_be_bytes());
-        aad.extend_from_slice(&self.next.to_be_bytes());
-        aad
-    }
-}
-
 /// Seals one file of a transfer, chunk by chunk.
 pub struct Sealer {
     suite: Suite,
     cipher: Cipher,
-    progress: Progress,
+    pub(crate) progress: Progress,
 }
 
 impl Sealer {
@@ -121,7 +65,19 @@ impl Sealer {
 
     /// The same with a chosen cipher.
     pub fn with_suite(key: &FileKey, file: u64, suite: Suite) -> Self {
-        Self { suite, cipher: key.cipher(suite, file), progress: Progress::new(file) }
+        Self::for_stream(key, Stream::File(file), suite, Progress::new(Stream::File(file)))
+    }
+
+    /// Seals file number `file` from chunk `earlier.len()` on: `earlier` holds the BLAKE3
+    /// hashes ([`chunk_hash`]) of the chunks before it, each a full [`CHUNK_LEN`]. A short last
+    /// chunk the receiver already has is sent again. The cipher may differ from the first try.
+    pub fn resume(key: &FileKey, file: u64, suite: Suite, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
+        let progress = Progress::resume(Stream::File(file), earlier)?;
+        Ok(Self::for_stream(key, Stream::File(file), suite, progress))
+    }
+
+    pub(crate) fn for_stream(key: &FileKey, stream: Stream, suite: Suite, progress: Progress) -> Self {
+        Self { suite, cipher: key.cipher(suite, stream), progress }
     }
 
     /// The cipher in use.
@@ -129,11 +85,16 @@ impl Sealer {
         self.suite
     }
 
+    /// The index of the chunk sealed next.
+    pub fn next_index(&self) -> u64 {
+        self.progress.next
+    }
+
     /// Seals the next chunk: [`CHUNK_LEN`] bytes, or fewer for the last one.
     pub fn seal_chunk(&mut self, plain: &[u8]) -> Result<Vec<u8>, FileError> {
         self.progress.check(plain.len())?;
         let frame = self.seal(KIND_CHUNK, plain)?;
-        self.progress.add(plain.len(), blake3::hash(plain).as_bytes());
+        self.progress.add(plain.len(), &chunk_hash(plain));
         Ok(frame)
     }
 
@@ -147,7 +108,7 @@ impl Sealer {
         Ok((self.seal(KIND_END, &end)?, summary))
     }
 
-    fn seal(&self, kind: u8, plain: &[u8]) -> Result<Vec<u8>, FileError> {
+    pub(crate) fn seal(&self, kind: u8, plain: &[u8]) -> Result<Vec<u8>, FileError> {
         let nonce_len = self.suite.nonce_len();
         let body = 2 + nonce_len;
         let mut frame = vec![0u8; body + plain.len() + TAG_LEN];
@@ -174,7 +135,17 @@ pub struct Opener {
 impl Opener {
     /// Opens file number `file` of the transfer under `key`.
     pub fn new(key: &FileKey, file: u64) -> Self {
-        Self { key: key.clone(), cipher: None, progress: Progress::new(file), end: None }
+        Self::for_stream(key, Progress::new(Stream::File(file)))
+    }
+
+    /// Opens file number `file` from chunk `earlier.len()` on, after the full chunks whose
+    /// BLAKE3 hashes are `earlier` (kept from [`Chunk::hash`], or hashed again from disk).
+    pub fn resume(key: &FileKey, file: u64, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
+        Ok(Self::for_stream(key, Progress::resume(Stream::File(file), earlier)?))
+    }
+
+    pub(crate) fn for_stream(key: &FileKey, progress: Progress) -> Self {
+        Self { key: key.clone(), cipher: None, progress, end: None }
     }
 
     /// The index of the chunk expected next.
@@ -206,7 +177,7 @@ impl Opener {
         if kind == KIND_END {
             return self.end(&data);
         }
-        let hash = *blake3::hash(&data).as_bytes();
+        let hash = chunk_hash(&data);
         let index = self.progress.next;
         let offset = self.progress.len;
         self.progress.add(data.len(), &hash);
@@ -232,7 +203,7 @@ impl Opener {
             Some((used, _)) if *used != suite => Err(FileError::Malformed),
             Some((_, cipher)) => cipher.open(nonce, aad, data, tag).then_some(()).ok_or(FileError::Refused),
             None => {
-                let cipher = self.key.cipher(suite, self.progress.file);
+                let cipher = self.key.cipher(suite, self.progress.stream);
                 if !cipher.open(nonce, aad, data, tag) {
                     return Err(FileError::Refused);
                 }

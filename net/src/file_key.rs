@@ -61,6 +61,27 @@ impl Suite {
     }
 }
 
+/// What a run of sealed chunks carries: one file of the transfer, or its manifest. Each gets
+/// its own key and associated data, so a frame of one never opens as part of another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Stream {
+    File(u64),
+    Manifest,
+}
+
+impl Stream {
+    /// Bound into the stream's key and every frame's associated data.
+    pub(crate) fn label(self) -> [u8; 9] {
+        let (tag, number) = match self {
+            Self::File(file) => (0, file),
+            Self::Manifest => (1, 0),
+        };
+        let mut label = [tag; 9];
+        label[1..].copy_from_slice(&number.to_be_bytes());
+        label
+    }
+}
+
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 fn has_aes_instructions() -> bool {
     std::arch::is_x86_feature_detected!("aes") && std::arch::is_x86_feature_detected!("pclmulqdq")
@@ -100,13 +121,13 @@ impl FileKey {
         &self.0
     }
 
-    /// The cipher for one file of this transfer under `suite`.
-    pub(crate) fn cipher(&self, suite: Suite, file: u64) -> Cipher {
-        let mut info = Vec::with_capacity(CONTEXT.len() + 18);
+    /// The cipher for one stream of this transfer (a file, or the manifest) under `suite`.
+    pub(crate) fn cipher(&self, suite: Suite, stream: Stream) -> Cipher {
+        let mut info = Vec::with_capacity(CONTEXT.len() + 20);
         info.extend_from_slice(CONTEXT);
         info.extend_from_slice(b" chunk key");
         info.push(suite.byte());
-        info.extend_from_slice(&file.to_be_bytes());
+        info.extend_from_slice(&stream.label());
         let mut key = Zeroizing::new([0u8; 32]);
         Hkdf::<Sha256>::new(None, self.0.as_slice()).expand(&info, key.as_mut_slice()).expect("32 bytes");
         match suite {

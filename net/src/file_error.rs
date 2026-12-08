@@ -24,6 +24,9 @@ pub enum FileError {
     Mismatch,
     /// The OS random source couldn't be read.
     Random,
+    /// A manifest entry the format doesn't allow (empty, `.`, `..` or a separator in a name,
+    /// too deep, unknown entry type, bytes after the end), or one cut off at the manifest's end.
+    BadManifest,
 }
 
 impl fmt::Display for FileError {
@@ -38,6 +41,7 @@ impl fmt::Display for FileError {
             Self::Truncated => "file cut short before its end",
             Self::Mismatch => "file doesn't match its end frame",
             Self::Random => "OS random source unavailable",
+            Self::BadManifest => "manifest entry not allowed",
         })
     }
 }
