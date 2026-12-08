@@ -26,12 +26,12 @@
 - Q10 `mesh.ts` split (2026-12-07): `mesh.ts` is 299 lines (was 746), a session that ties the parts together. New: `transport/signaling.ts` (101: socket, ICE token, relay frames), `transport/roster.ts` (164: connections, presence, restart, hang up, ghosts, targets), `transport/serverMsgs.ts` (74), `transport/offlinePair.ts` (24), `transfer/control.ts` (48: transfer control messages), `room/messages.ts` (177: text, chat, typing, ask, names, linking, decor), `room/alert.ts`, `room/keys.ts` (changed-key check), `room/fresh.ts`. The UI now calls `mesh.door`, `mesh.receiver`, `mesh.sender` and `mesh.messages`; the `__bloop` test hooks are unchanged. Offline pairing's SDP packing (`transport/offlineSdp.ts`) loads on demand, so `lib/offline.ts` left the room chunk (90.7 → 89.9 kB). Lint, budget and `test:quick` pass (116 passed, 5 skipped, no reruns; includes offline pairing in `room.spec.ts`).
 
 ## In progress
+11. Q: split `web/src/ui/People.tsx` (desks, menus, badges).
+   Done when: each file is about 300 lines or less and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-11. Q: split `web/src/ui/People.tsx` (desks, menus, badges).
-   Done when: each file is about 300 lines or less and `test:quick` passes.
 12. Q: split `ui/Room.tsx` and `store.ts`.
    Done when: both are under about 300 lines and `test:quick` passes.
 13. Q: split `lib/gameCtl.ts`, `ui/games/Games.tsx`, `ui/Settings.tsx` and `ui/decor/Editor.tsx`.
