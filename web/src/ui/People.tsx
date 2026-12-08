@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import {
   DndContext,
@@ -69,6 +69,8 @@ import { sendFilesTo } from './send.ts';
 import { isDefault } from '../lib/decor.ts';
 import { starterItems } from '../lib/furniture.ts';
 import { ROUTE_EXPLAIN, ROUTE_LABEL } from '../lib/route.ts';
+
+import { Optional } from './Optional.tsx';
 
 // The decorate editor and the wallpapers are only fetched once someone uses them.
 const DecorLayer = lazy(() => import('./decor/Layer.tsx'));
@@ -352,7 +354,7 @@ export function People() {
           >
             {geo && <Floor geo={geo} floor={look?.floor} />}
             {geo && (
-              <Suspense fallback={null}>
+              <Optional>
                 <Furniture
                   geo={geo}
                   items={look?.items ?? starterItems(geo)}
@@ -363,10 +365,10 @@ export function People() {
                   onPlay={() => patch({ gaming: true })}
                   onChange={(items) => current.mesh?.setDecor({ ...(look ?? decor), items })}
                 />
-              </Suspense>
+              </Optional>
             )}
             {look && (!isDefault(look) || editing) && (
-              <Suspense fallback={null}>
+              <Optional>
                 <DecorLayer
                   decor={look}
                   calm={calm}
@@ -375,7 +377,7 @@ export function People() {
                   onSelect={setStickerId}
                   onChange={(d) => current.mesh?.setDecor(d)}
                 />
-              </Suspense>
+              </Optional>
             )}
             {geo && (
               <>
@@ -432,13 +434,13 @@ export function People() {
       </DndContext>
 
       {(gaming || game) && (
-        <Suspense fallback={null}>
+        <Optional>
           <Games />
-        </Suspense>
+        </Optional>
       )}
 
       {decorating && (
-        <Suspense fallback={null}>
+        <Optional>
           <DecorEditor
             host={host}
             geo={geo}
@@ -447,7 +449,7 @@ export function People() {
             onSelect={setStickerId}
             onClose={() => patch({ decorating: false })}
           />
-        </Suspense>
+        </Optional>
       )}
 
       {pending.length > 0 && (

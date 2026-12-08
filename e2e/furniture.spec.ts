@@ -137,3 +137,35 @@ test('tapping the game table opens the games', async ({ browser }) => {
   await a.getByRole('button', { name: 'Game table: open games' }).click();
   await expect(games).toHaveAttribute('aria-pressed', 'true');
 });
+
+test('if the furniture can’t be downloaded, the room still connects, just without it', async ({
+  browser,
+}) => {
+  const pages: Page[] = [];
+  for (let i = 0; i < 2; i++) {
+    const ctx = await browser.newContext({ viewport: { width: 1200, height: 1000 } });
+    open.push(ctx);
+    pages.push(await ctx.newPage());
+  }
+  const [a, b] = pages;
+  const errors: string[] = [];
+  b.on('pageerror', (e) => errors.push(e.message));
+  // As if the connection dropped while fetching it: the guest never gets the furniture's code.
+  await b.context().route(/\/decor\/Furniture\.tsx|\/assets\/Furniture-[^/]*\.js/, (r) => r.abort());
+
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  await expect(a.getByText('Waiting for someone to join')).toBeVisible();
+  await b.goto(a.url());
+  for (const p of [a, b]) {
+    await expect(p.getByTestId('status')).toContainText('2 connected');
+    await expect(p.getByTestId('person-card')).toHaveCount(1);
+  }
+  await expect(furn(a)).toHaveCount(3);
+  await expect(furn(b)).toHaveCount(0);
+  // Still a working room: a message gets across.
+  await b.getByLabel('Chat message', { exact: true }).fill('still here');
+  await b.getByRole('button', { name: 'Send chat message' }).click();
+  await expect(a.getByTestId('chat-list')).toContainText('still here');
+  expect(errors).toEqual([]);
+});

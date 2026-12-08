@@ -22,6 +22,11 @@ test.afterAll(() => {
   removeDir(files);
 });
 test.afterEach(async () => {
+  const info = test.info();
+  if (info.status !== info.expectedStatus) {
+    for (const p of people) await ui.attachReport(p, info);
+    await info.attach('dev-server.log', { body: server.log(), contentType: 'text/plain' });
+  }
   await Promise.all(people.splice(0).map((p) => p.close()));
 });
 
@@ -68,6 +73,7 @@ test('a host who closed the window can come back and still be in charge', async 
 
   // The window is closed and the link opened again.
   const again = await host.context.newPage();
+  again.on('console', (m) => host.console.push(`${m.type()}: ${m.text()}`));
   await host.page.close();
   host.page = again;
   await ui.visit(host, link);

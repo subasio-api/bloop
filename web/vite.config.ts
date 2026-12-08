@@ -92,6 +92,9 @@ export default defineConfig(({ mode }) => {
       },
     },
     worker: { format: 'es' },
+    // Workers are scanned too. Otherwise a dependency used only in a worker (hash-wasm) is found mid-session,
+    // the dev server swaps its prebuilt dependencies, and a module fetched at that moment fails to load.
+    optimizeDeps: { entries: ['index.html', 'src/**/*.worker.ts'] },
     build: { target: 'es2022' },
   };
 });

@@ -39,7 +39,7 @@ for (const script of ['dev', 'dev:phone'] as const) {
     test.afterEach(async () => {
       const info = test.info();
       if (info.status !== info.expectedStatus) {
-        for (const p of people) await attachReport(p, info);
+        for (const p of people) await ui.attachReport(p, info);
         await info.attach('dev-server.log', { body: server.log(), contentType: 'text/plain' });
       }
       await Promise.all(people.splice(0).map((p) => p.close()));
@@ -80,26 +80,4 @@ for (const script of ['dev', 'dev:phone'] as const) {
       });
     }
   });
-}
-
-/** What was on screen, what the console said, and the app's own connection report. */
-async function attachReport(p: Person, info: ReturnType<typeof test.info>) {
-  const body = [
-    `url: ${p.page.url()}`,
-    '--- screen ---',
-    await p.page
-      .locator('body')
-      .innerText({ timeout: 5000 })
-      .catch((e) => String(e)),
-    '--- console ---',
-    ...p.console,
-    '--- connection report ---',
-    await p.page
-      .evaluate(() =>
-        (window as unknown as { __bloop?: { report(): string } }).__bloop?.report(),
-      )
-      .catch((e) => String(e)),
-  ].join('\n');
-  writeFileSync(info.outputPath(`${p.name}.txt`), body);
-  await p.page.screenshot({ path: info.outputPath(`${p.name}.png`) }).catch(() => {});
 }

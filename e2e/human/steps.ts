@@ -1,6 +1,29 @@
 // What a person does, one step at a time, through the UI only.
-import { expect } from '@playwright/test';
+import { writeFileSync } from 'node:fs';
+import { expect, type TestInfo } from '@playwright/test';
 import type { Person } from './harness.ts';
+
+/** After a failure: what was on screen, what the console said, and the app's own connection report. */
+export async function attachReport(p: Person, info: TestInfo) {
+  const body = [
+    `url: ${p.page.url()}`,
+    '--- screen ---',
+    await p.page
+      .locator('body')
+      .innerText({ timeout: 5000 })
+      .catch((e) => String(e)),
+    '--- console ---',
+    ...p.console,
+    '--- connection report ---',
+    await p.page
+      .evaluate(() =>
+        (window as unknown as { __bloop?: { report(): string } }).__bloop?.report(),
+      )
+      .catch((e) => String(e)),
+  ].join('\n');
+  writeFileSync(info.outputPath(`${p.name}.txt`), body);
+  await p.page.screenshot({ path: info.outputPath(`${p.name}.png`) }).catch(() => {});
+}
 
 /** Opens an address. A self-signed certificate gets the same clicks a person gives it. */
 export async function visit(p: Person, url: string) {
