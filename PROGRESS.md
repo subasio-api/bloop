@@ -15,12 +15,12 @@
 - Q13 games, settings and decor editor split (2026-12-08): `gameCtl.ts` 225 lines (rules in `lib/game/`), `Games.tsx` 176 (one file per game), `Settings.tsx` 162 (`ui/settings/`), `Editor.tsx` 244 (`decor/Stickers.tsx`). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (114 passed; `connect.spec` relay-to-direct and `recipients.spec` failed with 4 workers and passed alone; `recipients.spec` then passed 8/8 with 4 workers).
 
 ## In progress
+14. Q: move browser, desktop and iOS checks into `platform/`.
+   Done when: a search for `userAgent` and `__TAURI` finds them only in `platform/`, and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-14. Q: move browser, desktop and iOS checks into `platform/`.
-   Done when: a search for `userAgent` and `__TAURI` finds them only in `platform/`, and `test:quick` passes.
 15. Q: remove dead code and unused dependencies (`npx knip`).
    Done when: knip reports nothing unexplained and `test:quick` passes.
 16. Q: add first-screen timing (under 1 s) to `budget`, and a long-session memory test (chat and 50 transfers).
