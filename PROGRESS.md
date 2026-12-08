@@ -31,6 +31,8 @@
 - 27 C4 Mainline DHT (2026-12-08): `net/src/dht_lookup.rs`, an iroh `AddressLookup` on the `mainline` crate (no pkarr: the sealed record is the BEP 44 value; no ring added). When iroh publishes, the device's record goes into every contact's slot for today, signed by the slot key with the publish time as sequence number, and again every 30 minutes; adding a contact publishes to it at once (found by the test: iroh had published before the contact was added). `find(contact)` reads today's, yesterday's and tomorrow's slots and keeps the newest record that opens; iroh's `resolve` answers only for endpoint ids learned that way, from the record and then a fresh read. Too many addresses: the last ones are dropped. `net/tests/dht.rs` (2), on a 10-node local DHT on 127.0.0.1: Bob finds Alice by identity alone and connects to her endpoint id with no address (iroh asked the lookup) and an echo passes; Eve with a guessed secret (also posing as Bob) finds nothing, can't open the item in the real slot, and the item holds no identity key, endpoint id, address or secret, under a key that is neither device's. Passed 3 runs in a row (12 s each). `cargo test` (55) and the desktop `cargo check` passed. Records still carry direct addresses for every contact; item 28 limits them to Trusted. Nothing in the app starts a lookup yet.
 
 ## In progress
+28. [hard] C4: record contents follow trust: contacts start Untrusted and get only an onion address; direct addresses only for Trusted.
+   Done when: tests show no IP address in an Untrusted record, and none readable in any record.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -42,8 +44,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 - Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
 - One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-28. [hard] C4: record contents follow trust: contacts start Untrusted and get only an onion address; direct addresses only for Trusted.
-   Done when: tests show no IP address in an Untrusted record, and none readable in any record.
 29. [hard] C5: send the same record as a short-lived Nostr event to several public relays.
    Done when: it resolves against a local test relay with UDP disabled.
 30. [hard] C5: find Trusted contacts on the local network with `iroh-mdns-address-lookup` (replaces the old LAN mode).
