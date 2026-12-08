@@ -18,12 +18,12 @@
 - Q16 first screen and long session (2026-12-08): `npm run budget` now times the first screen (`scripts/first-screen.mjs`, median of 5 cold loads): first visit 397 ms, returning 87 ms, limit 1000. `e2e/long-session.spec.ts` (chromium, about 1 min) does 50 transfers of 3 MB with chat: from the 10th to the 50th each page went 33 → 38 MB and the page processes 403 → 420 MB (limits +20 and +90; a deliberately kept copy of each file fails it). Lint and `test:quick` pass (116 passed, 5 skipped; one `scene.spec.ts` drag test passed on its rerun).
 
 ## In progress
+17. Q: write `docs/architecture.md` (one-page module map, a reason for each dependency).
+   Done when: every runtime dependency is listed.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-17. Q: write `docs/architecture.md` (one-page module map, a reason for each dependency).
-   Done when: every runtime dependency is listed.
 18. Q check: `test:full`, every stage once.
    Done when: all stages pass, or each failure is under Known issues.
 
