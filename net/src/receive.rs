@@ -11,6 +11,7 @@ use crate::disk_error::DiskError;
 use crate::file_error::FileError;
 use crate::file_key::{FILE_KEY_LEN, FileKey};
 use crate::incoming::IncomingFiles;
+use crate::meter::Meter;
 use crate::part::{PART_HEAD_LEN, Part};
 use crate::part_sink::PartSink;
 use crate::transfer::{Abort, FAILED, HEAD_LEN, LaneEnd, VERSION, ahead, check_lanes, first_failure, is_end, lock, read_frame};
@@ -29,6 +30,15 @@ type Shared = Arc<Mutex<IncomingFiles>>;
 /// [`crate::send_files`]. Returns where each file was saved, in the sender's order. On any
 /// failure every unfinished file is deleted (files already saved stay) and the sender is told.
 pub async fn receive_files(conns: &[Connection], root: impl Into<PathBuf>) -> Result<Vec<PathBuf>, TransferError> {
+    receive_files_metered(conns, root, &Meter::new()).await
+}
+
+/// [`receive_files`], counting the file bytes written to disk on `meter` as they go.
+pub async fn receive_files_metered(
+    conns: &[Connection],
+    root: impl Into<PathBuf>,
+    meter: &Meter,
+) -> Result<Vec<PathBuf>, TransferError> {
     check_lanes(conns.len())?;
     let mut sends = Vec::with_capacity(conns.len());
     let mut recvs = Vec::with_capacity(conns.len());
@@ -37,7 +47,7 @@ pub async fn receive_files(conns: &[Connection], root: impl Into<PathBuf>) -> Re
         sends.push(send);
         recvs.push(recv);
     }
-    let result = receive_on(&mut recvs, root.into()).await;
+    let result = receive_on(&mut recvs, root.into(), meter).await;
     match &result {
         Ok(saved) => {
             let reply = (saved.len() as u64).to_be_bytes();
@@ -62,10 +72,10 @@ fn stop_all(sends: &mut [SendStream], recvs: &mut [RecvStream]) {
     }
 }
 
-async fn receive_on(recvs: &mut Vec<RecvStream>, root: PathBuf) -> Result<Vec<PathBuf>, TransferError> {
+async fn receive_on(recvs: &mut Vec<RecvStream>, root: PathBuf, meter: &Meter) -> Result<Vec<PathBuf>, TransferError> {
     let key = read_heads(recvs).await?;
     let files: Shared = Arc::new(Mutex::new(IncomingFiles::new(root, &key)));
-    let result = receive_lanes(recvs, &files).await;
+    let result = receive_lanes(recvs, &files, meter).await;
     // Every lane's writer has ended, so this is the last reference.
     let files = Arc::into_inner(files).expect("lanes have ended").into_inner().unwrap_or_else(|e| e.into_inner());
     match result {
@@ -99,7 +109,7 @@ async fn read_heads(recvs: &mut [RecvStream]) -> Result<FileKey, TransferError> 
 }
 
 /// Takes the manifest from lane 0, then every lane's parts at once.
-async fn receive_lanes(recvs: &mut Vec<RecvStream>, files: &Shared) -> Result<(), TransferError> {
+async fn receive_lanes(recvs: &mut Vec<RecvStream>, files: &Shared, meter: &Meter) -> Result<(), TransferError> {
     let result = receive_manifest(&mut recvs[0], files).await;
     if result.is_err() {
         return result;
@@ -108,7 +118,7 @@ async fn receive_lanes(recvs: &mut Vec<RecvStream>, files: &Shared) -> Result<()
     let ahead = ahead(recvs.len());
     let tasks: Vec<_> = recvs
         .drain(..)
-        .map(|recv| tokio::spawn(receive_lane(recv, files.clone(), ahead, abort.clone())))
+        .map(|recv| tokio::spawn(receive_lane(recv, files.clone(), ahead, abort.clone(), meter.clone())))
         .collect();
     let mut ends = Vec::with_capacity(tasks.len());
     for task in tasks {
@@ -132,9 +142,9 @@ async fn receive_manifest(recv: &mut RecvStream, files: &Shared) -> Result<(), T
 }
 
 /// Runs one lane until its stream ends, it fails, or another lane does.
-async fn receive_lane(mut recv: RecvStream, files: Shared, ahead: usize, abort: Abort) -> (RecvStream, LaneEnd) {
+async fn receive_lane(mut recv: RecvStream, files: Shared, ahead: usize, abort: Abort, meter: Meter) -> (RecvStream, LaneEnd) {
     let (tx, rx) = mpsc::channel::<In>(ahead);
-    let writer = tokio::task::spawn_blocking(move || write_lane(rx, &files));
+    let writer = tokio::task::spawn_blocking(move || write_lane(rx, &files, &meter));
     let read = tokio::select! {
         read = read_parts(&mut recv, tx) => Some(read),
         () = abort.fired() => None,
@@ -181,14 +191,16 @@ async fn read_parts(recv: &mut RecvStream, tx: mpsc::Sender<In>) -> Result<(), T
 }
 
 /// Writes this lane's parts as they come; syncs and places each file whose last part it wrote.
-fn write_lane(mut rx: mpsc::Receiver<In>, files: &Mutex<IncomingFiles>) -> Result<(), DiskError> {
+fn write_lane(mut rx: mpsc::Receiver<In>, files: &Mutex<IncomingFiles>, meter: &Meter) -> Result<(), DiskError> {
     let mut current: Option<(Part, PartSink)> = None;
     while let Some(next) = rx.blocking_recv() {
         match next {
             In::Part(part) => current = Some((part, lock(files).start(part)?)),
             In::Frame(frame) => {
                 let (part, sink) = current.as_mut().ok_or(DiskError::BadPart)?;
-                let Some(handle) = sink.write(&frame)? else { continue };
+                let written = sink.write(&frame)?;
+                meter.count(&frame);
+                let Some(handle) = written else { continue };
                 let part = *part;
                 current = None;
                 if lock(files).part_done(part)? {

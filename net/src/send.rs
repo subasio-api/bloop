@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 
 use crate::disk_error::DiskError;
 use crate::file_key::FileKey;
+use crate::meter::Meter;
 use crate::outgoing::{Outgoing, OutgoingFiles};
 use crate::part::Part;
 use crate::transfer::{Abort, FAILED, LaneEnd, ahead, check_lanes, first_failure, head, lock};
@@ -25,6 +26,16 @@ enum Out {
 /// is an error. Every file is listed (and its size read) before anything is sent, so a missing
 /// file fails without opening a stream.
 pub async fn send_files(conns: &[Connection], key: &FileKey, items: Vec<Outgoing>) -> Result<u64, TransferError> {
+    send_files_metered(conns, key, items, &Meter::new()).await
+}
+
+/// [`send_files`], counting the file bytes handed to the network on `meter` as they go.
+pub async fn send_files_metered(
+    conns: &[Connection],
+    key: &FileKey,
+    items: Vec<Outgoing>,
+    meter: &Meter,
+) -> Result<u64, TransferError> {
     check_lanes(conns.len())?;
     let mut files = OutgoingFiles::new(key, items)?;
     let sent = files.file_count();
@@ -50,9 +61,9 @@ pub async fn send_files(conns: &[Connection], key: &FileKey, items: Vec<Outgoing
     for (lane, (send, recv)) in streams.into_iter().enumerate() {
         let head = head(key.as_bytes(), lane, conns.len());
         let manifest = std::mem::take(&mut manifest);
-        let (files, key, abort) = (files.clone(), key.clone(), abort.clone());
+        let (files, key, abort, meter) = (files.clone(), key.clone(), abort.clone(), meter.clone());
         let ahead = ahead(conns.len());
-        lanes.push(tokio::spawn(send_lane(send, head, manifest, files, key, ahead, abort)));
+        lanes.push(tokio::spawn(send_lane(send, head, manifest, files, key, ahead, abort, meter)));
         replies.push(recv);
     }
     let mut sends = Vec::with_capacity(lanes.len());
@@ -80,6 +91,7 @@ pub async fn send_files(conns: &[Connection], key: &FileKey, items: Vec<Outgoing
 }
 
 /// Runs one lane until its parts run out, it fails, or another lane does.
+#[allow(clippy::too_many_arguments)]
 async fn send_lane(
     mut send: SendStream,
     head: [u8; crate::transfer::HEAD_LEN],
@@ -88,9 +100,10 @@ async fn send_lane(
     key: FileKey,
     ahead: usize,
     abort: Abort,
+    meter: Meter,
 ) -> (SendStream, LaneEnd) {
     let end = tokio::select! {
-        written = write_lane(&mut send, &head, manifest, files, key, ahead) => match written {
+        written = write_lane(&mut send, &head, manifest, files, key, ahead, &meter) => match written {
             Ok(()) => LaneEnd::Done,
             Err(e) => {
                 abort.fire();
@@ -109,6 +122,7 @@ async fn write_lane(
     files: Arc<Mutex<OutgoingFiles>>,
     key: FileKey,
     ahead: usize,
+    meter: &Meter,
 ) -> Result<(), TransferError> {
     let (tx, mut rx) = mpsc::channel::<Result<Out, DiskError>>(ahead);
     // Stops by itself once the parts run out, fail, or nobody is listening any more.
@@ -121,6 +135,8 @@ async fn write_lane(
     // window (1.25 MB) well under that.
     let mut batch = Vec::with_capacity(BATCH);
     batch.extend_from_slice(head);
+    // The manifest's frames (lane 0, before any part) carry no file bytes.
+    let mut in_part = false;
     loop {
         let next = if batch.is_empty() {
             rx.recv().await
@@ -136,7 +152,10 @@ async fn write_lane(
         };
         let Some(next) = next else { break };
         match next? {
-            Out::Part(part) => batch.extend_from_slice(&part.to_bytes()),
+            Out::Part(part) => {
+                in_part = true;
+                batch.extend_from_slice(&part.to_bytes());
+            }
             Out::Frame(frame) => {
                 let len = u32::try_from(frame.len()).expect("frames are at most MAX_FRAME_LEN");
                 batch.extend_from_slice(&len.to_be_bytes());
@@ -145,6 +164,9 @@ async fn write_lane(
                 } else {
                     write(send, &mut batch).await?;
                     send.write_all(&frame).await.map_err(TransferError::network)?;
+                }
+                if in_part {
+                    meter.count(&frame);
                 }
             }
         }

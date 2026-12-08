@@ -48,7 +48,7 @@ pub struct Pair {
     pub inc: Vec<Connection>,
 }
 
-async fn bind() -> Endpoint {
+pub async fn bind() -> Endpoint {
     builder(RelayMode::Disabled)
         .portmapper_config(PortmapperConfig::Disabled)
         .clear_ip_transports()
