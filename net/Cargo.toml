@@ -30,6 +30,16 @@ sha2 = "0.11"
 aes-gcm = "0.10"
 data-encoding = "2"
 getrandom = "0.4"
+# The BitTorrent Mainline DHT, where rendezvous records are published (signed BEP 44 items).
+# Used directly rather than through pkarr: the record is already sealed, so no DNS packet is
+# needed, and pkarr would bring an HTTP client and relays Beam does not use.
+mainline = { version = "8", default-features = false, features = ["node", "async"] }
+# The stream type iroh's address lookups return, and the task that republishes records. Both are
+# already in the tree through iroh.
+n0-future = "0.3"
+tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+# Reports a failed republish (already in the tree through iroh).
+tracing = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }

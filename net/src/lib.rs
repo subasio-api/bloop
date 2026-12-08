@@ -8,6 +8,7 @@
 //! and a separate endpoint key for the network, replaced daily so relays cannot link sessions.
 
 mod auth;
+mod dht_lookup;
 mod endpoint;
 mod identity;
 mod keystore;
@@ -22,6 +23,7 @@ mod vault;
 pub use auth::{
     Answer, AuthError, CHALLENGE_LEN, Challenge, PROOF_LEN, Role, authenticate, channel_binding,
 };
+pub use dht_lookup::{DhtError, DhtLookup, REPUBLISH};
 pub use endpoint::{ALPN, builder};
 pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Origin};
 pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, StoreError};
