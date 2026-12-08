@@ -15,10 +15,9 @@
 - Q13 games, settings and decor editor split (2026-12-08): `gameCtl.ts` 225 lines (rules in `lib/game/`), `Games.tsx` 176 (one file per game), `Settings.tsx` 162 (`ui/settings/`), `Editor.tsx` 244 (`decor/Stickers.tsx`). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (114 passed; `connect.spec` relay-to-direct and `recipients.spec` failed with 4 workers and passed alone; `recipients.spec` then passed 8/8 with 4 workers).
 - Q14 platform checks (2026-12-08): device, desktop, notification, saving, audio and WebRTC checks live in `web/src/platform/`; in `web/`, `userAgent` and `__TAURI` are found only there (e2e specs still set a `userAgent` to pose as an iPhone). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (74 on the first run; the dev server then refused connections and the other 42 passed on the rerun).
 - Q15 dead code (2026-12-08): `npx knip` reports nothing; what it can't see is explained in `knip.jsonc`. Removed `@tauri-apps/api` (still installed through the plugins), four old scripts, two unused functions and needless exports. Lint, budget (room chunk 89.9 kB) and `test:quick` pass (116 passed, 5 skipped, no reruns).
+- Q16 first screen and long session (2026-12-08): `npm run budget` now times the first screen (`scripts/first-screen.mjs`, median of 5 cold loads): first visit 397 ms, returning 87 ms, limit 1000. `e2e/long-session.spec.ts` (chromium, about 1 min) does 50 transfers of 3 MB with chat: from the 10th to the 50th each page went 33 → 38 MB and the page processes 403 → 420 MB (limits +20 and +90; a deliberately kept copy of each file fails it). Lint and `test:quick` pass (116 passed, 5 skipped; one `scene.spec.ts` drag test passed on its rerun).
 
 ## In progress
-16. Q: add first-screen timing (under 1 s) to `budget`, and a long-session memory test (chat and 50 transfers).
-   Done when: both run and pass, with numbers in the Done line.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
@@ -284,7 +283,7 @@ FINISH
 
 ## Known issues
 **Open (a step above handles each)**
-- `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag, and once `recipients.spec.ts` lone device (no desk after the reload; 8/8 passes since).
+- `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag and "desks never overlap", and once `recipients.spec.ts` lone device (no desk after the reload; 8/8 passes since). Once (Q14 run) the dev server stopped answering partway and every later test failed to connect; cause not found, not seen in the next two runs.
 - Room chunk is 89.9 kB gzipped, 0.1 kB under its budget (offline pairing and person details are already lazy). The next change that pushes it over should lazy-load another room part that isn't needed at once (e.g. `RequestDialog`) instead of loosening the budget. `npm run budget` fails if it goes over.
 - With "Direct only" and no direct path, the other side only sees "isn't answering". (goes away when C7 removes the setting)
 - Safari database fallback: saving a large file loads it into memory. (step 119)

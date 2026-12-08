@@ -23,7 +23,7 @@ Connectivity: `docs/connectivity.md` is the source of truth; its new Rust crates
 
 ## Commands
 - Build: `npm run build` (also prints the size report)
-- Size budgets: `npm run budget` (builds; fails if initial JS, the room chunk or CSS is over)
+- Budgets: `npm run budget` (builds; fails if initial JS, the room chunk or CSS is over, or the first screen takes 1 s or more)
 - Lint and typecheck: `npm run lint`
 - Unit tests: `npm test`; one file: `npx vitest run <name>`
 - Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`
