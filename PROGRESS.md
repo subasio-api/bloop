@@ -14,9 +14,9 @@
 - Q3 `npm run budget` (2026-12-07): builds, prints the three budgets and exits 1 when one is over (seen: initial JS 119.5 kB of 100, room chunk 89.0 of 90, CSS 10.9 of 25). It also prints what opening a room downloads in total (130.9 kB: the room chunk plus the shared chunks it imports; no budget on that).
 - Q4 lazy loading (2026-12-07): `npm run budget` passes (initial JS 119.5 → 81.6 kB, room chunk 89.0, CSS 10.9) and `test:quick` passes (116 passed, 5 skipped). The `motion` library, the Join screen and the update popup load when needed; anything using `motion` goes through `ui/lazyAnimated.tsx`. The code moved rather than shrank: opening a room now downloads 169.5 kB (was 130.9).
 
+- Q5 `Peer` moved (2026-12-07): `transport/peer.ts` (Peer, plus a typed `PeerHost` interface that `Mesh` implements) and `transport/ctrl.ts` (the control message type). `mesh.ts` 1842 → 1212 lines, `peer.ts` 648 (split in step 6). Build, lint, budget (room chunk 89.2 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
+
 ## In progress
-5. [hard] Q: move the `Peer` class out of `web/src/mesh.ts` into `transport/`.
-   Done when: build, lint and `test:quick` pass.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
@@ -304,7 +304,7 @@ FINISH
 ## Known issues
 **Open (a step above handles each)**
 - `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag.
-- Room chunk is 89.0 kB gzipped, 1 kB under its budget. (steps 5–13 split it up; `npm run budget` fails if it goes over)
+- Room chunk is 89.2 kB gzipped, 0.8 kB under its budget. (steps 5–13 split it up; `npm run budget` fails if it goes over)
 - With "Direct only" and no direct path, the other side only sees "isn't answering". (goes away when C7 removes the setting)
 - Safari database fallback: saving a large file loads it into memory. (step 119)
 - 100 small files manage about 8 per second, not profiled. (step 120)
