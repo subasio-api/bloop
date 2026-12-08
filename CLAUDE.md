@@ -29,6 +29,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - Lint and typecheck: `npm run lint`
 - Unit tests: `npm test`; one file: `npx vitest run <name>`
 - Rust tests (`net/`): `cargo test --manifest-path net/Cargo.toml`; one test: add its name; see the log: add `-- --nocapture`. Runs in `test:full -- base` and CI
+- Seal speed (one core, release settings): `cargo run --release --manifest-path net/Cargo.toml --example seal_bench`
 - Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`
 - Everything: `npm run test:full -- <stage>`, one stage per command, 10-minute command timeout. Stages: `base chromium-1 chromium-2 chromium-3 firefox-1 firefox-2 firefox-3 webkit real-msedge real-brave human bench`
 - `npm run test:full` with no stage runs them all (about 45 min, too long for one command in a session)

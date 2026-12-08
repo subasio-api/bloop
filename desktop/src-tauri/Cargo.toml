@@ -31,3 +31,25 @@ opt-level = "s"
 lto = true
 codegen-units = 1
 strip = true
+
+# The file layer's crypto and `bloop-net` (where its generic cipher code is instantiated) are
+# built for speed, the rest for size: at "s" one core sealed 304 MB/s with AES-256-GCM, at 3
+# about 920 (`net/examples/seal_bench.rs`; keep this list the same as `net/Cargo.toml`'s).
+[profile.release.package.bloop-net]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.ghash]
+opt-level = 3
+[profile.release.package.polyval]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+[profile.release.package.blake3]
+opt-level = 3

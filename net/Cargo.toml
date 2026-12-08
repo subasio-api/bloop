@@ -78,6 +78,30 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-threa
 # The local Nostr relay in `tests/nostr.rs` (the server half is already in the tree).
 tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
 
+# The same release settings as the desktop app (`desktop/src-tauri/Cargo.toml`), so the seal
+# benchmark (`examples/seal_bench.rs`) measures what ships. Everything is built small, except the
+# file layer's crypto and this crate (where the generic cipher code is instantiated): at "s" one
+# core sealed 304 MB/s with AES-256-GCM and 429 with XChaCha20-Poly1305; at 3, about 920 and 1000.
 [profile.release]
 opt-level = "s"
 lto = true
+codegen-units = 1
+
+[profile.release.package.bloop-net]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.ghash]
+opt-level = 3
+[profile.release.package.polyval]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+[profile.release.package.blake3]
+opt-level = 3
