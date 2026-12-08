@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { motion } from 'motion/react';
 import { Lock, LogIn, Plus, WifiOff } from 'lucide-react';
 import { newCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
@@ -8,8 +7,9 @@ import { SettingsButton } from './SettingsButton.tsx';
 import { InstallButton } from './InstallButton.tsx';
 
 export function Home() {
-  // Both buttons lead to a key exchange: fetch the room code and the wasm while the user decides.
+  // Both buttons lead to a key exchange: fetch the next screens and the wasm while the user decides.
   useEffect(() => {
+    void import('./Join.tsx');
     void import('./Room.tsx');
     void import('../lib/pake.ts').then((m) => m.preloadPake());
   }, []);
@@ -19,17 +19,12 @@ export function Home() {
         <ThemeToggle />
         <SettingsButton />
       </div>
-      <motion.div
-        initial={{ opacity: 0, y: -8 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.2, ease: 'easeOut' }}
-        className="text-center"
-      >
+      <div className="rise-in text-center">
         <h1>
           <Wordmark className="text-6xl" />
         </h1>
         <p className="mt-3 text-base text-muted">Send files and messages between your devices.</p>
-      </motion.div>
+      </div>
       <div className="grid w-full gap-4 sm:grid-cols-2">
         <BigButton
           primary

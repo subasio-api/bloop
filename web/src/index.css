@@ -349,6 +349,27 @@ body {
   box-shadow: var(--elev);
 }
 
+/* The first screen's two movements, in CSS so it needs no animation library. */
+.rise-in {
+  animation: rise-in 200ms ease-out both;
+}
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+/* The theme icon turns into place, with a little overshoot. */
+.spin-in {
+  animation: spin-in 350ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+@keyframes spin-in {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.4);
+  }
+}
+
 /* Reduce effects: the in-app setting (data-reduce on <html>) and the OS preference do the same thing. */
 :root[data-reduce='true'] *,
 :root[data-reduce='true'] *::before,

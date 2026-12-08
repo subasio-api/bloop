@@ -1,10 +1,27 @@
 import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
 import { MessageCircle, Send } from 'lucide-react';
 import { useBloop } from '../store.ts';
 import { current, usePersonOf } from './hooks.ts';
-import { TypingDots, useNow } from './bits.tsx';
+import { useNow } from './bits.tsx';
 import { tint } from '../lib/people.ts';
 import { FoldedText } from './ShowMore.tsx';
+
+/** Three bouncing dots for "typing…". */
+function TypingDots() {
+  return (
+    <span className="inline-flex items-end gap-0.5" aria-hidden>
+      {[0, 1, 2].map((i) => (
+        <motion.span
+          key={i}
+          className="size-1.5 rounded-full bg-violet"
+          animate={{ y: [0, -4, 0] }}
+          transition={{ duration: 0.6, repeat: Infinity, delay: i * 0.12 }}
+        />
+      ))}
+    </span>
+  );
+}
 
 /** Side panel on desktop, its own tab on phones. Messages go peer to peer and vanish with the room. */
 export function Chat({ active }: { active: boolean }) {

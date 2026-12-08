@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Camera } from 'lucide-react';
 import { codeFromLocation, parseCode, type RoomCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
-import { Orb, ThemeToggle } from './bits.tsx';
+import { ThemeToggle } from './bits.tsx';
+import { Orb } from './Orb.tsx';
 import { Scanner } from './Scanner.tsx';
 
 /** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Bloop link. */

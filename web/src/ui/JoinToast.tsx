@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Pencil, X } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
 import { buildCards, personName, rename, tint } from '../lib/people.ts';
-import { Orb } from './bits.tsx';
+import { Orb } from './Orb.tsx';
 import { useDevices } from './hooks.ts';
 import { MergeMenu } from './People.tsx';
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Dialog } from 'radix-ui';
 import QRCode from 'qrcode';
-import { Orb } from './bits.tsx';
+import { Orb } from './Orb.tsx';
 
 export function QrDialog({ link, children }: { link: string; children: React.ReactNode }) {
   const [src, setSrc] = useState('');

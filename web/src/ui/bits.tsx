@@ -1,7 +1,6 @@
+// Small shared pieces. The first screen loads this file, so nothing here may import `motion`.
 import { useEffect, useState } from 'react';
-import { motion } from 'motion/react';
-import { Laptop, Monitor, Moon, Smartphone, Sun, Tablet } from 'lucide-react';
-import type { Kind } from '../lib/env.ts';
+import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '../lib/theme.ts';
 
 /** The brand: the word "bloop" set in type. No logo art. */
@@ -10,44 +9,6 @@ export function Wordmark({ className = 'text-2xl' }: { className?: string }) {
     <span className={`wordmark ${className}`} data-testid="wordmark">
       bloop
     </span>
-  );
-}
-
-export function KindIcon({ kind, size = 28 }: { kind: Kind; size?: number }) {
-  if (kind === 'iphone' || kind === 'android') return <Smartphone size={size} />;
-  if (kind === 'ipad') return <Tablet size={size} />;
-  if (kind === 'mac') return <Laptop size={size} />;
-  return <Monitor size={size} />;
-}
-
-/** A device avatar: a flat circle in the device's colour with the device icon in the centre. */
-export function Orb({
-  color,
-  kind,
-  size = 72,
-  active = false,
-}: {
-  color: string;
-  kind?: Kind;
-  size?: number;
-  active?: boolean;
-}) {
-  return (
-    <motion.div
-      className="relative grid shrink-0 place-items-center rounded-full"
-      style={{
-        width: size,
-        height: size,
-        background: color,
-        color: 'var(--outline)',
-        boxShadow: 'var(--elev)',
-      }}
-      whileHover={{ scale: 1.04, transition: { duration: 0.15 } }}
-      animate={active ? { scale: [1, 1.05, 1] } : { scale: 1 }}
-      transition={active ? { duration: 1.2, repeat: Infinity } : { duration: 0.2, ease: 'easeOut' }}
-    >
-      {kind && <KindIcon kind={kind} size={size * 0.4} />}
-    </motion.div>
   );
 }
 
@@ -63,15 +24,9 @@ export function ThemeToggle({ className = '' }: { className?: string }) {
       data-testid="theme-toggle"
       className={`btn btn-quiet !p-3 ${className}`}
     >
-      <motion.span
-        key={theme}
-        initial={{ rotate: -90, scale: 0.4, opacity: 0 }}
-        animate={{ rotate: 0, scale: 1, opacity: 1 }}
-        transition={{ type: 'spring', stiffness: 500, damping: 20 }}
-        className="grid"
-      >
+      <span key={theme} className="spin-in grid">
         {dark ? <Moon size={20} /> : <Sun size={20} />}
-      </motion.span>
+      </span>
     </button>
   );
 }
@@ -138,21 +93,5 @@ export function ProgressRing({
         style={{ transition: 'stroke-dashoffset 200ms' }}
       />
     </svg>
-  );
-}
-
-/** Three bouncing dots for "typing…". */
-export function TypingDots() {
-  return (
-    <span className="inline-flex items-end gap-0.5" aria-hidden>
-      {[0, 1, 2].map((i) => (
-        <motion.span
-          key={i}
-          className="size-1.5 rounded-full bg-violet"
-          animate={{ y: [0, -4, 0] }}
-          transition={{ duration: 0.6, repeat: Infinity, delay: i * 0.12 }}
-        />
-      ))}
-    </span>
   );
 }

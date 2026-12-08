@@ -4,7 +4,8 @@ import QRCode from 'qrcode';
 import { newCode, parseCode, type RoomCode } from '@bloop/shared';
 import type { Mesh } from '../mesh.ts';
 import { go } from './nav.ts';
-import { Orb, ThemeToggle } from './bits.tsx';
+import { ThemeToggle } from './bits.tsx';
+import { Orb } from './Orb.tsx';
 import { CopyButton } from './CopyButton.tsx';
 import { Scanner } from './Scanner.tsx';
 

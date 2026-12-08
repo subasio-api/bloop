@@ -1,26 +1,32 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
-import { MotionConfig } from 'motion/react';
+import { Suspense, useEffect, useState } from 'react';
 import { loadPrefs, patch, useBloop } from '../store.ts';
+import { useUpdate } from '../lib/updates.ts';
 import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
-import { Join } from './Join.tsx';
-import { UpdateToast } from './Update.tsx';
+import { lazyAnimated } from './lazyAnimated.tsx';
+import { Optional } from './Optional.tsx';
 
-// The room (and everything it needs: WebRTC, crypto, drag and drop) loads only when someone opens one.
-const Room = lazy(() => import('./Room.tsx').then((m) => ({ default: m.Room })));
-const OfflineStart = lazy(() => import('./Offline.tsx').then((m) => ({ default: m.OfflineStart })));
-const Onboarding = lazy(() => import('./Onboarding.tsx').then((m) => ({ default: m.Onboarding })));
+// Only Home is part of the first download. The room (and everything it needs: WebRTC, crypto, drag and
+// drop) and the other screens load when someone opens one.
+const Room = lazyAnimated(() => import('./Room.tsx').then((m) => m.Room));
+const OfflineStart = lazyAnimated(() => import('./Offline.tsx').then((m) => m.OfflineStart));
+const Onboarding = lazyAnimated(() => import('./Onboarding.tsx').then((m) => m.Onboarding));
+const Join = lazyAnimated(() => import('./Join.tsx').then((m) => m.Join));
+const UpdateToast = lazyAnimated(() => import('./Update.tsx').then((m) => m.UpdateToast));
 
 export function App() {
-  // Reduce effects (or the OS setting) turns off movement in every animation; fades stay.
-  const reduce = useBloop((s) => s.reduceDecor);
+  const updateReady = useUpdate((s) => s.ready);
   return (
-    <MotionConfig reducedMotion={reduce ? 'always' : 'user'}>
+    <>
       <Suspense fallback={null}>
         <Screens />
       </Suspense>
-      <UpdateToast />
-    </MotionConfig>
+      {updateReady && (
+        <Optional>
+          <UpdateToast />
+        </Optional>
+      )}
+    </>
   );
 }
 

@@ -58,7 +58,8 @@ import {
   type Geo,
   type Placed,
 } from '../lib/scene.ts';
-import { Orb, useNow } from './bits.tsx';
+import { useNow } from './bits.tsx';
+import { Orb } from './Orb.tsx';
 import { Avatar, Cables, DeskItem, Floor } from './RoomParts.tsx';
 import { SecurityBody } from './Security.tsx';
 import { PersonDialog } from './PersonDialog.tsx';
