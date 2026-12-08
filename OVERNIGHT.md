@@ -288,5 +288,5 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
 - Read CLAUDE.md first; only open files needed for the current item. Don't re-explore the codebase.
 - Use npm run test:quick while working. Run npm run test:full only when finishing a whole milestone letter (e.g. all of Q), and in FINAL.
 - Never print huge outputs (full logs, whole files, big diffs). Use quiet reporters, --stat, tail, or grep for errors.
-- Do up to 3 related items from Next per run, each fully finished, tested and committed before starting the next. End the run after 3 items or ~60 minutes, whichever comes first.
+- Do up to 3 related items per run. NEVER stop in the middle of an item: always finish it fully (code, tests, PROGRESS.md, commit). Only start another item if the run is under ~60 minutes. Accuracy and completeness always come before speed.
 - If every remaining item is blocked or NEEDS HUMAN, write ALL WORK COMPLETE (BLOCKED) at the top of PROGRESS.md, explain why, commit and end.

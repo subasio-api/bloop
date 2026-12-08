@@ -9,7 +9,7 @@
 #   -Model opus         Claude model alias to use (default: your Claude Code default)
 #   -WaitMinutes 30     wait after a usage limit before trying again
 #   -StuckLimit 3       stop after this many runs in a row with no commit and no usage limit
-#   -MaxRunMinutes 90   end a run, and everything it started, after this long
+#   -MaxRunMinutes 180  safety net for a stuck run (not a work limit): end it, and everything it started
 #
 # Usage limits (including the 5-hour limit): the runner waits, then continues the interrupted session,
 # for up to a day. That uses "claude -c" (the latest session in this folder), so don't use Claude Code
@@ -23,7 +23,7 @@ param(
     [string]$Model = "",
     [int]$WaitMinutes = 30,
     [int]$StuckLimit = 3,
-    [int]$MaxRunMinutes = 90
+    [int]$MaxRunMinutes = 180
 )
 
 Set-Location -Path $PSScriptRoot
@@ -158,7 +158,7 @@ if ($StopAt -ne "") {
 }
 
 $claude = (Get-Command claude -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$basePrompt = "You are running unattended overnight with nobody watching. Follow the 'How to run' section of OVERNIGHT.md exactly: first check git status and finish and commit any uncommitted work from a previous run, then do up to 3 related items from 'Next' in PROGRESS.md as the Efficiency rules say, verifying and committing each on the overnight branch and updating PROGRESS.md, then stop. Never ask questions."
+$basePrompt = "You are running unattended overnight with nobody watching. Follow the 'How to run' section of OVERNIGHT.md exactly: first check git status and finish and commit any uncommitted work from a previous run, then do up to 3 related items from 'Next' in PROGRESS.md, committing on the overnight branch, then stop. NEVER stop in the middle of an item: always finish it fully (code, tests, PROGRESS.md, commit). Only start another item if the run is under ~60 minutes. Accuracy and completeness always come before speed. Never ask questions."
 $resumePrompt = "You were interrupted by a usage limit. Check git status and PROGRESS.md, then continue the in-progress item."
 $limitPattern = "(?i)usage limit reached|limit reached.{0,40}reset|hit your (usage |session |weekly )?limit|5-hour limit|weekly limit|API Error: (429|529)|overloaded_error|credit balance is too low"
 
