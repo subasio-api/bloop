@@ -14,12 +14,12 @@
 - Q3 `npm run budget` (2026-12-07): builds, prints the three budgets and exits 1 when one is over (seen: initial JS 119.5 kB of 100, room chunk 89.0 of 90, CSS 10.9 of 25). It also prints what opening a room downloads in total (130.9 kB: the room chunk plus the shared chunks it imports; no budget on that).
 
 ## In progress
+4. Q: lazy-load what the first screen doesn't need.
+   Done when: `npm run budget` passes and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-4. Q: lazy-load what the first screen doesn't need.
-   Done when: `npm run budget` passes and `test:quick` passes.
 5. [hard] Q: move the `Peer` class out of `web/src/mesh.ts` into `transport/`.
    Done when: build, lint and `test:quick` pass.
 6. [hard] Q: split that `Peer` module (handshake, channel messages, file waits).
