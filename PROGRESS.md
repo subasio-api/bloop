@@ -22,12 +22,12 @@
 - Q8 receiving moved (2026-12-07): `transfer/receiver.ts` (274 lines) owns offers (ask first or take at once), Accept and Decline, the quota check, storing sealed chunks, progress back to the sender, pause, cancel, the sender's abort, "no longer has the file" and the receiver's Retry. `Mesh` keeps one-line calls; `mesh.ts` is 829 lines. Lint, budget (unchanged, room chunk 89.8 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
 
 ## In progress
+9. [hard] Q: move the door (hold, knock, allow, deny, reject) out of `mesh.ts`.
+   Done when: `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-9. [hard] Q: move the door (hold, knock, allow, deny, reject) out of `mesh.ts`.
-   Done when: `test:quick` passes.
 10. [hard] Q: split the rest of `mesh.ts` (control messages, signaling, room actions).
    Done when: no file from it is over about 300 lines and `test:quick` passes.
 11. Q: split `web/src/ui/People.tsx` (desks, menus, badges).
