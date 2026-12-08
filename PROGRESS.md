@@ -26,16 +26,15 @@
 - Q10 `mesh.ts` split (2026-12-07): `mesh.ts` is 299 lines (was 746), a session that ties the parts together. New: `transport/signaling.ts` (101: socket, ICE token, relay frames), `transport/roster.ts` (164: connections, presence, restart, hang up, ghosts, targets), `transport/serverMsgs.ts` (74), `transport/offlinePair.ts` (24), `transfer/control.ts` (48: transfer control messages), `room/messages.ts` (177: text, chat, typing, ask, names, linking, decor), `room/alert.ts`, `room/keys.ts` (changed-key check), `room/fresh.ts`. The UI now calls `mesh.door`, `mesh.receiver`, `mesh.sender` and `mesh.messages`; the `__bloop` test hooks are unchanged. Offline pairing's SDP packing (`transport/offlineSdp.ts`) loads on demand, so `lib/offline.ts` left the room chunk (90.7 → 89.9 kB). Lint, budget and `test:quick` pass (116 passed, 5 skipped, no reruns; includes offline pairing in `room.spec.ts`).
 
 - Q11 `People.tsx` split (2026-12-08): `ui/People.tsx` is 212 lines (was 1169), with desks, drag logic, toolbar, menus, badges and the pending chip in `ui/people/` (largest: `PersonDesk.tsx`, 289). The "Devices and safety" dialog now loads on first open, keeping the room chunk at 89.5 kB (90.4 without that). Lint, budget and `test:quick` pass (116 passed, 5 skipped, no reruns).
+- Q12 `Room.tsx` and `store.ts` split (2026-12-08): `ui/Room.tsx` is 122 lines (was 452), with the header, alerts, phone tabs, empty room, first-visit hint and session hook in `ui/room/`. `store.ts` is 253 lines; loading and saving preferences moved to `prefs.ts`. Lint, budget (room chunk 89.7 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
 
 ## In progress
-12. Q: split `ui/Room.tsx` and `store.ts`.
-   Done when: both are under about 300 lines and `test:quick` passes.
+13. Q: split `lib/gameCtl.ts`, `ui/games/Games.tsx`, `ui/Settings.tsx` and `ui/decor/Editor.tsx`.
+   Done when: each is under about 300 lines and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-13. Q: split `lib/gameCtl.ts`, `ui/games/Games.tsx`, `ui/Settings.tsx` and `ui/decor/Editor.tsx`.
-   Done when: each is under about 300 lines and `test:quick` passes.
 14. Q: move browser, desktop and iOS checks into `platform/`.
    Done when: a search for `userAgent` and `__TAURI` finds them only in `platform/`, and `test:quick` passes.
 15. Q: remove dead code and unused dependencies (`npx knip`).
@@ -304,7 +303,7 @@ FINISH
 ## Known issues
 **Open (a step above handles each)**
 - `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag.
-- Room chunk is 89.5 kB gzipped, 0.5 kB under its budget (offline pairing and person details are already lazy). The next change that pushes it over should lazy-load another room part that isn't needed at once (e.g. `RequestDialog`) instead of loosening the budget. `npm run budget` fails if it goes over.
+- Room chunk is 89.7 kB gzipped, 0.3 kB under its budget (offline pairing and person details are already lazy). The next change that pushes it over should lazy-load another room part that isn't needed at once (e.g. `RequestDialog`) instead of loosening the budget. `npm run budget` fails if it goes over.
 - With "Direct only" and no direct path, the other side only sees "isn't answering". (goes away when C7 removes the setting)
 - Safari database fallback: saving a large file loads it into memory. (step 119)
 - 100 small files manage about 8 per second, not profiled. (step 120)
