@@ -1,0 +1,102 @@
+# Architecture
+
+How the code is laid out today, and why each dependency is there. Where it is heading: `connectivity.md`.
+
+## Module map
+
+```
+web/src/main.tsx → ui/            screens; reads store.ts, calls the room session
+                      │
+                   mesh.ts        one room session; ties the parts together
+         ┌────────────┼────────────┬─────────┐
+     transport/    transfer/     room/     lib/gameCtl.ts
+         └────────────┴─────┬──────┴─────────┘
+                 store.ts, prefs.ts, lib/, platform/
+
+shared/  ← used by web/ and by signal/ (Cloudflare Worker)
+desktop/ = the built web/ in a Tauri window
+```
+
+| Part                           | Job                                                                                                                                                                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `web/src/ui/`                  | Screens and dialogs. `room/` header, alerts, tabs; `people/` desks, drag, menus; `settings/`; `games/`; `decor/`                                                                                             |
+| `web/src/mesh.ts`              | The room session: `door`, `sender`, `receiver`, `messages`, `games`. The parts reach it only through typed interfaces (`PeerHost`, `ServerMsgHost`, the objects built in `Mesh`)                             |
+| `web/src/transport/`           | Signaling socket, one `Peer` per device and the `Roster`, handshake (PAKE before SDP), keys, relay and direct routes, the door, reload seat, offline pairing, connection log                                 |
+| `web/src/transfer/`            | Sending, send queue, receiving, resume, the encryption worker                                                                                                                                                |
+| `web/src/room/`                | Chat and texts, linking and decor messages, alerts, changed-key check                                                                                                                                        |
+| `web/src/lib/`                 | Everything smaller, mostly pure logic: crypto and identity; file chunking and the storage worker; people, desks, furniture and games; sound, notifications, updates, theme, CSP                              |
+| `web/src/platform/`            | The only place that asks which browser or system this is: device, WebRTC, audio, notifications, saving, desktop (Tauri), storage backends (OPFS, database, memory). Imports nothing from the rest of the app |
+| `web/src/store.ts`, `prefs.ts` | App state (zustand); what is kept on the device                                                                                                                                                              |
+| `web/src/selftest/`, `pake/`   | Settings > Connection test; the built SPAKE2 WebAssembly                                                                                                                                                     |
+| `signal/src/`                  | The Worker: one Durable Object per room that admits, locks, passes signaling and relays ciphertext (`admit.ts`, `lock.ts`, `ice.ts`)                                                                         |
+| `shared/src/`                  | Room codes, word list, signaling message types                                                                                                                                                               |
+| `desktop/src-tauri/`           | Rust: starts Tauri and its plugins                                                                                                                                                                           |
+| `pake/`                        | Rust source of SPAKE2                                                                                                                                                                                        |
+
+Rules: outside `ui/`, only `main.tsx` imports from it (and one test). Heavy work (file encryption, hashing, disk writes) runs in
+`transfer/cipher.worker.ts` and `lib/storage.worker.ts`.
+
+## Runtime dependencies
+
+"Loads": **first** = in the first screen's JavaScript, **room** = when a room opens, **use** = only when
+that feature is used. `npm run budget` holds the sizes.
+
+### Web app (`web/package.json`)
+
+| Package                                  | Why it is here                                                                               | Loads                  |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------- |
+| `@bloop/shared`                          | Our own room codes and protocol types                                                        | first                  |
+| `react`, `react-dom`                     | The UI                                                                                       | first                  |
+| `zustand`                                | App state outside React, so `transport/` and `transfer/` can update it                       | first                  |
+| `idb-keyval`                             | Small IndexedDB wrapper: preferences, device identity, chunk storage without OPFS            | first                  |
+| `lucide-react`                           | Icons, tree-shaken (the app has no emoji)                                                    | first, then per screen |
+| `@fontsource/inter`                      | The font, served by us: no font host, which the CSP would block                              | first (CSS)            |
+| `partysocket`                            | Reconnecting WebSocket to the Worker (leaves with the Worker)                                | room                   |
+| `@noble/curves`                          | Ed25519 device identity, the same in every browser (WebCrypto only gained it recently)       | room                   |
+| `@noble/hashes`                          | BLAKE3 and byte helpers for short, synchronous hashes (keys, safety codes, game commits)     | room                   |
+| `hash-wasm`                              | Fast streaming BLAKE3 for whole files, in the storage worker                                 | use (transfer)         |
+| `comlink`                                | Typed calls into the two workers                                                             | room                   |
+| `radix-ui`                               | Accessible dialog, popover and menu (focus trap, keyboard, screen readers)                   | room, or use           |
+| `@dnd-kit/core`                          | Dragging desks and devices, with keyboard support                                            | room                   |
+| `react-dropzone`                         | Drop and pick files in the send box                                                          | room                   |
+| `motion`                                 | Enter, exit and layout animation. Screens that use it load through `ui/lazyAnimated.tsx`     | room, or use           |
+| `qrcode`                                 | Draws QR codes (invite, link a device, offline pairing)                                      | room, or use           |
+| `qr-scanner`                             | Reads QR codes with the camera; browsers' `BarcodeDetector` is missing in Safari and Firefox | use                    |
+| `canvas-confetti`                        | The burst when a transfer finishes                                                           | use                    |
+| `@tauri-apps/plugin-dialog`, `-fs`       | Desktop: choose where to save, write the file                                                | use (desktop)          |
+| `@tauri-apps/plugin-notification`        | Desktop notifications                                                                        | use (desktop)          |
+| `@tauri-apps/plugin-updater`, `-process` | Desktop: install an update, restart                                                          | use (desktop)          |
+
+The plugins bring in `@tauri-apps/api`. Encryption itself is the browser's WebCrypto (AES-256-GCM, HKDF),
+and offline pairing compresses with the built-in `CompressionStream`.
+
+### Worker (`signal/package.json`)
+
+| Package         | Why it is here                           |
+| --------------- | ---------------------------------------- |
+| `@bloop/shared` | The same protocol types as the web app   |
+| `partyserver`   | Rooms and WebSockets on a Durable Object |
+
+`@bloop/shared` has no dependencies of its own.
+
+### SPAKE2 WebAssembly (`pake/Cargo.toml`)
+
+| Crate              | Why it is here                                             |
+| ------------------ | ---------------------------------------------------------- |
+| `spake2`           | The password-authenticated key exchange from the room code |
+| `wasm-bindgen`     | Calls between the WebAssembly and JavaScript               |
+| `getrandom` (`js`) | Randomness in the browser for `spake2`                     |
+
+### Desktop app (`desktop/src-tauri/Cargo.toml`)
+
+| Crate                                                                 | Why it is here                                                                                                                              |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tauri`                                                               | The window around the web app, using the system webview                                                                                     |
+| `tauri-plugin-dialog`, `-fs`, `-notification`, `-process`, `-updater` | The Rust side of the plugins above                                                                                                          |
+| `btleplug`, `uuid`, `futures`, `tokio`                                | Only for `bluetooth.rs`, a scan-only spike the app never calls (`bluetooth.md`). Waiting on the owner's Bluetooth decision in `PROGRESS.md` |
+
+## Build and test tools (not shipped)
+
+Vite with the React, Tailwind, PWA and self-signed HTTPS (`dev:phone`) plugins; TypeScript; ESLint and
+Prettier; Vitest; Playwright; wrangler and the Workers types; the Tauri CLI and `tauri-build`;
+wasm-pack (installed with cargo, only to rebuild `pake/`).

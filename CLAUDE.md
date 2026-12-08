@@ -5,6 +5,7 @@ Rules and goals: `OVERNIGHT.md`. What's next: `PROGRESS.md`. Spec: `docs/BLOOP_F
 Connectivity: `docs/connectivity.md` is the source of truth; its new Rust crates (first: `net/`) get listed under Folders once added.
 
 ## Folders
+Module map and why each dependency is there: `docs/architecture.md` (update it when either changes).
 - `web/src/mesh.ts`: the room session; ties the parts below together (`mesh.door`, `.sender`, `.receiver`, `.messages`, `.games`)
 - `web/src/room/`: texts, chat, linking, decor messages; alerts; changed-key check
 - `web/src/store.ts`: app state (zustand); `prefs.ts`: what is saved on the device; `web/src/main.tsx`: entry

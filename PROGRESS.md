@@ -16,10 +16,9 @@
 - Q14 platform checks (2026-12-08): device, desktop, notification, saving, audio and WebRTC checks live in `web/src/platform/`; in `web/`, `userAgent` and `__TAURI` are found only there (e2e specs still set a `userAgent` to pose as an iPhone). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (74 on the first run; the dev server then refused connections and the other 42 passed on the rerun).
 - Q15 dead code (2026-12-08): `npx knip` reports nothing; what it can't see is explained in `knip.jsonc`. Removed `@tauri-apps/api` (still installed through the plugins), four old scripts, two unused functions and needless exports. Lint, budget (room chunk 89.9 kB) and `test:quick` pass (116 passed, 5 skipped, no reruns).
 - Q16 first screen and long session (2026-12-08): `npm run budget` now times the first screen (`scripts/first-screen.mjs`, median of 5 cold loads): first visit 397 ms, returning 87 ms, limit 1000. `e2e/long-session.spec.ts` (chromium, about 1 min) does 50 transfers of 3 MB with chat: from the 10th to the 50th each page went 33 → 38 MB and the page processes 403 → 420 MB (limits +20 and +90; a deliberately kept copy of each file fails it). Lint and `test:quick` pass (116 passed, 5 skipped; one `scene.spec.ts` drag test passed on its rerun).
+- Q17 `docs/architecture.md` (2026-12-08): module map and a reason for each of the 39 runtime dependencies (web, Worker, both Rust crates), checked against the manifests.
 
 ## In progress
-17. Q: write `docs/architecture.md` (one-page module map, a reason for each dependency).
-   Done when: every runtime dependency is listed.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
@@ -299,7 +298,7 @@ FINISH
 - Arti's restricted discovery is an experimental feature. Use it anyway (the plan does)?
 - SPAKE2: keep the current `spake2` crate (not RFC 9382 wire format, unaudited; the plan does), or switch?
 - Web Push (old B2) needed a Worker. Drop it, or have the desktop app send pushes straight to the push service?
-- Bluetooth (old C2) is not in the design, so it left Next. Confirm.
+- Bluetooth (old C2) is not in the design, so it left Next. Confirm. If so, may the unused scan-only spike go too (`bluetooth.rs`, `docs/bluetooth.md`, and the `btleplug`, `uuid`, `futures`, `tokio` crates only it uses)?
 - Phone apps: no C item builds a full phone app, and iOS needs a Mac. Add a milestone?
 
 **NEEDS HUMAN: hand tests to run** (note the path chosen and MB/s for each pair)
