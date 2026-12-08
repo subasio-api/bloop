@@ -1,48 +1,51 @@
-//! Finding contacts on the BitTorrent Mainline DHT, as an iroh address lookup.
+//! Finding contacts through rendezvous records, as an iroh address lookup.
 //!
-//! This device publishes its current record (endpoint id, relays, addresses) for each contact in
-//! that contact's [`Slot`] for today, as a signed BEP 44 item, and republishes it every
-//! [`REPUBLISH`] (DHT nodes drop items after a few hours, and the slot moves at midnight UTC). To
-//! reach a contact, [`DhtLookup::find`] reads the contact's slot for today, yesterday and
-//! tomorrow; it then knows the contact's endpoint id, and iroh's `resolve` for that id is answered
-//! from the record. Endpoints of strangers are never looked up.
+//! This device publishes its current record for each contact in that contact's [`Slot`] for
+//! today, on every [`Board`] (the Mainline DHT, and Nostr relays for networks without UDP), and
+//! republishes it every [`REPUBLISH`] (DHT nodes drop items after a few hours, Nostr events
+//! expire, and the slot moves at midnight UTC). To reach a contact, [`RendezvousLookup::find`]
+//! reads the contact's slots for today, yesterday and tomorrow on every board at once and keeps
+//! the newest record that opens; iroh's `resolve` for the endpoint id in it is then answered from
+//! the record. Endpoints of strangers are never looked up.
 //!
 //! What each contact's record holds follows that contact's [`Trust`]: a Trusted contact gets the
 //! endpoint id, relays and IP addresses, an Untrusted one only the onion address
 //! ([`Record::for_contact`]). Changing a contact's trust republishes its record at once, with a
-//! higher sequence number, so the new record replaces the old one on the DHT.
+//! later publish time, so the new record replaces the old one.
 //!
-//! The DHT sees only slot keys that change daily and sealed records of one fixed size.
+//! Boards see only keys that change daily and sealed records of one fixed size.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, RwLockWriteGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iroh::address_lookup::{AddressLookup, EndpointData, EndpointInfo, Error, Item};
 use iroh::{EndpointId, PublicKey};
-use mainline::async_dht::AsyncDht;
-use mainline::{Dht, MutableItem, SigningKey};
 use n0_future::boxed::BoxStream;
 use n0_future::{StreamExt, stream};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
 
+use crate::board::{Board, Put};
 use crate::record::{Record, RecordError, Trust};
 use crate::rendezvous::{Slot, day_of};
 
-/// How often records are put on the DHT again.
+/// How often records are published again.
 pub const REPUBLISH: Duration = Duration::from_secs(30 * 60);
-const PROVENANCE: &str = "bloop-dht";
+const PROVENANCE: &str = "bloop-rendezvous";
+/// The most one board may take to publish or read, so a blocked one (the DHT where UDP is
+/// blocked, say) never holds up the others.
+const BOARD_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Finds and publishes rendezvous records for this device's contacts.
 #[derive(Debug, Clone)]
-pub struct DhtLookup(Arc<Inner>);
+pub struct RendezvousLookup(Arc<Inner>);
 
 struct Inner {
-    dht: AsyncDht,
+    boards: Vec<Board>,
     /// This device's identity key.
     me: PublicKey,
-    /// The endpoint id this device answers on (it goes in the records it publishes).
+    /// The endpoint id this device answers on (it goes in Trusted contacts' records).
     endpoint: EndpointId,
     /// Contacts by identity key, and the publish time of the last records made for them.
     contacts: RwLock<Contacts>,
@@ -58,7 +61,10 @@ struct Inner {
 impl std::fmt::Debug for Inner {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // Never print pair secrets.
-        f.debug_struct("DhtLookup").field("endpoint", &self.endpoint.fmt_short().to_string()).finish()
+        f.debug_struct("RendezvousLookup")
+            .field("endpoint", &self.endpoint.fmt_short().to_string())
+            .field("boards", &self.boards)
+            .finish()
     }
 }
 
@@ -71,17 +77,17 @@ impl Drop for Inner {
 }
 
 #[derive(Debug)]
-pub enum DhtError {
+pub enum LookupError {
     Record(RecordError),
-    /// No DHT node stored the record.
-    Put(String),
+    /// No board stored any of the records.
+    NotStored,
 }
 
 #[derive(Default)]
 struct Contacts {
     by_identity: HashMap<PublicKey, Contact>,
-    /// The publish time (and DHT sequence number) of the last records made. Each new set gets a
-    /// later one, even within the same second, so a record made after a trust change always wins.
+    /// The publish time of the last records made. Each new set gets a later one, even within the
+    /// same second, so a record made after a trust change always wins.
     last_published: u64,
 }
 
@@ -94,11 +100,12 @@ fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-impl DhtLookup {
-    /// `me` is this device's identity key, `endpoint` the id of the endpoint this lookup serves.
-    pub fn new(dht: Dht, me: PublicKey, endpoint: EndpointId) -> Self {
+impl RendezvousLookup {
+    /// `me` is this device's identity key, `endpoint` the id of the endpoint this lookup serves;
+    /// records go to and come from every one of `boards`.
+    pub fn new(boards: Vec<Board>, me: PublicKey, endpoint: EndpointId) -> Self {
         Self(Arc::new(Inner {
-            dht: dht.as_async(),
+            boards,
             me,
             endpoint,
             contacts: RwLock::default(),
@@ -119,7 +126,7 @@ impl DhtLookup {
     }
 
     /// Changes how far a contact is trusted and republishes its record at once, so removing trust
-    /// takes the IP addresses out of the record on the DHT straight away. Returns false for an
+    /// takes the IP addresses out of the published record straight away. Returns false for an
     /// unknown contact.
     pub fn set_trust(&self, identity: &PublicKey, trust: Trust) -> bool {
         match self.contacts_mut().by_identity.get_mut(identity) {
@@ -142,13 +149,13 @@ impl DhtLookup {
         self.restart_publishing();
     }
 
-    /// Stops publishing for this contact (what is already on the DHT expires on its own).
+    /// Stops publishing for this contact (what is already published expires on its own).
     pub fn remove_contact(&self, identity: &PublicKey) {
         self.contacts_mut().by_identity.remove(identity);
         self.0.found.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, (who, _)| who != identity);
     }
 
-    fn contacts_mut(&self) -> std::sync::RwLockWriteGuard<'_, Contacts> {
+    fn contacts_mut(&self) -> RwLockWriteGuard<'_, Contacts> {
         self.0.contacts.write().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -157,9 +164,9 @@ impl DhtLookup {
         contacts.by_identity.get(contact).map(|c| c.pair_secret.clone())
     }
 
-    /// Puts this device's record in every contact's slot for today, holding what that contact's
-    /// trust allows. Returns how many were stored.
-    pub async fn publish_now(&self, data: &EndpointData) -> Result<usize, DhtError> {
+    /// Puts this device's record, holding what each contact's trust allows, in every contact's
+    /// slot for today on every board. Returns how many contacts' records at least one board stored.
+    pub async fn publish_now(&self, data: &EndpointData) -> Result<usize, LookupError> {
         // The snapshot and its publish time are taken together, so records made from a later
         // snapshot (after a trust change) always carry a later time and replace these.
         let (contacts, published) = {
@@ -170,10 +177,12 @@ impl DhtLookup {
                 contacts.by_identity.iter().map(|(k, c)| (*k, c.pair_secret.clone(), c.trust)).collect();
             (list, published)
         };
+        if contacts.is_empty() {
+            return Ok(0);
+        }
         let onion = self.0.onion.read().unwrap_or_else(|p| p.into_inner()).clone();
         let day = day_of(SystemTime::now());
-        let mut stored = 0;
-        let mut last_error = None;
+        let mut puts = Vec::with_capacity(contacts.len());
         for (contact, secret, trust) in contacts {
             let mut record = Record::for_contact(trust, published, self.0.endpoint, data, onion.as_deref());
             let slot = Slot::outgoing(&secret, &self.0.me, &contact, day);
@@ -183,26 +192,24 @@ impl DhtLookup {
                     Err(RecordError::TooLarge) if !record.direct.is_empty() => {
                         record.direct.pop();
                     }
-                    other => break other.map_err(DhtError::Record)?,
+                    other => break other.map_err(LookupError::Record)?,
                 }
             };
-            let signer = SigningKey::from_bytes(&slot.signing_key().to_bytes());
-            // The publish time is the sequence number, so a newer record always wins.
-            let item = MutableItem::new(signer, &sealed, published as i64, None);
-            match self.0.dht.put_mutable(item, None).await {
-                Ok(_) => stored += 1,
-                Err(e) => last_error = Some(DhtError::Put(e.to_string())),
-            }
+            puts.push(Put { slot, sealed, published });
         }
-        match last_error {
-            Some(e) if stored == 0 => Err(e),
-            _ => Ok(stored),
-        }
+        let per_board = n0_future::join_all(self.0.boards.iter().map(|board| async {
+            let stored = tokio::time::timeout(BOARD_TIMEOUT, board.put(&puts)).await;
+            stored.unwrap_or_else(|_| vec![false; puts.len()])
+        }))
+        .await;
+        let stored = (0..puts.len()).filter(|&i| per_board.iter().any(|stored| stored[i])).count();
+        if stored == 0 { Err(LookupError::NotStored) } else { Ok(stored) }
     }
 
-    /// Reads a contact's newest record (today's slot, or yesterday's or tomorrow's for clocks on
-    /// either side of midnight). Only a record sealed for this device opens. iroh can dial the
-    /// contact only if the record holds an endpoint id (the contact trusts this device).
+    /// Reads a contact's newest record from every board (today's slot, or yesterday's or
+    /// tomorrow's for clocks on either side of midnight). Only a record sealed for this device
+    /// opens. iroh can dial the contact only if the record holds an endpoint id (the contact
+    /// trusts this device).
     pub async fn find(&self, contact: &PublicKey) -> Option<Record> {
         let secret = self.secret(contact)?;
         let today = day_of(SystemTime::now());
@@ -210,11 +217,15 @@ impl DhtLookup {
             .into_iter()
             .map(|day| Slot::incoming(&secret, &self.0.me, contact, day))
             .collect();
-        let reads = slots.iter().map(|slot| async move {
-            let item = self.0.dht.get_mutable_most_recent(slot.public().as_bytes(), None).await?;
-            slot.open(item.value()).ok()
-        });
-        let best = n0_future::join_all(reads).await.into_iter().flatten().max_by_key(|r| r.published)?;
+        let per_board = n0_future::join_all(self.0.boards.iter().map(|board| async {
+            tokio::time::timeout(BOARD_TIMEOUT, board.get(&slots)).await.unwrap_or_default()
+        }))
+        .await;
+        let best = per_board
+            .into_iter()
+            .flatten()
+            .filter_map(|(i, sealed)| slots.get(i)?.open(&sealed).ok())
+            .max_by_key(|r| r.published)?;
         let mut found = self.0.found.lock().unwrap_or_else(|p| p.into_inner());
         found.retain(|_, (who, _)| who != contact);
         if let Some(endpoint) = best.endpoint {
@@ -250,7 +261,7 @@ impl DhtLookup {
         *task = Some(runtime.spawn(async move {
             loop {
                 let Some(inner) = weak.upgrade() else { return };
-                let lookup = DhtLookup(inner);
+                let lookup = RendezvousLookup(inner);
                 let data = lookup.0.latest.lock().unwrap_or_else(|p| p.into_inner()).clone();
                 if let Some(data) = data {
                     if let Err(e) = lookup.publish_now(&data).await {
@@ -264,7 +275,7 @@ impl DhtLookup {
     }
 }
 
-impl AddressLookup for DhtLookup {
+impl AddressLookup for RendezvousLookup {
     /// iroh calls this when this device's addresses change: publish at once, then keep it fresh.
     fn publish(&self, data: &EndpointData) {
         *self.0.latest.lock().unwrap_or_else(|p| p.into_inner()) = Some(data.clone());
@@ -272,7 +283,7 @@ impl AddressLookup for DhtLookup {
     }
 
     /// Answers only for endpoints learned from a contact's record: first what that record said,
-    /// then whatever a fresh read of the contact's slot says.
+    /// then whatever a fresh read of the contact's slots says.
     fn resolve(&self, endpoint: EndpointId) -> Option<BoxStream<Result<Item, Error>>> {
         let (contact, record) = self.0.found.lock().unwrap_or_else(|p| p.into_inner()).get(&endpoint).cloned()?;
         let lookup = self.clone();

@@ -7,11 +7,11 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
 use bloop_net::{
-    ALPN, CodePairing, DhtLookup, IdentityKey, MemoryStore, PairCode, Record, RecordError, Slot,
-    Trust, Vault, builder, day_of,
+    ALPN, Board, CodePairing, IdentityKey, MemoryStore, PairCode, Record, RecordError,
+    RendezvousLookup, Slot, Trust, Vault, builder, day_of,
 };
 use iroh::endpoint::PortmapperConfig;
-use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey};
+use iroh::{Endpoint, EndpointAddr, PublicKey, RelayMode, SecretKey};
 use mainline::{Dht, Testnet};
 
 const LIMIT: Duration = Duration::from_secs(60);
@@ -44,9 +44,14 @@ fn dht(testnet: &Testnet) -> Dht {
 }
 
 /// An endpoint on loopback, no relay, with its rendezvous lookup.
-async fn device(testnet: &Testnet, me: &IdentityKey) -> (Endpoint, DhtLookup) {
+/// A rendezvous lookup on the test DHT only.
+fn on_dht(testnet: &Testnet, me: PublicKey, endpoint: PublicKey) -> RendezvousLookup {
+    RendezvousLookup::new(vec![Board::dht(dht(testnet))], me, endpoint)
+}
+
+async fn device(testnet: &Testnet, me: &IdentityKey) -> (Endpoint, RendezvousLookup) {
     let key = SecretKey::generate();
-    let lookup = DhtLookup::new(dht(testnet), me.public(), key.public());
+    let lookup = on_dht(testnet, me.public(), key.public());
     let endpoint = builder(RelayMode::Disabled)
         .secret_key(key)
         .address_lookup(lookup.clone())
@@ -85,7 +90,7 @@ fn assert_none_in(value: &[u8], readable: &[Vec<u8>]) {
 }
 
 /// Reads a contact's record until one passes `ready` (publishing runs in the background).
-async fn find_until(lookup: &DhtLookup, contact: &IdentityKey, ready: impl Fn(&Record) -> bool) -> Record {
+async fn find_until(lookup: &RendezvousLookup, contact: &IdentityKey, ready: impl Fn(&Record) -> bool) -> Record {
     loop {
         if let Some(record) = lookup.find(&contact.public()).await.filter(&ready) {
             return record;
@@ -150,7 +155,7 @@ async fn an_outsider_can_neither_find_nor_read_the_record() {
         alice_lookup.add_contact(bob.public(), secret, Trust::Trusted);
 
         // Bob finds Alice once her record is up (this also proves it is there to be found).
-        let bob_lookup = DhtLookup::new(dht(&testnet), bob.public(), SecretKey::generate().public());
+        let bob_lookup = on_dht(&testnet, bob.public(), SecretKey::generate().public());
         bob_lookup.add_contact(alice.public(), secret, Trust::Trusted);
         let record = loop {
             if let Some(record) = bob_lookup.find(&alice.public()).await {
@@ -160,10 +165,10 @@ async fn an_outsider_can_neither_find_nor_read_the_record() {
         };
 
         // Eve knows Alice's identity key, even both, but not the pair secret: her guess finds nothing.
-        let eve_lookup = DhtLookup::new(dht(&testnet), eve.public(), SecretKey::generate().public());
+        let eve_lookup = on_dht(&testnet, eve.public(), SecretKey::generate().public());
         eve_lookup.add_contact(alice.public(), [7u8; 32], Trust::Trusted);
         assert!(eve_lookup.find(&alice.public()).await.is_none());
-        let eve_as_bob = DhtLookup::new(dht(&testnet), bob.public(), SecretKey::generate().public());
+        let eve_as_bob = on_dht(&testnet, bob.public(), SecretKey::generate().public());
         eve_as_bob.add_contact(alice.public(), [7u8; 32], Trust::Trusted);
         assert!(eve_as_bob.find(&alice.public()).await.is_none());
 
@@ -219,7 +224,7 @@ async fn records_follow_trust() {
 
         let (bob_ep, bob_lookup) = device(&testnet, &bob).await;
         bob_lookup.add_contact(alice.public(), ab, Trust::Trusted);
-        let carol_lookup = DhtLookup::new(dht(&testnet), carol.public(), SecretKey::generate().public());
+        let carol_lookup = on_dht(&testnet, carol.public(), SecretKey::generate().public());
         carol_lookup.add_contact(alice.public(), ac, Trust::Trusted);
 
         // Carol, Trusted: endpoint id, addresses and the onion address.

@@ -4,7 +4,9 @@
 //! two keys from their pair secret with HKDF-SHA256:
 //! - a **slot key**, an Ed25519 key pair whose public half is where the sender publishes its
 //!   record (the Mainline DHT and Nostr, C4 and C5) and where the receiver looks it up;
-//! - a **seal key**, for AES-256-GCM, so only the receiver can read the record.
+//! - a **seal key**, for AES-256-GCM, so only the receiver can read the record;
+//! - a **Nostr key**, the secp256k1 secret the record's Nostr event is signed with (Nostr has no
+//!   Ed25519), so the event's author is a key as unlinkable as the slot key.
 //!
 //! Anyone without the pair secret sees a key that looks random, changes every day and differs per
 //! direction, so slots of one pair cannot be linked to each other or to the two devices. Every
@@ -42,6 +44,7 @@ pub struct Slot {
     day: u32,
     signing: SecretKey,
     seal: Zeroizing<[u8; 32]>,
+    nostr: Zeroizing<[u8; 32]>,
 }
 
 impl Slot {
@@ -65,7 +68,14 @@ impl Slot {
         let mut seal = Zeroizing::new([0u8; 32]);
         hkdf.expand(&info("slot"), signing.as_mut()).expect("32 bytes");
         hkdf.expand(&info("seal"), seal.as_mut()).expect("32 bytes");
-        Self { day, signing: SecretKey::from_bytes(&signing), seal }
+        let mut nostr = Zeroizing::new([0u8; 32]);
+        hkdf.expand(&info("nostr"), nostr.as_mut()).expect("32 bytes");
+        Self { day, signing: SecretKey::from_bytes(&signing), seal, nostr }
+    }
+
+    /// Seed of the secp256k1 key that signs this slot's Nostr event (see `nostr.rs`).
+    pub(crate) fn nostr_seed(&self) -> &[u8; 32] {
+        &self.nostr
     }
 
     /// Where the record lives: the public key it is published and looked up under.
