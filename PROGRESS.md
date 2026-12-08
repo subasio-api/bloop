@@ -24,12 +24,12 @@
 - Q9 door moved (2026-12-07): `transport/door.ts` (211 lines) owns the host token, a joiner waiting for the host, devices waiting at the door, the knock and join sounds, Allow, Deny, lock, safety-code reject, held messages, and code guessers. `mesh.ts` is 746 lines. The move put the room chunk at 90.1 kB, so offline pairing's text codec moved to `lib/bundle.ts`, loaded only when pairing offline (room chunk 89.9 kB). Lint, budget, `npx vitest run offline` and `test:quick` pass (116 passed, 5 skipped, no reruns).
 
 ## In progress
+10. [hard] Q: split the rest of `mesh.ts` (control messages, signaling, room actions).
+   Done when: no file from it is over about 300 lines and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-10. [hard] Q: split the rest of `mesh.ts` (control messages, signaling, room actions).
-   Done when: no file from it is over about 300 lines and `test:quick` passes.
 11. Q: split `web/src/ui/People.tsx` (desks, menus, badges).
    Done when: each file is about 300 lines or less and `test:quick` passes.
 12. Q: split `ui/Room.tsx` and `store.ts`.
