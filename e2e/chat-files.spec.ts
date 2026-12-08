@@ -111,9 +111,15 @@ test('pausing a file stops the bytes and resuming continues', async ({ browser }
   await expect(card.getByTestId('pause-receive')).toBeVisible({ timeout: 30_000 });
   await card.getByTestId('pause-receive').click();
   await expect(card.getByTestId('pause-receive')).toHaveText('Resume');
-  await b.waitForTimeout(1500); // bytes already in flight land first
-  const bar = card.getByRole('progressbar');
-  const at = async () => Number(await bar.getAttribute('aria-valuenow'));
+  // The fill's exact width: the rounded percentage hides megabytes of a file this size.
+  const fill = card.getByRole('progressbar').locator('div');
+  const at = () => fill.evaluate((e) => parseFloat((e as HTMLElement).style.width));
+  // What the sender had already handed to the connection (a few MB) still lands, and on a link that has
+  // only just opened that takes seconds. So first wait for the bar to come to rest.
+  let last = -1;
+  await expect
+    .poll(async () => last === (last = await at()), { intervals: [3000], timeout: 30_000 })
+    .toBe(true);
   const frozen = await at();
   await b.waitForTimeout(1500);
   expect(await at()).toBe(frozen);
