@@ -18,7 +18,7 @@ Two browsers on one PC failing means **the app is broken in real conditions, not
 **The core promise: always connect, and send unlimited files at the highest possible speed, end-to-end encrypted.** Nothing else matters until that's true in real browsers, used the way a person uses them.
 
 ## How to run (read this every time)
-Follow the **Working rules**, **Testing rules** and **Efficiency rules** at the end of this file. `CLAUDE.md` has the commands and folder map; `PROGRESS.md` says what is next.
+Follow the **Working rules**, **Testing rules**, **Efficiency rules** and **Quality rules** at the end of this file. `CLAUDE.md` has the commands and folder map; `PROGRESS.md` says what is next.
 
 When every item under "Next" is finished, write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit. `overnight.ps1` stops when it sees that in the first lines.
 
@@ -35,6 +35,7 @@ When every item under "Next" is finished, write `ALL WORK COMPLETE` at the top o
   - **Fully automatic:** the path racer picks routes; users choose nothing except Trust and Private mode.
   - **No file size or file count limits** on any path.
   - **`docs/connectivity.md` is the source of truth** for connectivity.
+  - **Hostile networks:** Beam must work automatically with UDP fully blocked, only TCP 443 open, Tor blocked or no network at all (relays over 443, Tor bridges, Nearby, Capsule). Each fallback has a test that simulates that network and proves the transfer completes. Hand-test results from one place never justify removing, simplifying or deprioritizing a path or fallback.
   - **Never leave the app unable to connect.** The Cloudflare Worker stays until its replacement passes the same tests, and trust is enforced only once Tor works.
 - **Security model (fixed):**
   - PAKE runs before SDP, and room secrets stay in the `#` fragment.
@@ -266,14 +267,15 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
 
 ## Working rules (every run)
 1. Start: read PROGRESS.md and `git log --oneline -5`. If "In progress" is not empty, finish or revert that item FIRST.
-2. Take the top item from "Next". Before coding, move it to "In progress" and commit.
+2. Take the top item from "Next". Before coding, move its lines unchanged (number and tags) to "In progress" and commit.
 3. Work in small steps. After each step: build, run relevant tests, commit with a clear message.
 4. A step is only done when it builds and its tests pass. Never mark something done that you haven't verified.
 5. When an item is done: move it to "Done" (one line), clear "In progress", commit.
-6. If you hit a blocker, write it under "Known issues", commit, and move to the next item.
+6. If you hit a blocker, put the item back in "Next" with `[blocked]` before its title (after `[hard]`), write why under "Known issues", commit, and move to the next item. Skip `[blocked]` items.
 7. Never end a step with uncommitted changes.
 8. Keep PROGRESS.md short: when "Done" gets long, collapse old entries into a one-paragraph summary.
 9. Only read the files you need for the current item. Don't re-explore the whole codebase each run.
+10. `[hard]` marks security-critical or difficult items. `overnight.ps1` runs Opus when the top item has it and Sonnet when not. A run works only on items of the same kind as its first one, in order, and ends at the first of the other kind. Tag new items that touch crypto, keys, identity, pairing, trust, routing or Tor.
 
 ## Testing rules
 - NEVER run test suites in the background. Run them in the foreground and wait for the result.
@@ -290,3 +292,12 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
 - Never print huge outputs (full logs, whole files, big diffs). Use quiet reporters, --stat, tail, or grep for errors.
 - Do up to 3 related items per run. NEVER stop in the middle of an item: always finish it fully (code, tests, PROGRESS.md, commit). Only start another item if the run is under ~60 minutes. Accuracy and completeness always come before speed.
 - If every remaining item is blocked or NEEDS HUMAN, write ALL WORK COMPLETE (BLOCKED) at the top of PROGRESS.md, explain why, commit and end.
+
+## Quality rules
+- No placeholders, TODO stubs, mocks or temporary workarounds in production code.
+- Never weaken, skip or delete tests to make checks pass. Never suppress errors.
+- Never claim a check passed unless it was actually run in this run.
+- Fix root causes. Don't repeat a failed approach without new evidence.
+- No scope creep: no unrelated refactoring or extra features. Stop an item when its "Done when:" is met.
+- Don't use subagents unless an item truly needs parallel research.
+- Before marking an item done, re-read its "Done when:" and confirm each part explicitly.

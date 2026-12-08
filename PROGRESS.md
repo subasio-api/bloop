@@ -15,7 +15,7 @@
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-1. Q: find why `e2e/human/failures.spec.ts` "a host who closed the window" can stay at "1 connected", and fix the cause.
+1. [hard] Q: find why `e2e/human/failures.spec.ts` "a host who closed the window" can stay at "1 connected", and fix the cause.
    Done when: the cause is written here and `npm run test:full -- human` passes.
 2. Q: fix the intermittent `e2e/chat-files.spec.ts` "pausing a file stops the bytes" (progress moved from 0 to 1 while paused). Decide whether the app or the test's timing is wrong; keep what it proves.
    Done when: `npx playwright test chat-files -g pausing --project=chromium --repeat-each=5` passes.
@@ -23,17 +23,17 @@ Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
    Done when: it prints the three numbers and exits non-zero when one is over.
 4. Q: lazy-load what the first screen doesn't need.
    Done when: `npm run budget` passes and `test:quick` passes.
-5. Q: move the `Peer` class out of `web/src/mesh.ts` into `transport/`.
+5. [hard] Q: move the `Peer` class out of `web/src/mesh.ts` into `transport/`.
    Done when: build, lint and `test:quick` pass.
-6. Q: split that `Peer` module (handshake, channel messages, file waits).
+6. [hard] Q: split that `Peer` module (handshake, channel messages, file waits).
    Done when: each new file is about 300 lines or less and `test:quick` passes.
-7. Q: move sending out of `mesh.ts` into `transfer/`.
+7. [hard] Q: move sending out of `mesh.ts` into `transfer/`.
    Done when: `test:quick` passes.
-8. Q: move receiving out of `mesh.ts` into `transfer/`.
+8. [hard] Q: move receiving out of `mesh.ts` into `transfer/`.
    Done when: `test:quick` passes.
-9. Q: move the door (hold, knock, allow, deny, reject) out of `mesh.ts`.
+9. [hard] Q: move the door (hold, knock, allow, deny, reject) out of `mesh.ts`.
    Done when: `test:quick` passes.
-10. Q: split the rest of `mesh.ts` (control messages, signaling, room actions).
+10. [hard] Q: split the rest of `mesh.ts` (control messages, signaling, room actions).
    Done when: no file from it is over about 300 lines and `test:quick` passes.
 11. Q: split `web/src/ui/People.tsx` (desks, menus, badges).
    Done when: each file is about 300 lines or less and `test:quick` passes.
@@ -54,84 +54,86 @@ Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
-19. C1: new Rust crate `net/` with iroh 1.x (`default-features = false`, `tls-aws-lc-rs`) and rustls `prefer-post-quantum`; add `cargo test` to `test:full -- base` and CI, and the commands to CLAUDE.md.
+19. [hard] C1: new Rust crate `net/` with iroh 1.x (`default-features = false`, `tls-aws-lc-rs`) and rustls `prefer-post-quantum`; add `cargo test` to `test:full -- base` and CI, and the commands to CLAUDE.md.
    Done when: `cargo test` connects two endpoints over loopback, the log shows X25519MLKEM768, and `test:full -- base` runs it.
 20. C1: IPv6 and the port mapper on; link `net/` into the desktop app.
    Done when: an IPv6 loopback test passes, the desktop build succeeds and the installer size is in the Done line.
-21. C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
+21. [hard] C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
    Done when: a test confirms no publish request is sent and a relay is still configured.
-22. C3: Ed25519 identity key in the OS key store (with a fallback and migration); a separate endpoint key, replaced regularly.
+22. [hard] C3: Ed25519 identity key in the OS key store (with a fallback and migration); a separate endpoint key, replaced regularly.
    Done when: tests cover create, reload, fallback, migration and replacement.
-23. C3: pairing to a 256-bit pair secret: QR payload, and a short code with SPAKE2 (the `spake2` crate in `pake/`).
+23. [hard] C3: pairing to a 256-bit pair secret: QR payload, and a short code with SPAKE2 (the `spake2` crate in `pake/`).
    Done when: two in-process devices pair through a mock relay and a wrong code fails.
-24. C3: 6-digit safety number, and each side signs a fresh challenge on every connection.
+24. [hard] C3: 6-digit safety number, and each side signs a fresh challenge on every connection.
    Done when: both numbers match and a wrong identity is refused.
-25. C3: pairing screen (show or scan or paste the QR, enter a code, compare the safety number).
+25. [hard] C3: pairing screen (show or scan or paste the QR, enter a code, compare the safety number).
    Done when: `test:quick` covers pairing two pages and the contact survives a reload.
 
-**NEEDS HUMAN gate (before C4).** Hand test: run iroh-doctor on eduroam, mobile data and home Wi-Fi, paste results
-(`cargo install iroh-doctor`, then `iroh-doctor report`). Paste them here:
+**Hand test gate before C4: DONE** (iroh-doctor, 2026-12-07). C4 to C14 may start.
+- eduroam: UDP v4 yes, IPv6 no, NAT mapping varies by destination (hard NAT), nearest n0 relay use1 ~23 ms.
+- Phone hotspot (mobile data): UDP v4 yes, IPv6 no, easy NAT, use1 ~49 ms.
+- Home Wi-Fi: not tested yet.
+- Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
+- One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-While nothing is pasted, do not start C4 to C14. Carry on with the first W item, then anything later that does not need them.
-
-26. C4: rendezvous record: new keys per day and per direction (HKDF from the pair secret), encrypted, under 1,000 bytes.
+26. [hard] C4: rendezvous record: new keys per day and per direction (HKDF from the pair secret), encrypted, under 1,000 bytes.
    Done when: unit tests show both sides derive the same keys, pairs are unlinkable, an outsider cannot read it and the size holds.
-27. C4: publish and resolve it on the Mainline DHT through a custom iroh `AddressLookup`.
+27. [hard] C4: publish and resolve it on the Mainline DHT through a custom iroh `AddressLookup`.
    Done when: a contact resolves on a local test DHT and an outsider cannot find or read it.
-28. C4: record contents follow trust: contacts start Untrusted and get only an onion address; direct addresses only for Trusted.
+28. [hard] C4: record contents follow trust: contacts start Untrusted and get only an onion address; direct addresses only for Trusted.
    Done when: tests show no IP address in an Untrusted record, and none readable in any record.
-29. C5: send the same record as a short-lived Nostr event to several public relays.
+29. [hard] C5: send the same record as a short-lived Nostr event to several public relays.
    Done when: it resolves against a local test relay with UDP disabled.
-30. C5: find Trusted contacts on the local network with `iroh-mdns-address-lookup` (replaces the old LAN mode).
+30. [hard] C5: find Trusted contacts on the local network with `iroh-mdns-address-lookup` (replaces the old LAN mode).
    Done when: two endpoints find each other in a test and nothing is announced for Untrusted contacts.
-31. C6: file layer: 1 MiB chunks, AES-256-GCM (XChaCha20-Poly1305 without AES instructions), BLAKE3, random file key.
+31. [hard] C6: file layer: 1 MiB chunks, AES-256-GCM (XChaCha20-Poly1305 without AES instructions), BLAKE3, random file key.
    Done when: round trips pass, and tampered, reordered, repeated and cut-short data is refused.
-32. C6: encrypted manifest (names, sizes, folders) and resume from any chunk.
+32. [hard] C6: encrypted manifest (names, sizes, folders) and resume from any chunk.
    Done when: tests resume from several points and no name is readable on the wire.
-33. C6: stream to and from disk; partial name until verified; clean file names, refuse path escapes, never overwrite.
+33. [hard] C6: stream to and from disk; partial name until verified; clean file names, refuse path escapes, never overwrite.
    Done when: hostile-name tests pass and an interrupted file never appears under its real name.
-34. C6: seal benchmark; tune the release settings for the crypto (`opt-level = "s"` now).
+34. [hard] C6: seal benchmark; tune the release settings for the crypto (`opt-level = "s"` now).
    Done when: one core seals at 300 MB/s or more and the number is in the Done line.
-35. C6: send files between two iroh endpoints with the file layer, with no size or count limit.
+35. [hard] C6: send files between two iroh endpoints with the file layer, with no size or count limit.
    Done when: `cargo test` sends 1 GB on localhost (skipped under 15 GB free) and 10,000 small files; hashes match and memory stays flat.
-36. C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
+36. [hard] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
 37. Desktop: real file paths (native picker and drag-and-drop) behind a `platform/` adapter.
    Done when: unit tests cover the adapter and `test:quick` passes (browsers unchanged).
-38. Desktop: Tauri commands to offer, accept and report progress; nothing is sent before approval and no file bytes enter the webview.
+38. [hard] Desktop: Tauri commands to offer, accept and report progress; nothing is sent before approval and no file bytes enter the webview.
    Done when: command tests pass and the desktop build succeeds.
-39. Desktop: use the iroh path in the send queue when both ends are the app (capability swapped inside the existing encrypted channel), falling back to the current path.
+39. [hard] Desktop: use the iroh path in the send queue when both ends are the app (capability swapped inside the existing encrypted channel), falling back to the current path.
    Done when: unit tests cover app, browser and mixed pairs, and with iroh blocked the file arrives the old way with no error.
-40. Desktop: pause, resume (from verified chunks) and cancel on the new path.
+40. [hard] Desktop: pause, resume (from verified chunks) and cancel on the new path.
    Done when: tests cover all three and cancel leaves no partial file.
-41. C7: path racer as pure logic: start every path, keep the best, move up or down mid-transfer.
+41. [hard] C7: path racer as pure logic: start every path, keep the best, move up or down mid-transfer.
    Done when: a simulated transfer moves from relay to direct without restarting, and one cut halfway still verifies.
-42. C7: n0 public relay first, then hole punch over IPv6 and IPv4; hook to start Tor after a few seconds without a direct path.
-   Done when: against a local test relay, a connection starts relayed and becomes direct.
+42. [hard] C7: n0 public relay first, then hole punch over IPv6 and IPv4; hook to start Tor after a few seconds without a direct path.
+   Done when: against a local test relay, a connection starts relayed and becomes direct; with UDP disabled, a file completes over the relay with no user action.
 43. C7: show Nearby, Direct, Relay, Tor or Slow route; remove the "Direct only" setting (users choose only Trust and Private mode).
    Done when: `test:quick` passes with every label covered.
 44. C7: Trust button on each contact, a suggestion after repeated exchanges (never automatic), and the Private mode switch. Not enforced yet.
    Done when: tests cover the suggestion, and removing trust is saved at once.
-45. Desktop: the new path keeps accept rules, receiving from the tray, save location and queued sends that exist by now.
+45. [hard] Desktop: the new path keeps accept rules, receiving from the tray, save location and queued sends that exist by now.
    Done when: each existing one has a test on the new path.
-46. C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
+46. [hard] C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
    Done when: a short finding is in this file, saying what browsers can use.
-47. C9: embed `iroh-relay` in the desktop app, off by default, port-mapped, using the C8 finding.
+47. [hard] C9: embed `iroh-relay` in the desktop app, off by default, port-mapped, using the C8 finding.
    Done when: it starts and stops cleanly in tests and the desktop build succeeds.
-48. C9: the home relay serves only the owner's contacts, and joins the racer before n0.
-   Done when: two endpoints with UDP disabled send a file through it on loopback, and a stranger is refused.
-49. C10: `arti-client` onion service with restricted discovery (an experimental feature, see Verification notes).
+48. [hard] C9: the home relay serves only the owner's contacts, and joins the racer before n0.
+   Done when: two endpoints with UDP disabled send a file through it on loopback with the racer picking it by itself, and a stranger is refused.
+49. [hard] C10: `arti-client` onion service with restricted discovery (an experimental feature, see Verification notes).
    Done when: an in-app test connects to its own onion service and sends 10 MB.
-50. C10: Tor as a path: last fallback, and Private mode for discovery as well as data (no DHT).
-   Done when: tests show Private mode starts no direct, relay or UDP path.
-51. C10: bridges: ship the helper programs on desktop, switch to WebTunnel then Snowflake when plain Tor is blocked, and "Always hide Tor use".
-   Done when: with plain Tor blocked in a test it switches by itself; installer size is in the Done line.
-52. C10: enforce trust in the desktop app: Untrusted contacts get only Tor and Nearby. Browser peers wait for the owner's answer under NEEDS HUMAN.
+50. [hard] C10: Tor as a path: last fallback, and Private mode for discovery as well as data (no DHT).
+   Done when: tests show Private mode starts no direct, relay or UDP path; with UDP disabled and relays unreachable, a file completes over Tor by itself.
+51. [hard] C10: bridges: ship the helper programs on desktop, switch to WebTunnel then Snowflake when plain Tor is blocked, and "Always hide Tor use".
+   Done when: with plain Tor blocked in a test it switches by itself and a file arrives and verifies; installer size is in the Done line.
+52. [hard] C10: enforce trust in the desktop app: Untrusted contacts get only Tor and Nearby. Browser peers wait for the owner's answer under NEEDS HUMAN.
    Done when: tests show no direct or relay attempt and no IP address sent to an Untrusted contact.
 53. C11: Windows Wi-Fi Direct legacy access point that starts and stops from the app.
    Done when: it starts and stops cleanly; the cross-device run is a hand test.
-54. C11: Nearby screen: QR join code (network name, password, one-time secret), connect over that link, reconnect to the old network after.
-   Done when: tests cover the QR payload and the restore step.
+54. [hard] C11: Nearby screen: QR join code (network name, password, one-time secret), connect over that link, reconnect to the old network after.
+   Done when: tests cover the QR payload and the restore step; with internet, relays, DHT and Nostr blocked, a file completes over the local link (simulated on loopback).
 55. C12: Tauri Android project that builds with `net/` inside. If the Android SDK is missing, record it under NEEDS HUMAN.
    Done when: a debug APK builds, or the missing tool is recorded.
 56. C12: Android Wi-Fi Aware plugin (Kotlin).
@@ -140,32 +142,34 @@ While nothing is pasted, do not start C4 to C14. Carry on with the first W item,
    Done when: it builds and its unit tests pass.
 58. C12: iOS Wi-Fi Aware plugin (Swift). Building it needs a Mac: write it and record that under NEEDS HUMAN.
    Done when: the plugin and its tests are written and the Mac step is recorded.
-59. C13: Capsule: export a transfer as one encrypted `.beam` file for a paired contact, and import it.
-   Done when: a round trip works and any other key fails.
+59. [hard] C13: Capsule: export a transfer as one encrypted `.beam` file for a paired contact, and import it.
+   Done when: a round trip works and any other key fails; with every live path blocked, the app offers a Capsule by itself and the imported file verifies.
 60. C14: connection test in Rust: UDP, IPv6, NAT type, relay and Tor reachability.
    Done when: it runs on loopback and results are stored only on the device.
 61. C14: diagnostics screen with a shareable text report, joined with the existing self-test.
    Done when: the report is produced in a test and holds no readable IP address.
+61a. [hard] C check: hostile networks, one test each, through the path racer with no route setting: UDP fully blocked; only the TCP relay port (standing for 443) open; UDP, relays and plain Tor blocked (bridges); no internet (Nearby); no live path at all (Capsule).
+   Done when: each test blocks those paths itself, the transfer completes and verifies, and `test:full -- base` runs them.
 
 W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing and the app connecting)
 
 62. W: put signaling behind one interface in `transport/`, with the Worker as its first implementation.
    Done when: no other module imports `partysocket` and `test:quick` passes.
-63. W: our own signaling over public Nostr relays (Trystero-style; PAKE still before SDP; topics hashed from the room code).
+63. [hard] W: our own signaling over public Nostr relays (Trystero-style; PAKE still before SDP; topics hashed from the room code).
    Done when: two pages connect through a local test relay and a capture shows only ciphertext.
-64. W: the same over BitTorrent WebSocket trackers.
+64. [hard] W: the same over BitTorrent WebSocket trackers.
    Done when: two pages connect through a local test tracker.
-65. W: move what the Worker enforced into the host: code-guess limit, room lock, room size, seat kept across reloads.
+65. [hard] W: move what the Worker enforced into the host: code-guess limit, room lock, room size, seat kept across reloads.
    Done when: the cases in `admit.test.ts` and `lock.test.ts` pass against the host logic.
-66. W: run Worker, Nostr and trackers together and use whichever connects; the CSP lists the exact public hosts.
+66. [hard] W: run Worker, Nostr and trackers together and use whichever connects; the CSP lists the exact public hosts.
    Done when: `test:quick` passes with the Worker running and with it stopped.
 67. W: replace `stun.cloudflare.com` and `/ice` with a fixed list of account-free public STUN servers.
    Done when: a search for `stun.cloudflare` finds nothing in `web/` and `test:quick` passes.
-68. W: the C6 file layer in the browser (the same Rust compiled to WebAssembly, lazy-loaded). Needs C6.
+68. [hard] W: the C6 file layer in the browser (the same Rust compiled to WebAssembly, lazy-loaded). Needs C6.
    Done when: shared test vectors pass in both and `budget` passes.
 69. W: spike: iroh in WebAssembly (relay only), its size and load time. Needs C1.
    Done when: a page and a native endpoint exchange bytes through a local relay and the size is recorded.
-70. W: browser and app use the iroh relay over WebSockets when WebRTC fails (home relay if present, else n0), alongside the old relay.
+70. [hard] W: browser and app use the iroh relay over WebSockets when WebRTC fails (home relay if present, else n0), alongside the old relay.
    Done when: with WebRTC blocked and the Worker stopped, a file arrives and verifies.
 71. W: self-test without the server echo partner.
    Done when: it passes with the Worker stopped.
@@ -183,7 +187,7 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
    Done when: an e2e test finds them and `ci.yml` runs `check:dev`.
 78. C and W: two copies of the built app on one PC send a file over iroh (test-only way past the single-instance lock, left out of release builds); time it.
    Done when: a scripted run verifies the file at 500 MB/s or more, or the reason is under Known issues.
-79. C and W: security review of pairing, records, relays, Tor, Nearby, file paths and what a peer can send.
+79. [hard] C and W: security review of pairing, records, relays, Tor, Nearby, file paths and what a peer can send.
    Done when: findings are fixed, or listed under Known issues as NEEDS HUMAN.
 80. C and W check: `test:full`, every stage once.
    Done when: all stages pass, or each failure is under Known issues.
@@ -204,7 +208,7 @@ N: the new features (details in OVERNIGHT.md, Tier 1)
    Done when: e2e tests cover both.
 87. N2: empty room shows the code and "Share this code"; send bar says "Waiting for someone to join"; a lone device is auto-picked.
    Done when: an e2e test covers the empty state and auto-pick.
-88. N3: contacts stored only on the device ("Save to my people"; linked devices automatic) and a People list.
+88. [hard] N3: contacts stored only on the device ("Save to my people"; linked devices automatic) and a People list.
    Done when: unit tests pass and contacts survive a reload in e2e.
 89. N3: presence (Available, Open now, Offline) on cards and desks, from the C4 and C5 records.
    Done when: e2e shows Offline, then Open now, then Offline.
@@ -212,7 +216,7 @@ N: the new features (details in OVERNIGHT.md, Tier 1)
    Done when: unit tests cover queue, cancel and reload (copy on web, reference on desktop).
 91. N3: send the queue when both are online; queued parcels and card in the room.
    Done when: e2e queues while the other is closed, reloads the sender, and the files arrive and verify.
-92. N3: open a 1-on-1 with a contact without a room code.
+92. [hard] N3: open a 1-on-1 with a contact without a room code.
    Done when: e2e covers it and what reaches relays holds no names, keys or filenames.
 93. N4: tray icon, close hides to tray, single instance.
    Done when: unit tests for close behaviour pass and the desktop build succeeds.
@@ -224,7 +228,7 @@ N: the new features (details in OVERNIGHT.md, Tier 1)
    Done when: tests cover the rules and the desktop build succeeds.
 97. N4: macOS and Linux tray code in CI; script a launch of the built Windows app and measure idle CPU and RAM.
    Done when: numbers are in the Done line, and anything unscriptable is under Known issues as NEEDS HUMAN.
-98. N5: accept rules per OVERNIGHT.md "Owner decisions": ask first for everyone except your own linked devices; "Always accept from <name>".
+98. [hard] N5: accept rules per OVERNIGHT.md "Owner decisions": ask first for everyone except your own linked devices; "Always accept from <name>".
    Done when: e2e shows an unknown person needs Accept, a linked device doesn't, and "Always accept" persists; queued files follow the same rules.
 99. N check: `test:full`, every stage once.
    Done when: all stages pass, or each failure is under Known issues.
@@ -240,7 +244,7 @@ B: extras (spec sections 5, 6, 8)
    Done when: seeded counts render the right style and tier.
 102. B1: profile badge and Achievements page (about 15).
    Done when: tests pass and a capture shows no counters leave the device.
-103. B3: folder send, keeping structure, rejecting `..` and absolute paths, keeping both on a name clash.
+103. [hard] B3: folder send, keeping structure, rejecting `..` and absolute paths, keeping both on a name clash.
    Done when: e2e sends 500 files intact and unit tests reject unsafe paths.
 104. B3: "Send this first" and "Saved" receipts per device.
    Done when: e2e covers both.
@@ -261,7 +265,7 @@ B: extras (spec sections 5, 6, 8)
 
 G: guest pass
 
-112. G: guest pass (one-use, expiring invite link for one transfer).
+112. [hard] G: guest pass (one-use, expiring invite link for one transfer).
    Done when: e2e shows it works once and is refused after use or expiry.
 113. G check: `test:full`, every stage once.
    Done when: all stages pass, or each failure is under Known issues.
@@ -324,8 +328,9 @@ FINISH
 - Phone apps: no C item builds a full phone app, and iOS needs a Mac. Add a milestone?
 
 **NEEDS HUMAN: hand tests to run** (note the path chosen and MB/s for each pair)
-- [ ] On eduroam, run the diagnostics (iroh-doctor until C14 exists): UDP out yes or no, public IPv6 yes or no, NAT type, relay latency.
-- [ ] Repeat on phone mobile data and on a home Wi-Fi network.
+- [x] On eduroam, run the diagnostics (iroh-doctor until C14 exists): UDP out yes or no, public IPv6 yes or no, NAT type, relay latency.
+- [x] Repeat on phone mobile data.
+- [ ] Repeat on a home Wi-Fi network.
 - [ ] Transfer eduroam to mobile data.
 - [ ] Transfer eduroam to a home network.
 - [ ] Transfer eduroam to eduroam, different buildings.

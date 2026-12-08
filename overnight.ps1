@@ -5,8 +5,8 @@
 #   powershell -ExecutionPolicy Bypass -File .\overnight.ps1
 # Options:
 #   -StopAt 08:00       stop starting new runs at this local time (default: no stop time)
-#   -MaxRuns 300        upper limit on runs
-#   -Model opus         Claude model alias to use (default: your Claude Code default)
+#   -MaxRuns 80         upper limit on runs
+#   -Model opus         use this model for every run (default: opus for [hard] items, sonnet for the rest)
 #   -WaitMinutes 30     wait after a usage limit before trying again
 #   -StuckLimit 3       stop after this many runs in a row with no commit and no usage limit
 #   -MaxRunMinutes 180  safety net for a stuck run (not a work limit): end it, and everything it started
@@ -49,6 +49,17 @@ function Get-Head { (git rev-parse HEAD 2>$null | Out-String).Trim() }
 function Is-AllDone {
     $top = Get-Content -Path (Join-Path $PSScriptRoot "PROGRESS.md") -TotalCount 5
     [bool]($top -cmatch '^[#*\s]*ALL WORK COMPLETE')
+}
+
+# The item the next run starts on: the one in progress, else the first in Next that isn't [blocked].
+function Get-TopItem {
+    $section = ""
+    foreach ($line in Get-Content -Path (Join-Path $PSScriptRoot "PROGRESS.md") -Encoding UTF8) {
+        if ($line -match '^## (.+?)\s*$') { $section = $Matches[1]; continue }
+        if ($section -ne "In progress" -and $section -ne "Next") { continue }
+        if ($line -match '^\d+[a-z]?\.\s' -and $line -notmatch '\[blocked\]') { return $line }
+    }
+    return ""
 }
 
 # Stop app processes that this checkout started (never the daily app elsewhere).
@@ -160,31 +171,39 @@ if ($StopAt -ne "") {
 $claude = (Get-Command claude -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $basePrompt = "You are running unattended overnight with nobody watching. Follow the 'How to run' section of OVERNIGHT.md exactly: first check git status and finish and commit any uncommitted work from a previous run, then do up to 3 related items from 'Next' in PROGRESS.md, committing on the overnight branch, then stop. NEVER stop in the middle of an item: always finish it fully (code, tests, PROGRESS.md, commit). Only start another item if the run is under ~60 minutes. Accuracy and completeness always come before speed. Never ask questions."
 $resumePrompt = "You were interrupted by a usage limit. Check git status and PROGRESS.md, then continue the in-progress item."
+$hardPrompt = " This is a [hard] run: work only on items tagged [hard], in order, and end the run when the next unfinished item is not tagged [hard]."
+$easyPrompt = " This is a normal run: work only on items NOT tagged [hard], in order, and end the run when the next unfinished item is tagged [hard]."
 $limitPattern = "(?i)usage limit reached|limit reached.{0,40}reset|hit your (usage |session |weekly )?limit|5-hour limit|weekly limit|API Error: (429|529)|overloaded_error|credit balance is too low"
 
 $stuck = 0
 $limitWaits = 0
 $resume = $false
+$hard = $false
 for ($i = 1; $i -le $MaxRuns; $i++) {
     if (Test-Path (Join-Path $PSScriptRoot "STOP")) { Remove-Item (Join-Path $PSScriptRoot "STOP") -Force; Log "STOP file found. Stopped safely between runs."; break }
     if (Is-AllDone) { Log "All work complete - stopping."; break }
     if ($stop -and (Get-Date) -ge $stop) { Log "Stop time reached."; break }
 
+    # A continued session keeps the kind, and so the model, it started with.
+    if (-not $resume) { $hard = (Get-TopItem) -match '^\d+[a-z]?\.\s+\[hard\]' }
+    $runModel = if ($Model -ne "") { $Model } elseif ($hard) { "opus" } else { "sonnet" }
+    $kindPrompt = if ($hard) { $hardPrompt } else { $easyPrompt }
+
     $prompt = $basePrompt
     if ($stuck -gt 0) {
-        $prompt += " NOTE: the previous run made no commit. First find out why (git status, PROGRESS.md, the end of the last log in overnight-logs). If an item cannot progress, record it under Known issues, commit, and take the next one."
+        $prompt += " NOTE: the previous run made no commit. First find out why (git status, PROGRESS.md, the end of the last log in overnight-logs). If an item cannot progress, mark it [blocked] as OVERNIGHT.md says, commit, and take the next one."
     }
-    $claudeArgs = @("-p", "--permission-mode", "acceptEdits")
-    if ($Model -ne "") { $claudeArgs += @("--model", $Model) }
+    $claudeArgs = @("-p", "--permission-mode", "acceptEdits", "--model", $runModel)
     if ($resume) {
         $prompt = $resumePrompt
         $claudeArgs = @("-c") + $claudeArgs
     }
+    $prompt += $kindPrompt
 
     $headBefore = Get-Head
     $runLog = Join-Path $logDir ("run-{0:D3}-{1}.txt" -f $i, (Get-Date -Format "yyyyMMdd-HHmm"))
 
-    Log "Run $i starting$(if ($resume) { ' (continuing the interrupted session)' }) (log: $(Split-Path $runLog -Leaf))."
+    Log "Run $i starting on $runModel$(if ($hard) { ' [hard]' })$(if ($resume) { ' (continuing the interrupted session)' }) (log: $(Split-Path $runLog -Leaf))."
     $result = Invoke-Run $claude $claudeArgs $prompt $runLog
     if ($result.TimedOut) { Log "Run $i timed out." }
     else { Log "Run $i finished (exit code $($result.Code))." }

@@ -220,8 +220,9 @@ Suggested order for three items per run: C1 to C3, then C4 to C6, then C7 to C9,
 
 The first test decides how much of this design matters on your campus: whether eduroam lets UDP out. Run it before the loop builds C4 onward, then work down the list as features land. For each pair, note the path Beam chose and the speed in MB/s.
 
-- [ ] On eduroam, run the diagnostics (iroh-doctor until C14 exists): UDP out yes or no, public IPv6 yes or no, NAT type, relay latency.
-- [ ] Repeat on phone mobile data and on a home Wi-Fi network.
+- [x] On eduroam, run the diagnostics (iroh-doctor until C14 exists): UDP out yes or no, public IPv6 yes or no, NAT type, relay latency.
+- [x] Repeat on phone mobile data.
+- [ ] Repeat on a home Wi-Fi network.
 - [ ] Transfer eduroam to mobile data.
 - [ ] Transfer eduroam to a home network.
 - [ ] Transfer eduroam to eduroam, different buildings.
@@ -231,6 +232,17 @@ The first test decides how much of this design matters on your campus: whether e
 - [ ] Private mode on eduroam, first without bridges, then with Snowflake or WebTunnel.
 - [ ] Capsule: export to a USB stick, import on the other device, and confirm a third device cannot open it.
 - [ ] Real iPhone install and transfer.
+
+### Results so far (iroh-doctor, 2026-12-07)
+
+| Network | UDP v4 | IPv6 | NAT | Nearest n0 relay |
+| --- | --- | --- | --- | --- |
+| eduroam | yes | no | hard (mapping varies by destination) | use1, ~23 ms |
+| Phone hotspot (mobile data) | yes | no | easy | use1, ~49 ms |
+
+Expected, not yet tried with a transfer: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; the same campus uses Nearby. No design change.
+
+These results are for one campus only. No path or fallback is removed, simplified or moved down because of them. Beam must still work automatically with UDP fully blocked, only TCP 443 open, Tor blocked or no network at all (relays over 443, Tor bridges, Nearby, Capsule), and each fallback has a test that simulates that network and proves the transfer completes.
 
 ## Sources
 
