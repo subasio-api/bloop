@@ -15,12 +15,12 @@
 - 19 C1 `net/` crate (2026-12-08): iroh 1.6 without default features on aws-lc-rs, rustls `prefer-post-quantum`, X25519MLKEM768 first (classical kept after it for relay HTTPS); no ring in the tree. `net/tests/loopback.rs`: two endpoints echo over 127.0.0.1 with no relay or lookup; `--nocapture` log: `key exchange: client Some(X25519MLKEM768), server Some(X25519MLKEM768)`; a classical-only client is reported as X25519, so the check reads the real handshake. `cargo test` is in `test:full -- base` (passed, 48 s) and CI. clippy and rustfmt aren't installed on this PC, so neither ran.
 
 ## In progress
+20. C1: IPv6 and the port mapper on; link `net/` into the desktop app.
+   Done when: an IPv6 loopback test passes, the desktop build succeeds and the installer size is in the Done line.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
-20. C1: IPv6 and the port mapper on; link `net/` into the desktop app.
-   Done when: an IPv6 loopback test passes, the desktop build succeeds and the installer size is in the Done line.
 21. [hard] C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
    Done when: a test confirms no publish request is sent and a relay is still configured.
 22. [hard] C3: Ed25519 identity key in the OS key store (with a fallback and migration); a separate endpoint key, replaced regularly.
