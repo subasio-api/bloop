@@ -118,7 +118,7 @@ Both screens then show the same 6-digit safety number, computed from both identi
 **What the pair secret drives (via HKDF):**
 
 - Rotating rendezvous keys, a new pair per day and per direction, so contacts can find each other on the DHT and Nostr without a fixed public address.
-- The key that encrypts those rendezvous records, so only your contact can read your current addresses.
+- The key that encrypts those rendezvous records, so only your contact can read your current addresses. Every sealed record is padded to the same size (888 bytes), so its length does not show whether it holds IP addresses (Trusted) or only an onion address, and it is bound to its day and slot so a copy elsewhere does not open.
 - Mutual authentication inside every connection: each side signs a fresh challenge with its identity key. The signed text is tied to the pair secret and to bytes exported from that connection's TLS session, so a proof relayed into another connection fails.
 
 **Connection layer.** iroh runs QUIC over TLS 1.3 between endpoint keys, and relays only forward ciphertext ([iroh FAQ](https://www.iroh.computer/docs/faq)). Beam builds iroh with the aws-lc-rs crypto provider and rustls' prefer-post-quantum option, which turns on the hybrid X25519MLKEM768 key exchange ([iroh post-quantum guide](https://iroh.computer/blog/iroh-post-quantum-handshakes)). Each session gets fresh keys, so a stolen device key does not unlock past transfers.

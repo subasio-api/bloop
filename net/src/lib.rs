@@ -13,6 +13,8 @@ mod identity;
 mod keystore;
 mod pair_code;
 mod pairing;
+mod record;
+mod rendezvous;
 mod safety;
 mod tls;
 mod vault;
@@ -25,6 +27,8 @@ pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Or
 pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, StoreError};
 pub use pair_code::{MAX_NAMEPLATE, PairCode};
 pub use pairing::{CodePairing, Exchange, PairError, Paired, ScannedQr, ShowQr};
+pub use record::{Record, RecordError};
+pub use rendezvous::{SEALED_LEN, Slot, day_of};
 pub use safety::SafetyNumber;
 pub use tls::{POST_QUANTUM, crypto_provider, install_crypto_provider, key_exchange};
 pub use vault::{Found, Place, Vault};
