@@ -27,6 +27,8 @@
 - 25 C3 pairing screen (2026-12-08): "Add a person" on Home opens a lazy `/pair` screen (7.6 kB gz): show a code, enter one, scan a QR code or paste its text, then both screens show the safety number; "Numbers match, save" keeps the contact (key, name, pair secret, checked) in its own IndexedDB, listed under "Your people"; "They're different" saves nothing. `web/src/lib/pairing/` ports `pairing.rs`, `pair_code.rs` and `safety.rs` (SPAKE2 through the `pake/` wasm, the same crate). Fixtures both ways (`net/tests/interop.rs`, `web/src/lib/pairing/interop.test.ts`; delete a fixture to rewrite it): each side pairs with the other's QR payload and sealed identities, and the topics and safety number match. After pairing each side sends its name sealed under the pair secret (an app message; the Rust side needs it once the desktop app pairs). The mailbox is a Worker room `pair-<topic hex>`: the shower lets the first device in and locks the room. A second tab is refused. Unit tests (17) cover code and QR pairing, a wrong code on both sides, a forged QR code, tampering, a number already in use and that the mailbox carries no words, names, keys or secret. `e2e/pair.spec.ts` (3): pair by code, the same number on both, the contact survives a reload, nothing readable reaches the server; a wrong code fails on both; pair by pasted QR text; second tab blocked. It passed 3× in chromium, firefox and webkit; fixed a race found there (the "other side left" notice jumped ahead of its last message, so a wrong code read "left"). `test:quick` passed (2 timing failures passed on their rerun), `cargo test` (46), `budget`: initial JS 81.9 kB, room chunk 78.2 (shared code now sits in chunks the room and pairing share), CSS 11.1, first screen 397 ms.
 
 ## In progress
+26. [hard] C4: rendezvous record: new keys per day and per direction (HKDF from the pair secret), encrypted, under 1,000 bytes.
+   Done when: unit tests show both sides derive the same keys, pairs are unlinkable, an outsider cannot read it and the size holds.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -38,8 +40,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 - Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
 - One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-26. [hard] C4: rendezvous record: new keys per day and per direction (HKDF from the pair secret), encrypted, under 1,000 bytes.
-   Done when: unit tests show both sides derive the same keys, pairs are unlinkable, an outsider cannot read it and the size holds.
 27. [hard] C4: publish and resolve it on the Mainline DHT through a custom iroh `AddressLookup`.
    Done when: a contact resolves on a local test DHT and an outsider cannot find or read it.
 28. [hard] C4: record contents follow trust: contacts start Untrusted and get only an onion address; direct addresses only for Trusted.
