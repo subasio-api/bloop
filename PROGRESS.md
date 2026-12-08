@@ -22,10 +22,9 @@
 
 - 23 C3 pairing (2026-12-08): `net/src/pairing.rs` (sans-IO, so it runs over any relay) and `pair_code.rs`. Short code `7-purple-lantern`: the number picks the relay topic, the two words (from `shared/src/words.ts`, so app and Rust share them) are the symmetric SPAKE2 password with the `spake2` crate from `pake/`. QR: `BLOOP1` + base32 of the identity key and a one-time secret (109 characters, QR alphanumeric mode). Both then send their identity key and a signature over the session, sealed with AES-256-GCM (random nonce) under a per-direction HKDF key; the pair secret is HKDF of the session key and both identity keys. `net/tests/pairing.rs` (7): two in-process devices pair through a mock relay by code and by QR with matching 256-bit secrets; a wrong code fails on both sides (`WrongCode`); reflected, tampered, forged-QR (`WrongDevice`) and outsider messages are refused; the relay never carries the words, either identity key, the secret or the QR text. `cargo test` (31) and the desktop `cargo check` passed.
 
-## In progress
+- 24 C3 safety number and connection proof (2026-12-08): `net/src/safety.rs` makes the 6-digit number from both identity keys in either order (5,200 rounds of SHA-512, as Signal does; shown as `298 517`), the same for a pair every time; a known answer is pinned and was checked against a separate Node `crypto` version. `net/src/auth.rs` (sans-IO plus `authenticate` over one iroh stream): each side sends a random 32-byte challenge and signs the other's with its identity key, over HKDF(pair secret, TLS exporter bytes of this connection, both challenges) and its role; a failure closes the connection. `net/tests/safety.rs` (3): numbers match after pairing, differ with a man in the middle. `net/tests/auth.rs` (9): contacts pass over a real loopback connection; a wrong key, the wrong pair secret, another connection's binding, a replayed old proof, a reflected challenge and a short message are refused; an impostor is refused and disconnected; a man in the middle passing every byte between two real connections is refused by both. `cargo test` (43) and the desktop `cargo check` passed.
 
-24. [hard] C3: 6-digit safety number, and each side signs a fresh challenge on every connection.
-   Done when: both numbers match and a wrong identity is refused.
+## In progress
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.

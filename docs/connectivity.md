@@ -113,13 +113,13 @@ Beam encrypts twice: once in the connection and once on the file itself, so no r
 1. **In person**: scan a QR code holding the other device's identity key and a one-time secret.
 2. **At a distance**: one person reads out or texts a short code such as `7-purple-lantern`. Both devices run SPAKE2 with it over a Nostr relay or iroh relay. A wrong guess fails, and the relay learns nothing it could brute-force later.
 
-Both screens then show the same 6-digit safety number, computed from both identity keys. Matching numbers prove there is no one in the middle.
+Both screens then show the same 6-digit safety number, computed from both identity keys. Matching numbers prove there is no one in the middle. (Built as 5,200 rounds of SHA-512 over both keys, as Signal does, so it stays the same for a pair. Six digits are 20 bits: it is a second check behind SPAKE2 or the QR code, which a man in the middle must beat first, during the pairing.)
 
 **What the pair secret drives (via HKDF):**
 
 - Rotating rendezvous keys, a new pair per day and per direction, so contacts can find each other on the DHT and Nostr without a fixed public address.
 - The key that encrypts those rendezvous records, so only your contact can read your current addresses.
-- Mutual authentication inside every connection: each side signs a fresh challenge with its identity key.
+- Mutual authentication inside every connection: each side signs a fresh challenge with its identity key. The signed text is tied to the pair secret and to bytes exported from that connection's TLS session, so a proof relayed into another connection fails.
 
 **Connection layer.** iroh runs QUIC over TLS 1.3 between endpoint keys, and relays only forward ciphertext ([iroh FAQ](https://www.iroh.computer/docs/faq)). Beam builds iroh with the aws-lc-rs crypto provider and rustls' prefer-post-quantum option, which turns on the hybrid X25519MLKEM768 key exchange ([iroh post-quantum guide](https://iroh.computer/blog/iroh-post-quantum-handshakes)). Each session gets fresh keys, so a stolen device key does not unlock past transfers.
 
