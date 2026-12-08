@@ -141,7 +141,8 @@ impl Exchange {
         }
         let (low, high) = if self.own < peer { (self.own, peer) } else { (peer, self.own) };
         let mut pair_secret = Zeroizing::new([0u8; 32]);
-        let info = [format!("{CONTEXT}/secret/").as_bytes(), low.as_bytes(), high.as_bytes()].concat();
+        let info =
+            [format!("{CONTEXT}/secret/").as_bytes(), low.as_bytes(), high.as_bytes()].concat();
         expand(self.key.as_slice(), &info, pair_secret.as_mut());
         Ok(Paired { pair_secret, peer })
     }
@@ -157,7 +158,8 @@ impl ShowQr {
     pub fn new(identity: &IdentityKey) -> Result<Self, PairError> {
         let mut secret = Zeroizing::new([0u8; 32]);
         getrandom::fill(secret.as_mut()).map_err(|_| PairError::Random)?;
-        let bytes = Zeroizing::new([identity.public().as_bytes().as_slice(), secret.as_slice()].concat());
+        let public = identity.public();
+        let bytes = Zeroizing::new([public.as_bytes().as_slice(), secret.as_slice()].concat());
         let payload = format!("{QR_PREFIX}{}", BASE32_NOPAD.encode(&bytes));
         Ok(Self { secret, payload })
     }

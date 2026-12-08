@@ -20,15 +20,13 @@
 
 - 22 C3 identity and endpoint keys (2026-12-08): `net/` keeps an Ed25519 identity key (iroh's `SecretKey`, no new crypto crate) in the OS key store through `keyring-core` (Windows Credential Manager, macOS Keychain, Linux Secret Service), with key files as the fallback when the store can't be reached, refuses a write or hands back something else; a key in the fallback moves into the OS store once it works. An unreadable identity is reported, never replaced. The endpoint key is separate and replaced after 24 h (or when the clock is set back over 5 min). `net/tests/identity.rs` (12) covers create, reload, fallback, migration, a cut-short move, conflicts, replacement, an endpoint running under the key, and a round trip through the real Windows Credential Manager. `cargo test` (21) and the desktop `cargo check` passed. The Linux and macOS store code wasn't compiled here (no targets on this PC); CI (Ubuntu) builds it and skips the real-store test when no Secret Service runs. iOS and Android use the file fallback until their stores come with the phone apps.
 
+- 23 C3 pairing (2026-12-08): `net/src/pairing.rs` (sans-IO, so it runs over any relay) and `pair_code.rs`. Short code `7-purple-lantern`: the number picks the relay topic, the two words (from `shared/src/words.ts`, so app and Rust share them) are the symmetric SPAKE2 password with the `spake2` crate from `pake/`. QR: `BLOOP1` + base32 of the identity key and a one-time secret (109 characters, QR alphanumeric mode). Both then send their identity key and a signature over the session, sealed with AES-256-GCM (random nonce) under a per-direction HKDF key; the pair secret is HKDF of the session key and both identity keys. `net/tests/pairing.rs` (7): two in-process devices pair through a mock relay by code and by QR with matching 256-bit secrets; a wrong code fails on both sides (`WrongCode`); reflected, tampered, forged-QR (`WrongDevice`) and outsider messages are refused; the relay never carries the words, either identity key, the secret or the QR text. `cargo test` (31) and the desktop `cargo check` passed.
+
 ## In progress
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
-22. [hard] C3: Ed25519 identity key in the OS key store (with a fallback and migration); a separate endpoint key, replaced regularly.
-   Done when: tests cover create, reload, fallback, migration and replacement.
-23. [hard] C3: pairing to a 256-bit pair secret: QR payload, and a short code with SPAKE2 (the `spake2` crate in `pake/`).
-   Done when: two in-process devices pair through a mock relay and a wrong code fails.
 24. [hard] C3: 6-digit safety number, and each side signs a fresh challenge on every connection.
    Done when: both numbers match and a wrong identity is refused.
 25. [hard] C3: pairing screen (show or scan or paste the QR, enter a code, compare the safety number).

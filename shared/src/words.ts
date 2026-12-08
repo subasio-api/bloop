@@ -1,4 +1,5 @@
 // 256 short, distinct, easy-to-say words: each word carries 8 bits of the room password.
+// net/src/pair_code.rs reads this file too (the words between the backticks) for pairing codes.
 export const WORDS = `
 acorn alpha amber anchor apple arrow aspen atlas autumn badge bamboo banjo barley basil beacon beach
 berry birch bison blaze bloom bluff bongo boulder brave breeze brick brook bubble buffalo bugle butter

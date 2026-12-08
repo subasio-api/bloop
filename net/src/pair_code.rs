@@ -35,10 +35,12 @@ impl PairCode {
         })
     }
 
-    /// Reads a code as people type it: `7-purple-lantern`, `7 Purple Lantern`, `007 purple,lantern`.
+    /// Reads a code as people type it: `7-purple-lantern`, `7 Purple Lantern`,
+    /// `007 purple,lantern`.
     pub fn parse(input: &str) -> Option<Self> {
         let lower = input.to_lowercase();
-        let parts: Vec<_> = lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).collect();
+        let parts: Vec<_> =
+            lower.split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()).collect();
         let [number, first, second] = parts.as_slice() else { return None };
         if number.len() > 4 || !number.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -83,7 +85,8 @@ mod tests {
         for _ in 0..50 {
             let code = PairCode::generate().expect("random");
             assert_eq!(PairCode::parse(&code.to_string()), Some(code.clone()));
-            assert_eq!(PairCode::parse(&code.to_string().to_uppercase().replace('-', " ")), Some(code));
+            let typed = code.to_string().to_uppercase().replace('-', " ");
+            assert_eq!(PairCode::parse(&typed), Some(code));
         }
         let code = PairCode::parse(" 007 Acorn,  amber ").expect("parsed");
         assert_eq!(code.to_string(), "7-acorn-amber");
@@ -91,7 +94,8 @@ mod tests {
 
     #[test]
     fn refuses_what_cannot_be_a_code() {
-        for bad in ["", "7-acorn", "0-acorn-amber", "1000-acorn-amber", "7-acorn-zzz", "x-acorn-amber", "7-acorn-amber-x"] {
+        let bad_codes = ["", "7-acorn", "0-acorn-amber", "1000-acorn-amber", "7-acorn-zzz"];
+        for bad in bad_codes.into_iter().chain(["x-acorn-amber", "7-acorn-amber-x"]) {
             assert_eq!(PairCode::parse(bad), None, "{bad:?}");
         }
     }

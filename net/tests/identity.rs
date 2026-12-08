@@ -209,13 +209,15 @@ fn the_endpoint_key_is_separate_kept_for_a_day_then_replaced() {
     assert_eq!(first.replaced_at(), t(0) + ENDPOINT_KEY_LIFETIME);
 
     let day = t(0) + ENDPOINT_KEY_LIFETIME;
-    let later = EndpointKey::current(&vault, &identity, day - Duration::from_secs(1)).expect("kept");
+    let just_before = day - Duration::from_secs(1);
+    let later = EndpointKey::current(&vault, &identity, just_before).expect("kept");
     assert_eq!((later.origin, later.public()), (Origin::Loaded, first.public()));
 
     let next = EndpointKey::current(&vault, &identity, day).expect("replaced");
     assert_eq!(next.origin, Origin::Created);
     assert_ne!(next.public(), first.public());
-    let after = EndpointKey::current(&vault, &identity, day + Duration::from_secs(60)).expect("kept");
+    let a_minute_on = day + Duration::from_secs(60);
+    let after = EndpointKey::current(&vault, &identity, a_minute_on).expect("kept");
     assert_eq!(after.public(), next.public(), "the new key replaced the old record");
     assert_eq!(IdentityKey::load_or_create(&vault).expect("identity").public(), identity.public());
 }
