@@ -19,7 +19,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `signal/src/`: Worker and one Durable Object per room (`index.ts`, `admit.ts`, `lock.ts`, `ice.ts`)
 - `shared/src/`: room codes, word list, signaling protocol
 - `desktop/src-tauri/`: Tauri app (Rust); `pake/`: SPAKE2 Rust source
-- `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; identity and endpoint keys: `identity.rs`, `vault.rs`, `keystore.rs`; pairing: `pairing.rs`, `pair_code.rs`, `safety.rs`; per-connection proof: `auth.rs`; rendezvous records: `rendezvous.rs`, `record.rs`, found by `lookup.rs` (contacts: `contact_book.rs`) on the DHT and Nostr: `board.rs`, `nostr.rs`, `nostr_relays.rs`, and on the local network: `local.rs`; file layer: `chunks.rs`, `chunk_progress.rs`, `file_key.rs`, `file_error.rs`, manifest: `manifest.rs`, `manifest_entry.rs`; disk: `file_source.rs`, `file_sink.rs`, `placement.rs`, `safe_name.rs`, `disk_error.rs`; a whole transfer: `outgoing.rs`, `incoming.rs`, over iroh: `transfer.rs`, `transfer_error.rs`; tests in `net/tests/`, seal benchmark in `net/examples/`)
+- `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; identity and endpoint keys: `identity.rs`, `vault.rs`, `keystore.rs`; pairing: `pairing.rs`, `pair_code.rs`, `safety.rs`; per-connection proof: `auth.rs`; rendezvous records: `rendezvous.rs`, `record.rs`, found by `lookup.rs` (contacts: `contact_book.rs`) on the DHT and Nostr: `board.rs`, `nostr.rs`, `nostr_relays.rs`, and on the local network: `local.rs`; file layer: `chunks.rs`, `chunk_progress.rs`, `file_key.rs`, `file_error.rs`, manifest: `manifest.rs`, `manifest_entry.rs`; disk: `file_source.rs`, `file_sink.rs`, `placement.rs`, `safe_name.rs`, `disk_error.rs`; a whole transfer: `outgoing.rs`, `incoming.rs`, over iroh: `transfer.rs`, `transfer_error.rs`; tests in `net/tests/`, seal and transfer benchmarks in `net/examples/`)
 - `e2e/`: Playwright specs; `e2e/human/`: real Edge and Brave; `e2e/bench/`: speed; `e2e/fixtures.ts`: helpers
 - `scripts/`: dev, stop, test runner, release, size report
 
@@ -30,6 +30,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - Unit tests: `npm test`; one file: `npx vitest run <name>`
 - Rust tests (`net/`): `cargo test --manifest-path net/Cargo.toml`; one test: add its name; see the log: add `-- --nocapture`. Runs in `test:full -- base` and CI
 - Seal speed (one core, release settings): `cargo run --release --manifest-path net/Cargo.toml --example seal_bench`
+- Native transfer speed (disk, QUIC alone, file to file on loopback): `npm run bench:native` (optional MiB, default 1024)
 - Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`
 - Everything: `npm run test:full -- <stage>`, one stage per command, 10-minute command timeout. Stages: `base chromium-1 chromium-2 chromium-3 firefox-1 firefox-2 firefox-3 webkit real-msedge real-brave human bench`
 - `npm run test:full` with no stage runs them all (about 45 min, too long for one command in a session)
