@@ -9,9 +9,9 @@ description = "Account-free connectivity for Bloop: iroh endpoints with post-qua
 
 [dependencies]
 # No default features: ring must stay out, or it wins over aws-lc-rs and there is no
-# post-quantum key exchange (docs/connectivity.md, Verification notes). The port mapper
-# and IPv6 come back in the next C1 step.
-iroh = { version = "1.6", default-features = false, features = ["tls-aws-lc-rs"] }
+# post-quantum key exchange (docs/connectivity.md, Verification notes). Dropping them also
+# drops the port mapper, so it is asked for by name; without the feature it does nothing.
+iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs"] }
 # Only to read the negotiated key exchange group from iroh's handshake data.
 noq = { version = "1.6", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }

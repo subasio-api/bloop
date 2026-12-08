@@ -8,4 +8,4 @@ mod endpoint;
 mod tls;
 
 pub use endpoint::{ALPN, builder};
-pub use tls::{POST_QUANTUM, crypto_provider, key_exchange};
+pub use tls::{POST_QUANTUM, crypto_provider, install_crypto_provider, key_exchange};

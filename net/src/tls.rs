@@ -20,6 +20,16 @@ pub fn crypto_provider() -> Arc<CryptoProvider> {
     Arc::new(provider)
 }
 
+/// Makes [`crypto_provider`] the default for all other TLS in this process.
+///
+/// An app that also carries a second provider (the desktop updater brings ring) must call this
+/// before anything else uses TLS: rustls cannot pick between two by itself. Returns `false`
+/// if a default was already chosen, which then stays.
+#[must_use]
+pub fn install_crypto_provider() -> bool {
+    Arc::unwrap_or_clone(crypto_provider()).install_default().is_ok()
+}
+
 /// The key exchange group this connection's handshake settled on.
 pub fn key_exchange(connection: &Connection) -> Option<NamedGroup> {
     connection
@@ -38,5 +48,13 @@ mod tests {
         let groups: Vec<_> = crypto_provider().kx_groups.iter().map(|g| g.name()).collect();
         assert_eq!(groups.first(), Some(&POST_QUANTUM));
         assert!(groups.contains(&NamedGroup::X25519), "classical fallback kept: {groups:?}");
+    }
+
+    #[test]
+    fn installing_makes_it_the_process_default() {
+        assert!(install_crypto_provider());
+        let default = CryptoProvider::get_default().expect("a default");
+        assert_eq!(default.kx_groups.first().map(|g| g.name()), Some(POST_QUANTUM));
+        assert!(!install_crypto_provider(), "the first choice stays");
     }
 }
