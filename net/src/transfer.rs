@@ -1,144 +1,139 @@
-//! Sending files over an iroh connection with the file layer (`docs/connectivity.md`, "File
+//! Sending files over iroh connections with the file layer (`docs/connectivity.md`, "File
 //! layer"): the connection's TLS is the first layer, the sealed frames the second.
 //!
-//! One transfer is one bidirectional QUIC stream, opened by the sender. It carries a version
-//! byte, the transfer's random [`FileKey`] (only ever inside the connection, which the caller has
-//! already authenticated), then every frame of [`OutgoingFrames`] as `length (4, big-endian) |
-//! frame`, and ends with the stream. The receiver answers with how many files it saved (8 bytes,
-//! big-endian) once every one has checked out, and stops the stream on any error instead.
+//! One transfer runs over one or more lanes: a bidirectional QUIC stream on each of up to
+//! [`MAX_LANES`] connections to the same contact (one connection is limited by its own
+//! congestion control and packet processing; several share the work). Every lane starts with a
+//! version byte, the transfer's random [`crate::FileKey`] (only ever inside a connection the
+//! caller has already authenticated), the lane's number and the number of lanes. Lane 0 then
+//! carries the sealed manifest. After that each lane carries whole parts ([`crate::Part`]),
+//! whichever the sender's next free lane takes: a part header, then the part's frames as
+//! `length (4, big-endian) | frame`, the last one an end frame. A lane ends with its stream,
+//! between parts. Once every file has checked out the receiver answers on lane 0 with how many
+//! it saved (8 bytes, big-endian); on any error it stops every lane instead.
 //!
-//! Reading and sealing, and opening and writing, run on blocking threads, a few frames ahead of
-//! the network at most, so the network, the crypto and the disk work at the same time and
-//! memory stays flat for any size or number of files.
+//! Reading and sealing, and opening and writing, run on blocking threads (one per lane), a few
+//! frames ahead of the network at most, so the network, the crypto and the disk work at the
+//! same time and memory stays flat for any size or number of files.
 
-use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use iroh::endpoint::{Connection, ReadExactError, RecvStream, SendStream, VarInt};
-use tokio::sync::mpsc;
-use zeroize::Zeroizing;
+use iroh::endpoint::{ReadExactError, RecvStream};
+use tokio::sync::watch;
 
-use crate::chunks::MAX_FRAME_LEN;
+use crate::chunks::{KIND_END, MAX_FRAME_LEN};
 use crate::disk_error::DiskError;
-use crate::file_key::{FILE_KEY_LEN, FileKey};
-use crate::incoming::IncomingFiles;
-use crate::outgoing::{Outgoing, OutgoingFrames};
+use crate::file_key::FILE_KEY_LEN;
 use crate::transfer_error::TransferError;
 
-/// First byte of every transfer stream.
-const VERSION: u8 = 1;
-/// Frames sealed or received ahead of the other end of the pipeline, at most.
-const AHEAD: usize = 4;
-/// Stream error code: the transfer failed on this side.
-const FAILED: u32 = 1;
+/// First byte of every lane.
+pub(crate) const VERSION: u8 = 2;
+/// Most lanes (connections) one transfer may use.
+pub const MAX_LANES: usize = 16;
+/// Length of a lane's head: version, key, lane number, number of lanes.
+pub(crate) const HEAD_LEN: usize = 1 + FILE_KEY_LEN + 2;
+/// Frames sealed or received ahead of the other end of the pipeline, at most, shared by the
+/// lanes so memory doesn't grow with their number.
+const AHEAD: usize = 2;
 
-/// Sends `items` over `conn` under the transfer key `key`. Returns the number of files the
-/// other side saved, which is all of them: anything less is an error. Every file is listed (and
-/// its size read) before anything is sent, so a missing file fails without opening a stream.
-pub async fn send_files(conn: &Connection, key: &FileKey, items: Vec<Outgoing>) -> Result<u64, TransferError> {
-    let sent = items.iter().filter(|item| matches!(item, Outgoing::File { .. })).count() as u64;
-    let frames = OutgoingFrames::new(key, items)?;
-    let (mut send, mut recv) = conn.open_bi().await.map_err(TransferError::network)?;
-    if let Err(e) = send_frames(&mut send, key, frames).await {
-        let _ = send.reset(VarInt::from_u32(FAILED));
+/// Frames one of `lanes` lanes may hold ahead: its share of [`AHEAD`], at least one.
+pub(crate) fn ahead(lanes: usize) -> usize {
+    (AHEAD / lanes).max(1)
+}
+/// Stream error code: the transfer failed on this side.
+pub(crate) const FAILED: u32 = 1;
+
+/// How one lane ended.
+pub(crate) enum LaneEnd {
+    Done,
+    Failed(TransferError),
+    /// Stopped because another lane failed.
+    Aborted,
+}
+
+/// Tells every lane of a transfer to stop once one has failed.
+#[derive(Clone)]
+pub(crate) struct Abort(Arc<watch::Sender<bool>>);
+
+impl Abort {
+    pub(crate) fn new() -> Self {
+        Self(Arc::new(watch::channel(false).0))
+    }
+
+    pub(crate) fn fire(&self) {
+        self.0.send_replace(true);
+    }
+
+    /// Resolves once [`Abort::fire`] has been called, by any lane.
+    pub(crate) async fn fired(&self) {
+        let mut rx = self.0.subscribe();
+        // The sender lives in `self`, so this only returns once fired.
+        let _ = rx.wait_for(|fired| *fired).await;
+    }
+}
+
+/// The failure that stopped the transfer; `Ok` if every lane finished. A lane that failed only
+/// because the files were already stopped (by another lane's error) is not the cause.
+pub(crate) fn first_failure(ends: Vec<LaneEnd>) -> Result<(), TransferError> {
+    let mut aborted = false;
+    let mut after = None;
+    for end in ends {
+        match end {
+            LaneEnd::Done => {}
+            LaneEnd::Failed(TransferError::Disk(DiskError::Stopped)) => {
+                after.get_or_insert(TransferError::Disk(DiskError::Stopped));
+            }
+            LaneEnd::Failed(e) => return Err(e),
+            LaneEnd::Aborted => aborted = true,
+        }
+    }
+    if let Some(e) = after {
         return Err(e);
     }
-    send.finish().map_err(TransferError::network)?;
-    let reply = recv.read_to_end(8).await.map_err(TransferError::network)?;
-    let saved = u64::from_be_bytes(reply.try_into().map_err(|_| TransferError::Protocol("short reply"))?);
-    if saved != sent {
-        return Err(TransferError::Incomplete { sent, saved });
-    }
-    Ok(saved)
+    // Only a failed lane fires the abort, so `aborted` comes with a failure; never report success
+    // for a lane that didn't finish, all the same.
+    if aborted { Err(TransferError::Protocol("a lane stopped")) } else { Ok(()) }
 }
 
-async fn send_frames(send: &mut SendStream, key: &FileKey, mut frames: OutgoingFrames) -> Result<(), TransferError> {
-    let mut head = Zeroizing::new([0u8; 1 + FILE_KEY_LEN]);
+/// Checks the number of lanes asked for.
+pub(crate) fn check_lanes(lanes: usize) -> Result<(), TransferError> {
+    if (1..=MAX_LANES).contains(&lanes) { Ok(()) } else { Err(TransferError::Protocol("1 to 16 connections")) }
+}
+
+/// A lane's head.
+pub(crate) fn head(key: &[u8; FILE_KEY_LEN], lane: usize, lanes: usize) -> [u8; HEAD_LEN] {
+    let mut head = [0u8; HEAD_LEN];
     head[0] = VERSION;
-    head[1..].copy_from_slice(key.as_bytes());
-    send.write_all(head.as_slice()).await.map_err(TransferError::network)?;
-
-    let (tx, mut rx) = mpsc::channel::<Result<Option<Vec<u8>>, DiskError>>(AHEAD);
-    // Stops by itself once the frames run out, fail, or nobody is listening any more.
-    tokio::task::spawn_blocking(move || {
-        loop {
-            let next = frames.next_frame();
-            let last = !matches!(next, Ok(Some(_)));
-            if tx.blocking_send(next).is_err() || last {
-                break;
-            }
-        }
-    });
-    while let Some(next) = rx.recv().await {
-        let Some(frame) = next? else { return Ok(()) };
-        let len = u32::try_from(frame.len()).expect("frames are at most MAX_FRAME_LEN");
-        send.write_all(&len.to_be_bytes()).await.map_err(TransferError::network)?;
-        send.write_all(&frame).await.map_err(TransferError::network)?;
-    }
-    unreachable!("the reader always sends its last result before stopping")
+    head[1..=FILE_KEY_LEN].copy_from_slice(key);
+    head[HEAD_LEN - 2] = lane as u8;
+    head[HEAD_LEN - 1] = lanes as u8;
+    head
 }
 
-/// Receives the next transfer on `conn` into `root`, the download folder (which must exist).
-/// Returns where each file was saved, in the sender's order. On any failure the file being
-/// written is deleted (files already saved stay) and the sender is told.
-pub async fn receive_files(conn: &Connection, root: impl Into<PathBuf>) -> Result<Vec<PathBuf>, TransferError> {
-    let (mut send, mut recv) = conn.accept_bi().await.map_err(TransferError::network)?;
-    let result = receive_on(&mut recv, root.into()).await;
-    match &result {
-        Ok(saved) => {
-            send.write_all(&(saved.len() as u64).to_be_bytes()).await.map_err(TransferError::network)?;
-            send.finish().map_err(TransferError::network)?;
-            // Wait until the sender has the answer, so closing the connection can't lose it.
-            send.stopped().await.map_err(TransferError::network)?;
-        }
-        Err(_) => {
-            let _ = recv.stop(VarInt::from_u32(FAILED));
-            let _ = send.reset(VarInt::from_u32(FAILED));
-        }
-    }
-    result
+/// True for a frame that ends a run (the manifest or a part).
+pub(crate) fn is_end(frame: &[u8]) -> bool {
+    frame.first() == Some(&KIND_END)
 }
 
-async fn receive_on(recv: &mut RecvStream, root: PathBuf) -> Result<Vec<PathBuf>, TransferError> {
-    let mut head = Zeroizing::new([0u8; 1 + FILE_KEY_LEN]);
-    recv.read_exact(head.as_mut_slice()).await.map_err(TransferError::network)?;
-    if head[0] != VERSION {
-        return Err(TransferError::Protocol("unknown version"));
+/// Reads the next `length | frame`; `None` if the stream ended cleanly just before it.
+pub(crate) async fn read_frame(recv: &mut RecvStream) -> Result<Option<Vec<u8>>, TransferError> {
+    let mut len = [0u8; 4];
+    match recv.read_exact(&mut len).await {
+        Ok(()) => {}
+        Err(ReadExactError::FinishedEarly(0)) => return Ok(None),
+        Err(e) => return Err(TransferError::network(e)),
     }
-    let key = FileKey::from_bytes(head[1..].try_into().expect("key length"));
-
-    let (tx, mut rx) = mpsc::channel::<Vec<u8>>(AHEAD);
-    let writer = tokio::task::spawn_blocking(move || {
-        let mut files = IncomingFiles::new(root, &key);
-        while let Some(frame) = rx.blocking_recv() {
-            files.write(&frame)?;
-        }
-        files.finish()
-    });
-    let read = read_frames(recv, tx).await;
-    // The writer ends once `tx` is gone: with the files, or having deleted the unfinished one.
-    let written = writer.await.expect("the writer doesn't panic");
-    read?;
-    Ok(written?)
+    let len = u32::from_be_bytes(len) as usize;
+    if len > MAX_FRAME_LEN {
+        return Err(TransferError::Protocol("frame too long"));
+    }
+    let mut frame = vec![0u8; len];
+    recv.read_exact(&mut frame).await.map_err(TransferError::network)?;
+    Ok(Some(frame))
 }
 
-/// Reads frames until the stream ends cleanly between two frames, or the writer stops.
-async fn read_frames(recv: &mut RecvStream, tx: mpsc::Sender<Vec<u8>>) -> Result<(), TransferError> {
-    loop {
-        let mut len = [0u8; 4];
-        match recv.read_exact(&mut len).await {
-            Ok(()) => {}
-            Err(ReadExactError::FinishedEarly(0)) => return Ok(()),
-            Err(e) => return Err(TransferError::network(e)),
-        }
-        let len = u32::from_be_bytes(len) as usize;
-        if len > MAX_FRAME_LEN {
-            return Err(TransferError::Protocol("frame too long"));
-        }
-        let mut frame = vec![0u8; len];
-        recv.read_exact(&mut frame).await.map_err(TransferError::network)?;
-        if tx.send(frame).await.is_err() {
-            // The writer refused a frame; its error is the one to report.
-            return Ok(());
-        }
-    }
+/// Locks state shared between lanes. Nothing panics while holding it, but a poisoned lock
+/// would still hold consistent state, so it is used as is.
+pub(crate) fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
 }

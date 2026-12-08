@@ -11,8 +11,9 @@
 //! sealed one by one and checked with BLAKE3 ([`Sealer`], [`Opener`]), resumable from any chunk,
 //! with names, sizes and folders in an encrypted manifest ([`ManifestSealer`], [`ManifestOpener`]).
 //! They stream from and to disk ([`FileSource`], [`FileSink`]): a received file keeps a hidden
-//! partial name until it checks out, its name is cleaned, and nothing is written over. Over an
-//! iroh connection, [`send_files`] and [`receive_files`] carry a whole transfer of any size.
+//! partial name until it checks out, its name is cleaned, and nothing is written over. Over one or
+//! more iroh connections, [`send_files`] and [`receive_files`] carry a whole transfer of any
+//! size, its files cut into [`Part`]s that the connections share.
 
 mod auth;
 mod board;
@@ -37,11 +38,15 @@ mod nostr_relays;
 mod outgoing;
 mod pair_code;
 mod pairing;
+mod part;
+mod part_sink;
 mod placement;
+mod receive;
 mod record;
 mod rendezvous;
 mod safe_name;
 mod safety;
+mod send;
 mod tls;
 mod transfer;
 mod transfer_error;
@@ -68,15 +73,19 @@ pub use manifest::{MANIFEST_PAD, ManifestOpener, ManifestSealer};
 pub use manifest_entry::{Entry, EntryKind, MAX_DEPTH, MAX_NAME_LEN};
 pub use nostr::{KIND as NOSTR_KIND, LIFETIME as NOSTR_LIFETIME};
 pub use nostr_relays::{NostrError, NostrRelays, PUBLIC_RELAYS};
-pub use outgoing::{Outgoing, OutgoingFrames};
+pub use outgoing::{NextPart, Outgoing, OutgoingFiles};
 pub use pair_code::{MAX_NAMEPLATE, PairCode};
 pub use pairing::{CodePairing, Exchange, PairError, Paired, ScannedQr, ShowQr};
+pub use part::{PART_CHUNKS, PART_HEAD_LEN, Part, Span, part_count};
+pub use part_sink::PartSink;
 pub use placement::{Placement, Placer};
+pub use receive::receive_files;
 pub use record::{Record, RecordError, Trust};
 pub use rendezvous::{SEALED_LEN, Slot, day_of};
 pub use safe_name::{MAX_SAVED_NAME, clean_name};
 pub use safety::SafetyNumber;
+pub use send::send_files;
 pub use tls::{POST_QUANTUM, crypto_provider, install_crypto_provider, key_exchange};
-pub use transfer::{receive_files, send_files};
+pub use transfer::MAX_LANES;
 pub use transfer_error::TransferError;
 pub use vault::{Found, Place, Vault};

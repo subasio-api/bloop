@@ -44,12 +44,15 @@ impl Progress {
         }
     }
 
-    /// Picks up after `earlier`, the hashes of the first chunks, all full ([`CHUNK_LEN`]).
-    pub(crate) fn resume(stream: Stream, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
+    /// Starts at chunk `first` (a part of a file: the digest covers only its own chunks) and
+    /// picks up after `earlier`, the hashes of its first chunks, all full ([`CHUNK_LEN`]).
+    pub(crate) fn resume(stream: Stream, first: u64, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
         let mut progress = Self::new(stream);
-        if earlier.len() as u64 > MAX_CHUNKS {
+        if first.saturating_add(earlier.len() as u64) > MAX_CHUNKS {
             return Err(FileError::TooMany);
         }
+        progress.next = first;
+        progress.len = first * CHUNK_LEN as u64;
         for hash in earlier {
             progress.add(CHUNK_LEN, hash);
         }

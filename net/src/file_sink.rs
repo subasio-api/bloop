@@ -9,60 +9,47 @@
 //! this device could slip in between; the sender can't.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::chunk_progress::chunk_hash;
-use crate::chunks::{CHUNK_LEN, Frame, Opener};
+use crate::chunks::CHUNK_LEN;
 use crate::disk_error::DiskError;
+use crate::file_error::FileError;
 use crate::file_key::FileKey;
+use crate::part::Span;
+use crate::part_sink::PartSink;
 use crate::placement::{MAX_TRIES, Placement};
 use crate::safe_name::numbered;
 
-/// Saves one file of a transfer.
+/// Saves one file of a transfer, sent whole.
 pub struct FileSink {
     placement: Placement,
     partial: PathBuf,
-    file: Option<File>,
-    opener: Opener,
-    size: u64,
-    stopped: bool,
+    sink: Option<PartSink>,
 }
 
 impl FileSink {
     /// Starts saving entry `number`, a file of `size` bytes, at `placement`.
     pub fn create(placement: Placement, number: u64, size: u64, key: &FileKey) -> Result<Self, DiskError> {
-        for _ in 0..16 {
-            let partial = placement.dir.join(partial_name()?);
-            match OpenOptions::new().write(true).create_new(true).open(&partial) {
-                Ok(file) => return Ok(Self::with(placement, partial, file, Opener::new(key, number), size)),
-                Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
-                Err(e) => return Err(e.into()),
+        let (partial, file) = create_partial(&placement.dir)?;
+        match PartSink::new(file, key, number, Span::whole(size)) {
+            Ok(sink) => Ok(Self { placement, partial, sink: Some(sink) }),
+            Err(e) => {
+                let _ = remove_partial(&partial);
+                Err(e)
             }
         }
-        Err(DiskError::NoFreeName)
     }
 
     /// Picks up the partial file of an earlier try: keeps its full chunks (hashed again from
     /// disk, so a changed byte fails the end check) and drops the rest. The sender resumes from
     /// [`FileSink::next_index`].
     pub fn resume(placement: Placement, partial: PathBuf, number: u64, size: u64, key: &FileKey) -> Result<Self, DiskError> {
-        let mut file = OpenOptions::new().read(true).write(true).open(&partial)?;
+        let file = OpenOptions::new().read(true).write(true).open(&partial)?;
         let full = file.metadata()?.len().min(size) / CHUNK_LEN as u64;
         file.set_len(full * CHUNK_LEN as u64)?;
-        file.seek(SeekFrom::Start(0))?;
-        let mut chunk = vec![0u8; CHUNK_LEN];
-        let mut hashes = Vec::new();
-        for _ in 0..full {
-            file.read_exact(&mut chunk)?;
-            hashes.push(chunk_hash(&chunk));
-        }
-        let opener = Opener::resume(key, number, &hashes)?;
-        Ok(Self::with(placement, partial, file, opener, size))
-    }
-
-    fn with(placement: Placement, partial: PathBuf, file: File, opener: Opener, size: u64) -> Self {
-        Self { placement, partial, file: Some(file), opener, size, stopped: false }
+        let sink = PartSink::resume(file, key, number, Span::whole(size), full)?;
+        Ok(Self { placement, partial, sink: Some(sink) })
     }
 
     /// The partial file, to keep for resuming after a restart.
@@ -72,49 +59,46 @@ impl FileSink {
 
     /// The chunk to ask the sender for next.
     pub fn next_index(&self) -> u64 {
-        self.opener.next_index()
+        self.sink.as_ref().map_or(0, PartSink::next_index)
     }
 
     /// Writes the next frame. Returns where the file was saved once it is complete and checked.
     /// A frame that doesn't open changes nothing; after any other error the file can only be
     /// resumed or discarded.
     pub fn write(&mut self, frame: &[u8]) -> Result<Option<PathBuf>, DiskError> {
-        if self.stopped {
-            return Err(DiskError::Stopped);
-        }
-        let result = self.write_frame(frame);
-        self.stopped = matches!(result, Err(ref e) if !matches!(e, DiskError::File(_)));
-        result
-    }
-
-    fn write_frame(&mut self, frame: &[u8]) -> Result<Option<PathBuf>, DiskError> {
-        match self.opener.open(frame)? {
-            Frame::Chunk(chunk) => {
-                if chunk.offset + chunk.data.len() as u64 > self.size {
-                    return Err(DiskError::WrongSize);
-                }
-                self.file.as_mut().ok_or(DiskError::Stopped)?.write_all(&chunk.data)?;
-                Ok(None)
-            }
-            Frame::End(summary) => {
-                if summary.len != self.size {
-                    return Err(DiskError::WrongSize);
-                }
-                let file = self.file.take().ok_or(DiskError::Stopped)?;
-                file.sync_all()?;
-                drop(file);
-                put_in_place(&self.partial, &self.placement).map(Some)
-            }
-        }
+        let sink = self.sink.as_mut().ok_or(FileError::AfterEnd)?;
+        let Some(file) = sink.write(frame)? else { return Ok(None) };
+        self.sink = None;
+        file.sync_all()?;
+        drop(file);
+        put_in_place(&self.partial, &self.placement).map(Some)
     }
 
     /// Stops and deletes the partial file.
     pub fn discard(mut self) -> Result<(), DiskError> {
-        drop(self.file.take());
-        match fs::remove_file(&self.partial) {
-            Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
-            _ => Ok(()),
+        drop(self.sink.take());
+        remove_partial(&self.partial)
+    }
+}
+
+/// Makes a new, empty partial file with a random name in `dir`, open for writing.
+pub(crate) fn create_partial(dir: &Path) -> Result<(PathBuf, File), DiskError> {
+    for _ in 0..16 {
+        let partial = dir.join(partial_name()?);
+        match OpenOptions::new().write(true).create_new(true).open(&partial) {
+            Ok(file) => return Ok((partial, file)),
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
         }
+    }
+    Err(DiskError::NoFreeName)
+}
+
+/// Deletes a partial file; one already gone is fine.
+pub(crate) fn remove_partial(partial: &Path) -> Result<(), DiskError> {
+    match fs::remove_file(partial) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e.into()),
+        _ => Ok(()),
     }
 }
 
@@ -126,7 +110,7 @@ fn partial_name() -> Result<String, DiskError> {
 }
 
 /// Gives the finished partial file its real name, or the first free numbered one.
-fn put_in_place(partial: &Path, placement: &Placement) -> Result<PathBuf, DiskError> {
+pub(crate) fn put_in_place(partial: &Path, placement: &Placement) -> Result<PathBuf, DiskError> {
     for n in 0..MAX_TRIES {
         let target = placement.dir.join(numbered(&placement.name, n, true));
         match fs::hard_link(partial, &target) {

@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod wire;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -34,13 +36,16 @@ impl Drop for TempDir {
     }
 }
 
-/// Two endpoints on 127.0.0.1 with no relay, lookup or port mapping, and a connection between
-/// them: (sender's endpoint and connection, receiver's endpoint and connection).
+/// Two endpoints on 127.0.0.1 with no relay, lookup or port mapping, and connections between
+/// them: (sender's endpoint and connection, receiver's endpoint and connection), and with
+/// [`Pair::lanes`] more connections, the same ones in the same order on each side.
 pub struct Pair {
     pub sender: Endpoint,
     pub receiver: Endpoint,
     pub to_receiver: Connection,
     pub from_sender: Connection,
+    pub out: Vec<Connection>,
+    pub inc: Vec<Connection>,
 }
 
 async fn bind() -> Endpoint {
@@ -56,18 +61,30 @@ async fn bind() -> Endpoint {
 
 impl Pair {
     pub async fn connect() -> Self {
+        Self::lanes(1).await
+    }
+
+    /// `n` connections between the two endpoints, made one after another so both sides list
+    /// them in the same order.
+    pub async fn lanes(n: usize) -> Self {
         let (sender, receiver) = (bind().await, bind().await);
-        let accept = {
-            let receiver = receiver.clone();
-            tokio::spawn(async move { receiver.accept().await.expect("incoming").await.expect("accepted") })
-        };
-        let to_receiver = sender.connect(receiver.addr(), ALPN).await.expect("connects");
-        let from_sender = accept.await.expect("accept task");
-        Self { sender, receiver, to_receiver, from_sender }
+        let (mut out, mut inc) = (Vec::new(), Vec::new());
+        for _ in 0..n {
+            let accept = {
+                let receiver = receiver.clone();
+                tokio::spawn(async move { receiver.accept().await.expect("incoming").await.expect("accepted") })
+            };
+            out.push(sender.connect(receiver.addr(), ALPN).await.expect("connects"));
+            inc.push(accept.await.expect("accept task"));
+        }
+        let (to_receiver, from_sender) = (out[0].clone(), inc[0].clone());
+        Self { sender, receiver, to_receiver, from_sender, out, inc }
     }
 
     pub async fn close(self) {
-        self.to_receiver.close(0u32.into(), b"done");
+        for conn in &self.out {
+            conn.close(0u32.into(), b"done");
+        }
         tokio::join!(self.sender.close(), self.receiver.close());
     }
 }

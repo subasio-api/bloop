@@ -25,7 +25,7 @@ pub const MAX_FRAME_LEN: usize = 2 + 24 + CHUNK_LEN + TAG_LEN;
 pub const MAX_CHUNKS: u64 = u32::MAX as u64;
 
 pub(crate) const KIND_CHUNK: u8 = 1;
-const KIND_END: u8 = 2;
+pub(crate) const KIND_END: u8 = 2;
 const END_LEN: usize = 8 + 8 + 32;
 
 /// One opened chunk.
@@ -72,7 +72,14 @@ impl Sealer {
     /// hashes ([`chunk_hash`]) of the chunks before it, each a full [`CHUNK_LEN`]. A short last
     /// chunk the receiver already has is sent again. The cipher may differ from the first try.
     pub fn resume(key: &FileKey, file: u64, suite: Suite, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
-        let progress = Progress::resume(Stream::File(file), earlier)?;
+        Self::part(key, file, suite, 0, earlier)
+    }
+
+    /// Seals the part of file number `file` that starts at chunk `first` ([`crate::Span`]),
+    /// from chunk `first + earlier.len()` on (`earlier` as for [`Sealer::resume`], from `first`).
+    /// Its end frame covers only the part's chunks.
+    pub fn part(key: &FileKey, file: u64, suite: Suite, first: u64, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
+        let progress = Progress::resume(Stream::File(file), first, earlier)?;
         Ok(Self::for_stream(key, Stream::File(file), suite, progress))
     }
 
@@ -141,7 +148,13 @@ impl Opener {
     /// Opens file number `file` from chunk `earlier.len()` on, after the full chunks whose
     /// BLAKE3 hashes are `earlier` (kept from [`Chunk::hash`], or hashed again from disk).
     pub fn resume(key: &FileKey, file: u64, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
-        Ok(Self::for_stream(key, Progress::resume(Stream::File(file), earlier)?))
+        Self::part(key, file, 0, earlier)
+    }
+
+    /// Opens the part of file number `file` that starts at chunk `first`, after the full chunks
+    /// of it whose hashes are `earlier`.
+    pub fn part(key: &FileKey, file: u64, first: u64, earlier: &[[u8; 32]]) -> Result<Self, FileError> {
+        Ok(Self::for_stream(key, Progress::resume(Stream::File(file), first, earlier)?))
     }
 
     pub(crate) fn for_stream(key: &FileKey, progress: Progress) -> Self {

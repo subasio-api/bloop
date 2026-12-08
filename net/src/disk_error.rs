@@ -23,6 +23,8 @@ pub enum DiskError {
     NoFreeName,
     /// An earlier write failed, so this file can only be resumed or discarded.
     Stopped,
+    /// A part the manifest doesn't list, one sent twice, or one before the manifest.
+    BadPart,
 }
 
 impl fmt::Display for DiskError {
@@ -36,6 +38,7 @@ impl fmt::Display for DiskError {
             Self::BadPath => f.write_str("path names nothing or leaves the download folder"),
             Self::NoFreeName => f.write_str("no free name for the file"),
             Self::Stopped => f.write_str("file stopped after an earlier error"),
+            Self::BadPart => f.write_str("a part the manifest doesn't list, or sent twice"),
         }
     }
 }

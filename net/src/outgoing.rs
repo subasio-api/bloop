@@ -1,9 +1,10 @@
-//! The sending half of a transfer as one run of frames: the sealed manifest, then each file's
-//! chunks and end frame, in manifest order. Sans-IO apart from reading the files, so any
-//! transport can carry it; [`crate::send_files`] carries it over an iroh connection.
+//! The sending half of a transfer: the sealed manifest, then every file cut into parts
+//! ([`crate::Part`]), handed out one at a time so several connections can each take the next.
+//! Sans-IO apart from reading the files, so any transport can carry it; [`crate::send_files`]
+//! carries it over iroh connections.
 //!
-//! Only the file being read is open, one chunk at a time, so memory stays flat for any size;
-//! nothing limits the size or number of files.
+//! Only the files being read are open, one chunk at a time each, so memory stays flat for any
+//! size; nothing limits the size or number of files.
 
 use std::collections::VecDeque;
 use std::fs;
@@ -14,6 +15,7 @@ use crate::file_key::FileKey;
 use crate::file_source::FileSource;
 use crate::manifest::ManifestSealer;
 use crate::manifest_entry::{Entry, EntryKind};
+use crate::part::{Part, part_count};
 
 /// One file or folder to send.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,53 +50,82 @@ fn owned(path: &[&str]) -> Vec<String> {
     path.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// Turns a list of files and folders into the frames to send.
-pub struct OutgoingFrames {
-    key: FileKey,
-    items: Vec<Outgoing>,
-    /// Each file's entry number and listed size, in order, once the manifest is sealed.
-    files: VecDeque<(usize, u64)>,
-    manifest: VecDeque<Vec<u8>>,
-    current: Option<FileSource>,
+/// A listed file still to send, or being sent.
+struct Listed {
+    source: PathBuf,
+    number: u64,
+    size: u64,
+    next_part: u64,
 }
 
-impl OutgoingFrames {
+/// A transfer's files and folders, listed and ready to send part by part.
+pub struct OutgoingFiles {
+    manifest: Vec<Vec<u8>>,
+    files: VecDeque<Listed>,
+    count: u64,
+}
+
+impl OutgoingFiles {
     /// Lists `items` under `key`. Each file's size is read now and put in the manifest; a file
     /// that has a different size when its turn comes stops the transfer ([`DiskError::Changed`]).
     pub fn new(key: &FileKey, items: Vec<Outgoing>) -> Result<Self, DiskError> {
         let mut sealer = ManifestSealer::new(key);
-        let mut manifest = VecDeque::new();
+        let mut manifest = Vec::new();
         let mut files = VecDeque::new();
-        for (number, item) in items.iter().enumerate() {
+        for (number, item) in items.into_iter().enumerate() {
             let entry = match item {
                 Outgoing::File { source, path } => {
-                    let size = fs::metadata(source)?.len();
-                    files.push_back((number, size));
-                    Entry { path: path.clone(), kind: EntryKind::File { size } }
+                    let size = fs::metadata(&source)?.len();
+                    files.push_back(Listed { source, number: number as u64, size, next_part: 0 });
+                    Entry { path, kind: EntryKind::File { size } }
                 }
-                Outgoing::Folder { path } => Entry { path: path.clone(), kind: EntryKind::Folder },
+                Outgoing::Folder { path } => Entry { path, kind: EntryKind::Folder },
             };
             manifest.extend(sealer.add(&entry)?);
         }
         manifest.extend(sealer.finish()?);
-        Ok(Self { key: key.clone(), items, files, manifest, current: None })
+        Ok(Self { manifest, count: files.len() as u64, files })
     }
 
-    /// The next frame to send, or `None` once everything has been.
-    pub fn next_frame(&mut self) -> Result<Option<Vec<u8>>, DiskError> {
-        if let Some(frame) = self.manifest.pop_front() {
-            return Ok(Some(frame));
+    /// How many files are listed.
+    pub fn file_count(&self) -> u64 {
+        self.count
+    }
+
+    /// The sealed manifest's frames, to send first (on one connection only); empty after the
+    /// first call.
+    pub fn take_manifest(&mut self) -> Vec<Vec<u8>> {
+        std::mem::take(&mut self.manifest)
+    }
+
+    /// The next part to send, in manifest order, or `None` once every part has been handed out.
+    pub fn next_part(&mut self) -> Option<NextPart> {
+        let file = self.files.front_mut()?;
+        let next = NextPart {
+            source: file.source.clone(),
+            size: file.size,
+            part: Part { file: file.number, index: file.next_part },
+        };
+        file.next_part += 1;
+        if file.next_part == part_count(file.size) {
+            self.files.pop_front();
         }
-        loop {
-            if let Some(source) = self.current.as_mut() {
-                if let Some(frame) = source.next_frame()? {
-                    return Ok(Some(frame));
-                }
-                self.current = None;
-            }
-            let Some((number, size)) = self.files.pop_front() else { return Ok(None) };
-            let Outgoing::File { source, .. } = &self.items[number] else { unreachable!("only files are queued") };
-            self.current = Some(FileSource::open(source, size, &self.key, number as u64)?);
-        }
+        Some(next)
+    }
+}
+
+/// One part to send.
+pub struct NextPart {
+    source: PathBuf,
+    size: u64,
+    /// Which part of which file.
+    pub part: Part,
+}
+
+impl NextPart {
+    /// Opens the file to read and seal this part from the start.
+    pub fn open(&self, key: &FileKey) -> Result<FileSource, DiskError> {
+        let span = self.part.span(self.size).expect("only listed parts are handed out");
+        FileSource::part(&self.source, self.size, key, self.part.file, span, span.first)
     }
 }

@@ -1,5 +1,6 @@
-//! Transfers that go wrong (C6): whatever breaks, the receiver keeps the files that checked out,
-//! deletes the one it was writing, never shows a partial file, and both sides get an error.
+//! Transfers that go wrong (C6): whatever breaks, on whichever connection, the receiver keeps
+//! the files that checked out, deletes every one it was writing, never shows a partial file, and
+//! both sides get an error.
 
 mod common;
 
@@ -8,30 +9,34 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bloop_net::{
-    CHUNK_LEN, DiskError, FileError, FileKey, IncomingFiles, MAX_FRAME_LEN, Outgoing, OutgoingFrames, TransferError,
-    receive_files, send_files,
+    CHUNK_LEN, DiskError, FileError, FileKey, MAX_FRAME_LEN, Outgoing, PART_CHUNKS, Part, TransferError, receive_files,
+    send_files,
 };
+use common::wire::{Rec, head, records, two_files};
 use common::{Pair, TempDir, tree};
 use iroh::endpoint::Connection;
 
 const LIMIT: Duration = Duration::from_secs(30);
 
-/// How a hand-written sender ends its stream.
+/// How a hand-written sender ends its lanes.
 #[derive(Clone, Copy)]
 enum End {
     Finish,
     Reset,
 }
 
-/// Sends a version byte, `key` and `frames` the way `send_files` does, then ends as told; the
-/// answer, if any.
-async fn send_raw(conn: &Connection, version: u8, key: &FileKey, frames: &[Vec<u8>], end: End) -> Option<Vec<u8>> {
+/// Writes `head` and `recs` on a new stream of `conn`, then ends as told; the answer, if any.
+async fn send_lane(conn: Connection, head: Vec<u8>, recs: Vec<Rec>, end: End) -> Option<Vec<u8>> {
     let (mut send, mut recv) = conn.open_bi().await.expect("stream");
-    send.write_all(&[version]).await.ok()?;
-    send.write_all(key.as_bytes()).await.ok()?;
-    for frame in frames {
-        send.write_all(&(frame.len() as u32).to_be_bytes()).await.ok()?;
-        send.write_all(frame).await.ok()?;
+    send.write_all(&head).await.ok()?;
+    for rec in recs {
+        match rec {
+            Rec::Part(part) => send.write_all(&part.to_bytes()).await.ok()?,
+            Rec::Frame(frame) => {
+                send.write_all(&(frame.len() as u32).to_be_bytes()).await.ok()?;
+                send.write_all(&frame).await.ok()?;
+            }
+        }
     }
     match end {
         End::Finish => send.finish().ok()?,
@@ -40,33 +45,41 @@ async fn send_raw(conn: &Connection, version: u8, key: &FileKey, frames: &[Vec<u
     recv.read_to_end(8).await.ok()
 }
 
-/// A short file `first.txt`, then 3 MiB+ in `second.bin`, and every frame of both.
-fn two_files(src: &Path, key: &FileKey) -> Vec<Vec<u8>> {
-    fs::write(src.join("first"), b"saved before the trouble").unwrap();
-    fs::write(src.join("second"), vec![7u8; 3 * CHUNK_LEN + 5]).unwrap();
-    let items = vec![Outgoing::file(src.join("first"), &["first.txt"]), Outgoing::file(src.join("second"), &["second.bin"])];
-    let mut frames = OutgoingFrames::new(key, items).unwrap();
-    std::iter::from_fn(|| frames.next_frame().unwrap()).collect()
-}
-
 type Received = Result<Vec<PathBuf>, TransferError>;
 
-/// Feeds `receive_files` by hand (version byte, `key`, `frames`, then `end`); what it returned
-/// and the answer the sender got.
-async fn receive_raw(dst: &Path, version: u8, key: &FileKey, frames: Vec<Vec<u8>>, end: End) -> (Received, Option<Vec<u8>>) {
+/// Feeds `receive_files` by hand over one lane per entry of `lanes` (its head and records),
+/// each ending as told; what it returned and the answer the sender got on lane 0.
+async fn receive_raw(dst: &Path, lanes: Vec<(Vec<u8>, Vec<Rec>)>, end: End) -> (Received, Option<Vec<u8>>) {
     tokio::time::timeout(LIMIT, async {
-        let pair = Pair::connect().await;
+        let pair = Pair::lanes(lanes.len()).await;
         let receiving = {
-            let (conn, root) = (pair.from_sender.clone(), dst.to_path_buf());
-            tokio::spawn(async move { receive_files(&conn, root).await })
+            let (conns, root) = (pair.inc.clone(), dst.to_path_buf());
+            tokio::spawn(async move { receive_files(&conns, root).await })
         };
-        let answer = send_raw(&pair.to_receiver, version, key, &frames, end).await;
+        let writers: Vec<_> = lanes
+            .into_iter()
+            .zip(pair.out.clone())
+            .map(|((head, recs), conn)| tokio::spawn(send_lane(conn, head, recs, end)))
+            .collect();
+        let mut answers = Vec::new();
+        for writer in writers {
+            answers.push(writer.await.unwrap());
+        }
         let received = receiving.await.unwrap();
         pair.close().await;
-        (received, answer)
+        (received, answers.swap_remove(0))
     })
     .await
     .expect("finishes in time")
+}
+
+/// One lane with the right head.
+fn one_lane(key: &FileKey, recs: Vec<Rec>) -> Vec<(Vec<u8>, Vec<Rec>)> {
+    vec![(head(2, key, 0, 1), recs)]
+}
+
+fn refused(received: &Received) -> bool {
+    matches!(received, Err(TransferError::Disk(DiskError::File(FileError::Refused))))
 }
 
 #[tokio::test]
@@ -74,10 +87,10 @@ async fn a_sender_that_stops_mid_file_leaves_only_the_finished_files() {
     for end in [End::Reset, End::Finish] {
         let (src, dst) = (TempDir::new("cut-src"), TempDir::new("cut-dst"));
         let key = FileKey::random().unwrap();
-        let mut frames = two_files(src.path(), &key);
-        // Manifest (1), first file (2), then 2 of the second file's 4 chunks and no end frame.
-        frames.truncate(1 + 2 + 2);
-        let (received, answer) = receive_raw(dst.path(), 1, &key, frames, end).await;
+        let (mut recs, _, second) = two_files(src.path(), &key);
+        // The manifest, the first file, then the second's header and 2 of its 4 chunks.
+        recs.truncate(second + 3);
+        let (received, answer) = receive_raw(dst.path(), one_lane(&key, recs), end).await;
         match received {
             Err(TransferError::Network(_)) | Err(TransferError::Disk(DiskError::File(FileError::Truncated))) => {}
             other => panic!("expected the transfer to fail, got {other:?}"),
@@ -100,13 +113,13 @@ async fn a_sender_that_stops_mid_file_leaves_only_the_finished_files() {
 async fn a_changed_frame_stops_the_transfer() {
     let (src, dst) = (TempDir::new("flip-src"), TempDir::new("flip-dst"));
     let key = FileKey::random().unwrap();
-    let mut frames = two_files(src.path(), &key);
+    let (mut recs, _, second) = two_files(src.path(), &key);
     // A bit flipped in the second file's second chunk.
-    let frame = &mut frames[1 + 2 + 1];
+    let Rec::Frame(frame) = &mut recs[second + 2] else { panic!("a frame") };
     let last = frame.len() - 1;
     frame[last / 2] ^= 0x10;
-    let (received, answer) = receive_raw(dst.path(), 1, &key, frames, End::Finish).await;
-    assert!(matches!(received, Err(TransferError::Disk(DiskError::File(FileError::Refused)))), "{received:?}");
+    let (received, answer) = receive_raw(dst.path(), one_lane(&key, recs), End::Finish).await;
+    assert!(refused(&received), "{received:?}");
     assert_eq!(answer, None);
     assert_eq!(tree(dst.path()), ["first.txt"]);
 }
@@ -114,9 +127,9 @@ async fn a_changed_frame_stops_the_transfer() {
 #[tokio::test]
 async fn the_wrong_key_saves_nothing() {
     let (src, dst) = (TempDir::new("key-src"), TempDir::new("key-dst"));
-    let frames = two_files(src.path(), &FileKey::random().unwrap());
-    let (received, _) = receive_raw(dst.path(), 1, &FileKey::random().unwrap(), frames, End::Finish).await;
-    assert!(matches!(received, Err(TransferError::Disk(DiskError::File(FileError::Refused)))), "{received:?}");
+    let (recs, ..) = two_files(src.path(), &FileKey::random().unwrap());
+    let (received, _) = receive_raw(dst.path(), one_lane(&FileKey::random().unwrap(), recs), End::Finish).await;
+    assert!(refused(&received), "{received:?}");
     assert!(tree(dst.path()).is_empty());
 }
 
@@ -124,29 +137,127 @@ async fn the_wrong_key_saves_nothing() {
 async fn another_version_or_an_oversized_frame_is_refused() {
     let (src, dst) = (TempDir::new("ver-src"), TempDir::new("ver-dst"));
     let key = FileKey::random().unwrap();
-    let frames = two_files(src.path(), &key);
-    let (received, _) = receive_raw(dst.path(), 2, &key, frames, End::Finish).await;
-    assert!(matches!(received, Err(TransferError::Protocol(_))), "{received:?}");
+    let (recs, ..) = two_files(src.path(), &key);
+    for version in [1, 3] {
+        let (received, _) = receive_raw(dst.path(), vec![(head(version, &key, 0, 1), recs.clone())], End::Finish).await;
+        assert!(matches!(received, Err(TransferError::Protocol("unknown version"))), "{received:?}");
+    }
 
     // A length over the largest frame is refused before anything that size is read or held.
-    let (received, _) = receive_raw(dst.path(), 1, &key, vec![vec![0u8; MAX_FRAME_LEN + 1]], End::Finish).await;
+    let (received, _) = receive_raw(dst.path(), one_lane(&key, vec![Rec::Frame(vec![0u8; MAX_FRAME_LEN + 1])]), End::Finish).await;
     assert!(matches!(received, Err(TransferError::Protocol("frame too long"))), "{received:?}");
     assert!(tree(dst.path()).is_empty());
+}
+
+#[tokio::test]
+async fn lanes_must_agree_on_their_number_and_transfer() {
+    let (src, dst) = (TempDir::new("lanes-src"), TempDir::new("lanes-dst"));
+    let key = FileKey::random().unwrap();
+    let (recs, ..) = two_files(src.path(), &key);
+    // A sender claiming two lanes to a receiver expecting one, and the other way around.
+    let (received, _) = receive_raw(dst.path(), vec![(head(2, &key, 0, 2), recs.clone())], End::Finish).await;
+    assert!(matches!(received, Err(TransferError::Protocol("lanes don't match"))), "{received:?}");
+    let lanes = vec![(head(2, &key, 0, 1), recs.clone()), (head(2, &key, 1, 1), Vec::new())];
+    let (received, _) = receive_raw(dst.path(), lanes, End::Finish).await;
+    assert!(matches!(received, Err(TransferError::Protocol("lanes don't match"))), "{received:?}");
+    // Lanes swapped, and a second lane under another transfer's key.
+    let lanes = vec![(head(2, &key, 1, 2), recs.clone()), (head(2, &key, 0, 2), Vec::new())];
+    let (received, _) = receive_raw(dst.path(), lanes, End::Finish).await;
+    assert!(matches!(received, Err(TransferError::Protocol("lanes don't match"))), "{received:?}");
+    let other = FileKey::random().unwrap();
+    let lanes = vec![(head(2, &key, 0, 2), recs), (head(2, &other, 1, 2), Vec::new())];
+    let (received, _) = receive_raw(dst.path(), lanes, End::Finish).await;
+    assert!(matches!(received, Err(TransferError::Protocol("lanes of different transfers"))), "{received:?}");
+    assert!(tree(dst.path()).is_empty());
+}
+
+#[tokio::test]
+async fn a_part_sent_twice_unlisted_or_under_another_header_is_refused() {
+    let (src, dst) = (TempDir::new("part-src"), TempDir::new("part-dst"));
+    let key = FileKey::random().unwrap();
+    let (recs, first, second) = two_files(src.path(), &key);
+    let bad_part = |received: &Received| matches!(received, Err(TransferError::Disk(DiskError::BadPart)));
+
+    // The first file's part again, after it was saved.
+    let mut twice = recs.clone();
+    twice.extend_from_slice(&recs[first..second]);
+    let (received, answer) = receive_raw(dst.path(), one_lane(&key, twice), End::Finish).await;
+    assert!(bad_part(&received), "{received:?}");
+    assert_eq!(answer, None);
+    assert_eq!(tree(dst.path()), ["first.txt", "second.bin"], "files saved before stay");
+    fs::remove_file(dst.path().join("first.txt")).unwrap();
+    fs::remove_file(dst.path().join("second.bin")).unwrap();
+
+    // A file the manifest doesn't list, and a part past a file's last.
+    for part in [Part { file: 9, index: 0 }, Part { file: 1, index: 1 }] {
+        let mut unlisted = recs[..first].to_vec();
+        unlisted.push(Rec::Part(part));
+        unlisted.extend_from_slice(&recs[second + 1..]);
+        let (received, _) = receive_raw(dst.path(), one_lane(&key, unlisted), End::Finish).await;
+        assert!(bad_part(&received), "{part:?}: {received:?}");
+        assert!(tree(dst.path()).is_empty());
+    }
+
+    // The second file's frames under the first file's header open nowhere.
+    let mut swapped = recs[..=first].to_vec();
+    swapped.extend_from_slice(&recs[second + 1..]);
+    let (received, _) = receive_raw(dst.path(), one_lane(&key, swapped), End::Finish).await;
+    assert!(refused(&received), "{received:?}");
+    assert!(tree(dst.path()).is_empty());
+}
+
+#[tokio::test]
+async fn a_bad_part_on_one_lane_deletes_the_file_another_lane_was_writing() {
+    let (src, dst) = (TempDir::new("lane2-src"), TempDir::new("lane2-dst"));
+    let key = FileKey::random().unwrap();
+    // One file of two parts: lane 0 sends the manifest and part 0, lane 1 part 1.
+    let len = PART_CHUNKS as usize * CHUNK_LEN + 5;
+    fs::write(src.path().join("big"), vec![3u8; len]).unwrap();
+    let recs = records(&key, vec![Outgoing::file(src.path().join("big"), &["big.bin"])]);
+    let split = recs.iter().rposition(|rec| matches!(rec, Rec::Part(_))).unwrap();
+    assert!(matches!(recs[split], Rec::Part(Part { file: 0, index: 1 })));
+    let (first, mut second) = (recs[..split].to_vec(), recs[split..].to_vec());
+
+    // Whole, the two lanes deliver the file.
+    let lanes = vec![(head(2, &key, 0, 2), first.clone()), (head(2, &key, 1, 2), second.clone())];
+    let (received, answer) = receive_raw(dst.path(), lanes, End::Finish).await;
+    assert_eq!(received.unwrap(), [dst.path().join("big.bin")]);
+    assert_eq!(answer, Some(1u64.to_be_bytes().to_vec()));
+    assert_eq!(fs::read(dst.path().join("big.bin")).unwrap(), vec![3u8; len]);
+    fs::remove_file(dst.path().join("big.bin")).unwrap();
+
+    // A changed byte in part 1's chunk fails the whole file, though part 0 checked out.
+    let Rec::Frame(frame) = &mut second[1] else { panic!("a frame") };
+    let last = frame.len() - 1;
+    frame[last] ^= 1;
+    let lanes = vec![(head(2, &key, 0, 2), first.clone()), (head(2, &key, 1, 2), second)];
+    let (received, answer) = receive_raw(dst.path(), lanes, End::Finish).await;
+    assert!(refused(&received), "{received:?}");
+    assert_eq!(answer, None);
+    assert!(tree(dst.path()).is_empty(), "{:?}", tree(dst.path()));
+
+    // Lane 1 never sends its part: the file never shows.
+    let lanes = vec![(head(2, &key, 0, 2), first), (head(2, &key, 1, 2), Vec::new())];
+    let (received, _) = receive_raw(dst.path(), lanes, End::Finish).await;
+    assert!(matches!(received, Err(TransferError::Disk(DiskError::File(FileError::Truncated)))), "{received:?}");
+    assert!(tree(dst.path()).is_empty(), "{:?}", tree(dst.path()));
 }
 
 #[tokio::test]
 async fn a_missing_file_fails_before_anything_is_sent() {
     tokio::time::timeout(LIMIT, async {
         let (src, dst) = (TempDir::new("miss-src"), TempDir::new("miss-dst"));
-        let pair = Pair::connect().await;
+        let pair = Pair::lanes(4).await;
         let key = FileKey::random().unwrap();
         fs::write(src.path().join("here"), b"here").unwrap();
         let items = vec![Outgoing::file(src.path().join("here"), &["here"]), Outgoing::file(src.path().join("gone"), &["gone"])];
-        let sent = send_files(&pair.to_receiver, &key, items).await;
+        let sent = send_files(&pair.out, &key, items).await;
         assert!(matches!(sent, Err(TransferError::Disk(DiskError::Io(_)))), "{sent:?}");
-        // No stream was opened, so the receiver is still waiting for one.
-        let waiting = tokio::time::timeout(Duration::from_millis(300), pair.from_sender.accept_bi()).await;
-        assert!(waiting.is_err(), "nothing reached the receiver");
+        // No stream was opened, so the receiver is still waiting for one on every connection.
+        for conn in &pair.inc {
+            let waiting = tokio::time::timeout(Duration::from_millis(300), conn.accept_bi()).await;
+            assert!(waiting.is_err(), "nothing reached the receiver");
+        }
         assert!(tree(dst.path()).is_empty());
         pair.close().await;
     })
@@ -156,58 +267,28 @@ async fn a_missing_file_fails_before_anything_is_sent() {
 
 #[tokio::test]
 async fn a_receiver_that_cannot_save_tells_the_sender() {
-    tokio::time::timeout(LIMIT, async {
-        let (src, dst) = (TempDir::new("nosave-src"), TempDir::new("nosave-dst"));
-        let pair = Pair::connect().await;
-        let key = FileKey::random().unwrap();
-        two_files(src.path(), &key);
-        // The "download folder" is a file, so nothing can be saved in it.
-        let root = dst.path().join("not a folder");
-        fs::write(&root, b"").unwrap();
-        let receiving = {
-            let conn = pair.from_sender.clone();
-            tokio::spawn(async move { receive_files(&conn, root).await })
-        };
-        let items = vec![Outgoing::file(src.path().join("first"), &["first.txt"]), Outgoing::file(src.path().join("second"), &["second.bin"])];
-        let sent = send_files(&pair.to_receiver, &key, items).await;
-        assert!(matches!(sent, Err(TransferError::Network(_))), "{sent:?}");
-        let received = receiving.await.unwrap();
-        assert!(matches!(received, Err(TransferError::Disk(DiskError::Io(_)))), "{received:?}");
-        assert_eq!(tree(dst.path()), ["not a folder"]);
-        pair.close().await;
-    })
-    .await
-    .expect("finishes in time");
-}
-
-#[test]
-fn a_file_that_changes_after_listing_stops_both_sides() {
-    let (src, dst) = (TempDir::new("chg-src"), TempDir::new("chg-dst"));
-    let key = FileKey::random().unwrap();
-    fs::write(src.path().join("a"), vec![1u8; CHUNK_LEN + 10]).unwrap();
-    let mut frames = OutgoingFrames::new(&key, vec![Outgoing::file(src.path().join("a"), &["a"])]).unwrap();
-    let mut incoming = IncomingFiles::new(dst.path(), &key);
-    incoming.write(&frames.next_frame().unwrap().unwrap()).unwrap(); // the manifest
-    incoming.write(&frames.next_frame().unwrap().unwrap()).unwrap(); // the first chunk
-    fs::write(src.path().join("a"), vec![1u8; CHUNK_LEN]).unwrap();
-    assert!(matches!(frames.next_frame(), Err(DiskError::Changed)));
-    // The stream ends there; the receiver deletes what it had.
-    assert!(matches!(incoming.finish(), Err(DiskError::File(FileError::Truncated))));
-    assert!(tree(dst.path()).is_empty(), "{:?}", tree(dst.path()));
-}
-
-#[test]
-fn frames_after_the_last_file_or_after_an_error_are_refused() {
-    let (src, dst) = (TempDir::new("after-src"), TempDir::new("after-dst"));
-    let key = FileKey::random().unwrap();
-    let frames = two_files(src.path(), &key);
-    let mut incoming = IncomingFiles::new(dst.path(), &key);
-    for frame in &frames {
-        incoming.write(frame).unwrap();
+    for lanes in [1, 4] {
+        tokio::time::timeout(LIMIT, async {
+            let (src, dst) = (TempDir::new("nosave-src"), TempDir::new("nosave-dst"));
+            let pair = Pair::lanes(lanes).await;
+            let key = FileKey::random().unwrap();
+            let _ = two_files(src.path(), &key);
+            // The "download folder" is a file, so nothing can be saved in it.
+            let root = dst.path().join("not a folder");
+            fs::write(&root, b"").unwrap();
+            let receiving = {
+                let conns = pair.inc.clone();
+                tokio::spawn(async move { receive_files(&conns, root).await })
+            };
+            let items = vec![Outgoing::file(src.path().join("first"), &["first.txt"]), Outgoing::file(src.path().join("second"), &["second.bin"])];
+            let sent = send_files(&pair.out, &key, items).await;
+            assert!(matches!(sent, Err(TransferError::Network(_))), "{lanes} lane(s): {sent:?}");
+            let received = receiving.await.unwrap();
+            assert!(matches!(received, Err(TransferError::Disk(DiskError::Io(_)))), "{lanes} lane(s): {received:?}");
+            assert_eq!(tree(dst.path()), ["not a folder"]);
+            pair.close().await;
+        })
+        .await
+        .expect("finishes in time");
     }
-    assert!(incoming.is_complete());
-    assert!(matches!(incoming.write(&frames[2]), Err(DiskError::File(FileError::AfterEnd))));
-    assert!(matches!(incoming.write(&frames[0]), Err(DiskError::Stopped)), "nothing after an error");
-    assert!(matches!(incoming.finish(), Err(DiskError::Stopped)));
-    assert_eq!(tree(dst.path()), ["first.txt", "second.bin"], "files saved before stay");
 }

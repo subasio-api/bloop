@@ -1,11 +1,12 @@
 //! Native transfer speed on this machine (`npm run bench:native`): files sent between two
 //! iroh endpoints on loopback with both encryption layers (QUIC's TLS and the file layer), next to
 //! what the disk and QUIC manage on their own, so the slowest part shows. The same bytes go over
-//! one stream, four streams of one connection, and (QUIC alone) four connections.
+//! one connection, four streams of one connection, and four connections; as four files and as one
+//! file cut into parts.
 //!
 //! `cargo run --release --manifest-path net/Cargo.toml --example native_bench -- [MiB]`
-//! (default 1024). Needs about twice that much free disk; the files go in a `bloop-net-bench-…`
-//! temp folder that is removed afterwards, even after a failure.
+//! (default 1024). Needs about three times that much free disk; the files go in a
+//! `bloop-net-bench-…` temp folder that is removed afterwards, even after a failure.
 
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -149,42 +150,54 @@ async fn raw_quic_conns(total: usize, conns: usize) {
     tokio::join!(a.close(), b.close());
 }
 
-/// Sends the files in `sources` over `streams` transfers at once (the files split between them).
-async fn file_to_file(sources: &[PathBuf], into: &Path, streams: usize, total: usize) -> f64 {
-    let (a, b, out, inc) = connect().await;
+/// How a transfer's lanes map onto connections.
+#[derive(Clone, Copy)]
+enum Lanes {
+    /// This many connections, one lane each.
+    Connections(usize),
+    /// This many lanes (streams) on one connection.
+    Streams(usize),
+}
+
+/// Sends the files in `sources` as one transfer, its parts shared by the lanes.
+async fn file_to_file(sources: &[PathBuf], into: &Path, lanes: Lanes, total: usize) -> f64 {
+    let (a, b) = (bind().await, bind().await);
+    let (conns, label) = match lanes {
+        Lanes::Connections(n) => (n, format!("{n} connection(s)")),
+        Lanes::Streams(n) => (1, format!("{n} streams of 1 connection")),
+    };
+    let (mut out, mut inc) = (Vec::new(), Vec::new());
+    for _ in 0..conns {
+        let accept = {
+            let b = b.clone();
+            tokio::spawn(async move { b.accept().await.expect("incoming").await.expect("accepted") })
+        };
+        out.push(a.connect(b.addr(), ALPN).await.expect("connects"));
+        inc.push(accept.await.expect("accept task"));
+    }
+    if let Lanes::Streams(n) = lanes {
+        out = vec![out[0].clone(); n];
+        inc = vec![inc[0].clone(); n];
+    }
+    let dir = into.join("in");
+    fs::create_dir_all(&dir).expect("folder");
+    let items: Vec<Outgoing> =
+        sources.iter().enumerate().map(|(i, s)| Outgoing::file(s, &[&format!("file {i}.bin")])).collect();
+    let files = sources.len();
     let start = Instant::now();
-    let mut receivers = Vec::new();
-    for n in 0..streams {
-        let (inc, dir) = (inc.clone(), into.join(format!("in-{n}")));
-        fs::create_dir_all(&dir).expect("folder");
-        receivers.push(tokio::spawn(async move { receive_files(&inc, dir).await.expect("received") }));
+    let receiving = {
+        let (inc, dir) = (inc.clone(), dir.clone());
+        tokio::spawn(async move { receive_files(&inc, dir).await.expect("received") })
+    };
+    let key = FileKey::random().expect("random");
+    send_files(&out, &key, items).await.expect("sent");
+    receiving.await.expect("receiver");
+    let rate = report(&format!("file to file, {files} file(s), {label}"), total, start);
+    for conn in &out {
+        conn.close(0u32.into(), b"done");
     }
-    let mut senders = Vec::new();
-    for n in 0..streams {
-        let items: Vec<Outgoing> = sources
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| i % streams == n)
-            .map(|(i, s)| Outgoing::file(s, &[&format!("file {i}.bin")]))
-            .collect();
-        let out = out.clone();
-        senders.push(tokio::spawn(async move {
-            let key = FileKey::random().expect("random");
-            send_files(&out, &key, items).await.expect("sent")
-        }));
-    }
-    for task in senders {
-        task.await.expect("sender");
-    }
-    for task in receivers {
-        task.await.expect("receiver");
-    }
-    let rate = report(&format!("file to file, both layers, {streams} stream(s)"), total, start);
-    out.close(0u32.into(), b"done");
     tokio::join!(a.close(), b.close());
-    for n in 0..streams {
-        fs::remove_dir_all(into.join(format!("in-{n}"))).expect("clean");
-    }
+    fs::remove_dir_all(&dir).expect("clean");
     rate
 }
 
@@ -195,7 +208,7 @@ async fn main() {
     let dir = temp_dir();
     let block: Vec<u8> = (0..MIB).map(|i| (i.wrapping_mul(2_654_435_761) >> 11) as u8).collect();
 
-    // Four files of a quarter each, so 1 and 4 streams send the same bytes.
+    // Four files of a quarter each, and one file of it all, so every run sends the same bytes.
     let start = Instant::now();
     let mut sources = Vec::new();
     for n in 0..4 {
@@ -215,10 +228,21 @@ async fn main() {
         while file.read(&mut buf).expect("read") > 0 {}
     }
     report("disk read (likely from the OS cache)", total, start);
+    let one = dir.0.join("one source.bin");
+    let mut file = File::create(&one).expect("create");
+    for _ in 0..mib {
+        file.write_all(&block).expect("write");
+    }
+    file.sync_all().expect("sync");
+    drop(file);
 
     raw_quic(total, 1).await;
     raw_quic(total, 4).await;
     raw_quic_conns(total, 4).await;
-    file_to_file(&sources, &dir.0, 1, total).await;
-    file_to_file(&sources, &dir.0, 4, total).await;
+    for lanes in [Lanes::Connections(1), Lanes::Streams(4), Lanes::Connections(4)] {
+        file_to_file(&sources, &dir.0, lanes, total).await;
+    }
+    for lanes in [Lanes::Connections(1), Lanes::Connections(4)] {
+        file_to_file(std::slice::from_ref(&one), &dir.0, lanes, total).await;
+    }
 }
