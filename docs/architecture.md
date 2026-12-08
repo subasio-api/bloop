@@ -19,9 +19,10 @@ desktop/ = the built web/ in a Tauri window
 
 | Part                           | Job                                                                                                                                                                                                          |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `web/src/ui/`                  | Screens and dialogs. `room/` header, alerts, tabs; `people/` desks, drag, menus; `settings/`; `games/`; `decor/`                                                                                             |
+| `web/src/ui/`                  | Screens and dialogs. `room/` header, alerts, tabs; `people/` desks, drag, menus; `settings/`; `games/`; `decor/`; `pair/` the Add a person screen (`/pair`, lazy)                                            |
+| `web/src/lib/pairing/`         | Pairing, a byte-for-byte port of `net/` (`code.ts`, `exchange.ts`, `safety.ts`; fixtures in `net/tests/fixtures/` check both ways), the session over a mailbox (`session.ts`) and the sealed name (`hello.ts`). Contacts live in `lib/contacts.ts` (their own IndexedDB) |
 | `web/src/mesh.ts`              | The room session: `door`, `sender`, `receiver`, `messages`, `games`. The parts reach it only through typed interfaces (`PeerHost`, `ServerMsgHost`, the objects built in `Mesh`)                             |
-| `web/src/transport/`           | Signaling socket, one `Peer` per device and the `Roster`, handshake (PAKE before SDP), keys, relay and direct routes, the door, reload seat, offline pairing, connection log                                 |
+| `web/src/transport/`           | Signaling socket, one `Peer` per device and the `Roster`, handshake (PAKE before SDP), keys, relay and direct routes, the door, reload seat, offline pairing, the pairing mailbox (`pairMailbox.ts`, a Worker room per pairing topic until Nostr signaling), connection log |
 | `web/src/transfer/`            | Sending, send queue, receiving, resume, the encryption worker                                                                                                                                                |
 | `web/src/room/`                | Chat and texts, linking and decor messages, alerts, changed-key check                                                                                                                                        |
 | `web/src/lib/`                 | Everything smaller, mostly pure logic: crypto and identity; file chunking and the storage worker; people, desks, furniture and games; sound, notifications, updates, theme, CSP                              |
@@ -53,8 +54,8 @@ that feature is used. `npm run budget` holds the sizes.
 | `lucide-react`                           | Icons, tree-shaken (the app has no emoji)                                                    | first, then per screen |
 | `@fontsource/inter`                      | The font, served by us: no font host, which the CSP would block                              | first (CSS)            |
 | `partysocket`                            | Reconnecting WebSocket to the Worker (leaves with the Worker)                                | room                   |
-| `@noble/curves`                          | Ed25519 device identity, the same in every browser (WebCrypto only gained it recently)       | room                   |
-| `@noble/hashes`                          | BLAKE3 and byte helpers for short, synchronous hashes (keys, safety codes, game commits)     | room                   |
+| `@noble/curves`                          | Ed25519 device identity, the same in every browser (WebCrypto only gained it recently)       | room, pairing          |
+| `@noble/hashes`                          | BLAKE3 and byte helpers for short, synchronous hashes (keys, safety codes, game commits); HKDF and SHA-512 for pairing and the safety number | room, pairing          |
 | `hash-wasm`                              | Fast streaming BLAKE3 for whole files, in the storage worker                                 | use (transfer)         |
 | `comlink`                                | Typed calls into the two workers                                                             | room                   |
 | `radix-ui`                               | Accessible dialog, popover and menu (focus trap, keyboard, screen readers)                   | room, or use           |

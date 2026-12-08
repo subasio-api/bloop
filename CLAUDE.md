@@ -11,9 +11,9 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `web/src/store.ts`: app state (zustand); `prefs.ts`: what is saved on the device; `web/src/main.tsx`: entry
 - `web/src/transport/`: signaling, peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
 - `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker
-- `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games (`gameCtl.ts`, rules in `game/`), notifications, sound, updates
+- `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games (`gameCtl.ts`, rules in `game/`), notifications, sound, updates; `pairing/` (port of `net/` pairing, checked by `net/tests/fixtures/`) and `contacts.ts`
 - `web/src/platform/`: device and browser checks, desktop (Tauri) helpers, notifications, saving, audio, WebRTC detection, storage backends (OPFS, database, memory)
-- `web/src/ui/`: screens (`Home`, `Room`, `People`, `Chat`, `Settings`), plus `room/` (header, alerts, tabs, empty room), `people/` (desks, menus, badges), `settings/`, `games/` and `decor/`
+- `web/src/ui/`: screens (`Home`, `Room`, `People`, `Chat`, `Settings`), plus `room/` (header, alerts, tabs, empty room), `people/` (desks, menus, badges), `settings/`, `games/`, `decor/` and `pair/` (Add a person)
 - `web/src/selftest/`: the connection self-test; `web/src/pake/`: built SPAKE2 WebAssembly
 - `web/public/`: icons, sounds, service worker extras
 - `signal/src/`: Worker and one Durable Object per room (`index.ts`, `admit.ts`, `lock.ts`, `ice.ts`)
