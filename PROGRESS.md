@@ -19,12 +19,11 @@
 - Q17 `docs/architecture.md` (2026-12-08): module map and a reason for each of the 39 runtime dependencies (web, Worker, both Rust crates), checked against the manifests.
 
 ## In progress
+18. Q check: `test:full`, every stage once.
+   Done when: all stages pass, or each failure is under Known issues.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
-
-18. Q check: `test:full`, every stage once.
-   Done when: all stages pass, or each failure is under Known issues.
 
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
