@@ -24,11 +24,11 @@
 
 ## In progress
 
-## Next
-C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
-
 24. [hard] C3: 6-digit safety number, and each side signs a fresh challenge on every connection.
    Done when: both numbers match and a wrong identity is refused.
+
+## Next
+C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 25. [hard] C3: pairing screen (show or scan or paste the QR, enter a code, compare the safety number).
    Done when: `test:quick` covers pairing two pages and the contact survives a reload.
 
