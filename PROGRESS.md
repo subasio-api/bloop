@@ -16,12 +16,12 @@
 - Q14 platform checks (2026-12-08): device, desktop, notification, saving, audio and WebRTC checks live in `web/src/platform/`; in `web/`, `userAgent` and `__TAURI` are found only there (e2e specs still set a `userAgent` to pose as an iPhone). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (74 on the first run; the dev server then refused connections and the other 42 passed on the rerun).
 
 ## In progress
+15. Q: remove dead code and unused dependencies (`npx knip`).
+   Done when: knip reports nothing unexplained and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-15. Q: remove dead code and unused dependencies (`npx knip`).
-   Done when: knip reports nothing unexplained and `test:quick` passes.
 16. Q: add first-screen timing (under 1 s) to `budget`, and a long-session memory test (chat and 50 transfers).
    Done when: both run and pass, with numbers in the Done line.
 17. Q: write `docs/architecture.md` (one-page module map, a reason for each dependency).
