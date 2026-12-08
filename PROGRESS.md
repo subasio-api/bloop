@@ -37,6 +37,8 @@
 - 30 C5 local network (2026-12-08): `net/src/local.rs` wraps `iroh-mdns-address-lookup` 0.6, which announces in the clear (endpoint id, addresses, relay, user data, and never takes a TXT attribute back). So a device with no Trusted contact announces nothing: it only listens, under a throwaway id. With Trusted contacts it announces its endpoint id, only private, link-local and loopback addresses (no public address, no relay), and one 8-byte tag per Trusted contact (HKDF of the pair secret via a new per-slot local key, bound to the day and the endpoint id; at most 16, sorted, so who is left out with more changes daily). A reader takes an announcement as its contact's only if it carries the tag that contact would make for it (today, yesterday or tomorrow). Stopping restarts mDNS instead of editing what was announced. `RendezvousLookup::with_local_network` announces on every contact or trust change and every 30 min, and `find` merges a device heard now with the boards' record (local addresses first; a record for an older endpoint id gives way). Contact secrets and trust moved to `contact_book.rs` (`lookup.rs` back under 300 lines). `net/tests/local.rs` (2), real multicast on this PC, no DHT, Nostr or internet: with every contact Untrusted an outside mDNS listener hears neither device for 6 s and neither finds the other; once Alice trusts Bob he finds her and connects by endpoint id alone (echo), the listener hears her loopback address, no relay and one tag naming nobody, and still nothing from Bob; once Bob trusts her back she finds him; removing trust stops her announcing at once. Second test: Alice trusts Carol, not Bob; Carol finds her, Bob (hearing the same announcement) doesn't. Passed 3 runs in a row (about 7 s). Unit tests (4): only this network's addresses and the tags go out, 16 tags fit and junk is skipped, tags differ per direction, day, pair and endpoint, merging. No old LAN-mode code existed to remove. `cargo test` (72) and the desktop `cargo check` passed; no ring.
 
 ## In progress
+31. [hard] C6: file layer: 1 MiB chunks, AES-256-GCM (XChaCha20-Poly1305 without AES instructions), BLAKE3, random file key.
+   Done when: round trips pass, and tampered, reordered, repeated and cut-short data is refused.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -48,8 +50,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 - Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
 - One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-31. [hard] C6: file layer: 1 MiB chunks, AES-256-GCM (XChaCha20-Poly1305 without AES instructions), BLAKE3, random file key.
-   Done when: round trips pass, and tampered, reordered, repeated and cut-short data is refused.
 32. [hard] C6: encrypted manifest (names, sizes, folders) and resume from any chunk.
    Done when: tests resume from several points and no name is readable on the wire.
 33. [hard] C6: stream to and from disk; partial name until verified; clean file names, refuse path escapes, never overwrite.
