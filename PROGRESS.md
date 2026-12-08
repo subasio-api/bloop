@@ -17,12 +17,12 @@
 - Q15 dead code (2026-12-08): `npx knip` reports nothing; what it can't see is explained in `knip.jsonc`. Removed `@tauri-apps/api` (still installed through the plugins), four old scripts, two unused functions and needless exports. Lint, budget (room chunk 89.9 kB) and `test:quick` pass (116 passed, 5 skipped, no reruns).
 
 ## In progress
+16. Q: add first-screen timing (under 1 s) to `budget`, and a long-session memory test (chat and 50 transfers).
+   Done when: both run and pass, with numbers in the Done line.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-16. Q: add first-screen timing (under 1 s) to `budget`, and a long-session memory test (chat and 50 transfers).
-   Done when: both run and pass, with numbers in the Done line.
 17. Q: write `docs/architecture.md` (one-page module map, a reason for each dependency).
    Done when: every runtime dependency is listed.
 18. Q check: `test:full`, every stage once.
