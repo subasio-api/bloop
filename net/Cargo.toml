@@ -56,6 +56,12 @@ n0-future = "0.3"
 tokio = { version = "1", default-features = false, features = ["rt", "time"] }
 # Reports a failed republish (already in the tree through iroh).
 tracing = "0.1"
+# File layer (C6): chunks are sealed with AES-256-GCM (aes-gcm, above) on CPUs with AES
+# instructions and XChaCha20-Poly1305 elsewhere (new to the tree: it and its chacha20 0.9 and
+# poly1305; the same RustCrypto `aead` 0.5 interface as aes-gcm), and each chunk is hashed with
+# BLAKE3 (already in the tree through iroh).
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+blake3 = "1.8"
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }

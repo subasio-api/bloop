@@ -19,7 +19,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `signal/src/`: Worker and one Durable Object per room (`index.ts`, `admit.ts`, `lock.ts`, `ice.ts`)
 - `shared/src/`: room codes, word list, signaling protocol
 - `desktop/src-tauri/`: Tauri app (Rust); `pake/`: SPAKE2 Rust source
-- `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; identity and endpoint keys: `identity.rs`, `vault.rs`, `keystore.rs`; pairing: `pairing.rs`, `pair_code.rs`, `safety.rs`; per-connection proof: `auth.rs`; rendezvous records: `rendezvous.rs`, `record.rs`, found by `lookup.rs` (contacts: `contact_book.rs`) on the DHT and Nostr: `board.rs`, `nostr.rs`, `nostr_relays.rs`, and on the local network: `local.rs`; tests in `net/tests/`)
+- `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; identity and endpoint keys: `identity.rs`, `vault.rs`, `keystore.rs`; pairing: `pairing.rs`, `pair_code.rs`, `safety.rs`; per-connection proof: `auth.rs`; rendezvous records: `rendezvous.rs`, `record.rs`, found by `lookup.rs` (contacts: `contact_book.rs`) on the DHT and Nostr: `board.rs`, `nostr.rs`, `nostr_relays.rs`, and on the local network: `local.rs`; file layer: `chunks.rs`, `file_key.rs`, `file_error.rs`; tests in `net/tests/`)
 - `e2e/`: Playwright specs; `e2e/human/`: real Edge and Brave; `e2e/bench/`: speed; `e2e/fixtures.ts`: helpers
 - `scripts/`: dev, stop, test runner, release, size report
 

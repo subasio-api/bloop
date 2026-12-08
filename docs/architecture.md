@@ -117,6 +117,8 @@ and offline pairing compresses with the built-in `CompressionStream`.
 | `url`                                                       | Checks relay addresses: `wss://`, or `ws://` only on this machine (already in the tree through iroh)                                                               |
 | `futures-util` (`sink`)                                     | Sends and receives on the WebSocket (already in the tree through iroh)                                                                                             |
 | `iroh-mdns-address-lookup`                                  | Finding Trusted contacts on the local network with no internet (`local.rs`); n0's own mDNS lookup. Brings `swarm-discovery`, `hickory-proto` (DNS packets), `acto` and `parking_lot` |
+| `chacha20poly1305` (no default features, `alloc`)           | The file layer's cipher on CPUs without AES instructions (`chunks.rs`, `file_key.rs`); `aes-gcm` seals files elsewhere. New to the tree with `chacha20` 0.9 and `poly1305`; the same `aead` 0.5 interface as `aes-gcm` |
+| `blake3`                                                    | Hashes every file-layer chunk and the digest in each file's end frame (already in the tree through iroh)                                                          |
 
 The tests also use tokio's macros and networking, and `tokio-websockets`' server half for the local Nostr relay in `net/tests/nostr.rs`.
 
