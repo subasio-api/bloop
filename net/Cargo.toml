@@ -20,6 +20,16 @@ rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", 
 keyring-core = "1.1"
 # Wipes key bytes read from a store once they are dropped (already in the tree through iroh).
 zeroize = "1"
+# Short-code pairing: the same SPAKE2 crate as `pake/` (owner question on it in PROGRESS.md).
+spake2 = "0.4"
+# Pairing: HKDF-SHA256 derives the pair secret and the sealing keys; AES-256-GCM seals the
+# identity each side sends; base32 writes the QR payload; getrandom for the secrets. All but
+# spake2's own dependencies are already in the tree through iroh.
+hkdf = "0.13"
+sha2 = "0.11"
+aes-gcm = "0.10"
+data-encoding = "2"
+getrandom = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }

@@ -10,11 +10,15 @@
 mod endpoint;
 mod identity;
 mod keystore;
+mod pair_code;
+mod pairing;
 mod tls;
 mod vault;
 
 pub use endpoint::{ALPN, builder};
 pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Origin};
 pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, StoreError};
+pub use pair_code::{MAX_NAMEPLATE, PairCode};
+pub use pairing::{CodePairing, Exchange, PairError, Paired, ScannedQr, ShowQr};
 pub use tls::{POST_QUANTUM, crypto_provider, install_crypto_provider, key_exchange};
 pub use vault::{Found, Place, Vault};
