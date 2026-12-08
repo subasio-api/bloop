@@ -12,9 +12,9 @@
 - Q1–Q17, lean modular foundation (2026-12-07 and 08): `mesh.ts` (1842 → 299 lines), `Peer`, `People`, `Room`, `store`, games, settings and decor split into focused modules; browser and desktop checks moved to `platform/`; dead code removed (`npx knip` reports nothing); optional parts lazy-loaded (`motion` goes through `ui/lazyAnimated.tsx`, optional UI through `ui/Optional.tsx`); fixed "stays at 1 connected" (a lazy module failing to load unmounted the app); `budget` times the first screen; `e2e/long-session.spec.ts` checks memory; `docs/architecture.md` has the module map and every dependency. Full notes: `git show c608d99:PROGRESS.md`.
 - Q18 Q check (2026-12-08): all 12 `test:full` stages passed on `c608d99`, no reruns (webkit skips the 90 that need WebRTC). `budget`: initial JS 81.5 kB (was 119.5), room chunk 89.9 (was 89.0), CSS 10.9, first screen 394 ms first visit and 81 ms returning. `bench`: direct 23.3 MB/s, relay 20.9 MB/s.
 
+- 19 C1 `net/` crate (2026-12-08): iroh 1.6 without default features on aws-lc-rs, rustls `prefer-post-quantum`, X25519MLKEM768 first (classical kept after it for relay HTTPS); no ring in the tree. `net/tests/loopback.rs`: two endpoints echo over 127.0.0.1 with no relay or lookup; `--nocapture` log: `key exchange: client Some(X25519MLKEM768), server Some(X25519MLKEM768)`; a classical-only client is reported as X25519, so the check reads the real handshake. `cargo test` is in `test:full -- base` (passed, 48 s) and CI. clippy and rustfmt aren't installed on this PC, so neither ran.
+
 ## In progress
-19. [hard] C1: new Rust crate `net/` with iroh 1.x (`default-features = false`, `tls-aws-lc-rs`) and rustls `prefer-post-quantum`; add `cargo test` to `test:full -- base` and CI, and the commands to CLAUDE.md.
-   Done when: `cargo test` connects two endpoints over loopback, the log shows X25519MLKEM768, and `test:full -- base` runs it.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
