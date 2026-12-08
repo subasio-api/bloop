@@ -25,12 +25,12 @@
 - 24 C3 safety number and connection proof (2026-12-08): `net/src/safety.rs` makes the 6-digit number from both identity keys in either order (5,200 rounds of SHA-512, as Signal does; shown as `298 517`), the same for a pair every time; a known answer is pinned and was checked against a separate Node `crypto` version. `net/src/auth.rs` (sans-IO plus `authenticate` over one iroh stream): each side sends a random 32-byte challenge and signs the other's with its identity key, over HKDF(pair secret, TLS exporter bytes of this connection, both challenges) and its role; a failure closes the connection. `net/tests/safety.rs` (3): numbers match after pairing, differ with a man in the middle. `net/tests/auth.rs` (9): contacts pass over a real loopback connection; a wrong key, the wrong pair secret, another connection's binding, a replayed old proof, a reflected challenge and a short message are refused; an impostor is refused and disconnected; a man in the middle passing every byte between two real connections is refused by both. `cargo test` (43) and the desktop `cargo check` passed.
 
 ## In progress
-
-## Next
-C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 25. [hard] C3: pairing screen (show or scan or paste the QR, enter a code, compare the safety number).
    Plan (2026-12-08, not started): port `net/src/pairing.rs`, `pair_code.rs` and `safety.rs` to TypeScript (the `pake/` wasm runs the same `spake2` crate: `new Pake("w1-w2", "bloop/pair/v1/code/<n>")`; HKDF and SHA-512 from `@noble/hashes`, AES-256-GCM from WebCrypto, Ed25519 from the identity in `lib/identity.ts`). Check it against Rust both ways with fixtures: a Rust test can load a fixed identity by putting `[1, seed×32]` under `"identity"` in a `MemoryStore`, and safety number `298517` (seeds 1 and 2) is already pinned. Until the Nostr relay exists (W63), the mailbox is a Worker room `pair-<topic hex>`: whoever shows the code creates the room and lets the first joiner in automatically (SPAKE2 does the checking). Lazy `/pair` route, with "Add a person" on Home; contacts go in IndexedDB (key, name, pair secret, verified). A second tab gets a throwaway identity, so pairing there should be blocked. The room chunk has 0.1 kB left: keep all of this out of it.
    Done when: `test:quick` covers pairing two pages and the contact survives a reload.
+
+## Next
+C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
 **Hand test gate before C4: DONE** (iroh-doctor, 2026-12-07). C4 to C14 may start.
 - eduroam: UDP v4 yes, IPv6 no, NAT mapping varies by destination (hard NAT), nearest n0 relay use1 ~23 ms.
