@@ -18,6 +18,8 @@
 
 - 21 C2 no n0 DNS (2026-12-08): `builder` starts from `presets::Minimal`, swaps in the post-quantum provider, clears address lookups and always takes the relay mode from the caller. `net/tests/lookup.rs` sends all of iroh's HTTP through a local proxy that writes down every request and answers none: the endpoint has no lookup service, dials only its relay (`CONNECT relay.bloop.test:443` plus the relay's `generate_204` probe), dialling an unknown id fails at once, and in 5 s nothing goes to `dns.iroh.link`; a control endpoint with n0's publisher added is caught asking for `dns.iroh.link`. `cargo test` (9) passed.
 
+- 22 C3 identity and endpoint keys (2026-12-08): `net/` keeps an Ed25519 identity key (iroh's `SecretKey`, no new crypto crate) in the OS key store through `keyring-core` (Windows Credential Manager, macOS Keychain, Linux Secret Service), with key files as the fallback when the store can't be reached, refuses a write or hands back something else; a key in the fallback moves into the OS store once it works. An unreadable identity is reported, never replaced. The endpoint key is separate and replaced after 24 h (or when the clock is set back over 5 min). `net/tests/identity.rs` (12) covers create, reload, fallback, migration, a cut-short move, conflicts, replacement, an endpoint running under the key, and a round trip through the real Windows Credential Manager. `cargo test` (21) and the desktop `cargo check` passed. The Linux and macOS store code wasn't compiled here (no targets on this PC); CI (Ubuntu) builds it and skips the real-store test when no Secret Service runs. iOS and Android use the file fallback until their stores come with the phone apps.
+
 ## In progress
 
 ## Next

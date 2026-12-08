@@ -3,9 +3,18 @@
 //! An iroh endpoint runs QUIC over TLS 1.3 between endpoint keys. Bloop builds it on
 //! aws-lc-rs with the hybrid X25519MLKEM768 key exchange preferred, so recorded traffic
 //! stays safe against a future quantum computer.
+//!
+//! Each install has a long-term Ed25519 identity key in the OS key store (with a file fallback)
+//! and a separate endpoint key for the network, replaced daily so relays cannot link sessions.
 
 mod endpoint;
+mod identity;
+mod keystore;
 mod tls;
+mod vault;
 
 pub use endpoint::{ALPN, builder};
+pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Origin};
+pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, StoreError};
 pub use tls::{POST_QUANTUM, crypto_provider, install_crypto_provider, key_exchange};
+pub use vault::{Found, Place, Vault};

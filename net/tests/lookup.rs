@@ -138,7 +138,8 @@ async fn nothing_is_published_or_looked_up_and_the_relay_stays() {
 #[tokio::test]
 async fn the_proxy_catches_a_publish_when_one_is_added() {
     let (proxy, requests) = recording_proxy().await;
-    let endpoint = bind(builder(relay_mode()).address_lookup(PkarrPublisher::n0_dns()), proxy).await;
+    let publishing = builder(relay_mode()).address_lookup(PkarrPublisher::n0_dns());
+    let endpoint = bind(publishing, proxy).await;
     assert_eq!(endpoint.address_lookup().expect("open").len(), 1);
     requests.wait_for(N0_PUBLISH_REQUEST).await;
     endpoint.close().await;

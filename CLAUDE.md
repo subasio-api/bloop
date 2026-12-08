@@ -19,7 +19,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `signal/src/`: Worker and one Durable Object per room (`index.ts`, `admit.ts`, `lock.ts`, `ice.ts`)
 - `shared/src/`: room codes, word list, signaling protocol
 - `desktop/src-tauri/`: Tauri app (Rust); `pake/`: SPAKE2 Rust source
-- `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; loopback and no-publishing tests in `net/tests/`)
+- `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; identity and endpoint keys: `identity.rs`, `vault.rs`, `keystore.rs`; tests in `net/tests/`)
 - `e2e/`: Playwright specs; `e2e/human/`: real Edge and Brave; `e2e/bench/`: speed; `e2e/fixtures.ts`: helpers
 - `scripts/`: dev, stop, test runner, release, size report
 

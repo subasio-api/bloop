@@ -15,6 +15,21 @@ iroh = { version = "1.6", default-features = false, features = ["portmapper", "t
 # Only to read the negotiated key exchange group from iroh's handshake data.
 noq = { version = "1.6", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+# The OS key store for the identity key: one interface, one store crate per platform below.
+# Other platforms (iOS, Android: C12) use the file fallback until their store is added.
+keyring-core = "1.1"
+# Wipes key bytes read from a store once they are dropped (already in the tree through iroh).
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-native-keyring-store = { version = "1.1", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# async-io rather than tokio: its blocking calls are then safe from inside iroh's tokio runtime.
+zbus-secret-service-keyring-store = { version = "1.0", features = ["rt-async-io-crypto-rust"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
