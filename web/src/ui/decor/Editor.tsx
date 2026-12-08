@@ -1,16 +1,5 @@
-import { Minus, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react';
-import {
-  RING_COLORS,
-  SIZE_DEFAULT,
-  STICKERS,
-  STICKER_NAMES,
-  WALLPAPERS,
-  WALLPAPER_NAMES,
-  addSticker,
-  removeSticker,
-  updateSticker,
-  type Decor,
-} from '../../lib/decor.ts';
+import { RotateCw, Trash2 } from 'lucide-react';
+import { RING_COLORS, WALLPAPERS, WALLPAPER_NAMES, type Decor } from '../../lib/decor.ts';
 import {
   FLOORS,
   FLOOR_NAMES,
@@ -29,7 +18,7 @@ import { patch, useBloop } from '../../store.ts';
 import { deskBoxes } from './Furniture.tsx';
 import { FurnitureArt } from './FurnitureArt.tsx';
 import { current } from '../hooks.ts';
-import { StickerArt } from './art.tsx';
+import { Stickers } from './Stickers.tsx';
 import './decor.css';
 
 /**
@@ -53,7 +42,6 @@ export default function Editor({
 }) {
   const { decor, reduceDecor } = useBloop();
   const change = (d: Decor) => current.mesh?.messages.setDecor(d);
-  const sel = decor.stickers.find((s) => s.id === selected);
   const items = geo ? (decor.items ?? starterItems(geo)) : [];
   const furn = items.find((f) => f.id === selected);
   const setItems = (next: Furn[]) => change({ ...decor, items: next });
@@ -242,87 +230,13 @@ export default function Editor({
         </div>
       </fieldset>
 
-      <fieldset className="m-0 border-0 p-0">
-        <legend className="mb-1 text-xs font-extrabold uppercase tracking-widest text-muted">
-          Stickers: tap to add, then drag it in the room
-        </legend>
-        <div className="flex flex-wrap gap-2">
-          {STICKERS.map((k) => (
-            <button
-              key={k}
-              aria-label={`Add ${STICKER_NAMES[k]}`}
-              title={STICKER_NAMES[k]}
-              onClick={() => {
-                const id = crypto.randomUUID();
-                change(addSticker(decor, k, id));
-                onSelect(id);
-              }}
-              className={`${chip} size-12`}
-            >
-              <StickerArt kind={k} />
-            </button>
-          ))}
-        </div>
-      </fieldset>
-
-      {sel && (
-        <div
-          className="flex flex-wrap items-center gap-2 border-t-2 border-line pt-3"
-          data-testid="sticker-tools"
-        >
-          <span className="text-sm font-bold">{STICKER_NAMES[sel.k]}</span>
-          <button
-            className="btn btn-quiet !px-2 !py-1"
-            aria-label="Smaller"
-            title="Smaller"
-            onClick={() => change(updateSticker(decor, sel.id, { s: sel.s * 0.85 }))}
-          >
-            <Minus size={16} />
-          </button>
-          <button
-            className="btn btn-quiet !px-2 !py-1"
-            aria-label="Bigger"
-            title="Bigger"
-            onClick={() => change(updateSticker(decor, sel.id, { s: sel.s / 0.85 }))}
-          >
-            <Plus size={16} />
-          </button>
-          <button
-            className="btn btn-quiet !px-2 !py-1"
-            aria-label="Turn left"
-            title="Turn left"
-            onClick={() => change(updateSticker(decor, sel.id, { r: sel.r - 15 }))}
-          >
-            <RotateCcw size={16} />
-          </button>
-          <button
-            className="btn btn-quiet !px-2 !py-1"
-            aria-label="Turn right"
-            title="Turn right"
-            onClick={() => change(updateSticker(decor, sel.id, { r: sel.r + 15 }))}
-          >
-            <RotateCw size={16} />
-          </button>
-          <button
-            className="btn btn-quiet !px-2 !py-1"
-            aria-label="Reset size and turn"
-            title="Reset size and turn"
-            onClick={() => change(updateSticker(decor, sel.id, { s: SIZE_DEFAULT, r: 0 }))}
-          >
-            Reset
-          </button>
-          <button
-            className="btn btn-quiet ml-auto !py-1"
-            aria-label="Delete sticker"
-            onClick={() => {
-              change(removeSticker(decor, sel.id));
-              onSelect(undefined);
-            }}
-          >
-            <Trash2 size={16} /> Delete
-          </button>
-        </div>
-      )}
+      <Stickers
+        decor={decor}
+        selected={selected}
+        onSelect={onSelect}
+        change={change}
+        chip={chip}
+      />
         </div>
       </details>
     </div>
