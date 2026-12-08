@@ -17,7 +17,9 @@ noq = { version = "1.6", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
+# The proxy URL type iroh takes (already in the tree through iroh).
+url = "2.5"
 
 [profile.release]
 opt-level = "s"
