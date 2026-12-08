@@ -1,20 +1,11 @@
-import { b64, open, openRaw, seal, sealRaw, unb64, type Box } from '../lib/crypto.ts';
-import {
-  deflate,
-  inflate,
-  packSdp,
-  unpackSdp,
-  type PackedSdp,
-  type Relay,
-} from '../lib/offline.ts';
+import { b64, open, seal, unb64 } from '../lib/crypto.ts';
+import type { Relay } from '../lib/offline.ts';
 import { startPake } from '../lib/pake.ts';
 import { hasWebRtc } from '../platform/webrtc.ts';
 import { candidateKind } from './connectionLog.ts';
 import type { Direct } from './direct.ts';
 import type { PeerHost } from './peerHost.ts';
 import type { PeerKeys } from './peerKeys.ts';
-
-const textEnc = new TextEncoder();
 
 /** What the handshake needs from its peer. */
 export interface HandshakeHooks {
@@ -25,26 +16,6 @@ export interface HandshakeHooks {
   current(): Direct | undefined;
   makeDirect(): Promise<Direct>;
   note(event: string): void;
-}
-
-/** Offline there is no trickle ICE: wait until every candidate is in the local description. */
-function gathered(pc: RTCPeerConnection, timeout = 4000): Promise<void> {
-  return new Promise((resolve) => {
-    if (pc.iceGatheringState === 'complete') return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      pc.removeEventListener('icegatheringstatechange', check);
-      resolve();
-    };
-    const check = () => pc.iceGatheringState === 'complete' && done();
-    const timer = setTimeout(done, timeout);
-    pc.addEventListener('icegatheringstatechange', check);
-  });
-}
-
-async function openSdp(key: CryptoKey, box: Box) {
-  const packed = JSON.parse(new TextDecoder().decode(await inflate(await openRaw(key, box))));
-  return unpackSdp(packed as PackedSdp);
 }
 
 /**
@@ -95,9 +66,8 @@ export class Handshake {
       this.relay({ k: 'sdp', box: await seal(this.keys.room!, pc.localDescription) });
       return;
     }
-    await gathered(pc);
-    const packed = textEnc.encode(JSON.stringify(packSdp(pc.localDescription!)));
-    this.relay({ k: 'sdp', z: 1, box: await sealRaw(this.keys.room!, await deflate(packed)) });
+    const { sealSdp } = await import('./offlineSdp.ts');
+    this.relay({ k: 'sdp', z: 1, box: await sealSdp(pc, () => this.keys.room!) });
   }
 
   /** One of our candidates. Offline the candidates travel inside the description. */
@@ -139,7 +109,9 @@ export class Handshake {
     }
     const value = await (
       d.k === 'sdp' && d.z
-        ? (openSdp(key, d.box) as Promise<RTCSessionDescriptionInit & RTCIceCandidateInit>)
+        ? (import('./offlineSdp.ts').then((m) => m.openSdp(key, d.box)) as Promise<
+            RTCSessionDescriptionInit & RTCIceCandidateInit
+          >)
         : open<RTCSessionDescriptionInit & RTCIceCandidateInit>(key, d.box)
     ).catch(() => null);
     if (!value || !hasWebRtc()) return;

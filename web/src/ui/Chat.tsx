@@ -40,7 +40,7 @@ export function Chat({ active }: { active: boolean }) {
 
   const send = () => {
     if (!text.trim()) return;
-    current.mesh?.chat(text.trim());
+    current.mesh?.messages.chat(text.trim());
     setText('');
   };
 
@@ -99,7 +99,7 @@ export function Chat({ active }: { active: boolean }) {
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            current.mesh?.typing();
+            current.mesh?.messages.typing();
           }}
           aria-label="Chat message"
           placeholder="Write a message"

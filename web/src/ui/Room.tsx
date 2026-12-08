@@ -192,7 +192,7 @@ export function Room({
                 )}
                 {host && !offline && (
                   <button
-                    onClick={() => mesh?.setLocked(!locked)}
+                    onClick={() => mesh?.door.setLocked(!locked)}
                     aria-pressed={locked}
                     title={locked ? 'Let new devices join again' : 'Stop new devices from joining'}
                     className="btn btn-quiet"
@@ -331,8 +331,8 @@ export function Room({
       </nav>
       <JoinBanner
         requests={joinRequests}
-        onAllow={(id) => mesh?.allow(id)}
-        onDeny={(id) => mesh?.deny(id)}
+        onAllow={(id) => mesh?.door.allow(id)}
+        onDeny={(id) => mesh?.door.deny(id)}
       />
       <JoinToast />
       <BloopToast onOpen={setTab} />

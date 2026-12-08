@@ -52,7 +52,7 @@ export default function Editor({
   onClose: () => void;
 }) {
   const { decor, reduceDecor } = useBloop();
-  const change = (d: Decor) => current.mesh?.setDecor(d);
+  const change = (d: Decor) => current.mesh?.messages.setDecor(d);
   const sel = decor.stickers.find((s) => s.id === selected);
   const items = geo ? (decor.items ?? starterItems(geo)) : [];
   const furn = items.find((f) => f.id === selected);

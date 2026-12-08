@@ -364,7 +364,7 @@ export function People() {
                   selected={stickerId}
                   onSelect={setStickerId}
                   onPlay={() => patch({ gaming: true })}
-                  onChange={(items) => current.mesh?.setDecor({ ...(look ?? decor), items })}
+                  onChange={(items) => current.mesh?.messages.setDecor({ ...(look ?? decor), items })}
                 />
               </Optional>
             )}
@@ -376,7 +376,7 @@ export function People() {
                   editable={editing}
                   selected={stickerId}
                   onSelect={setStickerId}
-                  onChange={(d) => current.mesh?.setDecor(d)}
+                  onChange={(d) => current.mesh?.messages.setDecor(d)}
                 />
               </Optional>
             )}
@@ -661,7 +661,7 @@ function PersonDesk({
               data-testid="cancel-send"
               aria-label={`Cancel sending to ${card.name}`}
               onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => keys.forEach((k) => current.mesh?.cancelSend(k))}
+              onClick={() => keys.forEach((k) => current.mesh?.sender.cancel(k))}
               className="absolute -right-2 -top-3 z-10 grid min-h-11 min-w-11 place-items-center rounded-full bg-card px-2 text-xs font-bold shadow"
             >
               Cancel

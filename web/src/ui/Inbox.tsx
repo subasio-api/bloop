@@ -205,14 +205,14 @@ function Item({ item }: { item: InboxItem }) {
         <div className="flex gap-2 self-center">
           <button
             data-testid="accept-file"
-            onClick={() => current.mesh?.acceptOffer(item.id)}
+            onClick={() => current.mesh?.receiver.acceptOffer(item.id)}
             className="btn tone-lime min-h-11 !py-1.5"
           >
             Accept
           </button>
           <button
             data-testid="decline-file"
-            onClick={() => current.mesh?.declineOffer(item.id)}
+            onClick={() => current.mesh?.receiver.declineOffer(item.id)}
             className="btn-ghost min-h-11 !py-1.5"
           >
             Decline
@@ -222,7 +222,7 @@ function Item({ item }: { item: InboxItem }) {
       {f?.status === 'receiving' && (
         <button
           data-testid="pause-receive"
-          onClick={() => current.mesh?.setPaused(item.id, !f.paused)}
+          onClick={() => current.mesh?.receiver.setPaused(item.id, !f.paused)}
           className="btn-ghost !py-1.5"
         >
           {f.paused ? 'Resume' : 'Pause'}
@@ -231,7 +231,7 @@ function Item({ item }: { item: InboxItem }) {
       {f?.status === 'receiving' && (
         <button
           data-testid="cancel-receive"
-          onClick={() => current.mesh?.cancelReceive(item.id)}
+          onClick={() => current.mesh?.receiver.cancel(item.id)}
           className="btn-ghost !py-1.5"
         >
           Cancel

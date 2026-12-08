@@ -16,7 +16,7 @@ export function RequestDialog({
 }) {
   const [note, setNote] = useState('');
   const send = () => {
-    current.mesh?.requestFile(
+    current.mesh?.messages.requestFile(
       card.devices.map((d) => d.key),
       note,
     );

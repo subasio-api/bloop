@@ -20,7 +20,7 @@ export function LinkDevice({ labelClass }: { labelClass?: string }) {
   const [msg, setMsg] = useState('');
 
   const offer = () => {
-    const c = current.mesh?.linkOffer() ?? '';
+    const c = current.mesh?.messages.linkOffer() ?? '';
     setCode(c);
     if (c)
       QRCode.toDataURL(c, {
@@ -31,7 +31,7 @@ export function LinkDevice({ labelClass }: { labelClass?: string }) {
   };
 
   const submit = (t: string) => {
-    if (current.mesh?.linkWith(t)) {
+    if (current.mesh?.messages.linkWith(t)) {
       setOpen(false);
       setText('');
       setMsg('');

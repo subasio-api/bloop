@@ -67,7 +67,7 @@ export function SecurityBody({
             className="btn btn-quiet"
             onClick={() => {
               onDone?.();
-              if (key) current.mesh?.reject(key);
+              if (key) current.mesh?.door.reject(key);
             }}
           >
             They don’t match

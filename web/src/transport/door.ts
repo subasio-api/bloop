@@ -1,7 +1,7 @@
 import { MAX_FAILS, type ClientMsg } from '@bloop/shared';
-import type { NoteEvent } from '../lib/notify.ts';
-import { fullName, type Device } from '../lib/people.ts';
+import { fullName } from '../lib/people.ts';
 import { bloop } from '../lib/sound.ts';
+import { alertMe } from '../room/alert.ts';
 import { patch, patchPeer, useBloop } from '../store.ts';
 import type { Ctrl } from './ctrl.ts';
 import type { Peer } from './peer.ts';
@@ -17,7 +17,6 @@ export interface DoorHost {
   /** Tell the device we are leaving it, then close. */
   hangUp(p: Peer, why: 'rejected'): void;
   onCtrl(p: Peer, m: Ctrl): Promise<unknown>;
-  alert(e: NoteEvent, device: Device): void;
   /** This device can't stay in the room. */
   fail(error: 'wrong-code'): void;
 }
@@ -193,7 +192,7 @@ export class Door {
     if (this.announced.has(p.id)) return;
     this.announced.add(p.id);
     bloop('join');
-    this.host.alert('door', p.device!);
+    alertMe('door', p.device!);
   }
 
   /** The held connection is cleared to go: it now looks and behaves like any other device. */

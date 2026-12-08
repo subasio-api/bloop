@@ -1,13 +1,12 @@
 import { DATA_OVERHEAD } from '../lib/appCrypto.ts';
 import { celebrate } from '../lib/confetti.ts';
 import { detailOf, type Step } from '../lib/debugInfo.ts';
-import type { NoteEvent } from '../lib/notify.ts';
-import type { Device } from '../lib/people.ts';
 import { bloop } from '../lib/sound.ts';
 import { sealedStorage, storage } from '../lib/storage.ts';
 import { definitelyTooBig } from '../lib/storageFit.ts';
 import { Incoming, displayName, type FileOffer } from '../lib/transfer.ts';
 import { reasonFor, sayReason, type FailReason } from '../lib/transferErrors.ts';
+import { alertMe } from '../room/alert.ts';
 import { addTransferError, clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
 import type { Peer } from '../transport/peer.ts';
 import type { Arriving } from './inbound.ts';
@@ -21,8 +20,6 @@ export interface ReceiverHost {
   myKey(): string;
   /** The connected device with this key that we may talk to, if any. */
   peerFor(key: string): Peer | undefined;
-  /** Something was sent our way: an in-app popup, and a system notification if the person is away. */
-  alert(e: NoteEvent, device: Device, detail?: string): void;
 }
 
 /**
@@ -64,7 +61,7 @@ export class Receiver {
     );
     if (seen?.status === 'offered') return;
     bloop('file');
-    this.host.alert('file', p.device!, file.name);
+    alertMe('file', p.device!, file.name);
   }
 
   acceptOffer(id: string) {
@@ -169,7 +166,7 @@ export class Receiver {
     }));
     bloop('file');
     celebrate();
-    if (p.device) this.host.alert('file', p.device, displayName(inc.offer.name));
+    if (p.device) alertMe('file', p.device, displayName(inc.offer.name));
   }
 
   /** Start taking a file: storage, quota check, then tell the sender to go ahead. */
