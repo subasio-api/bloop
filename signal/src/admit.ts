@@ -14,8 +14,8 @@ export function canSee(a: Member | null | undefined, b: Member | null | undefine
   return (a.approved && b.approved) || a.host || b.host;
 }
 
-export const JOIN_LIMIT = 5;
-export const JOIN_WINDOW_MS = 60_000;
+const JOIN_LIMIT = 5;
+const JOIN_WINDOW_MS = 60_000;
 const MAX_TRACKED = 500;
 
 /** At most `limit` new-device join attempts per address per minute. Remembers only a counter per address. */

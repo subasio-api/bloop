@@ -11,7 +11,6 @@ const icon = (round) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${defs}<rect width="64" height="64" rx="${round ? 14 : 0}" fill="url(#g)"/>${b}</svg>`;
 
 fs.writeFileSync('web/public/icon.svg', icon(true));
-if (fs.existsSync('web/public/wordmark.svg')) fs.rmSync('web/public/wordmark.svg');
 const png = (svg, size, out) =>
   sharp(Buffer.from(svg), { density: 384 }).resize(size, size).png().toFile(out);
 await png(icon(true), 192, 'web/public/icon-192.png');

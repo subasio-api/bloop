@@ -32,7 +32,7 @@ export class ConnectionLog {
   }
 }
 
-export interface PeerReport {
+interface PeerReport {
   /** The first few characters of the random signaling id. */
   id: string;
   state: string;

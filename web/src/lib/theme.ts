@@ -19,7 +19,7 @@ const shown = (): Theme => (document.documentElement.dataset.theme === 'dark' ? 
 
 // The choice also lives in memory, so it still works where storage is blocked.
 let choice: ThemeChoice | undefined;
-export const themeChoice = (): ThemeChoice => (choice ??= saved() ?? 'system');
+const themeChoice = (): ThemeChoice => (choice ??= saved() ?? 'system');
 
 const listeners = new Set<() => void>();
 

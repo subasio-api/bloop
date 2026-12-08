@@ -9,7 +9,7 @@ import { DEFAULT_DECOR, type Decor } from './lib/decor.ts';
 import type { Game } from './lib/gameCtl.ts';
 import type { NotifyLevel } from './lib/notify.ts';
 
-export type Via = import('./lib/route.ts').Route;
+type Via = import('./lib/route.ts').Route;
 export interface PeerView {
   id: string;
   state: 'verifying' | 'connecting' | 'connected';
@@ -60,7 +60,7 @@ export interface TransferError {
   /** Raw error and the failed step, for the Details expander and Copy debug info. */
   detail?: FailDetail;
 }
-export interface ChatMsg {
+interface ChatMsg {
   id: string;
   from: string;
   body: string;

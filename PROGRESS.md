@@ -14,10 +14,9 @@
 - Q12 `Room.tsx` and `store.ts` split (2026-12-08): `ui/Room.tsx` is 122 lines (was 452), with the header, alerts, phone tabs, empty room, first-visit hint and session hook in `ui/room/`. `store.ts` is 253 lines; loading and saving preferences moved to `prefs.ts`. Lint, budget (room chunk 89.7 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
 - Q13 games, settings and decor editor split (2026-12-08): `gameCtl.ts` 225 lines (rules in `lib/game/`), `Games.tsx` 176 (one file per game), `Settings.tsx` 162 (`ui/settings/`), `Editor.tsx` 244 (`decor/Stickers.tsx`). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (114 passed; `connect.spec` relay-to-direct and `recipients.spec` failed with 4 workers and passed alone; `recipients.spec` then passed 8/8 with 4 workers).
 - Q14 platform checks (2026-12-08): device, desktop, notification, saving, audio and WebRTC checks live in `web/src/platform/`; in `web/`, `userAgent` and `__TAURI` are found only there (e2e specs still set a `userAgent` to pose as an iPhone). Lint, budget (room chunk 89.9 kB) and `test:quick` pass (74 on the first run; the dev server then refused connections and the other 42 passed on the rerun).
+- Q15 dead code (2026-12-08): `npx knip` reports nothing; what it can't see is explained in `knip.jsonc`. Removed `@tauri-apps/api` (still installed through the plugins), four old scripts, two unused functions and needless exports. Lint, budget (room chunk 89.9 kB) and `test:quick` pass (116 passed, 5 skipped, no reruns).
 
 ## In progress
-15. Q: remove dead code and unused dependencies (`npx knip`).
-   Done when: knip reports nothing unexplained and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)

@@ -1,8 +1,8 @@
 /** Short-lived signed tokens that let a device in a live room fetch relay credentials from `/ice`. */
 
 export const TOKEN_TTL_MS = 5 * 60 * 1000;
-export const ICE_RATE_LIMIT = 30; // /ice calls per room per window
-export const ICE_RATE_WINDOW_MS = 60 * 1000;
+const ICE_RATE_LIMIT = 30; // /ice calls per room per window
+const ICE_RATE_WINDOW_MS = 60 * 1000;
 
 const enc = new TextEncoder();
 
@@ -82,21 +82,21 @@ export interface IceEnv {
 }
 
 /** Used only when `ICE_TOKEN_SECRET` isn't set (local dev). Production must set the secret. */
-export const DEV_SECRET = 'bloop-dev-only-secret';
+const DEV_SECRET = 'bloop-dev-only-secret';
 export const secretOf = (env: IceEnv) => env.ICE_TOKEN_SECRET || DEV_SECRET;
 
-export const STUN = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
+const STUN = [{ urls: ['stun:stun.cloudflare.com:3478'] }];
 
-export type RelayMode = 'turn' | 'do-relay';
+type RelayMode = 'turn' | 'do-relay';
 /** `turn` (default): relay through TURN. `do-relay`: no TURN; clients fall back to the room's WebSocket relay. */
-export const relayModeOf = (env: IceEnv): RelayMode =>
+const relayModeOf = (env: IceEnv): RelayMode =>
   env.RELAY_MODE === 'do-relay' ? 'do-relay' : 'turn';
 
 /** Ladder order within one server: UDP first, then TCP, then TLS on 443. Everything else keeps its place. */
 const rank = (u: string) =>
   /^stun:/i.test(u) ? 0 : /^turn:.*transport=udp/i.test(u) || (/^turn:/i.test(u) && !/transport=/i.test(u)) ? 1 : /^turn:/i.test(u) ? 2 : /^turns:/i.test(u) ? 3 : 4;
 
-export function orderTurnUrls(servers: unknown[]): unknown[] {
+function orderTurnUrls(servers: unknown[]): unknown[] {
   return servers.map((s) => {
     const urls = (s as { urls?: string | string[] }).urls;
     if (!urls) return s;
@@ -105,7 +105,7 @@ export function orderTurnUrls(servers: unknown[]): unknown[] {
   });
 }
 
-export async function turnServers(env: IceEnv, fetcher: typeof fetch = fetch): Promise<unknown[]> {
+async function turnServers(env: IceEnv, fetcher: typeof fetch = fetch): Promise<unknown[]> {
   if (relayModeOf(env) === 'do-relay') return STUN;
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return STUN;
   const r = await fetcher(

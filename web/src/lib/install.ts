@@ -7,7 +7,7 @@ interface InstallPrompt extends Event {
   prompt(): Promise<unknown>;
 }
 
-export const useInstall = create<{ prompt?: InstallPrompt; done: boolean }>(() => ({
+const useInstall = create<{ prompt?: InstallPrompt; done: boolean }>(() => ({
   done: false,
 }));
 

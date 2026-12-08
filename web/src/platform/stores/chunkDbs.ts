@@ -29,7 +29,7 @@ export function idbChunks(): ChunkDb {
 }
 
 /** The most held in memory when a browser offers no storage at all. */
-export const MEMORY_LIMIT = 256 * 1024 * 1024;
+const MEMORY_LIMIT = 256 * 1024 * 1024;
 
 export function memoryChunks(limit = MEMORY_LIMIT): ChunkDb {
   const files = new Map<string, Map<number, Blob>>();

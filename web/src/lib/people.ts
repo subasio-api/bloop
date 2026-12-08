@@ -22,7 +22,7 @@ export interface Card {
 }
 
 /** Accent names; the actual colours come from the theme (--c-*), so they adapt to light and dark. */
-export const PALETTE = ['violet', 'pink', 'coral', 'sunny', 'lime', 'cyan', 'mint'] as const;
+const PALETTE = ['violet', 'pink', 'coral', 'sunny', 'lime', 'cyan', 'mint'] as const;
 
 /** A CSS colour for this device key. Use `tint()` for translucent versions. */
 export function colorFor(key: string): string {
@@ -30,9 +30,6 @@ export function colorFor(key: string): string {
   for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return `var(--c-${PALETTE[h % PALETTE.length]})`;
 }
-
-/** The text colour that is readable on `colorFor`'s colour. */
-export const onColor = (color: string) => color.replace('--c-', '--on-');
 
 /** `color` mixed into `base` at `pct`%, scaled by the theme's --k so dark tints stay soft enough for light text. */
 export const tint = (color: string, pct: number, base = 'var(--card)') =>

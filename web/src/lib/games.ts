@@ -132,7 +132,7 @@ export interface Stroke {
   p: [number, number][];
 }
 export const MAX_STROKES = 400;
-export const MAX_POINTS = 1500;
+const MAX_POINTS = 1500;
 
 /** Rebuilds a stroke from anything: unknown colours, bad numbers and oversize lines are dropped or clamped. */
 export function cleanStroke(raw: unknown): Stroke | undefined {

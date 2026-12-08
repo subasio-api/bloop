@@ -28,7 +28,7 @@ Nothing is blocked. One gap in R12: the pr-review-toolkit review could not run. 
 Initial JS is 110.5 kB gzipped (limit 150 kB). The room is a lazy chunk of about 101 kB. Games, the decor editor, offline pairing, QR scanner and confetti are separate lazy chunks.
 
 ## How to try it
-`npm run dev` (stale servers on 8787/5173 can block it; if so, use `node scripts/e2e-alt-ports.mjs` for tests). Open the app in two browsers, create a room in one, then join from the other with the code or link. Screenshots are in `screenshots/`.
+`npm run dev` (stale servers on 8787/5173 can block it; if so, run `npm run stop`). Open the app in two browsers, create a room in one, then join from the other with the code or link. Screenshots are in `screenshots/`.
 
 ## Your manual test list
 1. Two different browsers (for example Chrome and Firefox): create, join, chat, send a PDF both ways.

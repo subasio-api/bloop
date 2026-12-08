@@ -12,7 +12,7 @@ import { Scanner } from './Scanner.tsx';
 type Role = 'host' | 'guest';
 
 /** The code is kept in history state, never in the URL, and never sent anywhere. */
-export function startOffline(role: Role, code: RoomCode) {
+function startOffline(role: Role, code: RoomCode) {
   go('/offline', { offline: { role, ...code } });
 }
 

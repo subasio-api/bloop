@@ -19,7 +19,7 @@ import { PeerKeys } from './peerKeys.ts';
 import { DIRECT_ONLY_BLOCKED, Routes } from './routes.ts';
 
 /** A device that still hasn't answered after this long is shown with a Retry. */
-export const STALL_MS = 20_000;
+const STALL_MS = 20_000;
 
 /**
  * One other device in the room. It runs the handshake, proves both identities, and then carries

@@ -2,7 +2,7 @@
 import { hashFile, storage } from '../lib/storage.ts';
 import { Incoming, chunks, type FileOffer } from '../lib/transfer.ts';
 
-export const TEST_BYTES = 5 * 1024 * 1024;
+const TEST_BYTES = 5 * 1024 * 1024;
 
 export async function makeTestFile() {
   const bytes = new Uint8Array(TEST_BYTES);

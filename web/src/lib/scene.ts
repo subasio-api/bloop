@@ -83,7 +83,7 @@ export function cleanLayout(raw: unknown): Layout {
   return out;
 }
 
-export function clampSpot(g: Geo, s: Spot): Spot {
+function clampSpot(g: Geo, s: Spot): Spot {
   return {
     c: Math.min(g.cols - DESK_COLS, Math.max(0, Math.round(s.c))),
     r: Math.min(g.rows - DESK_ROWS, Math.max(WALL_ROWS, Math.round(s.r))),
@@ -118,7 +118,7 @@ export function snap(g: Geo, x: number, y: number): Spot {
 }
 
 /** Default seats: rows of desks around you, nearest to you first, centred on your column. */
-export function defaultSeats(g: Geo): Spot[] {
+function defaultSeats(g: Geo): Spot[] {
   const seats: Spot[] = [];
   const perRow = Math.floor(g.cols / DESK_COLS);
   const startC = Math.floor((g.cols - perRow * DESK_COLS) / 2);

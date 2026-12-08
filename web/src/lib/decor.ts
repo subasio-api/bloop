@@ -71,7 +71,7 @@ export const STICKER_NAMES: Record<StickerKind, string> = {
 
 /** CSS colour tokens the rings can use (they follow the theme). */
 export const RING_COLORS = ['cyan', 'violet', 'pink', 'coral', 'sunny', 'lime', 'mint'] as const;
-export type RingColor = (typeof RING_COLORS)[number];
+type RingColor = (typeof RING_COLORS)[number];
 
 export interface Sticker {
   id: string;
@@ -96,8 +96,8 @@ export interface Decor {
 }
 
 export const MAX_STICKERS = 40;
-export const SIZE_MIN = 0.06;
-export const SIZE_MAX = 0.4;
+const SIZE_MIN = 0.06;
+const SIZE_MAX = 0.4;
 export const SIZE_DEFAULT = 0.14;
 
 export const DEFAULT_DECOR: Decor = { wall: 'none', ring: 'cyan', stickers: [], floor: 'wood' };
@@ -141,7 +141,7 @@ export function cleanDecor(raw: unknown): Decor {
 }
 
 /** Where the next sticker goes: spread across the scene so new ones don't stack on each other. */
-export function nextSpot(count: number): { x: number; y: number } {
+function nextSpot(count: number): { x: number; y: number } {
   const col = count % 5;
   const row = Math.floor(count / 5) % 3;
   return { x: 0.12 + col * 0.19, y: 0.16 + row * 0.2 };

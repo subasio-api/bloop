@@ -1,5 +1,5 @@
 /** Runs a list of checks one after another and words the result. Knows nothing about what they check. */
-export type Status = 'waiting' | 'running' | 'pass' | 'fail' | 'skip';
+type Status = 'waiting' | 'running' | 'pass' | 'fail' | 'skip';
 
 export interface Step {
   id: string;

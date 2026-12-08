@@ -6,7 +6,7 @@ import { formatSize } from './bits.tsx';
 
 const BIG_FOR_IPHONE = 1024 ** 3;
 /** How long a pasted item waits, with an Undo, before it is sent. */
-export const UNDO_MS = 3000;
+const UNDO_MS = 3000;
 
 /** Sends files to these device keys now. Asks first if a huge file is headed for an iPhone. */
 export function sendFilesTo(files: File[], keys: string[]): boolean {

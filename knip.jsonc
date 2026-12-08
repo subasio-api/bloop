@@ -1,0 +1,28 @@
+// `npx knip` should report nothing. Everything listed here is used in a way knip can't see.
+{
+  "$schema": "https://unpkg.com/knip@5/schema-jsonc.json",
+  "workspaces": {
+    ".": {
+      "entry": [
+        // Handed to Playwright by path in scripts/test.mjs.
+        "scripts/quiet-reporter.mjs",
+        // Run by hand: draws the app icons; checks how much a browser's storage really takes.
+        "scripts/make-icons.mjs",
+        "scripts/probe-opfs.mjs",
+      ],
+    },
+    "web": {
+      "entry": [
+        // Loaded by index.html.
+        "src/main.tsx",
+        "public/theme.js",
+        // Pulled into the service worker by vite.config.ts.
+        "public/notification-click.js",
+      ],
+    },
+  },
+  // Installed with Rust (`cargo install wasm-pack`), only to rebuild pake/.
+  "ignoreBinaries": ["wasm-pack"],
+  // make-icons.mjs uses the copy that comes with wrangler; not worth a dependency of our own.
+  "ignoreDependencies": ["sharp"],
+}

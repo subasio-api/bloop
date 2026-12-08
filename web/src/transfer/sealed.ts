@@ -19,7 +19,7 @@ export function dataSealer(key: CryptoKey, dir: 0 | 1, tag: Uint8Array): DataSea
 }
 
 /** How many chunks are being encrypted at once: the next is ready when the link wants it. */
-export const AHEAD = 4;
+const AHEAD = 4;
 
 /** `f` applied to each item, a few at a time, results in the original order. */
 export async function* ahead<T, R>(

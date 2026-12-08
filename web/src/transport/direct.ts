@@ -2,7 +2,7 @@
 import type { Pipes } from './link.ts';
 
 /** While there is no direct path, the offering side looks again after these waits. */
-export const RESTART_AFTER_MS = [8000, 20_000, 45_000];
+const RESTART_AFTER_MS = [8000, 20_000, 45_000];
 
 export interface DirectHooks {
   /** This side makes the offer (and restarts ICE). */

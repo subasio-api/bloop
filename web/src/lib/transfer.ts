@@ -18,7 +18,7 @@ export interface Sink {
   remove(name: string): Promise<void>;
 }
 
-export const MAX_CHUNK = 256 * 1024;
+const MAX_CHUNK = 256 * 1024;
 
 /** Chunk size the connection can carry: 256 KB, or less if the browser's SCTP limit is smaller. */
 export const chunkSize = (maxMessageSize?: number | null) =>

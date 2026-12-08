@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { Play } from 'lucide-react';
 import { onSoundChange, setSoundSettings, soundSettings, testSound } from '../lib/sound.ts';
 
-export const useSound = () => useSyncExternalStore(onSoundChange, soundSettings);
+const useSound = () => useSyncExternalStore(onSoundChange, soundSettings);
 
 /** On/off, volume and "only things sent to me". Saved on this device. */
 export function SoundSettings() {

@@ -62,7 +62,7 @@ export const DRAW: Record<(typeof FRUITS)[number], (c: string) => ReactNode> = {
   Guava: (c) => (<><path d="M24 8c9 0 15 7 15 16 0 11-7 19-15 19S9 35 9 24C9 15 15 8 24 8z" fill={c} stroke={INK} strokeWidth="2" /><ellipse cx="24" cy="25" rx="8" ry="10" fill="#ffd1dc" opacity="0.7" />{dots([[22, 22], [27, 24], [22, 29], [27, 30]], 1.1)}{leaf('M26 9c3-4 8-4 10-2-2 4-7 5-10 2z')}</>),
 };
 
-export function FruitIcon({ token, size = 40 }: { token: FruitToken; size?: number }) {
+function FruitIcon({ token, size = 40 }: { token: FruitToken; size?: number }) {
   return (
     <svg viewBox="0 0 48 48" width={size} height={size} aria-hidden>
       {DRAW[token.fruit](COLOUR_HEX[token.colour])}
