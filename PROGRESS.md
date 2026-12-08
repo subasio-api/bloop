@@ -11,12 +11,12 @@
 - Full P1–P4 notes (root causes, evidence, speed tables): `git show 2ad748e:PROGRESS.md`.
 
 ## In progress
+1. [hard] Q: find why `e2e/human/failures.spec.ts` "a host who closed the window" can stay at "1 connected", and fix the cause.
+   Done when: the cause is written here and `npm run test:full -- human` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-1. [hard] Q: find why `e2e/human/failures.spec.ts` "a host who closed the window" can stay at "1 connected", and fix the cause.
-   Done when: the cause is written here and `npm run test:full -- human` passes.
 2. Q: fix the intermittent `e2e/chat-files.spec.ts` "pausing a file stops the bytes" (progress moved from 0 to 1 while paused). Decide whether the app or the test's timing is wrong; keep what it proves.
    Done when: `npx playwright test chat-files -g pausing --project=chromium --repeat-each=5` passes.
 3. Q: add `npm run budget` for initial JS (100 kB), room chunk (90 kB) and CSS (25 kB), all gzipped; replace the 150 kB limit in `scripts/size-report.mjs`.
