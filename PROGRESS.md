@@ -35,6 +35,8 @@
 - 29 C5 Nostr rendezvous (2026-12-08): the DHT-only lookup became `RendezvousLookup` (`net/src/lookup.rs`) over a list of `Board`s (`board.rs`): it publishes each record to every board and reads all of them at once (each limited to 20 s, so a blocked one never holds up the rest), keeping the newest record that opens. `nostr.rs`: each slot's sealed record as a NIP-01 event of kind 30078 (addressable, so a relay keeps only the newest), signed with BIP-340 Schnorr (`k256`) by a secp256k1 key the slot derives from the pair secret (new each day and direction, not the DHT key), base64 content, a NIP-40 `expiration` 2 h out (republished every 30 min); events read back are checked for id, signature, kind and expiry. `nostr_relays.rs`: WebSocket client (`tokio-websockets`, already in the tree for iroh's relays) over the post-quantum TLS provider, all relays at once with a 10 s limit each, `wss://` only (`ws://` just for loopback); default list of five free public relays (`PUBLIC_RELAYS`; not tried from here, as tests stay offline). `net/tests/nostr.rs` (2) with a local NIP-01 relay that checks ids and signatures with its own code and logs everything it gets: with UDP blocked (the DHT's only node is a socket that never answers) and a dead relay first in the list, Bob finds Alice's record and iroh's `resolve` returns her address, and nothing that reached the relay (even inside the base64) holds an address, either identity or endpoint key, the relay name or the secret; an outsider with the wrong secret, or the right secret but the wrong identity, finds nothing. Unit tests (5): event round trip and NIP-01 id written by hand, authors per slot, forged, altered, expired and never-expiring events refused, `wss`-only addresses. New crates: `k256` with its RustCrypto curve crates and `serde_json` (nothing in the app calls this yet, so the installer is unchanged). `cargo test` (66) and the desktop `cargo check` passed; no ring in the tree.
 
 ## In progress
+30. [hard] C5: find Trusted contacts on the local network with `iroh-mdns-address-lookup` (replaces the old LAN mode).
+   Done when: two endpoints find each other in a test and nothing is announced for Untrusted contacts.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -46,8 +48,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 - Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
 - One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-30. [hard] C5: find Trusted contacts on the local network with `iroh-mdns-address-lookup` (replaces the old LAN mode).
-   Done when: two endpoints find each other in a test and nothing is announced for Untrusted contacts.
 31. [hard] C6: file layer: 1 MiB chunks, AES-256-GCM (XChaCha20-Poly1305 without AES instructions), BLAKE3, random file key.
    Done when: round trips pass, and tampered, reordered, repeated and cut-short data is refused.
 32. [hard] C6: encrypted manifest (names, sizes, folders) and resume from any chunk.
