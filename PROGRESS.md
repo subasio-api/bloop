@@ -13,12 +13,12 @@
 - Q18 Q check (2026-12-08): all 12 `test:full` stages passed on `c608d99`, no reruns (webkit skips the 90 that need WebRTC). `budget`: initial JS 81.5 kB (was 119.5), room chunk 89.9 (was 89.0), CSS 10.9, first screen 394 ms first visit and 81 ms returning. `bench`: direct 23.3 MB/s, relay 20.9 MB/s.
 
 ## In progress
+19. [hard] C1: new Rust crate `net/` with iroh 1.x (`default-features = false`, `tls-aws-lc-rs`) and rustls `prefer-post-quantum`; add `cargo test` to `test:full -- base` and CI, and the commands to CLAUDE.md.
+   Done when: `cargo test` connects two endpoints over loopback, the log shows X25519MLKEM768, and `test:full -- base` runs it.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
-19. [hard] C1: new Rust crate `net/` with iroh 1.x (`default-features = false`, `tls-aws-lc-rs`) and rustls `prefer-post-quantum`; add `cargo test` to `test:full -- base` and CI, and the commands to CLAUDE.md.
-   Done when: `cargo test` connects two endpoints over loopback, the log shows X25519MLKEM768, and `test:full -- base` runs it.
 20. C1: IPv6 and the port mapper on; link `net/` into the desktop app.
    Done when: an IPv6 loopback test passes, the desktop build succeeds and the installer size is in the Done line.
 21. [hard] C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
