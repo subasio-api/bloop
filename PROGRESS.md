@@ -13,15 +13,15 @@
 - Q2 pause test (2026-12-07): passes 5/5, and fails when the sender's hold is switched off. The test's timing was wrong, not the app: up to 4 MB already handed to the connection still arrives, at about 1.25 MB/s on a direct link that has just opened (then ~14 MB/s). It now waits for the exact bar width to come to rest.
 - Q3 `npm run budget` (2026-12-07): builds, prints the three budgets and exits 1 when one is over (seen: initial JS 119.5 kB of 100, room chunk 89.0 of 90, CSS 10.9 of 25). It also prints what opening a room downloads in total (130.9 kB: the room chunk plus the shared chunks it imports; no budget on that).
 - Q4 lazy loading (2026-12-07): `npm run budget` passes (initial JS 119.5 → 81.6 kB, room chunk 89.0, CSS 10.9) and `test:quick` passes (116 passed, 5 skipped). The `motion` library, the Join screen and the update popup load when needed; anything using `motion` goes through `ui/lazyAnimated.tsx`. The code moved rather than shrank: opening a room now downloads 169.5 kB (was 130.9).
-
 - Q5 `Peer` moved (2026-12-07): `transport/peer.ts` (Peer, plus a typed `PeerHost` interface that `Mesh` implements) and `transport/ctrl.ts` (the control message type). `mesh.ts` 1842 → 1212 lines, `peer.ts` 648 (split in step 6). Build, lint, budget (room chunk 89.2 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
 
 ## In progress
+6. [hard] Q: split that `Peer` module (handshake, channel messages, file waits).
+   Done when: each new file is about 300 lines or less and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
-6. [hard] Q: split that `Peer` module (handshake, channel messages, file waits).
-   Done when: each new file is about 300 lines or less and `test:quick` passes.
+
 7. [hard] Q: move sending out of `mesh.ts` into `transfer/`.
    Done when: `test:quick` passes.
 8. [hard] Q: move receiving out of `mesh.ts` into `transfer/`.
