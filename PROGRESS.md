@@ -11,14 +11,13 @@
 - Full P1–P4 notes (root causes, evidence, speed tables): `git show 2ad748e:PROGRESS.md`.
 - Q1 "stays at 1 connected" (2026-12-07): `test:full -- human` passes (13/13, 370 s). Cause found: `hash-wasm` is used only in the storage worker, so Vite's startup scan missed it. On a cold cache (each `dev`↔`dev:phone` switch) it was found mid-session, the deps folder was swapped, and a lazy room module (`Furniture.tsx`) fetched then failed. That unmounted the whole app, its connection dropped, and the other side stayed at "1 connected" (caught in `connect.spec`, Brave→Edge). Fix: Vite scans `*.worker.ts`; furniture, wallpaper, games and the editor sit in `ui/Optional.tsx`, which hides only that part when its code can't download (e2e test in `furniture.spec.ts`). The reopen case itself never failed again: 6× alone, 8× with its file, 25 reopens in a row (~0.9 s each), and the host's locks free in 1–26 ms. If it comes back, the human specs now save both sides' debug report.
 - Q2 pause test (2026-12-07): passes 5/5, and fails when the sender's hold is switched off. The test's timing was wrong, not the app: up to 4 MB already handed to the connection still arrives, at about 1.25 MB/s on a direct link that has just opened (then ~14 MB/s). It now waits for the exact bar width to come to rest.
+- Q3 `npm run budget` (2026-12-07): builds, prints the three budgets and exits 1 when one is over (seen: initial JS 119.5 kB of 100, room chunk 89.0 of 90, CSS 10.9 of 25). It also prints what opening a room downloads in total (130.9 kB: the room chunk plus the shared chunks it imports; no budget on that).
 
 ## In progress
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 
-3. Q: add `npm run budget` for initial JS (100 kB), room chunk (90 kB) and CSS (25 kB), all gzipped; replace the 150 kB limit in `scripts/size-report.mjs`.
-   Done when: it prints the three numbers and exits non-zero when one is over.
 4. Q: lazy-load what the first screen doesn't need.
    Done when: `npm run budget` passes and `test:quick` passes.
 5. [hard] Q: move the `Peer` class out of `web/src/mesh.ts` into `transport/`.
