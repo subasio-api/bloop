@@ -21,9 +21,9 @@
 
 - Q8 receiving moved (2026-12-07): `transfer/receiver.ts` (274 lines) owns offers (ask first or take at once), Accept and Decline, the quota check, storing sealed chunks, progress back to the sender, pause, cancel, the sender's abort, "no longer has the file" and the receiver's Retry. `Mesh` keeps one-line calls; `mesh.ts` is 829 lines. Lint, budget (unchanged, room chunk 89.8 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
 
+- Q9 door moved (2026-12-07): `transport/door.ts` (211 lines) owns the host token, a joiner waiting for the host, devices waiting at the door, the knock and join sounds, Allow, Deny, lock, safety-code reject, held messages, and code guessers. `mesh.ts` is 746 lines. The move put the room chunk at 90.1 kB, so offline pairing's text codec moved to `lib/bundle.ts`, loaded only when pairing offline (room chunk 89.9 kB). Lint, budget, `npx vitest run offline` and `test:quick` pass (116 passed, 5 skipped, no reruns).
+
 ## In progress
-9. [hard] Q: move the door (hold, knock, allow, deny, reject) out of `mesh.ts`.
-   Done when: `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
@@ -304,7 +304,7 @@ FINISH
 ## Known issues
 **Open (a step above handles each)**
 - `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag.
-- Room chunk is 89.8 kB gzipped, 0.2 kB under its budget. Splitting `mesh.ts` into classes adds glue (+0.8 kB over steps 5–6), so steps 7–10 may push it over: if so, lazy-load a room part that isn't needed at once (games, editor, offline pairing) instead of loosening the budget. `npm run budget` fails if it goes over.
+- Room chunk is 89.9 kB gzipped, 0.1 kB under its budget. Splitting `mesh.ts` into classes adds glue (+0.3 kB in step 9), so step 10 may push it over: if so, lazy-load a room part that isn't needed at once (games, the editor, or the rest of offline pairing: `packSdp` and `deflate` in `lib/offline.ts`) instead of loosening the budget. `npm run budget` fails if it goes over.
 - With "Direct only" and no direct path, the other side only sees "isn't answering". (goes away when C7 removes the setting)
 - Safari database fallback: saving a large file loads it into memory. (step 119)
 - 100 small files manage about 8 per second, not profiled. (step 120)
