@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useState } from 'react';
-import { loadPrefs, patch, useBloop } from '../store.ts';
+import { loadPrefs } from '../prefs.ts';
+import { patch, useBloop } from '../store.ts';
 import { useUpdate } from '../lib/updates.ts';
 import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
