@@ -10,15 +10,20 @@
 //! Files get a second layer inside the connection: a random key per transfer, 1 MiB chunks
 //! sealed one by one and checked with BLAKE3 ([`Sealer`], [`Opener`]), resumable from any chunk,
 //! with names, sizes and folders in an encrypted manifest ([`ManifestSealer`], [`ManifestOpener`]).
+//! They stream from and to disk ([`FileSource`], [`FileSink`]): a received file keeps a hidden
+//! partial name until it checks out, its name is cleaned, and nothing is written over.
 
 mod auth;
 mod board;
 mod chunk_progress;
 mod chunks;
 mod contact_book;
+mod disk_error;
 mod endpoint;
 mod file_error;
 mod file_key;
+mod file_sink;
+mod file_source;
 mod identity;
 mod keystore;
 mod local;
@@ -29,8 +34,10 @@ mod nostr;
 mod nostr_relays;
 mod pair_code;
 mod pairing;
+mod placement;
 mod record;
 mod rendezvous;
+mod safe_name;
 mod safety;
 mod tls;
 mod vault;
@@ -41,9 +48,12 @@ pub use auth::{
 pub use board::Board;
 pub use chunk_progress::{Summary, chunk_hash};
 pub use chunks::{CHUNK_LEN, Chunk, Frame, MAX_CHUNKS, MAX_FRAME_LEN, Opener, Sealer};
+pub use disk_error::DiskError;
 pub use endpoint::{ALPN, builder};
 pub use file_error::FileError;
 pub use file_key::{FILE_KEY_LEN, FileKey, Suite};
+pub use file_sink::FileSink;
+pub use file_source::FileSource;
 pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Origin};
 pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, StoreError};
 pub use local::{LocalNetwork, MAX_TAGS};
@@ -54,8 +64,10 @@ pub use nostr::{KIND as NOSTR_KIND, LIFETIME as NOSTR_LIFETIME};
 pub use nostr_relays::{NostrError, NostrRelays, PUBLIC_RELAYS};
 pub use pair_code::{MAX_NAMEPLATE, PairCode};
 pub use pairing::{CodePairing, Exchange, PairError, Paired, ScannedQr, ShowQr};
+pub use placement::{Placement, Placer};
 pub use record::{Record, RecordError, Trust};
 pub use rendezvous::{SEALED_LEN, Slot, day_of};
+pub use safe_name::{MAX_SAVED_NAME, clean_name};
 pub use safety::SafetyNumber;
 pub use tls::{POST_QUANTUM, crypto_provider, install_crypto_provider, key_exchange};
 pub use vault::{Found, Place, Vault};
