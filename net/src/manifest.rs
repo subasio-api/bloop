@@ -120,6 +120,11 @@ impl ManifestOpener {
         read
     }
 
+    /// True once the end frame has opened after a complete listing.
+    pub fn is_complete(&self) -> bool {
+        self.complete && !self.broken
+    }
+
     /// The number of entries, once the whole manifest has opened.
     pub fn finish(self) -> Result<u64, FileError> {
         if self.broken {

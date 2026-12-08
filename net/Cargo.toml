@@ -51,9 +51,10 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 # Finding Trusted contacts on the local network (C5): n0's mDNS address lookup for iroh.
 iroh-mdns-address-lookup = "0.6"
 # The stream type iroh's address lookups return, and the task that republishes records. Both are
-# already in the tree through iroh.
+# already in the tree through iroh. Sending files (`transfer.rs`) reads, seals and writes on
+# blocking threads, handing frames over through a bounded channel (`sync`).
 n0-future = "0.3"
-tokio = { version = "1", default-features = false, features = ["rt", "time"] }
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
 # Reports a failed republish (already in the tree through iroh).
 tracing = "0.1"
 # File layer (C6): chunks are sealed with AES-256-GCM (aes-gcm, above) on CPUs with AES
@@ -77,6 +78,14 @@ zbus-secret-service-keyring-store = { version = "1.0", features = ["rt-async-io-
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 # The local Nostr relay in `tests/nostr.rs` (the server half is already in the tree).
 tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
+
+# Tests send a gigabyte (`tests/transfer.rs`): unoptimised, it crawls at 3 to 4 MB/s (mostly the
+# generic cipher code, which is instantiated in this crate), so test builds are optimised too.
+# Debug assertions and overflow checks stay on.
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev.package.bloop-net]
+opt-level = 2
 
 # The same release settings as the desktop app (`desktop/src-tauri/Cargo.toml`), so the seal
 # benchmark (`examples/seal_bench.rs`) measures what ships. Everything is built small, except the
