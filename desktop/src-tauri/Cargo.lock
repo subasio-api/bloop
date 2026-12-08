@@ -483,6 +483,8 @@ dependencies = [
  "bloop-net",
  "btleplug",
  "futures",
+ "iroh",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

@@ -55,10 +55,10 @@ export async function describePaths(api: NativeApi, paths: string[]): Promise<Na
 
 const tauriApi = (): NativeApi => ({
   async open(options) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const picked = await open(options);
-    if (picked === null) return null;
-    return Array.isArray(picked) ? picked : [picked];
+    // Rust opens the picker so it knows what was chosen: only those paths (and dropped ones)
+    // can be offered, whatever the page asks for. Always several at once; [] if cancelled.
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<string[]>('native_pick', { directory: options.directory });
   },
   async stat(path) {
     const { stat } = await import('@tauri-apps/plugin-fs');

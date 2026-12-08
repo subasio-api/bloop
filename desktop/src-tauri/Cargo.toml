@@ -24,7 +24,16 @@ tauri-plugin-updater = "2"
 btleplug = "0.11"
 uuid = "1"
 futures = "0.3"
-tokio = { version = "1", features = ["time", "macros"] }
+# `sync`: the endpoint starts once, on first use (OnceCell), and the picker answers on a channel.
+tokio = { version = "1", features = ["time", "macros", "sync"] }
+# Offers and fetches (`src/native/`): the endpoint's relay and port mapping settings. Same version
+# as `bloop-net`'s, whose features it takes.
+iroh = { version = "1.6", default-features = false }
+# The events and offers the webview gets (already in the tree through tauri).
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread"] }
 
 [profile.release]
 opt-level = "s"

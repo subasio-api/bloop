@@ -1,4 +1,11 @@
 pub mod bluetooth;
+pub mod native;
+
+use std::sync::Arc;
+
+use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
+
+use native::{Listen, Native, commands, event};
 
 pub fn run() {
     // First, before any plugin can use TLS: the updater would otherwise choose ring, and two
@@ -13,6 +20,26 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let emit: event::Emit = Arc::new(move |update| {
+                let _ = handle.emit(event::EVENT, update);
+            });
+            app.manage(Native::new(Listen::Network, emit));
+            Ok(())
+        })
+        // Files dropped on the window may be offered, like picked ones.
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                window.state::<Native>().picked().allow(paths.iter().cloned());
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::native_pick,
+            commands::native_offer,
+            commands::native_withdraw,
+            commands::native_accept
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Bloop");
 }
