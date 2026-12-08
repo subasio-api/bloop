@@ -19,9 +19,9 @@
 
 - Q7 sending moved (2026-12-07): `transfer/sender.ts` (229 lines) owns the send queue, the files offered this session, hashing, each attempt (offer, accept, sealed chunks, result), cancel, resend and progress. `Mesh` keeps `sendFiles`, `transferring` and `cancelSend` as one-line calls; `mesh.ts` is 1033 lines. Lint, budget (unchanged, room chunk 89.8 kB) and `test:quick` pass (114 passed; the two Known-issues flakes passed alone, and `connect.spec` passed 5/5 alone again).
 
+- Q8 receiving moved (2026-12-07): `transfer/receiver.ts` (274 lines) owns offers (ask first or take at once), Accept and Decline, the quota check, storing sealed chunks, progress back to the sender, pause, cancel, the sender's abort, "no longer has the file" and the receiver's Retry. `Mesh` keeps one-line calls; `mesh.ts` is 829 lines. Lint, budget (unchanged, room chunk 89.8 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
+
 ## In progress
-8. [hard] Q: move receiving out of `mesh.ts` into `transfer/`.
-   Done when: `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
