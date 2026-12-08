@@ -6,7 +6,9 @@
 //!   record (the Mainline DHT and Nostr, C4 and C5) and where the receiver looks it up;
 //! - a **seal key**, for AES-256-GCM, so only the receiver can read the record;
 //! - a **Nostr key**, the secp256k1 secret the record's Nostr event is signed with (Nostr has no
-//!   Ed25519), so the event's author is a key as unlinkable as the slot key.
+//!   Ed25519), so the event's author is a key as unlinkable as the slot key;
+//! - a **local key**, which makes the short tag a device puts in its local network announcement
+//!   for a Trusted contact (`local.rs`), so only that contact can tell the announcement is its.
 //!
 //! Anyone without the pair secret sees a key that looks random, changes every day and differs per
 //! direction, so slots of one pair cannot be linked to each other or to the two devices. Every
@@ -45,7 +47,11 @@ pub struct Slot {
     signing: SecretKey,
     seal: Zeroizing<[u8; 32]>,
     nostr: Zeroizing<[u8; 32]>,
+    local: Zeroizing<[u8; 32]>,
 }
+
+/// Bytes of a local network tag.
+pub(crate) const TAG_LEN: usize = 8;
 
 impl Slot {
     /// The slot this device publishes in, for `them` to read.
@@ -70,7 +76,19 @@ impl Slot {
         hkdf.expand(&info("seal"), seal.as_mut()).expect("32 bytes");
         let mut nostr = Zeroizing::new([0u8; 32]);
         hkdf.expand(&info("nostr"), nostr.as_mut()).expect("32 bytes");
-        Self { day, signing: SecretKey::from_bytes(&signing), seal, nostr }
+        let mut local = Zeroizing::new([0u8; 32]);
+        hkdf.expand(&info("local"), local.as_mut()).expect("32 bytes");
+        Self { day, signing: SecretKey::from_bytes(&signing), seal, nostr, local }
+    }
+
+    /// The tag that marks a local network announcement from the endpoint `endpoint` as meant for
+    /// this slot's receiver. Bound to the endpoint id, so a tag copied onto another endpoint's
+    /// announcement does not match; it looks random to everyone else and changes daily.
+    pub(crate) fn local_tag(&self, endpoint: &PublicKey) -> [u8; TAG_LEN] {
+        let mut tag = [0u8; TAG_LEN];
+        let info = [format!("{CONTEXT}/local-tag/").as_bytes(), endpoint.as_bytes()].concat();
+        Hkdf::<Sha256>::new(None, self.local.as_slice()).expand(&info, &mut tag).expect("8 bytes");
+        tag
     }
 
     /// Seed of the secp256k1 key that signs this slot's Nostr event (see `nostr.rs`).

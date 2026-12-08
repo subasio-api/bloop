@@ -9,9 +9,11 @@
 
 mod auth;
 mod board;
+mod contact_book;
 mod endpoint;
 mod identity;
 mod keystore;
+mod local;
 mod lookup;
 mod nostr;
 mod nostr_relays;
@@ -30,6 +32,7 @@ pub use board::Board;
 pub use endpoint::{ALPN, builder};
 pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Origin};
 pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, StoreError};
+pub use local::{LocalNetwork, MAX_TAGS};
 pub use lookup::{LookupError, REPUBLISH, RendezvousLookup};
 pub use nostr::{KIND as NOSTR_KIND, LIFETIME as NOSTR_LIFETIME};
 pub use nostr_relays::{NostrError, NostrRelays, PUBLIC_RELAYS};

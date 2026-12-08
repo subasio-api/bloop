@@ -48,6 +48,8 @@ webpki-roots = "1"
 url = "2.5"
 # Send and receive on the WebSocket (in the tree through iroh).
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# Finding Trusted contacts on the local network (C5): n0's mDNS address lookup for iroh.
+iroh-mdns-address-lookup = "0.6"
 # The stream type iroh's address lookups return, and the task that republishes records. Both are
 # already in the tree through iroh.
 n0-future = "0.3"

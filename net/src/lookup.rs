@@ -13,10 +13,13 @@
 //! ([`Record::for_contact`]). Changing a contact's trust republishes its record at once, with a
 //! later publish time, so the new record replaces the old one.
 //!
+//! With a [`LocalNetwork`], Trusted contacts are also announced to and found on the local
+//! network, with no internet needed (`local.rs`).
+//!
 //! Boards see only keys that change daily and sealed records of one fixed size.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex, RwLock, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iroh::address_lookup::{AddressLookup, EndpointData, EndpointInfo, Error, Item};
@@ -24,9 +27,10 @@ use iroh::{EndpointId, PublicKey};
 use n0_future::boxed::BoxStream;
 use n0_future::{StreamExt, stream};
 use tokio::task::JoinHandle;
-use zeroize::Zeroizing;
 
 use crate::board::{Board, Put};
+use crate::contact_book::ContactBook;
+use crate::local::{self, LocalNetwork};
 use crate::record::{Record, RecordError, Trust};
 use crate::rendezvous::{Slot, day_of};
 
@@ -43,12 +47,13 @@ pub struct RendezvousLookup(Arc<Inner>);
 
 struct Inner {
     boards: Vec<Board>,
+    local: Option<LocalNetwork>,
     /// This device's identity key.
     me: PublicKey,
     /// The endpoint id this device answers on (it goes in Trusted contacts' records).
     endpoint: EndpointId,
-    /// Contacts by identity key, and the publish time of the last records made for them.
-    contacts: RwLock<Contacts>,
+    /// Contacts by identity key, with their pair secret and trust.
+    contacts: ContactBook,
     /// What iroh last asked to publish.
     latest: Mutex<Option<EndpointData>>,
     /// This device's onion service address, once Tor runs.
@@ -83,19 +88,6 @@ pub enum LookupError {
     NotStored,
 }
 
-#[derive(Default)]
-struct Contacts {
-    by_identity: HashMap<PublicKey, Contact>,
-    /// The publish time of the last records made. Each new set gets a later one, even within the
-    /// same second, so a record made after a trust change always wins.
-    last_published: u64,
-}
-
-struct Contact {
-    pair_secret: Zeroizing<[u8; 32]>,
-    trust: Trust,
-}
-
 fn now_secs() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -104,11 +96,21 @@ impl RendezvousLookup {
     /// `me` is this device's identity key, `endpoint` the id of the endpoint this lookup serves;
     /// records go to and come from every one of `boards`.
     pub fn new(boards: Vec<Board>, me: PublicKey, endpoint: EndpointId) -> Self {
+        Self::build(boards, None, me, endpoint)
+    }
+
+    /// The same, also announcing to and finding Trusted contacts on the local network.
+    pub fn with_local_network(boards: Vec<Board>, local: LocalNetwork, me: PublicKey, endpoint: EndpointId) -> Self {
+        Self::build(boards, Some(local), me, endpoint)
+    }
+
+    fn build(boards: Vec<Board>, local: Option<LocalNetwork>, me: PublicKey, endpoint: EndpointId) -> Self {
         Self(Arc::new(Inner {
             boards,
+            local,
             me,
             endpoint,
-            contacts: RwLock::default(),
+            contacts: ContactBook::default(),
             latest: Mutex::default(),
             onion: RwLock::default(),
             found: Mutex::default(),
@@ -120,8 +122,7 @@ impl RendezvousLookup {
     /// endpoint has addresses. New contacts are [`Trust::Untrusted`]; pass the saved trust when
     /// restoring a contact, so a Trusted one is never published as Untrusted first or the other way.
     pub fn add_contact(&self, identity: PublicKey, pair_secret: [u8; 32], trust: Trust) {
-        let contact = Contact { pair_secret: Zeroizing::new(pair_secret), trust };
-        self.contacts_mut().by_identity.insert(identity, contact);
+        self.0.contacts.insert(identity, pair_secret, trust);
         self.restart_publishing();
     }
 
@@ -129,9 +130,8 @@ impl RendezvousLookup {
     /// takes the IP addresses out of the published record straight away. Returns false for an
     /// unknown contact.
     pub fn set_trust(&self, identity: &PublicKey, trust: Trust) -> bool {
-        match self.contacts_mut().by_identity.get_mut(identity) {
-            Some(contact) => contact.trust = trust,
-            None => return false,
+        if !self.0.contacts.set_trust(identity, trust) {
+            return false;
         }
         self.restart_publishing();
         true
@@ -139,7 +139,7 @@ impl RendezvousLookup {
 
     /// How far a contact is trusted, or `None` for someone who isn't a contact.
     pub fn trust(&self, identity: &PublicKey) -> Option<Trust> {
-        self.0.contacts.read().unwrap_or_else(|p| p.into_inner()).by_identity.get(identity).map(|c| c.trust)
+        self.0.contacts.trust(identity)
     }
 
     /// Sets the onion service address put in every record (for Trusted and Untrusted contacts
@@ -151,32 +151,24 @@ impl RendezvousLookup {
 
     /// Stops publishing for this contact (what is already published expires on its own).
     pub fn remove_contact(&self, identity: &PublicKey) {
-        self.contacts_mut().by_identity.remove(identity);
+        self.0.contacts.remove(identity);
         self.0.found.lock().unwrap_or_else(|p| p.into_inner()).retain(|_, (who, _)| who != identity);
+        self.announce_locally();
     }
 
-    fn contacts_mut(&self) -> RwLockWriteGuard<'_, Contacts> {
-        self.0.contacts.write().unwrap_or_else(|p| p.into_inner())
-    }
-
-    fn secret(&self, contact: &PublicKey) -> Option<Zeroizing<[u8; 32]>> {
-        let contacts = self.0.contacts.read().unwrap_or_else(|p| p.into_inner());
-        contacts.by_identity.get(contact).map(|c| c.pair_secret.clone())
+    /// Announces this device on the local network with a tag for each Trusted contact, or
+    /// nothing at all when there is none.
+    fn announce_locally(&self) {
+        let Some(local) = &self.0.local else { return };
+        let data = self.0.latest.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let tags = self.0.contacts.local_tags(&self.0.me, &self.0.endpoint, day_of(SystemTime::now()));
+        local.announce(data.as_ref(), tags);
     }
 
     /// Puts this device's record, holding what each contact's trust allows, in every contact's
     /// slot for today on every board. Returns how many contacts' records at least one board stored.
     pub async fn publish_now(&self, data: &EndpointData) -> Result<usize, LookupError> {
-        // The snapshot and its publish time are taken together, so records made from a later
-        // snapshot (after a trust change) always carry a later time and replace these.
-        let (contacts, published) = {
-            let mut contacts = self.contacts_mut();
-            let published = now_secs().max(contacts.last_published + 1);
-            contacts.last_published = published;
-            let list: Vec<(PublicKey, Zeroizing<[u8; 32]>, Trust)> =
-                contacts.by_identity.iter().map(|(k, c)| (*k, c.pair_secret.clone(), c.trust)).collect();
-            (list, published)
-        };
+        let (contacts, published) = self.0.contacts.for_publishing(now_secs());
         if contacts.is_empty() {
             return Ok(0);
         }
@@ -211,7 +203,7 @@ impl RendezvousLookup {
     /// opens. iroh can dial the contact only if the record holds an endpoint id (the contact
     /// trusts this device).
     pub async fn find(&self, contact: &PublicKey) -> Option<Record> {
-        let secret = self.secret(contact)?;
+        let secret = self.0.contacts.secret(contact)?;
         let today = day_of(SystemTime::now());
         let slots: Vec<Slot> = [today, today.saturating_sub(1), today.saturating_add(1)]
             .into_iter()
@@ -221,11 +213,13 @@ impl RendezvousLookup {
             tokio::time::timeout(BOARD_TIMEOUT, board.get(&slots)).await.unwrap_or_default()
         }))
         .await;
-        let best = per_board
+        let remote = per_board
             .into_iter()
             .flatten()
             .filter_map(|(i, sealed)| slots.get(i)?.open(&sealed).ok())
-            .max_by_key(|r| r.published)?;
+            .max_by_key(|r| r.published);
+        let heard = self.0.local.as_ref().and_then(|local| local.find(&slots));
+        let best = local::merge(remote, heard, now_secs())?;
         let mut found = self.0.found.lock().unwrap_or_else(|p| p.into_inner());
         found.retain(|_, (who, _)| who != contact);
         if let Some(endpoint) = best.endpoint {
@@ -248,6 +242,7 @@ impl RendezvousLookup {
     /// Does nothing until iroh has given addresses, or outside a tokio runtime (the endpoint's
     /// next publish starts it then).
     fn restart_publishing(&self) {
+        self.announce_locally();
         if self.0.latest.lock().unwrap_or_else(|p| p.into_inner()).is_none() {
             return;
         }
@@ -262,6 +257,8 @@ impl RendezvousLookup {
             loop {
                 let Some(inner) = weak.upgrade() else { return };
                 let lookup = RendezvousLookup(inner);
+                // The local tags follow the day too.
+                lookup.announce_locally();
                 let data = lookup.0.latest.lock().unwrap_or_else(|p| p.into_inner()).clone();
                 if let Some(data) = data {
                     if let Err(e) = lookup.publish_now(&data).await {
