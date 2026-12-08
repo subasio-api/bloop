@@ -17,12 +17,12 @@
 - 20 C1 IPv6, port mapper, desktop link (2026-12-08): iroh feature `portmapper` on (still no iroh ring); IPv6 was already iroh's default, now tested (`[::1]` echo, and the builder binds both families); tests turn the port mapper off. The app links `net/` and installs its post-quantum TLS provider first thing, so the updater uses it too. Fixed a build broken since A15 (`serde_json` missing). `cargo test` (6) and the desktop build passed; the built app was not launched (see NEEDS HUMAN). Installer: **NSIS 4.09 MiB, MSI 5.33 MiB** (12-06 build: 2.54 and 3.44). Nothing opens an endpoint yet, so most of iroh is stripped; a throwaway build that did gave **5.30 and 7.02 MiB** (budget 12 MB).
 
 ## In progress
+21. [hard] C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
+   Done when: a test confirms no publish request is sent and a relay is still configured.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
-21. [hard] C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
-   Done when: a test confirms no publish request is sent and a relay is still configured.
 22. [hard] C3: Ed25519 identity key in the OS key store (with a fallback and migration); a separate endpoint key, replaced regularly.
    Done when: tests cover create, reload, fallback, migration and replacement.
 23. [hard] C3: pairing to a 256-bit pair secret: QR payload, and a short code with SPAKE2 (the `spake2` crate in `pake/`).
