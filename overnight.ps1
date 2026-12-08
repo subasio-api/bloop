@@ -1,5 +1,5 @@
 # Bloop overnight runner (Windows PowerShell 5.1 or 7).
-# Starts a fresh headless Claude Code session per item until the top of PROGRESS.md says ALL WORK COMPLETE.
+# Starts a fresh headless Claude Code session per run until the top of PROGRESS.md says ALL WORK COMPLETE.
 #
 # Start from C:\Dev\Beam with:
 #   powershell -ExecutionPolicy Bypass -File .\overnight.ps1
@@ -158,7 +158,7 @@ if ($StopAt -ne "") {
 }
 
 $claude = (Get-Command claude -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$basePrompt = "You are running unattended overnight with nobody watching. Follow the 'How to run' section of OVERNIGHT.md exactly: first check git status and finish and commit any uncommitted work from a previous run, then do ONE item from 'Next' in PROGRESS.md, verify it, commit on the overnight branch, update PROGRESS.md, then stop. Never ask questions."
+$basePrompt = "You are running unattended overnight with nobody watching. Follow the 'How to run' section of OVERNIGHT.md exactly: first check git status and finish and commit any uncommitted work from a previous run, then do up to 3 related items from 'Next' in PROGRESS.md as the Efficiency rules say, verifying and committing each on the overnight branch and updating PROGRESS.md, then stop. Never ask questions."
 $resumePrompt = "You were interrupted by a usage limit. Check git status and PROGRESS.md, then continue the in-progress item."
 $limitPattern = "(?i)usage limit reached|limit reached.{0,40}reset|hit your (usage |session |weekly )?limit|5-hour limit|weekly limit|API Error: (429|529)|overloaded_error|credit balance is too low"
 

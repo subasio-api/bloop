@@ -2,6 +2,7 @@
 
 Free, end-to-end encrypted file and text sending between devices. React PWA, a Cloudflare Worker for signaling and relay, and a Tauri desktop app.
 Rules and goals: `OVERNIGHT.md`. What's next: `PROGRESS.md`. Spec: `docs/BLOOP_FINAL_PLAN.md` (OVERNIGHT.md wins).
+Connectivity: `docs/connectivity.md` is the source of truth; its new Rust crates (first: `net/`) get listed under Folders once added.
 
 ## Folders
 - `web/src/mesh.ts`: room session, peers, file sending and receiving (big, being split)

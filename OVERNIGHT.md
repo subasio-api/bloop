@@ -1,7 +1,7 @@
 # Bloop: run 4 (it must connect, every time) + tray app, presence, offline queue, vibrant look
 
 You are running unattended, possibly across several sessions. Nobody can answer questions until the owner returns.
-History: runs 1–3 are on branch `overnight-3` and in git history (run 3 notes: `git show HEAD~1:PROGRESS.md`, or the old PROGRESS.md in git). Spec: `docs/BLOOP_FINAL_PLAN.md`. **This file decides the order and wins over the spec.**
+History: runs 1–3 are on branch `overnight-3` and in git history (run 3 notes: `git show HEAD~1:PROGRESS.md`, or the old PROGRESS.md in git). Spec: `docs/BLOOP_FINAL_PLAN.md`. **This file decides the order and wins over the spec.** `docs/connectivity.md` is the source of truth for connectivity, over both.
 
 ## Why this run exists
 Every automated test passes, but **on the owner's real devices bloop does not work**:
@@ -28,11 +28,18 @@ When every item under "Next" is finished, write `ALL WORK COMPLETE` at the top o
 - Don't deploy, push, log in, create accounts, or wait for answers. Decide and note it.
 - **Disk:** check free space before large-file tests (`Get-PSDrive C` / `df`). Skip any test that would leave under 15 GB free. **Every test and script deletes its own temp folders and profiles when it finishes, even if it fails.** Run 3 filled the 237 GB drive with leftovers.
 - **Signing key:** runs can't read the owner's private key. For local desktop builds, turn updater artifacts off (e.g. `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'`). Signed builds happen only in the GitHub release workflow.
+- **Connectivity (owner decision 2026-12-07; replaces every older connectivity and hosting rule, here and in the spec):**
+  - **Privacy is #1.** Everything is end-to-end encrypted twice (connection + file layer). Never publish IP addresses in readable form. Untrusted contacts only ever get Tor and Nearby.
+  - **Account-free and free forever:** Beam runs NO servers and uses NO service needing an account. No Cloudflare, no TURN with sign-up.
+  - **Works with only two people:** no reliance on other Beam users.
+  - **Fully automatic:** the path racer picks routes; users choose nothing except Trust and Private mode.
+  - **No file size or file count limits** on any path.
+  - **`docs/connectivity.md` is the source of truth** for connectivity.
+  - **Never leave the app unable to connect.** The Cloudflare Worker stays until its replacement passes the same tests, and trust is enforced only once Tor works.
 - **Security model (fixed):**
-  - The server sees only the nameplate and opaque routing ids.
   - PAKE runs before SDP, and room secrets stay in the `#` fragment.
-  - Every payload is AES-256-GCM app-layer encrypted, including through relays.
-  - No plaintext through signaling or relays. No analytics or third-party runtime scripts. The strict CSP stays.
+  - Every payload is app-layer encrypted, including through relays: AES-256-GCM (XChaCha20-Poly1305 only where the design allows it).
+  - Relays and discovery services see only ciphertext and random-looking ids. No analytics or third-party runtime scripts. The strict CSP stays.
 - **Skills:** impeccable, ui-ux-pro-max and emil for UI and motion; pr-review-toolkit in F2. Never stop for their questions.
 - **Owner decisions:**
   - "Ask before receiving files" is **ON** for people who aren't your own linked devices.
@@ -111,7 +118,7 @@ The owner wants bloop to be **insanely lightweight, smooth and efficient on ever
   - When a direct path works, **move the session over seamlessly**, even mid-transfer (resume from the last verified chunk). If direct drops, fall back to the relay without the user noticing.
   - "Direct only" (setting) still refuses the relay.
   - The route chip updates live.
-- Handle mDNS `.local` candidates properly. Keep `stun.cloudflare.com` and add the TURN UDP/TCP/TLS ladder from A3 when it's configured.
+- Handle mDNS `.local` candidates properly. (STUN, TURN and the Durable Object relay are being replaced: see `docs/connectivity.md`.)
 - **"Can't reach this device" may only appear if the signaling server itself is unreachable.** Then say exactly that, offer Retry, and suggest a hotspot.
 - **Joining must be obvious:**
   - The joiner sees a clear "Waiting for <host name> to let you in…" screen, not an empty room.
@@ -195,20 +202,19 @@ The owner finds run 3's look too plain. Target the feel of **fiber-optic light o
 ### N3: People you know, online/offline, and a send queue
 Rooms are temporary. Add **people you know** so bloop works like a messenger for files:
 - **Contacts:** anyone you've connected with can be saved ("Save to my people", automatic for your own linked devices). They're kept **only on your device**: name, colour, identity key, verified state.
-- **Presence without the server learning who knows whom:** each pair of contacts derives a **pairwise rendezvous id** from their shared key (HKDF). While a device is running (the tray app, or an open web app), it waits at the rendezvous point for each contact, on a Durable Object keyed by that opaque id, using hibernating WebSockets. The server sees only random-looking ids, never names or keys.
+- **Presence with no server:** contacts find each other through the rotating, encrypted records in `docs/connectivity.md` (Mainline DHT, Nostr, mDNS).
   - Status for each person and device: **Available** (tray app running), **Open now** (app open), or **Offline**, shown on their desk or card and in a **People** list.
-  - Keep it within the free plan: one socket per device, multiplexed over its rendezvous ids if possible, and hibernating.
 - **Sending to someone offline:** the files go into a **queue on your own device** (the server stores nothing). They show as visibly queued, for example a **stack of parcels on their desk** or a "Queued: 3 files, 120 MB, sends when Alex is online" card, with Cancel.
   - When both are online, the queue sends automatically (respecting their accept rules) and the parcels fly across a strand.
   - The queue survives restarts (files referenced or copied to app storage, owner's choice in Settings; default: keep a reference on desktop, a copy on the web).
-- You can open a direct "1-on-1" with any contact, with no room code needed: it uses the rendezvous and the same encryption, and the same desks UI with just the two of you.
+- You can open a direct "1-on-1" with any contact, with no room code needed: it uses the contact's records and the same encryption, and the same desks UI with just the two of you.
 
 **Check:**
-- Unit tests for rendezvous id derivation (same on both sides, unlinkable across pairs).
+- Unit tests for rendezvous key derivation (same on both sides, unlinkable across pairs).
 - e2e:
   - Presence changes Offline → Open now → Offline.
   - Queue while the other side is closed, then open it, and the files arrive and verify. The queue survives a reload of the sender.
-  - A server-frame capture contains no names, keys or filenames.
+  - A capture of what reaches relays and discovery services contains no names, keys, filenames or readable IP addresses.
 
 ### N4: Tray app (desktop): always ready
 - **System tray / menu bar icon** (Tauri tray). Closing the window **hides it to the tray** instead of quitting. Make it a single instance.
@@ -237,7 +243,7 @@ Rooms are temporary. Add **people you know** so bloop works like a messenger for
 Run the tests that never ran because of the full disk: the six large-file tests (A14 list), the full chromium + firefox suite, and `e2e:real`. Build the desktop app locally with updater artifacts off. The public key may be in `tauri.conf.json` (owner step), with `OWNER/REPO` still a placeholder. Mark A15 DONE when everything passes.
 
 ### B1–B6, C1–C3: run 3 Tier B and C, unchanged
-Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrades/achievements (fold them into N1's strands, so tiers make the fiber strands fancier), B2 Web Push (it matters more now: "You have a bloop!" for queued files on iPhone), B3 sending extras, B4 privacy tools, B5 everyday settings, B6 encrypted export, C1 desktop LAN mode, C2 Bluetooth (experimental), C3 guest pass. Each keeps its checks.
+Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrades/achievements (fold them into N1's strands, so tiers make the fiber strands fancier), B3 sending extras, B4 privacy tools, B5 everyday settings, C3 guest pass. Each keeps its checks. B2 Web Push waits for an owner decision (it needed a Worker), B6 export is the design's Capsule, and C1 LAN mode and C2 Bluetooth are replaced by `docs/connectivity.md`.
 
 ---
 
@@ -282,5 +288,5 @@ Do these in the order in run 3's OVERNIGHT.md (in git history): B1 lines/upgrade
 - Read CLAUDE.md first; only open files needed for the current item. Don't re-explore the codebase.
 - Use npm run test:quick while working. Run npm run test:full only when finishing a whole milestone letter (e.g. all of Q), and in FINAL.
 - Never print huge outputs (full logs, whole files, big diffs). Use quiet reporters, --stat, tail, or grep for errors.
-- Do ONE item from "Next" per run, fully (code + tests + PROGRESS.md + commit), then end the run.
+- Do up to 3 related items from Next per run, each fully finished, tested and committed before starting the next. End the run after 3 items or ~60 minutes, whichever comes first.
 - If every remaining item is blocked or NEEDS HUMAN, write ALL WORK COMPLETE (BLOCKED) at the top of PROGRESS.md, explain why, commit and end.

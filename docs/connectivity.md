@@ -261,3 +261,33 @@ The first test decides how much of this design matters on your campus: whether e
 - [SPAKE2, RFC 9382](https://www.rfc-editor.org/rfc/rfc9382.html)
 - [Let's Encrypt IP address certificates](https://letsencrypt.org/2026/01/15/6day-and-ip-general-availability.html)
 - [Apple Developer membership comparison](https://developer.apple.com/support/compare-memberships)
+
+## Verification notes (checked Dec 7, 2026)
+
+Checked against crates.io, npm, the published crate sources and the projects' docs. The decisions above are unchanged; items marked **Owner** are listed under NEEDS HUMAN in `PROGRESS.md`.
+
+**Versions now:** iroh and iroh-relay 1.6.0 (Rust 1.91+), iroh-mainline-address-lookup 0.6.1, iroh-mdns-address-lookup 0.6.1, pkarr 9.0.0, mainline 8.0.1, arti-client 0.49.0 (Rust 1.92+), nostr 0.45.10, nostr-sdk 0.45.7 (both pre-1.0), spake2 0.4 stable (0.5.0-pre.0 is a pre-release), Trystero 0.27.0, iroh-doctor 0.101.0, iroh-webrtc-transport 0.1.0-alpha.2.
+
+**Differences from the text above**
+
+- **Arti restricted discovery is behind an experimental feature** (`restricted-discovery`, marked `__is_experimental`, not part of `full`), not stable. **Owner**
+- **n0 DNS does not publish IP addresses by default.** The publisher and the Mainline lookup both default to relay URL only. Turning n0 DNS off still stands: the record ties a key to a relay. Beam's own records must opt in to direct addresses.
+- **`prefer-post-quantum` is a rustls feature, not an iroh one.** iroh needs `default-features = false` with `tls-aws-lc-rs`: if ring is also on, ring wins and there is no post-quantum exchange. Dropping defaults also drops `portmapper` and `metrics`, so re-add what is wanted.
+- **`presets::Minimal` leaves relays disabled**, so C2 must set the relay mode itself.
+- **Custom lookup** is the `AddressLookup` trait, added with `Builder::address_lookup`. Mainline records from the stock crate are signed, not encrypted, so C4 needs its own implementation, as planned.
+- **iroh is not in the project yet**, so C1 adds it rather than upgrades it.
+- **SPAKE2:** the `spake2` crate Beam already uses is not RFC 9382 wire-compatible and has no formal audit. Only Beam talks to Beam, so C3 keeps it. `pakery-spake2` 0.6.2 claims the RFC test vectors but is young. **Owner**
+- **Trystero** is JavaScript only (browser, Node, Bun, Deno): no Rust peer. It encrypts SDP, but connects before Beam's PAKE could run, so Beam writes its own small signaling over the same public relays.
+- **Browsers cannot trust a pinned certificate.** A home relay with a certificate pinned at pairing would work for apps only; the browser needs the Let's Encrypt IP certificate. C8 must cover this.
+- **Arti pluggable transports** are external programs. Its docs show obfs4 and Snowflake; WebTunnel is not named there, so C10 must prove it.
+
+**Matches:** aws-lc-rs provider and `X25519MLKEM768`; browsers are relay-only; n0 relays are free, rate-limited per connection, limits unpublished, for development and hobby use; relay certificate trust is configurable (`ca_tls_config`).
+
+**Not checked:** the hard-NAT claim, Arti congestion control defaults, the Wi-Fi Aware and Wi-Fi Direct claims, the eduroam sources.
+
+**Conflicts with the rest of the project**
+
+- The browser cannot run Tor or Nearby, and every new contact is Untrusted, so under the trust rules a browser could not connect to a new contact at all. **Owner**
+- The 12 MB installer budget is unlikely to hold with iroh, Arti, the relay server and bridge programs. **Owner**
+- "Users choose nothing except Trust and Private mode" against this design's "Always hide Tor use" setting and the optional home relay. **Owner**
+- No C item builds the phone app that C12's plugins live in, and iOS cannot be built on Windows. **Owner**

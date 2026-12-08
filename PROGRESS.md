@@ -34,207 +34,271 @@ Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
 9. Q: move the door (hold, knock, allow, deny, reject) out of `mesh.ts`.
    Done when: `test:quick` passes.
 10. Q: split the rest of `mesh.ts` (control messages, signaling, room actions).
-    Done when: no file from it is over about 300 lines and `test:quick` passes.
+   Done when: no file from it is over about 300 lines and `test:quick` passes.
 11. Q: split `web/src/ui/People.tsx` (desks, menus, badges).
-    Done when: each file is about 300 lines or less and `test:quick` passes.
+   Done when: each file is about 300 lines or less and `test:quick` passes.
 12. Q: split `ui/Room.tsx` and `store.ts`.
-    Done when: both are under about 300 lines and `test:quick` passes.
+   Done when: both are under about 300 lines and `test:quick` passes.
 13. Q: split `lib/gameCtl.ts`, `ui/games/Games.tsx`, `ui/Settings.tsx` and `ui/decor/Editor.tsx`.
-    Done when: each is under about 300 lines and `test:quick` passes.
+   Done when: each is under about 300 lines and `test:quick` passes.
 14. Q: move browser, desktop and iOS checks into `platform/`.
-    Done when: a search for `userAgent` and `__TAURI` finds them only in `platform/`, and `test:quick` passes.
+   Done when: a search for `userAgent` and `__TAURI` finds them only in `platform/`, and `test:quick` passes.
 15. Q: remove dead code and unused dependencies (`npx knip`).
-    Done when: knip reports nothing unexplained and `test:quick` passes.
+   Done when: knip reports nothing unexplained and `test:quick` passes.
 16. Q: add first-screen timing (under 1 s) to `budget`, and a long-session memory test (chat and 50 transfers).
-    Done when: both run and pass, with numbers in the Done line.
+   Done when: both run and pass, with numbers in the Done line.
 17. Q: write `docs/architecture.md` (one-page module map, a reason for each dependency).
-    Done when: every runtime dependency is listed.
+   Done when: every runtime dependency is listed.
 18. Q check: `test:full`, every stage once.
-    Done when: all stages pass, or each failure is under Known issues.
+   Done when: all stages pass, or each failure is under Known issues.
+
+C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
+
+19. C1: new Rust crate `net/` with iroh 1.x (`default-features = false`, `tls-aws-lc-rs`) and rustls `prefer-post-quantum`; add `cargo test` to `test:full -- base` and CI, and the commands to CLAUDE.md.
+   Done when: `cargo test` connects two endpoints over loopback, the log shows X25519MLKEM768, and `test:full -- base` runs it.
+20. C1: IPv6 and the port mapper on; link `net/` into the desktop app.
+   Done when: an IPv6 loopback test passes, the desktop build succeeds and the installer size is in the Done line.
+21. C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
+   Done when: a test confirms no publish request is sent and a relay is still configured.
+22. C3: Ed25519 identity key in the OS key store (with a fallback and migration); a separate endpoint key, replaced regularly.
+   Done when: tests cover create, reload, fallback, migration and replacement.
+23. C3: pairing to a 256-bit pair secret: QR payload, and a short code with SPAKE2 (the `spake2` crate in `pake/`).
+   Done when: two in-process devices pair through a mock relay and a wrong code fails.
+24. C3: 6-digit safety number, and each side signs a fresh challenge on every connection.
+   Done when: both numbers match and a wrong identity is refused.
+25. C3: pairing screen (show or scan or paste the QR, enter a code, compare the safety number).
+   Done when: `test:quick` covers pairing two pages and the contact survives a reload.
+
+**NEEDS HUMAN gate (before C4).** Hand test: run iroh-doctor on eduroam, mobile data and home Wi-Fi, paste results
+(`cargo install iroh-doctor`, then `iroh-doctor report`). Paste them here:
+
+While nothing is pasted, do not start C4 to C14. Carry on with the first W item, then anything later that does not need them.
+
+26. C4: rendezvous record: new keys per day and per direction (HKDF from the pair secret), encrypted, under 1,000 bytes.
+   Done when: unit tests show both sides derive the same keys, pairs are unlinkable, an outsider cannot read it and the size holds.
+27. C4: publish and resolve it on the Mainline DHT through a custom iroh `AddressLookup`.
+   Done when: a contact resolves on a local test DHT and an outsider cannot find or read it.
+28. C4: record contents follow trust: contacts start Untrusted and get only an onion address; direct addresses only for Trusted.
+   Done when: tests show no IP address in an Untrusted record, and none readable in any record.
+29. C5: send the same record as a short-lived Nostr event to several public relays.
+   Done when: it resolves against a local test relay with UDP disabled.
+30. C5: find Trusted contacts on the local network with `iroh-mdns-address-lookup` (replaces the old LAN mode).
+   Done when: two endpoints find each other in a test and nothing is announced for Untrusted contacts.
+31. C6: file layer: 1 MiB chunks, AES-256-GCM (XChaCha20-Poly1305 without AES instructions), BLAKE3, random file key.
+   Done when: round trips pass, and tampered, reordered, repeated and cut-short data is refused.
+32. C6: encrypted manifest (names, sizes, folders) and resume from any chunk.
+   Done when: tests resume from several points and no name is readable on the wire.
+33. C6: stream to and from disk; partial name until verified; clean file names, refuse path escapes, never overwrite.
+   Done when: hostile-name tests pass and an interrupted file never appears under its real name.
+34. C6: seal benchmark; tune the release settings for the crypto (`opt-level = "s"` now).
+   Done when: one core seals at 300 MB/s or more and the number is in the Done line.
+35. C6: send files between two iroh endpoints with the file layer, with no size or count limit.
+   Done when: `cargo test` sends 1 GB on localhost (skipped under 15 GB free) and 10,000 small files; hashes match and memory stays flat.
+36. C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
+   Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
+37. Desktop: real file paths (native picker and drag-and-drop) behind a `platform/` adapter.
+   Done when: unit tests cover the adapter and `test:quick` passes (browsers unchanged).
+38. Desktop: Tauri commands to offer, accept and report progress; nothing is sent before approval and no file bytes enter the webview.
+   Done when: command tests pass and the desktop build succeeds.
+39. Desktop: use the iroh path in the send queue when both ends are the app (capability swapped inside the existing encrypted channel), falling back to the current path.
+   Done when: unit tests cover app, browser and mixed pairs, and with iroh blocked the file arrives the old way with no error.
+40. Desktop: pause, resume (from verified chunks) and cancel on the new path.
+   Done when: tests cover all three and cancel leaves no partial file.
+41. C7: path racer as pure logic: start every path, keep the best, move up or down mid-transfer.
+   Done when: a simulated transfer moves from relay to direct without restarting, and one cut halfway still verifies.
+42. C7: n0 public relay first, then hole punch over IPv6 and IPv4; hook to start Tor after a few seconds without a direct path.
+   Done when: against a local test relay, a connection starts relayed and becomes direct.
+43. C7: show Nearby, Direct, Relay, Tor or Slow route; remove the "Direct only" setting (users choose only Trust and Private mode).
+   Done when: `test:quick` passes with every label covered.
+44. C7: Trust button on each contact, a suggestion after repeated exchanges (never automatic), and the Private mode switch. Not enforced yet.
+   Done when: tests cover the suggestion, and removing trust is saved at once.
+45. Desktop: the new path keeps accept rules, receiving from the tray, save location and queued sends that exist by now.
+   Done when: each existing one has a test on the new path.
+46. C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
+   Done when: a short finding is in this file, saying what browsers can use.
+47. C9: embed `iroh-relay` in the desktop app, off by default, port-mapped, using the C8 finding.
+   Done when: it starts and stops cleanly in tests and the desktop build succeeds.
+48. C9: the home relay serves only the owner's contacts, and joins the racer before n0.
+   Done when: two endpoints with UDP disabled send a file through it on loopback, and a stranger is refused.
+49. C10: `arti-client` onion service with restricted discovery (an experimental feature, see Verification notes).
+   Done when: an in-app test connects to its own onion service and sends 10 MB.
+50. C10: Tor as a path: last fallback, and Private mode for discovery as well as data (no DHT).
+   Done when: tests show Private mode starts no direct, relay or UDP path.
+51. C10: bridges: ship the helper programs on desktop, switch to WebTunnel then Snowflake when plain Tor is blocked, and "Always hide Tor use".
+   Done when: with plain Tor blocked in a test it switches by itself; installer size is in the Done line.
+52. C10: enforce trust in the desktop app: Untrusted contacts get only Tor and Nearby. Browser peers wait for the owner's answer under NEEDS HUMAN.
+   Done when: tests show no direct or relay attempt and no IP address sent to an Untrusted contact.
+53. C11: Windows Wi-Fi Direct legacy access point that starts and stops from the app.
+   Done when: it starts and stops cleanly; the cross-device run is a hand test.
+54. C11: Nearby screen: QR join code (network name, password, one-time secret), connect over that link, reconnect to the old network after.
+   Done when: tests cover the QR payload and the restore step.
+55. C12: Tauri Android project that builds with `net/` inside. If the Android SDK is missing, record it under NEEDS HUMAN.
+   Done when: a debug APK builds, or the missing tool is recorded.
+56. C12: Android Wi-Fi Aware plugin (Kotlin).
+   Done when: it builds and its unit tests pass.
+57. C12: Android local-only hotspot fallback.
+   Done when: it builds and its unit tests pass.
+58. C12: iOS Wi-Fi Aware plugin (Swift). Building it needs a Mac: write it and record that under NEEDS HUMAN.
+   Done when: the plugin and its tests are written and the Mac step is recorded.
+59. C13: Capsule: export a transfer as one encrypted `.beam` file for a paired contact, and import it.
+   Done when: a round trip works and any other key fails.
+60. C14: connection test in Rust: UDP, IPv6, NAT type, relay and Tor reachability.
+   Done when: it runs on loopback and results are stored only on the device.
+61. C14: diagnostics screen with a shareable text report, joined with the existing self-test.
+   Done when: the report is produced in a test and holds no readable IP address.
+
+W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing and the app connecting)
+
+62. W: put signaling behind one interface in `transport/`, with the Worker as its first implementation.
+   Done when: no other module imports `partysocket` and `test:quick` passes.
+63. W: our own signaling over public Nostr relays (Trystero-style; PAKE still before SDP; topics hashed from the room code).
+   Done when: two pages connect through a local test relay and a capture shows only ciphertext.
+64. W: the same over BitTorrent WebSocket trackers.
+   Done when: two pages connect through a local test tracker.
+65. W: move what the Worker enforced into the host: code-guess limit, room lock, room size, seat kept across reloads.
+   Done when: the cases in `admit.test.ts` and `lock.test.ts` pass against the host logic.
+66. W: run Worker, Nostr and trackers together and use whichever connects; the CSP lists the exact public hosts.
+   Done when: `test:quick` passes with the Worker running and with it stopped.
+67. W: replace `stun.cloudflare.com` and `/ice` with a fixed list of account-free public STUN servers.
+   Done when: a search for `stun.cloudflare` finds nothing in `web/` and `test:quick` passes.
+68. W: the C6 file layer in the browser (the same Rust compiled to WebAssembly, lazy-loaded). Needs C6.
+   Done when: shared test vectors pass in both and `budget` passes.
+69. W: spike: iroh in WebAssembly (relay only), its size and load time. Needs C1.
+   Done when: a page and a native endpoint exchange bytes through a local relay and the size is recorded.
+70. W: browser and app use the iroh relay over WebSockets when WebRTC fails (home relay if present, else n0), alongside the old relay.
+   Done when: with WebRTC blocked and the Worker stopped, a file arrives and verifies.
+71. W: self-test without the server echo partner.
+   Done when: it passes with the Worker stopped.
+72. W: spike: desktop answering browsers from Rust (`iroh-webrtc-transport` is alpha, or a plain WebRTC crate). Until it works, the webview keeps answering.
+   Done when: a short finding is in this file.
+73. W: `dev`, Playwright and the human suite use a local Nostr relay and local iroh relay instead of `wrangler`.
+   Done when: `test:quick` and `test:full -- human` pass without starting the Worker.
+74. W: delete the Worker: `signal/`, the Durable Object relay, TURN and `/ice` code, `partysocket`, `wrangler`. Only when every W item above is Done.
+   Done when: `test:quick` and `human` pass, and two browsers connect once through the real public relays with nothing local but the web app.
+75. W: build the browser client as one self-contained HTML file with its CSP inside (replaces Cloudflare Pages).
+   Done when: opened from disk, two copies connect and send a file, or what a `file:` page cannot do is under Known issues.
+76. W: remove deploy scripts, `VITE_SIGNAL_HOST`, `PAGES_PROJECT`, `_headers` and `DEPLOY.md`; update `release.yml`, `release.mjs`, `RELEASING.md`, README and CLAUDE.md.
+   Done when: a search for `cloudflare`, `wrangler` and `VITE_SIGNAL_HOST` finds only history and design docs, and `test:quick` passes.
+77. W: About screen says who can see what (relays, DHT, Nostr, Tor, STUN) instead of Cloudflare; add a privacy page and licence link; run `check:dev` in CI. The `settings.spec.ts` line expecting "Cloudflare" changes with it (owner decision).
+   Done when: an e2e test finds them and `ci.yml` runs `check:dev`.
+78. C and W: two copies of the built app on one PC send a file over iroh (test-only way past the single-instance lock, left out of release builds); time it.
+   Done when: a scripted run verifies the file at 500 MB/s or more, or the reason is under Known issues.
+79. C and W: security review of pairing, records, relays, Tor, Nearby, file paths and what a peer can send.
+   Done when: findings are fixed, or listed under Known issues as NEEDS HUMAN.
+80. C and W check: `test:full`, every stage once.
+   Done when: all stages pass, or each failure is under Known issues.
 
 N: the new features (details in OVERNIGHT.md, Tier 1)
 
-19. N1: colour tokens for the dark and light "fiber-optic" themes.
-    Done when: `npm run contrast` and `test:quick` pass.
-20. N1: glowing fiber strands between desks, with travelling tips; animation pauses when the tab is hidden.
-    Done when: a test shows the animation stops when hidden.
-21. N1: the "bloom" burst on file arrival, gradient wordmark, glowing primary buttons, and "Reduce effects" turning them static.
-    Done when: `test:quick` passes with Reduce effects covered.
-22. N1: screenshots (desktop and phone, both themes) reviewed, and a frame-rate trace of the room.
-    Done when: 55 fps or more is recorded and `budget` passes.
-23. N2: scale desks, avatars and furniture so rooms of 1–8 look full.
-    Done when: screenshots with 1, 2, 4 and 8 people are reviewed and `fits.spec.ts` passes.
-24. N2: waiting people stand at the door; connecting people walk to their desk (no separate card).
-    Done when: e2e tests cover both.
-25. N2: empty room shows the code and "Share this code"; send bar says "Waiting for someone to join"; a lone device is auto-picked.
-    Done when: an e2e test covers the empty state and auto-pick.
-26. N3: contacts stored only on the device ("Save to my people"; linked devices automatic) and a People list.
-    Done when: unit tests pass and contacts survive a reload in e2e.
-27. N3: pairwise rendezvous ids (HKDF).
-    Done when: unit tests show both sides derive the same id and pairs are unlinkable.
-28. N3: rendezvous Durable Object with hibernating sockets, one socket per device.
-    Done when: Worker unit tests pass and it stores no names or keys.
-29. N3: presence (Available, Open now, Offline) on cards and desks.
-    Done when: e2e shows Offline, then Open now, then Offline.
-30. N3: the offline send queue on the sender's device, surviving reloads.
-    Done when: unit tests cover queue, cancel and reload (copy on web, reference on desktop).
-31. N3: send the queue when both are online; queued parcels and card in the room.
-    Done when: e2e queues while the other is closed, reloads the sender, and the files arrive and verify.
-32. N3: open a 1-on-1 with a contact without a room code.
-    Done when: e2e covers it and a captured server frame holds no names, keys or filenames.
-33. N4: tray icon, close hides to tray, single instance.
-    Done when: unit tests for close behaviour pass and the desktop build succeeds.
-34. N4: launch at login (on by default, explained on first run) and the tray menu.
-    Done when: the toggle persists and the desktop build succeeds.
-35. N4: tray states (unread, receiving, do not disturb); no room animation while hidden.
-    Done when: unit tests cover the state choice.
-36. N4: receive while hidden: native notification for approval, auto-accepted files saved to the download folder.
-    Done when: tests cover the rules and the desktop build succeeds.
-37. N4: macOS and Linux tray code in CI; script a launch of the built Windows app and measure idle CPU and RAM.
-    Done when: numbers are in the Done line, and anything unscriptable is under Known issues as NEEDS HUMAN.
-38. N5: accept rules per OVERNIGHT.md "Owner decisions": ask first for everyone except your own linked devices; "Always accept from <name>".
-    Done when: e2e shows an unknown person needs Accept, a linked device doesn't, and "Always accept" persists; queued files follow the same rules.
-39. N check: `test:full`, every stage once.
-    Done when: all stages pass, or each failure is under Known issues.
+81. N1: colour tokens for the dark and light "fiber-optic" themes.
+   Done when: `npm run contrast` and `test:quick` pass.
+82. N1: glowing fiber strands between desks, with travelling tips; animation pauses when the tab is hidden.
+   Done when: a test shows the animation stops when hidden.
+83. N1: the "bloom" burst on file arrival, gradient wordmark, glowing primary buttons, and "Reduce effects" turning them static.
+   Done when: `test:quick` passes with Reduce effects covered.
+84. N1: screenshots (desktop and phone, both themes) reviewed, and a frame-rate trace of the room.
+   Done when: 55 fps or more is recorded and `budget` passes.
+85. N2: scale desks, avatars and furniture so rooms of 1–8 look full.
+   Done when: screenshots with 1, 2, 4 and 8 people are reviewed and `fits.spec.ts` passes.
+86. N2: waiting people stand at the door; connecting people walk to their desk (no separate card).
+   Done when: e2e tests cover both.
+87. N2: empty room shows the code and "Share this code"; send bar says "Waiting for someone to join"; a lone device is auto-picked.
+   Done when: an e2e test covers the empty state and auto-pick.
+88. N3: contacts stored only on the device ("Save to my people"; linked devices automatic) and a People list.
+   Done when: unit tests pass and contacts survive a reload in e2e.
+89. N3: presence (Available, Open now, Offline) on cards and desks, from the C4 and C5 records.
+   Done when: e2e shows Offline, then Open now, then Offline.
+90. N3: the offline send queue on the sender's device, surviving reloads.
+   Done when: unit tests cover queue, cancel and reload (copy on web, reference on desktop).
+91. N3: send the queue when both are online; queued parcels and card in the room.
+   Done when: e2e queues while the other is closed, reloads the sender, and the files arrive and verify.
+92. N3: open a 1-on-1 with a contact without a room code.
+   Done when: e2e covers it and what reaches relays holds no names, keys or filenames.
+93. N4: tray icon, close hides to tray, single instance.
+   Done when: unit tests for close behaviour pass and the desktop build succeeds.
+94. N4: launch at login (on by default, explained on first run) and the tray menu.
+   Done when: the toggle persists and the desktop build succeeds.
+95. N4: tray states (unread, receiving, do not disturb); no room animation while hidden.
+   Done when: unit tests cover the state choice.
+96. N4: receive while hidden: native notification for approval, auto-accepted files saved to the download folder.
+   Done when: tests cover the rules and the desktop build succeeds.
+97. N4: macOS and Linux tray code in CI; script a launch of the built Windows app and measure idle CPU and RAM.
+   Done when: numbers are in the Done line, and anything unscriptable is under Known issues as NEEDS HUMAN.
+98. N5: accept rules per OVERNIGHT.md "Owner decisions": ask first for everyone except your own linked devices; "Always accept from <name>".
+   Done when: e2e shows an unknown person needs Accept, a linked device doesn't, and "Always accept" persists; queued files follow the same rules.
+99. N check: `test:full`, every stage once.
+   Done when: all stages pass, or each failure is under Known issues.
 
 A: updates
 
-40. A15-finish: build the desktop app with updater artifacts off, then `test:full` (includes the large-file tests).
-    Done when: the build succeeds and all stages pass.
+100. A15-finish: build the desktop app with updater artifacts off, then `test:full` (includes the large-file tests).
+   Done when: the build succeeds and all stages pass.
 
 B: extras (spec sections 5, 6, 8)
 
-41. B1: connection line styles by time connected, and transfer tiers with a skippable celebration, as fiber strands.
-    Done when: seeded counts render the right style and tier.
-42. B1: profile badge and Achievements page (about 15).
-    Done when: tests pass and a capture shows no counters leave the device.
-43. B2: Worker `/push` with VAPID: generic text, rate limited, stores nothing.
-    Done when: tests with a mocked push service pass.
-44. B2: subscribe from the app and share only with linked or verified devices; iOS "Allow" button.
-    Done when: tests pass; the real iPhone test is under Known issues as NEEDS HUMAN.
-45. B3: folder send, keeping structure, rejecting `..` and absolute paths, keeping both on a name clash.
-    Done when: e2e sends 500 files intact and unit tests reject unsafe paths.
-46. B3: "Send this first" and "Saved" receipts per device.
-    Done when: e2e covers both.
-47. B3: "Send again" and "Rename for this transfer".
-    Done when: e2e covers both.
-48. B4: send a private copy (strip EXIF and GPS, preview what's removed).
-    Done when: unit tests on fixture images show GPS gone.
-49. B4: crop or cover with solid blocks, flattened.
-    Done when: tests show pixels outside the cover unchanged.
-50. B4: clean a link (`utm_*`, `fbclid`, `gclid`), leaving signed or unknown parameters.
-    Done when: unit tests pass.
-51. B5: bandwidth cap and pause on metered connections.
-    Done when: a test shows the cap limits measured throughput.
-52. B5: desktop save location with "Show in Explorer/Finder"; history local and clearable.
-    Done when: the location persists and clearing is tested.
-53. B6: encrypted `.bloop` export and import (age format) for a verified device.
-    Done when: round trip passes and the wrong device can't open it.
-54. B check: `test:full`, every stage once.
-    Done when: all stages pass, or each failure is under Known issues.
+101. B1: connection line styles by time connected, and transfer tiers with a skippable celebration, as fiber strands.
+   Done when: seeded counts render the right style and tier.
+102. B1: profile badge and Achievements page (about 15).
+   Done when: tests pass and a capture shows no counters leave the device.
+103. B3: folder send, keeping structure, rejecting `..` and absolute paths, keeping both on a name clash.
+   Done when: e2e sends 500 files intact and unit tests reject unsafe paths.
+104. B3: "Send this first" and "Saved" receipts per device.
+   Done when: e2e covers both.
+105. B3: "Send again" and "Rename for this transfer".
+   Done when: e2e covers both.
+106. B4: send a private copy (strip EXIF and GPS, preview what's removed).
+   Done when: unit tests on fixture images show GPS gone.
+107. B4: crop or cover with solid blocks, flattened.
+   Done when: tests show pixels outside the cover unchanged.
+108. B4: clean a link (`utm_*`, `fbclid`, `gclid`), leaving signed or unknown parameters.
+   Done when: unit tests pass.
+109. B5: bandwidth cap and pause on metered connections.
+   Done when: a test shows the cap limits measured throughput.
+110. B5: desktop save location with "Show in Explorer/Finder"; history local and clearable.
+   Done when: the location persists and clearing is tested.
+111. B check: `test:full`, every stage once.
+   Done when: all stages pass, or each failure is under Known issues.
 
-C: offline and extras
+G: guest pass
 
-55. C1: desktop LAN discovery (mDNS) with no internet.
-    Done when: two instances on loopback find each other in a test.
-56. C1: local WebSocket signaling with the same keys and encryption.
-    Done when: an integration test sends a file between two instances; a real-network test is NEEDS HUMAN.
-57. C2: Bluetooth behind an "Experimental" toggle (text, links, small files); update `docs/bluetooth.md`.
-    Done when: it compiles and is unit tested; the two-device test is NEEDS HUMAN.
-58. C3: guest pass (one-use, expiring invite link for one transfer).
-    Done when: e2e shows it works once and is refused after use or expiry.
-59. C: keep the desktop identity key in the OS keychain where available (spec 3.3).
-    Done when: tests cover migration and fallback, and the desktop build succeeds.
-60. C check: `test:full`, every stage once.
-    Done when: all stages pass, or each failure is under Known issues.
+112. G: guest pass (one-use, expiring invite link for one transfer).
+   Done when: e2e shows it works once and is refused after use or expiry.
+113. G check: `test:full`, every stage once.
+   Done when: all stages pass, or each failure is under Known issues.
 
 L: the spec's "Later" extras (owner decision 2026-12-07)
 
-61. L: smaller copy of an image before sending, converted on the device, with the output size shown first.
-    Done when: unit tests pass and the original is untouched.
-62. L: smaller copy of a video using only what the browser provides (no large dependency).
-    Done when: it works where supported and is hidden elsewhere, or why it cannot be done is recorded under Known issues as NEEDS HUMAN.
-63. L: contact sheet and video preview: send previews first, originals on request.
-    Done when: e2e shows previews arriving and an original sent only when asked for.
-64. L: pack a handoff: files plus a "start here" note as one encrypted delivery.
-    Done when: e2e shows the note and files arriving together.
-65. L: check: `test:full`, every stage once.
-    Done when: all stages pass, or each failure is under Known issues.
+114. L: smaller copy of an image before sending, converted on the device, with the output size shown first.
+   Done when: unit tests pass and the original is untouched.
+115. L: smaller copy of a video using only what the browser provides (no large dependency).
+   Done when: it works where supported and is hidden elsewhere, or why it cannot be done is recorded under Known issues as NEEDS HUMAN.
+116. L: contact sheet and video preview: send previews first, originals on request.
+   Done when: e2e shows previews arriving and an original sent only when asked for.
+117. L: pack a handoff: files plus a "start here" note as one encrypted delivery.
+   Done when: e2e shows the note and files arriving together.
+118. L: check: `test:full`, every stage once.
+   Done when: all stages pass, or each failure is under Known issues.
 
 F: finish
 
-66. F: with "Direct only" and no direct path, tell the other side why (now "isn't answering").
-    Done when: a test shows the message.
-67. F: Safari database fallback: save large files without holding them in memory, or write down why it can't.
-    Done when: a unit test covers it, or the limit is under Known issues as NEEDS HUMAN.
-68. F: profile 100 small files (about 8 per second now) and fix what is cheap to fix.
-    Done when: before and after numbers are in the Done line.
-69. F: run the intermittent firefox tests (`scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names) with `--repeat-each=5` and fix what fails.
-    Done when: they pass 5 times each.
-70. F: 10 GB transfer test (skip unless 45 GB is free), with memory measured.
-    Done when: it verifies with each page under 500 MB, or the reason it was skipped is recorded.
-71. F: About screen lists the promises and what Cloudflare can see; add a privacy page and licence link; run `check:dev` in CI.
-    Done when: an e2e test finds them and `ci.yml` runs `check:dev`.
-72. F1: contrast, and regenerate every screenshot listed in OVERNIGHT.md F1.
-    Done when: `npm run contrast` passes and each screenshot has been looked at.
-73. F2: pr-review-toolkit on the branch; fix real issues.
-    Done when: findings are fixed or noted, and `test:quick` passes.
-74. F2: rebuild the desktop app; write `TESTING.md` (spec section 9 network table) and `MORNING.md` (contents in OVERNIGHT.md F2).
-    Done when: both files exist and the build succeeds.
-T: NATIVE FAST TRANSFER (desktop app only)
-Goal: app-to-app speed limited by the network, not the app: at least 150 MB/s on a fast local network, scaling toward 1 GB/s on 10 Gb links.
-- Used only when both ends are the desktop app. Browsers and phones keep the current WebRTC path unchanged, and it is the automatic fallback.
-- The transfer runs in Rust over a direct connection (QUIC or TCP); no file bytes pass through the webview.
-- Same pairing and approval, end-to-end encrypted with AES-256-GCM, same key exchange or an equally strong one.
-
-75. T1: write `docs/native-transfer.md` (about two pages): QUIC or TCP and why, the protocol, security (keys, authentication, what an attacker on the network sees), when it is used, fallback (including mid-file), and how it is tested. No code.
-    Done when: the doc covers all of those and says how it fits the security model in OVERNIGHT.md.
-76. T2: Rust module for the encrypted record format: AES-256-GCM with hardware acceleration, unique nonces.
-    Done when: `cargo test` shows round trips pass, and tampered, reordered, repeated and cut-short data is refused.
-77. T3: key and handshake: derive a native-only key from the existing pairing (PAKE) key with its own label, hand it to Rust, and have both ends prove they hold it.
-    Done when: TypeScript and Rust agree on a test vector, and a wrong key is refused in tests.
-78. T4: listener and dialer: listen only while an approved transfer is waiting, and close afterwards. Tests bind to localhost, so no firewall prompt appears.
-    Done when: `cargo test` connects on localhost, drops an unauthenticated connection and finds the port closed afterwards.
-79. T5: stream one file with large buffers, hashing with BLAKE3; the file keeps a partial name until verified.
-    Done when: `cargo test` sends 1 GB on localhost (skipped under 15 GB free), the hash matches and memory stays flat.
-80. T6: safe destinations in Rust: clean the file name, refuse path escapes, never overwrite.
-    Done when: unit tests with hostile names pass.
-81. T7: engine benchmark on localhost (`npm run bench:native`), file to file with encryption, plus memory to memory. Tune buffers and the release settings for the crypto (`opt-level = "s"` now).
-    Done when: file to file reaches at least 500 MB/s and both numbers are in the Done line; if the disk is the limit, the numbers show it.
-82. T8: try parallel streams, for links up to 10 Gb.
-    Done when: speeds with 1 and 4 streams are recorded, and parallel streams are kept only if they help.
-83. T9: both ends say they can do native, and swap addresses and ports, only inside the existing encrypted channel and only after approval.
-    Done when: unit tests show a browser peer is never offered it and no address is sent in the clear.
-84. T10: Tauri commands to start, accept and report progress. File bytes never cross into the webview.
-    Done when: command tests pass and the desktop build succeeds.
-85. T11: get real file paths in the desktop app (native picker and drag-and-drop) behind a `platform/` adapter.
-    Done when: unit tests cover the adapter and `test:quick` passes (browsers unchanged).
-86. T12: use native in the send queue when both ends are the app, with the same progress display and route chip.
-    Done when: unit tests cover the route choice for app-to-app, app-to-browser and browser-to-browser.
-87. T13: pause, resume (from verified data) and cancel for native transfers.
-    Done when: `cargo test` and unit tests cover all three, and cancel leaves no partial file.
-88. T14: fall back to the existing path when native cannot connect within a few seconds.
-    Done when: a test with the port blocked delivers the file the old way with no error shown.
-89. T15: fall back when native fails mid-file (resume or restart, as the design says).
-    Done when: a test cuts the connection halfway and the file still arrives and verifies.
-90. T16: parity with the existing path: accept rules, receiving from the tray, save location, folders, receipts, queued sends and the bandwidth cap.
-    Done when: each has a test on the native path.
-91. T17: two copies of the built app on one PC send a file natively. Needs a test-only way past the single-instance lock, left out of release builds.
-    Done when: a scripted run verifies the file, or what cannot be scripted is under Known issues as NEEDS HUMAN.
-92. T18: benchmark app to app on localhost through the real app.
-    Done when: at least 500 MB/s is recorded in the Done line.
-93. T19: add `cargo test` to the `test:full` base stage and CI, add the commands to CLAUDE.md, and check the installer size.
-    Done when: `npm run test:full -- base` passes and the installer is 12 MB or less.
-94. T20: security review of the native code (handshake, nonces, listener exposure, paths, limits on what a peer can send).
-    Done when: findings are fixed, or listed under Known issues as NEEDS HUMAN.
-95. T21: update `docs/native-transfer.md`, `docs/architecture.md`, `TESTING.md` and `MORNING.md` to match what was built, with how to run the two-machine speed test and the Windows firewall prompt.
-    Done when: all four describe the native path, and the two-machine test is under Known issues as NEEDS HUMAN.
-96. T22: check: `test:full`, every stage once.
-    Done when: all stages pass, or each failure is under Known issues.
+119. F: Safari database fallback: save large files without holding them in memory, or write down why it can't.
+   Done when: a unit test covers it, or the limit is under Known issues as NEEDS HUMAN.
+120. F: profile 100 small files (about 8 per second now) and fix what is cheap to fix.
+   Done when: before and after numbers are in the Done line.
+121. F: run the intermittent firefox tests (`scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names) with `--repeat-each=5` and fix what fails.
+   Done when: they pass 5 times each.
+122. F: 10 GB transfer test (skip unless 45 GB is free), with memory measured.
+   Done when: it verifies with each page under 500 MB, or the reason it was skipped is recorded.
+123. F1: contrast, and regenerate every screenshot listed in OVERNIGHT.md F1.
+   Done when: `npm run contrast` passes and each screenshot has been looked at.
+124. F2: pr-review-toolkit on the branch; fix real issues.
+   Done when: findings are fixed or noted, and `test:quick` passes.
+125. F2: rebuild the desktop app; write `TESTING.md` (the hand tests in `docs/connectivity.md`) and `MORNING.md` (contents in OVERNIGHT.md F2).
+   Done when: both files exist and the build succeeds.
 
 FINISH
 
-97. FINAL: run npm run test:full once, fix any failures, review Known issues, update README. Done when: test:full passes, Known issues lists only things that need a human decision. Then write ALL WORK COMPLETE at the top of PROGRESS.md and commit.
+126. FINAL: run npm run test:full once, fix any failures, review Known issues, update README. Done when: test:full passes, Known issues lists only things that need a human decision. Then write ALL WORK COMPLETE at the top of PROGRESS.md and commit.
 
 ## Known issues
 **Open (a step above handles each)**
@@ -242,24 +306,44 @@ FINISH
 - `test:full` 2026-12-07, `chromium-1`: "pausing a file stops the bytes" expected 0, received 1. Intermittent. (step 2)
 - `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: the pause test, `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag.
 - Initial JS is 119.1 kB gzipped (budget 100). Room chunk is 88.8 kB (budget 90). (steps 3–4)
-- With "Direct only" and no direct path, the other side only sees "isn't answering". (step 66)
-- Safari database fallback: saving a large file loads it into memory. (step 67)
-- 100 small files manage about 8 per second, not profiled. (step 68)
-- Intermittent in firefox during P1–P3: `scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names. (step 69)
+- With "Direct only" and no direct path, the other side only sees "isn't answering". (goes away when C7 removes the setting)
+- Safari database fallback: saving a large file loads it into memory. (step 119)
+- 100 small files manage about 8 per second, not profiled. (step 120)
+- Intermittent in firefox during P1–P3: `scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names. (step 121)
 
-**NEEDS HUMAN**
-- NEEDS HUMAN: no real iPhone or Safari has been tried. Run Settings > Connection test on the iPhone and paste the report. 
+**NEEDS HUMAN: decisions**
+- iPhone distribution: the App Store needs $99 a year and a free install expires after 7 days. Ask whether your university is in Apple's iOS Developer University Program, then decide.
+- Download hosting: installers, updates and the web client need some host account. The release workflow and updater now point at GitHub. Where should they live?
+- Browsers and trust: a browser has neither Tor nor Nearby, and new contacts and room guests are Untrusted. May browser sessions use direct and relay paths (showing your IP), or should they only reach Trusted contacts?
+- Installer budget (12 MB): iroh, Arti, the relay server and bridge programs are unlikely to fit. New budget, or download bridges only when needed?
+- "Always hide Tor use" and the optional home relay are user choices, beyond "only Trust and Private mode". Keep both?
+- Arti's restricted discovery is an experimental feature. Use it anyway (the plan does)?
+- SPAKE2: keep the current `spake2` crate (not RFC 9382 wire format, unaudited; the plan does), or switch?
+- Web Push (old B2) needed a Worker. Drop it, or have the desktop app send pushes straight to the push service?
+- Bluetooth (old C2) is not in the design, so it left Next. Confirm.
+- Phone apps: no C item builds a full phone app, and iOS needs a Mac. Add a milestone?
+
+**NEEDS HUMAN: hand tests to run** (note the path chosen and MB/s for each pair)
+- [ ] On eduroam, run the diagnostics (iroh-doctor until C14 exists): UDP out yes or no, public IPv6 yes or no, NAT type, relay latency.
+- [ ] Repeat on phone mobile data and on a home Wi-Fi network.
+- [ ] Transfer eduroam to mobile data.
+- [ ] Transfer eduroam to a home network.
+- [ ] Transfer eduroam to eduroam, different buildings.
+- [ ] Transfer eduroam to eduroam, same room, with Nearby off, then with Nearby on.
+- [ ] Nearby: Windows to iPhone, Windows to Android, iPhone to Android.
+- [ ] Block n0's relays in the Windows hosts file and confirm a transfer still finishes through the home relay or Tor.
+- [ ] Private mode on eduroam, first without bridges, then with Snowflake or WebTunnel.
+- [ ] Capsule: export to a USB stick, import on the other device, and confirm a third device cannot open it.
+- [ ] Real iPhone install and transfer.
+
+**NEEDS HUMAN: earlier**
+- NEEDS HUMAN: no real iPhone or Safari has been tried. Run Settings > Connection test on the iPhone and paste the report.
   Do it later yourself; nothing to answer now
 - NEEDS HUMAN: the setting on the owner's PC that blocked the direct link is unconfirmed. "Copy debug info" shows it.
   Later: click "Copy debug info" and paste it into a run
-- NEEDS HUMAN: direct speed is 17–28 MB/s, not the 40 target; a bare data channel is no faster here. Accept, or test between two machines.
-  Superseded by the NATIVE FAST TRANSFER milestone. Two-machine test later by me.
+- NEEDS HUMAN: direct speed in the browser is 17–28 MB/s, not the 40 target; a bare data channel is no faster here.
+  The desktop path is replaced by iroh. Two-machine test later by me (target 150 MB/s or more; 10 Gb if available).
 - NEEDS HUMAN: a 2 GB transfer keeps each page under 500 MB, but the whole browser reaches about 850 MB. Does the budget mean the page?
   Budget means per page. Accept.
-- NEEDS HUMAN: TURN needs a Cloudflare key (maybe a payment method). Until then it is untested.
-  Skip TURN for now, leave untested.
-- NEEDS HUMAN: releasing needs a GitHub repository, the updater public key and `OWNER/REPO` in `tauri.conf.json`, a Cloudflare deploy and its secrets (`RELEASING.md`, `DEPLOY.md`). Deployed relay speed and free-plan use are unmeasured.
+- NEEDS HUMAN: releasing needs a GitHub repository, the updater public key and `OWNER/REPO` in `tauri.conf.json` (`RELEASING.md`). No Cloudflare deploy any more.
   Do it manually later; runs should not attempt it.
-- NEEDS HUMAN: network tests by hand (eduroam, VPN, mobile data, hotspot).
-  Do it later yourself
-- NEEDS HUMAN: native transfer speed between two real machines (target 150 MB/s or more; 10 Gb if available). After milestone T.
