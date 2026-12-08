@@ -3,7 +3,7 @@ import { isChunkLoadError } from '../lib/chunkLoad.ts';
 
 /**
  * A part fetched on demand that the app can do without (furniture, wallpaper, games, the decorate
- * editor, the update popup). If its code can't be loaded, only that part stays hidden: the room, and
+ * editor, a person's details, the update popup). If its code can't be loaded, only that part stays hidden: the room, and
  * every connection in it, carries on. Any other error is a real bug and still goes up as before.
  */
 export class Optional extends Component<{ children: ReactNode }, { error?: unknown }> {

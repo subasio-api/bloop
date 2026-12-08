@@ -5,7 +5,7 @@ import { patch, useBloop } from '../store.ts';
 import { buildCards, personName, rename, tint } from '../lib/people.ts';
 import { Orb } from './Orb.tsx';
 import { useDevices } from './hooks.ts';
-import { MergeMenu } from './People.tsx';
+import { MergeMenu } from './people/menus.tsx';
 
 /** Springs in when a device joins, with Rename and Merge right there. */
 export function JoinToast() {
