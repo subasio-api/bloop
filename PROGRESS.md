@@ -33,6 +33,8 @@
 - 28 C4 records follow trust (2026-12-08): `Trust` (`Untrusted` by default, `Trusted`) in `net/src/record.rs`; `Record::for_contact` gives a Trusted contact the endpoint id, relays and addresses and an Untrusted one only the onion address and the time. The endpoint id is now optional and left out for Untrusted too (with it, anyone could try n0's few public relays and be shown the IP while hole punching), and no relay URL either (a home relay's URL is a home address). `DhtLookup` takes each contact's trust (`add_contact(key, secret, trust)`, `set_trust`, `trust`) and the onion address (`set_onion`); a trust change republishes at once, and each set of records gets a later publish time (the DHT sequence number) than the last, taken together with the contact snapshot, so a record made after removing trust always replaces the Trusted one, even within the same second. `net/tests/dht.rs` `records_follow_trust`: Alice's Untrusted contact Bob gets only her onion address and can't dial her endpoint id; Trusted Carol gets everything; neither DHT item shows her address (raw bytes, either port order, or text), the onion name or her endpoint id; trusting Bob gives him her addresses and taking it back makes the next record onion-only. Unit tests: contacts start Untrusted, what each level gets, an Untrusted record's plain bytes hold no address, relay or endpoint id, two endpoint ids refused. DHT tests passed 3 runs in a row; `cargo test` (59) and the desktop `cargo check` passed. A removed contact's last record stays on the DHT until it expires (a few hours); it holds only what that contact could already see.
 
 ## In progress
+29. [hard] C5: send the same record as a short-lived Nostr event to several public relays.
+   Done when: it resolves against a local test relay with UDP disabled.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -44,8 +46,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 - Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
 - One campus only: no path or fallback is removed, simplified or moved down because of this.
 
-29. [hard] C5: send the same record as a short-lived Nostr event to several public relays.
-   Done when: it resolves against a local test relay with UDP disabled.
 30. [hard] C5: find Trusted contacts on the local network with `iroh-mdns-address-lookup` (replaces the old LAN mode).
    Done when: two endpoints find each other in a test and nothing is announced for Untrusted contacts.
 31. [hard] C6: file layer: 1 MiB chunks, AES-256-GCM (XChaCha20-Poly1305 without AES instructions), BLAKE3, random file key.
