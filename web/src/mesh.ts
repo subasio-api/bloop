@@ -40,7 +40,9 @@ import { unwrap, wrap } from './lib/relayChannel.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 import { ConnectionLog, formatReport } from './transport/connectionLog.ts';
 import type { Ctrl } from './transport/ctrl.ts';
-import { HIGH_WATER, Peer, type PeerHost } from './transport/peer.ts';
+import { Peer } from './transport/peer.ts';
+import { HIGH_WATER } from './transport/routes.ts';
+import type { PeerHost } from './transport/peerHost.ts';
 
 /** The only peer an offline pairing ever has. */
 const OFFLINE_PEER = 'offline';
@@ -753,33 +755,33 @@ export class Mesh implements PeerHost {
       const attempt = await p.startSend(job.offer);
       ks = attempt.ks;
       p.offer(attempt);
-      let accepted = await p.wait(job.offer.id, 'accept');
+      let accepted = await p.waits.wait(job.offer.id, 'accept');
       // An answer to an earlier attempt, still on its way when the route changed: not ours.
       while (accepted.t === 'accept' && accepted.ks !== attempt.ks)
-        accepted = await p.wait(job.offer.id, 'accept');
+        accepted = await p.waits.wait(job.offer.id, 'accept');
       let result = accepted;
       if (accepted.t === 'accept') {
         const pieces = chunks(job.file, accepted.offset, p.chunkSize());
         for await (const frame of ahead(pieces, (c) => cipher.seal(attempt.ks!, c))) {
           if (p.closed) throw new Error('peer gone');
-          if (p.aborted.has(job.offer.id)) break; // the sender cancelled this file
-          if (p.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
+          if (p.waits.aborted.has(job.offer.id)) break; // the sender cancelled this file
+          if (p.waits.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
           while (
-            p.paused.has(job.offer.id) &&
+            p.waits.paused.has(job.offer.id) &&
             !p.closed &&
             !moved() &&
-            !p.hasEarly(job.offer.id, 'result')
+            !p.waits.hasEarly(job.offer.id, 'result')
           )
             await new Promise((r) => setTimeout(r, 100));
-          if (p.aborted.has(job.offer.id) || p.hasEarly(job.offer.id, 'result')) break;
+          if (p.waits.aborted.has(job.offer.id) || p.waits.hasEarly(job.offer.id, 'result')) break;
           if ((p.link.data?.bufferedAmount ?? 0) > HIGH_WATER) await p.drained();
           if (moved()) throw new Error(REROUTED);
           p.link.sendData(frame);
         }
-        if (!p.aborted.has(job.offer.id)) result = await p.wait(job.offer.id, 'result');
+        if (!p.waits.aborted.has(job.offer.id)) result = await p.waits.wait(job.offer.id, 'result');
       }
       this.outbox.finish(key, entry);
-      if (p.aborted.delete(job.offer.id)) {
+      if (p.waits.aborted.delete(job.offer.id)) {
         // The sender cancelled: not an error, so nothing is shown.
         this.setSending(key, this.outbox.fraction(key));
       } else if (result.t === 'bad' && result.reason === 'cancelled') {
@@ -946,10 +948,10 @@ export class Mesh implements PeerHost {
     const job = this.outbox.head(key);
     const p = this.peerFor(key);
     if (!job || !p) return;
-    p.aborted.add(job.offer.id);
+    p.waits.aborted.add(job.offer.id);
     p.send({ t: 'abort', id: job.offer.id });
     // The receiver doesn't answer for a file it was told to drop, so stop waiting for one.
-    p.resolve(job.offer.id, 'result', { t: 'bad', id: job.offer.id, reason: 'cancelled' });
+    p.waits.resolve(job.offer.id, 'result', { t: 'bad', id: job.offer.id, reason: 'cancelled' });
   }
 
   /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
@@ -1136,8 +1138,8 @@ export class Mesh implements PeerHost {
         break;
       }
       case 'pause':
-        if (m.on) p.paused.add(m.id);
-        else p.paused.delete(m.id);
+        if (m.on) p.waits.paused.add(m.id);
+        else p.waits.paused.delete(m.id);
         break;
       case 'nojob': {
         const item = useBloop.getState().inbox.find((i) => i.id === m.id);
@@ -1158,11 +1160,11 @@ export class Mesh implements PeerHost {
         this.setSending(from, this.outbox.fraction(from));
         break;
       case 'accept':
-        p.resolve(m.id, 'accept', m);
+        p.waits.resolve(m.id, 'accept', m);
         break;
       case 'ok':
       case 'bad':
-        p.resolve(m.id, 'result', m);
+        p.waits.resolve(m.id, 'result', m);
         break;
     }
   }

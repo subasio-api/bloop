@@ -15,9 +15,9 @@
 - Q4 lazy loading (2026-12-07): `npm run budget` passes (initial JS 119.5 → 81.6 kB, room chunk 89.0, CSS 10.9) and `test:quick` passes (116 passed, 5 skipped). The `motion` library, the Join screen and the update popup load when needed; anything using `motion` goes through `ui/lazyAnimated.tsx`. The code moved rather than shrank: opening a room now downloads 169.5 kB (was 130.9).
 - Q5 `Peer` moved (2026-12-07): `transport/peer.ts` (Peer, plus a typed `PeerHost` interface that `Mesh` implements) and `transport/ctrl.ts` (the control message type). `mesh.ts` 1842 → 1212 lines, `peer.ts` 648 (split in step 6). Build, lint, budget (room chunk 89.2 kB) and `test:quick` pass (115 passed; `connect.spec` relay-to-direct timed out with 4 workers and passed alone, as in Known issues).
 
+- Q6 `Peer` split (2026-12-07): `transport/` now has `peer.ts` (304 lines: the connection's steps, hi and verify, send), `handshake.ts` (156: PAKE, hello, descriptions and candidates over signaling), `peerKeys.ts` (100: keys from the PAKE, sealing and opening control messages), `routes.ts` (232: relay channels, direct link, route changes, drain), `fileWaits.ts` (82, with 6 new unit tests: accept/result answers, paused, aborted) and `peerHost.ts` (the interface `Mesh` implements). `Mesh` uses `p.waits`. Lint, budget and `test:quick` pass (116 passed, 5 skipped, no reruns). Room chunk 89.2 → 89.8 kB: the split costs about 0.6 kB of glue.
+
 ## In progress
-6. [hard] Q: split that `Peer` module (handshake, channel messages, file waits).
-   Done when: each new file is about 300 lines or less and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
@@ -304,7 +304,7 @@ FINISH
 ## Known issues
 **Open (a step above handles each)**
 - `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag.
-- Room chunk is 89.2 kB gzipped, 0.8 kB under its budget. (steps 5–13 split it up; `npm run budget` fails if it goes over)
+- Room chunk is 89.8 kB gzipped, 0.2 kB under its budget. Splitting `mesh.ts` into classes adds glue (+0.8 kB over steps 5–6), so steps 7–10 may push it over: if so, lazy-load a room part that isn't needed at once (games, editor, offline pairing) instead of loosening the budget. `npm run budget` fails if it goes over.
 - With "Direct only" and no direct path, the other side only sees "isn't answering". (goes away when C7 removes the setting)
 - Safari database fallback: saving a large file loads it into memory. (step 119)
 - 100 small files manage about 8 per second, not profiled. (step 120)
