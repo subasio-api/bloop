@@ -1,0 +1,274 @@
+import { DATA_OVERHEAD } from '../lib/appCrypto.ts';
+import { celebrate } from '../lib/confetti.ts';
+import { detailOf, type Step } from '../lib/debugInfo.ts';
+import type { NoteEvent } from '../lib/notify.ts';
+import type { Device } from '../lib/people.ts';
+import { bloop } from '../lib/sound.ts';
+import { sealedStorage, storage } from '../lib/storage.ts';
+import { definitelyTooBig } from '../lib/storageFit.ts';
+import { Incoming, displayName, type FileOffer } from '../lib/transfer.ts';
+import { reasonFor, sayReason, type FailReason } from '../lib/transferErrors.ts';
+import { addTransferError, clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
+import type { Peer } from '../transport/peer.ts';
+import type { Arriving } from './inbound.ts';
+
+const PROGRESS_STEP = 1024 * 1024;
+/** Progress is reported at most this often: every report redraws both screens. */
+const PROGRESS_MS = 150;
+
+export interface ReceiverHost {
+  /** This device's identity key. */
+  myKey(): string;
+  /** The connected device with this key that we may talk to, if any. */
+  peerFor(key: string): Peer | undefined;
+  /** Something was sent our way: an in-app popup, and a system notification if the person is away. */
+  alert(e: NoteEvent, device: Device, detail?: string): void;
+}
+
+/**
+ * Receiving files: offers (asked first or taken at once), storage and quota checks, sealed chunks
+ * written as they arrive, progress back to the sender, and the receiver's pause, cancel and retry.
+ */
+export class Receiver {
+  /** Offers waiting for the person's Accept or Decline. */
+  private offered = new Map<string, { p: Peer; m: FileOffer }>();
+  private failWrite = false;
+
+  constructor(private readonly host: ReceiverHost) {}
+
+  /** A device offers a file: take it now, or ask first. */
+  async offer(p: Peer, m: FileOffer) {
+    const from = p.device!.key;
+    const st = useBloop.getState();
+    const seen = st.inbox.find((i) => i.id === m.id && i.from === from)?.file;
+    // Offered again after a route change: it was already accepted, so carry on.
+    const accepted = seen?.status === 'receiving' || seen?.status === 'done';
+    if (accepted || !st.askFirst || (st.autoAcceptVerified && st.verified.includes(from))) {
+      await this.begin(p, m);
+      return;
+    }
+    // Ask first: the receiver sees the name and size and picks. Nothing is stored or sent until Accept.
+    this.offered.set(m.id, { p, m });
+    const file = {
+      name: displayName(m.name),
+      size: m.size,
+      mime: m.mime,
+      store: '',
+      received: 0,
+      status: 'offered' as const,
+    };
+    patch((s) =>
+      s.inbox.some((i) => i.id === m.id)
+        ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
+        : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
+    );
+    if (seen?.status === 'offered') return;
+    bloop('file');
+    this.host.alert('file', p.device!, file.name);
+  }
+
+  acceptOffer(id: string) {
+    const o = this.offered.get(id);
+    if (!o) return;
+    this.offered.delete(id);
+    void this.begin(o.p, o.m);
+  }
+
+  /** The receiver says no: the sender gets a quiet "cancelled" and no byte moves. */
+  declineOffer(id: string) {
+    const o = this.offered.get(id);
+    this.offered.delete(id);
+    patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
+    o?.p.send({ t: 'bad', id, reason: 'cancelled' });
+  }
+
+  /** Pause or resume a file that is still arriving. The sender holds its chunks until resumed. */
+  setPaused(id: string, on: boolean) {
+    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    if (!item?.file || item.file.status !== 'receiving') return;
+    const p = this.host.peerFor(item.from);
+    if (!p) return;
+    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, paused: on } }));
+    p.send({ t: 'pause', id, on });
+  }
+
+  /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
+  cancel(id: string) {
+    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    const f = item?.file;
+    if (!item || !f || f.status !== 'receiving') return;
+    const p = this.host.peerFor(item.from);
+    p?.inbound.drop(id);
+    void storage.remove(f.store).catch(() => {});
+    clearTransferError(id, 'receive');
+    patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
+    p?.send({ t: 'bad', id, reason: 'cancelled' });
+  }
+
+  /** The sender cancelled a file that is still arriving: drop it quietly. */
+  aborted(p: Peer, id: string) {
+    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    if (!item?.file || item.file.status === 'done') return;
+    p.inbound.drop(id);
+    void storage.remove(item.file.store).catch(() => {});
+    clearTransferError(id, 'receive');
+    patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
+  }
+
+  /** Our Retry reached a sender that no longer has the file. */
+  noJob(from: string, id: string) {
+    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    if (!item?.file) return;
+    const { name } = item.file;
+    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, status: 'bad' } }));
+    addTransferError({
+      id,
+      dir: 'receive',
+      name,
+      reason: 'that device no longer has the file. Ask them to send it again',
+      retry: () => this.retry(from, id, name),
+    });
+  }
+
+  /** Test hook: the next incoming file chunk fails to store, as if this device's storage were full. */
+  failNextWrite() {
+    this.failWrite = true;
+  }
+
+  /** One encrypted chunk of an incoming file. The storage worker opens it as it writes it. */
+  async onChunk(p: Peer, arriving: Arriving, chunk: Uint8Array) {
+    const inc = arriving.incoming;
+    let r: Awaited<ReturnType<Incoming['push']>>;
+    try {
+      if (this.failWrite) {
+        this.failWrite = false;
+        throw new DOMException('Test: storage is full', 'QuotaExceededError');
+      }
+      r = await inc.push(chunk);
+    } catch (e) {
+      return this.failed(p, inc.offer, inc.store, reasonFor(e), e, 'write');
+    }
+    const id = inc.offer.id;
+    if (r === 'bad') return this.failed(p, inc.offer, inc.store, 'damaged');
+    if (r === 'more') {
+      const now = performance.now();
+      const moved = inc.received - arriving.reported;
+      if (moved >= PROGRESS_STEP && now - arriving.reportedAt >= PROGRESS_MS) {
+        arriving.reportedAt = now;
+        arriving.reported = inc.received;
+        p.send({ t: 'prog', id, bytes: inc.received });
+        updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: inc.received } }));
+      }
+      return;
+    }
+    p.inbound.drop(id);
+    p.send({ t: 'ok', id });
+    updateInbox(id, (i) => ({
+      ...i,
+      file: { ...i.file!, received: inc.offer.size, status: 'done' },
+    }));
+    bloop('file');
+    celebrate();
+    if (p.device) this.host.alert('file', p.device, displayName(inc.offer.name));
+  }
+
+  /** Start taking a file: storage, quota check, then tell the sender to go ahead. */
+  private async begin(p: Peer, m: FileOffer) {
+    const from = p.device!.key;
+    // Named by this device, the sender and the transfer, so two tabs of one browser profile (which
+    // share one OPFS) never touch each other's files, and sending the same file twice can't clash.
+    const store = `${this.host.myKey().slice(0, 16)}-${from.slice(0, 16)}-${m.id}`;
+    clearTransferError(m.id, 'receive');
+    // The same file offered again (the route changed): let the last write land before reading the size.
+    p.inbound.drop(m.id);
+    await p.flushWrites();
+    const before = useBloop.getState().inbox.find((i) => i.id === m.id)?.file;
+    if (before?.status === 'done') return p.send({ t: 'ok', id: m.id });
+    const incoming = new Incoming(m, sealedStorage, store, DATA_OVERHEAD);
+    let arriving: Arriving;
+    const file = {
+      name: displayName(m.name),
+      size: m.size,
+      mime: m.mime,
+      store,
+      received: 0,
+      status: 'receiving' as const,
+      paused: before?.paused,
+    };
+    const show = () =>
+      patch((s) =>
+        s.inbox.some((i) => i.id === m.id)
+          ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
+          : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
+      );
+    try {
+      // Refuse up front, with a clear reason, a file the browser's storage can't hold.
+      const q = await storage.quota().catch(() => null);
+      // Other files still arriving will take their share too.
+      if (q && definitelyTooBig(m.size, q.quota, q.usage + p.inbound.stillToCome())) {
+        const err = new Error(
+          `No space available: file is ${m.size} bytes, browser storage has ${q.quota - q.usage} left`,
+        );
+        err.name = 'QuotaExceededError';
+        throw err;
+      }
+      const tag = await p.startReceive(m, store);
+      await incoming.start();
+      arriving = p.inbound.add(tag, incoming);
+    } catch (e) {
+      show();
+      this.failed(p, m, store, reasonFor(e), e, 'worker');
+      return;
+    }
+    const have = incoming.received;
+    if (have) console.info(`bloop: resuming ${m.name} at ${have}`);
+    file.received = have;
+    show();
+    p.send({ t: 'accept', id: m.id, offset: have, ks: m.ks });
+    if (m.size === 0) await this.onChunk(p, arriving, new Uint8Array());
+  }
+
+  /** The receiver's own Retry: ask the sender to offer the file again. */
+  private retry(key: string, id: string, name: string) {
+    const p = this.host.peerFor(key);
+    if (!p) {
+      addTransferError({
+        id,
+        dir: 'receive',
+        name,
+        reason: 'that device isn’t connected any more. Ask them to send it again',
+        retry: () => this.retry(key, id, name),
+      });
+      return;
+    }
+    clearTransferError(id, 'receive');
+    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: 0, status: 'receiving' } }));
+    p.send({ t: 'retry', id });
+  }
+
+  private failed(
+    p: Peer,
+    offer: FileOffer,
+    store: string,
+    reason: FailReason,
+    cause?: unknown,
+    step: Step = 'write',
+  ) {
+    p.inbound.drop(offer.id);
+    void storage.remove(store).catch(() => {});
+    p.send({ t: 'bad', id: offer.id, reason });
+    const key = p.device?.key;
+    updateInbox(offer.id, (i) => (i.file ? { ...i, file: { ...i.file, status: 'bad' } } : i));
+    addTransferError({
+      id: offer.id,
+      dir: 'receive',
+      name: offer.name,
+      reason: sayReason(reason, 'receive'),
+      detail: detailOf(cause ?? new Error(`transfer failed: ${reason}`), step, {
+        size: offer.size,
+        type: offer.mime,
+      }),
+      retry: () => key && this.retry(key, offer.id, offer.name),
+    });
+  }
+}
