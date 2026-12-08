@@ -4,6 +4,8 @@ export type Route =
   | { page: 'home' }
   | { page: 'join'; hint?: string }
   | { page: 'room'; code: RoomCode; create: boolean }
+  /** Add a person: pair once by code or QR code, then they are saved on this device. */
+  | { page: 'pair' }
   /** Offline pairing. The code lives only in history state: it never goes into a URL. */
   | { page: 'offline'; code?: RoomCode; role?: 'host' | 'guest' };
 
@@ -25,6 +27,7 @@ export function readRoute(): Route {
     };
   }
   if (pathname === '/join') return { page: 'join' };
+  if (pathname === '/pair') return { page: 'pair' };
   return { page: 'home' };
 }
 

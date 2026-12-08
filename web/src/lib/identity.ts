@@ -6,6 +6,8 @@ export interface Identity {
   secret: Uint8Array;
   /** Hex public key: the device's stable id, used to remember renames and merges. */
   key: string;
+  /** Another tab holds this profile's stored identity, so this one is for this session only. */
+  throwaway?: boolean;
 }
 
 const LOCK = 'bloop-device-identity';
@@ -44,7 +46,8 @@ const fromSecret = (secret: Uint8Array): Identity => ({
  */
 export function identity(): Promise<Identity> {
   return (cached ??= (async () => {
-    if (!(await claimStoredIdentity())) return fromSecret(ed25519.utils.randomSecretKey());
+    if (!(await claimStoredIdentity()))
+      return { ...fromSecret(ed25519.utils.randomSecretKey()), throwaway: true };
     let secret = await get<Uint8Array>('device-secret');
     if (!secret) {
       secret = ed25519.utils.randomSecretKey();

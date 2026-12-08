@@ -13,6 +13,7 @@ const Room = lazyAnimated(() => import('./Room.tsx').then((m) => m.Room));
 const OfflineStart = lazyAnimated(() => import('./Offline.tsx').then((m) => m.OfflineStart));
 const Onboarding = lazyAnimated(() => import('./Onboarding.tsx').then((m) => m.Onboarding));
 const Join = lazyAnimated(() => import('./Join.tsx').then((m) => m.Join));
+const Pair = lazyAnimated(() => import('./pair/Pair.tsx').then((m) => m.Pair));
 const UpdateToast = lazyAnimated(() => import('./Update.tsx').then((m) => m.UpdateToast));
 
 export function App() {
@@ -65,5 +66,6 @@ function Screens() {
       <OfflineStart />
     );
   if (route.page === 'join') return <Join hint={route.hint} />;
+  if (route.page === 'pair') return <Pair />;
   return <Home />;
 }

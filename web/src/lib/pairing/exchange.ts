@@ -111,9 +111,9 @@ export class Exchange {
     let plain: Uint8Array;
     try {
       const opened = await crypto.subtle.decrypt(
-        { name: 'AES-GCM', iv: theirs.subarray(0, NONCE) },
+        { name: 'AES-GCM', iv: theirs.slice(0, NONCE) },
         await sealKey(this.key, this.theirLabel),
-        theirs.subarray(NONCE),
+        theirs.slice(NONCE),
       );
       plain = new Uint8Array(opened);
     } catch {
