@@ -196,6 +196,7 @@ dependencies = [
  "noq",
  "rustls",
  "tokio",
+ "url",
 ]
 
 [[package]]

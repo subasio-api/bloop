@@ -16,6 +16,7 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 use url::Url;
 
+const RELAY_HOST: &str = "relay.bloop.test";
 const RELAY: &str = "https://relay.bloop.test";
 const RELAY_REQUEST: &str = "CONNECT relay.bloop.test:443 ";
 const N0_PUBLISH_REQUEST: &str = "CONNECT dns.iroh.link:443 ";
@@ -74,6 +75,27 @@ async fn recording_proxy() -> (Url, Requests) {
     (url, requests)
 }
 
+/// The host a proxy request line asks for: `CONNECT host:port …` (HTTPS) or
+/// `GET http://host/path …` (plain HTTP, such as the relay's captive-portal probe).
+fn target_host(line: &str) -> Option<&str> {
+    let mut parts = line.split(' ');
+    let (method, target) = (parts.next()?, parts.next()?);
+    if method == "CONNECT" {
+        return target.rsplit_once(':').map(|(host, _port)| host);
+    }
+    let rest = target.strip_prefix("http://")?;
+    let authority = rest.split('/').next()?;
+    Some(authority.rsplit_once(':').map_or(authority, |(host, _port)| host))
+}
+
+#[test]
+fn reads_the_host_from_both_kinds_of_request() {
+    assert_eq!(target_host("CONNECT dns.iroh.link:443 HTTP/1.1"), Some("dns.iroh.link"));
+    assert_eq!(target_host("GET http://relay.bloop.test/generate_204 HTTP/1.1"), Some(RELAY_HOST));
+    assert_eq!(target_host("GET http://relay.bloop.test:80/x HTTP/1.1"), Some(RELAY_HOST));
+    assert_eq!(target_host("garbage"), None);
+}
+
 fn relay_mode() -> RelayMode {
     RelayMode::custom([RELAY.parse::<RelayUrl>().expect("relay url")])
 }
@@ -107,7 +129,7 @@ async fn nothing_is_published_or_looked_up_and_the_relay_stays() {
     tokio::time::sleep(SETTLE).await;
     let lines = requests.lines();
     assert!(
-        lines.iter().all(|line| line.starts_with(RELAY_REQUEST)),
+        lines.iter().all(|line| target_host(line) == Some(RELAY_HOST)),
         "only the relay was contacted: {lines:?}"
     );
     endpoint.close().await;

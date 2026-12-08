@@ -32,7 +32,7 @@ desktop/ = the built web/ in a Tauri window
 | `shared/src/`                  | Room codes, word list, signaling message types                                                                                                                                                               |
 | `desktop/src-tauri/`           | Rust: starts Tauri and its plugins; links `net/`                                                                                                                                                             |
 | `pake/`                        | Rust source of SPAKE2                                                                                                                                                                                        |
-| `net/`                         | Rust: account-free connectivity (`docs/connectivity.md`). Now: iroh endpoints with post-quantum TLS (`endpoint.rs`, `tls.rs`); the desktop app takes its TLS provider, nothing opens an endpoint yet         |
+| `net/`                         | Rust: account-free connectivity (`docs/connectivity.md`). Now: iroh endpoints with post-quantum TLS, no n0 DNS and explicit relays (`endpoint.rs`, `tls.rs`); the desktop app takes its TLS provider, nothing opens an endpoint yet         |
 
 Rules: outside `ui/`, only `main.tsx` imports from it (and one test). Heavy work (file encryption, hashing, disk writes) runs in
 `transfer/cipher.worker.ts` and `lib/storage.worker.ts`.
@@ -96,7 +96,7 @@ and offline pairing compresses with the built-in `CompressionStream`.
 | `rustls` (`aws_lc_rs`, `prefer-post-quantum`)               | The TLS provider handed to iroh, with the hybrid X25519MLKEM768 key exchange first                                                                                 |
 | `noq` (no default features)                                 | iroh's QUIC library; only its handshake data type, to read which key exchange a connection used                                                                    |
 
-`tokio` is a test-only dependency (iroh already runs on it).
+`tokio` and `url` are test-only dependencies (both already come with iroh): `url` is the proxy address type the no-publishing test (`net/tests/lookup.rs`) hands iroh.
 
 ### Desktop app (`desktop/src-tauri/Cargo.toml`)
 

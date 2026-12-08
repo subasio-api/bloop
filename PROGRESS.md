@@ -16,9 +16,9 @@
 
 - 20 C1 IPv6, port mapper, desktop link (2026-12-08): iroh feature `portmapper` on (still no iroh ring); IPv6 was already iroh's default, now tested (`[::1]` echo, and the builder binds both families); tests turn the port mapper off. The app links `net/` and installs its post-quantum TLS provider first thing, so the updater uses it too. Fixed a build broken since A15 (`serde_json` missing). `cargo test` (6) and the desktop build passed; the built app was not launched (see NEEDS HUMAN). Installer: **NSIS 4.09 MiB, MSI 5.33 MiB** (12-06 build: 2.54 and 3.44). Nothing opens an endpoint yet, so most of iroh is stripped; a throwaway build that did gave **5.30 and 7.02 MiB** (budget 12 MB).
 
+- 21 C2 no n0 DNS (2026-12-08): `builder` starts from `presets::Minimal`, swaps in the post-quantum provider, clears address lookups and always takes the relay mode from the caller. `net/tests/lookup.rs` sends all of iroh's HTTP through a local proxy that writes down every request and answers none: the endpoint has no lookup service, dials only its relay (`CONNECT relay.bloop.test:443` plus the relay's `generate_204` probe), dialling an unknown id fails at once, and in 5 s nothing goes to `dns.iroh.link`; a control endpoint with n0's publisher added is caught asking for `dns.iroh.link`. `cargo test` (9) passed.
+
 ## In progress
-21. [hard] C2: build endpoints without n0 DNS publishing or lookup (`presets::Minimal`, relay mode set explicitly).
-   Done when: a test confirms no publish request is sent and a relay is still configured.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
