@@ -17,9 +17,9 @@
 
 - Q6 `Peer` split (2026-12-07): `transport/` now has `peer.ts` (304 lines: the connection's steps, hi and verify, send), `handshake.ts` (156: PAKE, hello, descriptions and candidates over signaling), `peerKeys.ts` (100: keys from the PAKE, sealing and opening control messages), `routes.ts` (232: relay channels, direct link, route changes, drain), `fileWaits.ts` (82, with 6 new unit tests: accept/result answers, paused, aborted) and `peerHost.ts` (the interface `Mesh` implements). `Mesh` uses `p.waits`. Lint, budget and `test:quick` pass (116 passed, 5 skipped, no reruns). Room chunk 89.2 → 89.8 kB: the split costs about 0.6 kB of glue.
 
+- Q7 sending moved (2026-12-07): `transfer/sender.ts` (229 lines) owns the send queue, the files offered this session, hashing, each attempt (offer, accept, sealed chunks, result), cancel, resend and progress. `Mesh` keeps `sendFiles`, `transferring` and `cancelSend` as one-line calls; `mesh.ts` is 1033 lines. Lint, budget (unchanged, room chunk 89.8 kB) and `test:quick` pass (114 passed; the two Known-issues flakes passed alone, and `connect.spec` passed 5/5 alone again).
+
 ## In progress
-7. [hard] Q: move sending out of `mesh.ts` into `transfer/`.
-   Done when: `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)

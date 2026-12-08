@@ -10,12 +10,9 @@ import { SIGNAL_HOST, SIGNAL_HTTP, SIGNAL_WS_PROTOCOL, type Kind } from './lib/e
 import type { Identity } from './lib/identity.ts';
 import { DATA_OVERHEAD } from './lib/appCrypto.ts';
 import { decodeBundle, encodeBundle, type Relay } from './lib/offline.ts';
-import { hashFile, sealedStorage, storage } from './lib/storage.ts';
-import { cipher } from './transfer/cipher.ts';
-import { ahead } from './transfer/sealed.ts';
+import { sealedStorage, storage } from './lib/storage.ts';
 import type { Arriving } from './transfer/inbound.ts';
-import { SendQueue, type Queued } from './transfer/sendQueue.ts';
-import { Incoming, chunks, displayName, type FileOffer } from './lib/transfer.ts';
+import { Incoming, displayName, type FileOffer } from './lib/transfer.ts';
 import type { Device } from './lib/people.ts';
 import {
   addTransferError,
@@ -32,25 +29,19 @@ import { linkDevices, LINK_PREFIX, parseLinkCode, senderName } from './lib/peopl
 import { cleanDecor, type Decor } from './lib/decor.ts';
 import { GameCtl } from './lib/gameCtl.ts';
 import { cleanName, effectiveExcluded, fullName, personName } from './lib/people.ts';
-import { detailOf, type FailDetail, type Step } from './lib/debugInfo.ts';
+import { detailOf, type Step } from './lib/debugInfo.ts';
 import { definitelyTooBig } from './lib/storageFit.ts';
 import type { Seat } from './transport/seat.ts';
-import { REROUTED } from './transport/link.ts';
 import { unwrap, wrap } from './lib/relayChannel.ts';
 import { reasonFor, sayReason, type FailReason } from './lib/transferErrors.ts';
 import { ConnectionLog, formatReport } from './transport/connectionLog.ts';
 import type { Ctrl } from './transport/ctrl.ts';
 import { Peer } from './transport/peer.ts';
-import { HIGH_WATER } from './transport/routes.ts';
+import { Sender } from './transfer/sender.ts';
 import type { PeerHost } from './transport/peerHost.ts';
 
 /** The only peer an offline pairing ever has. */
 const OFFLINE_PEER = 'offline';
-
-interface Job {
-  offer: FileOffer;
-  file: Blob;
-}
 
 const PROGRESS_STEP = 1024 * 1024;
 /** Progress is reported at most this often: every report redraws both screens. */
@@ -75,11 +66,7 @@ export class Mesh implements PeerHost {
   /** Joiners only: true until the host says yes. */
   private waiting = false;
   private fails = 0;
-  private outbox = new SendQueue<Job>();
-  /** Every file offered this session, by offer id, so a receiver's Retry can ask for it again. */
-  private sent = new Map<string, Job>();
-  /** Files being read and hashed before they can be queued. */
-  private preparing = 0;
+  private sender = new Sender((key) => this.peerFor(key));
   private failWrite = false;
   private lastTyping = 0;
   private unwatch: () => void = () => {};
@@ -508,7 +495,7 @@ export class Mesh implements PeerHost {
     if (p.device) {
       const key = p.device.key;
       if (!this.peerFor(key)) this.games.peerGone(key);
-      this.setSending(key, undefined);
+      this.sender.clear(key);
     }
     // Only one side restarts, so the two never race each other's handshakes.
     if (
@@ -598,7 +585,7 @@ export class Mesh implements PeerHost {
       known: { ...s.known, [key]: p.device! },
     }));
     this.announce(p);
-    this.pump(key);
+    this.sender.pump(key);
     // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
     if (useBloop.getState().host && !useBloop.getState().keyChanged[key])
       p.send({ t: 'decor', d: useBloop.getState().decor });
@@ -679,167 +666,13 @@ export class Mesh implements PeerHost {
     for (const p of this.connected()) p.send({ t: 'typing' });
   }
 
-  async sendFiles(files: File[], keys = this.targets()) {
-    if (keys.length) patch({ sentOnce: true });
-    for (const file of files) {
-      let hash: string;
-      this.preparing++;
-      try {
-        hash = await hashFile(file);
-      } catch (e) {
-        const id = crypto.randomUUID();
-        const why = reasonFor(e);
-        addTransferError({
-          id,
-          dir: 'send',
-          name: file.name,
-          reason: sayReason(why === 'other' ? 'read' : why, 'send'),
-          detail: detailOf(e, 'hash', file),
-          retry: () => {
-            clearTransferError(id, 'send');
-            void this.sendFiles([file], keys);
-          },
-        });
-        continue;
-      } finally {
-        this.preparing--;
-      }
-      const offer: FileOffer = {
-        t: 'file',
-        id: crypto.randomUUID(),
-        name: file.name,
-        size: file.size,
-        mime: file.type,
-        hash,
-      };
-      this.sent.set(offer.id, { offer, file });
-      for (const k of keys) this.enqueue(k, { offer, file });
-    }
+  sendFiles(files: File[], keys = this.targets()) {
+    return this.sender.sendFiles(files, keys);
   }
 
   /** A file is being prepared, or is on its way to a device that is here. */
   transferring(): boolean {
-    return this.preparing > 0 || this.outbox.keys().some((key) => this.peerFor(key) !== undefined);
-  }
-
-  private enqueue(key: string, job: Job) {
-    this.outbox.add(key, job);
-    this.pump(key);
-  }
-
-  /** Starts as many queued files to one device as may go at once. */
-  private pump(key: string) {
-    const p = this.peerFor(key);
-    if (!p) return;
-    for (let e; (e = this.outbox.take(key, p));) void this.sendOne(key, p, e);
-  }
-
-  /** Progress shown on a device's card; nothing to show takes it away. */
-  private setSending(key: string, fraction: number | undefined) {
-    patch((s) => {
-      const { [key]: _, ...rest } = s.sending;
-      return { sending: fraction === undefined ? rest : { ...rest, [key]: fraction } };
-    });
-  }
-
-  /** One attempt at one file. It stays queued until confirmed, so a reconnect resumes it. */
-  private async sendOne(key: string, p: Peer, entry: Queued<Job>) {
-    const { job } = entry;
-    const startedAt = performance.now();
-    // If the route changes under this attempt it starts again, from the last chunk the receiver stored.
-    const epoch = p.link.epoch;
-    const moved = () => p.link.epoch !== epoch;
-    let ks: string | undefined;
-    try {
-      // Every attempt gets a fresh transfer key, so a resume never reuses a nonce.
-      const attempt = await p.startSend(job.offer);
-      ks = attempt.ks;
-      p.offer(attempt);
-      let accepted = await p.waits.wait(job.offer.id, 'accept');
-      // An answer to an earlier attempt, still on its way when the route changed: not ours.
-      while (accepted.t === 'accept' && accepted.ks !== attempt.ks)
-        accepted = await p.waits.wait(job.offer.id, 'accept');
-      let result = accepted;
-      if (accepted.t === 'accept') {
-        const pieces = chunks(job.file, accepted.offset, p.chunkSize());
-        for await (const frame of ahead(pieces, (c) => cipher.seal(attempt.ks!, c))) {
-          if (p.closed) throw new Error('peer gone');
-          if (p.waits.aborted.has(job.offer.id)) break; // the sender cancelled this file
-          if (p.waits.hasEarly(job.offer.id, 'result')) break; // the receiver already gave up on this file
-          while (
-            p.waits.paused.has(job.offer.id) &&
-            !p.closed &&
-            !moved() &&
-            !p.waits.hasEarly(job.offer.id, 'result')
-          )
-            await new Promise((r) => setTimeout(r, 100));
-          if (p.waits.aborted.has(job.offer.id) || p.waits.hasEarly(job.offer.id, 'result')) break;
-          if ((p.link.data?.bufferedAmount ?? 0) > HIGH_WATER) await p.drained();
-          if (moved()) throw new Error(REROUTED);
-          p.link.sendData(frame);
-        }
-        if (!p.waits.aborted.has(job.offer.id)) result = await p.waits.wait(job.offer.id, 'result');
-      }
-      this.outbox.finish(key, entry);
-      if (p.waits.aborted.delete(job.offer.id)) {
-        // The sender cancelled: not an error, so nothing is shown.
-        this.setSending(key, this.outbox.fraction(key));
-      } else if (result.t === 'bad' && result.reason === 'cancelled') {
-        // The receiver chose not to take this file: that's not an error, so nothing is shown.
-        this.setSending(key, this.outbox.fraction(key));
-      } else if (result.t === 'bad') {
-        this.sendFailed(key, job, result.reason ?? 'other', {
-          step: 'write',
-          errorName: 'ReceiverReported',
-          errorMessage: `the other device reported: ${result.reason ?? 'other'}`,
-          size: job.offer.size,
-          type: job.offer.mime || undefined,
-        });
-      } else {
-        if (result.t === 'ok') {
-          perf.transfer(job.offer.size, performance.now() - startedAt);
-          bloop('finished');
-          celebrate();
-        }
-        // The last one shows a full bar for a moment.
-        const last = !this.outbox.head(key);
-        this.setSending(key, last ? 1 : this.outbox.fraction(key));
-        if (last) setTimeout(() => this.outbox.head(key) || this.setSending(key, undefined), 1200);
-      }
-    } catch (e) {
-      // Connection dropped or route changed: the file stays queued, and starts again from the last
-      // chunk the receiver stored.
-      const why = (e as Error)?.message ?? '';
-      if (p.closed || why === 'closed' || why === 'peer gone' || why === REROUTED) return;
-      // Anything else is a real failure (the file can't be read): say so instead of retrying forever.
-      this.outbox.finish(key, entry);
-      this.sendFailed(
-        key,
-        job,
-        reasonFor(e) === 'other' ? 'read' : reasonFor(e),
-        detailOf(e, 'read', job.file),
-      );
-    } finally {
-      if (ks) void cipher.end(ks);
-      this.outbox.release(entry, p);
-      this.pump(key);
-    }
-  }
-
-  private sendFailed(key: string, job: Job, reason: FailReason, detail?: FailDetail) {
-    const id = `${job.offer.id}:${key}`;
-    this.setSending(key, this.outbox.fraction(key));
-    addTransferError({
-      id,
-      dir: 'send',
-      name: job.offer.name,
-      reason: sayReason(reason, 'send'),
-      detail,
-      retry: () => {
-        clearTransferError(id, 'send');
-        this.enqueue(key, job);
-      },
-    });
+    return this.sender.transferring();
   }
 
   /** The receiver's own Retry: ask the sender to offer the file again. */
@@ -945,13 +778,7 @@ export class Mesh implements PeerHost {
 
   /** The sender's own Cancel on the file whose progress is shown: stop, and tell the receiver to drop it. */
   cancelSend(key: string) {
-    const job = this.outbox.head(key);
-    const p = this.peerFor(key);
-    if (!job || !p) return;
-    p.waits.aborted.add(job.offer.id);
-    p.send({ t: 'abort', id: job.offer.id });
-    // The receiver doesn't answer for a file it was told to drop, so stop waiting for one.
-    p.waits.resolve(job.offer.id, 'result', { t: 'bad', id: job.offer.id, reason: 'cancelled' });
+    this.sender.cancel(key);
   }
 
   /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
@@ -1118,16 +945,9 @@ export class Mesh implements PeerHost {
         this.alertMe('file', p.device, file.name);
         break;
       }
-      case 'retry': {
-        const job = this.sent.get(m.id);
-        if (!job) {
-          p.send({ t: 'nojob', id: m.id });
-          break;
-        }
-        clearTransferError(`${m.id}:${from}`, 'send');
-        this.enqueue(from, job);
+      case 'retry':
+        if (!this.sender.resend(from, m.id)) p.send({ t: 'nojob', id: m.id });
         break;
-      }
       case 'abort': {
         const item = useBloop.getState().inbox.find((i) => i.id === m.id);
         if (!item?.file || item.file.status === 'done') break;
@@ -1156,8 +976,7 @@ export class Mesh implements PeerHost {
         break;
       }
       case 'prog':
-        this.outbox.progress(from, m.id, m.bytes);
-        this.setSending(from, this.outbox.fraction(from));
+        this.sender.progress(from, m.id, m.bytes);
         break;
       case 'accept':
         p.waits.resolve(m.id, 'accept', m);
@@ -1172,7 +991,7 @@ export class Mesh implements PeerHost {
   /** After re-checking the safety code of a device whose key changed: talk to it again. */
   trust(deviceKey: string, name: string) {
     trustNewKey(deviceKey, name);
-    this.pump(deviceKey);
+    this.sender.pump(deviceKey);
   }
 
   /** One encrypted chunk of an incoming file. The storage worker opens it as it writes it. */
