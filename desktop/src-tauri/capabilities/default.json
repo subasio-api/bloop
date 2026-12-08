@@ -6,6 +6,8 @@
   "permissions": [
     "core:default",
     "dialog:allow-save",
+    "dialog:allow-open",
+    "fs:allow-stat",
     "notification:default",
     "updater:default",
     "process:allow-restart",

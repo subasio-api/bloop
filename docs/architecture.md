@@ -65,7 +65,8 @@ that feature is used. `npm run budget` holds the sizes.
 | `qrcode`                                 | Draws QR codes (invite, link a device, offline pairing)                                      | room, or use           |
 | `qr-scanner`                             | Reads QR codes with the camera; browsers' `BarcodeDetector` is missing in Safari and Firefox | use                    |
 | `canvas-confetti`                        | The burst when a transfer finishes                                                           | use                    |
-| `@tauri-apps/plugin-dialog`, `-fs`       | Desktop: choose where to save, write the file                                                | use (desktop)          |
+| `@tauri-apps/plugin-dialog`, `-fs`       | Desktop: choose where to save, write the file; pick files and read their paths and sizes (`platform/nativeFiles.ts`) | use (desktop) |
+| `@tauri-apps/api`                        | Desktop: the window's drag-and-drop event, which gives file paths (`platform/nativeFiles.ts`) | use (desktop)          |
 | `@tauri-apps/plugin-notification`        | Desktop notifications                                                                        | use (desktop)          |
 | `@tauri-apps/plugin-updater`, `-process` | Desktop: install an update, restart                                                          | use (desktop)          |
 
