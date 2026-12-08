@@ -14,9 +14,9 @@
 
 - 19 C1 `net/` crate (2026-12-08): iroh 1.6 without default features on aws-lc-rs, rustls `prefer-post-quantum`, X25519MLKEM768 first (classical kept after it for relay HTTPS); no ring in the tree. `net/tests/loopback.rs`: two endpoints echo over 127.0.0.1 with no relay or lookup; `--nocapture` log: `key exchange: client Some(X25519MLKEM768), server Some(X25519MLKEM768)`; a classical-only client is reported as X25519, so the check reads the real handshake. `cargo test` is in `test:full -- base` (passed, 48 s) and CI. clippy and rustfmt aren't installed on this PC, so neither ran.
 
+- 20 C1 IPv6, port mapper, desktop link (2026-12-08): iroh feature `portmapper` on (still no iroh ring); IPv6 was already iroh's default, now tested (`[::1]` echo, and the builder binds both families); tests turn the port mapper off. The app links `net/` and installs its post-quantum TLS provider first thing, so the updater uses it too. Fixed a build broken since A15 (`serde_json` missing). `cargo test` (6) and the desktop build passed; the built app was not launched (see NEEDS HUMAN). Installer: **NSIS 4.09 MiB, MSI 5.33 MiB** (12-06 build: 2.54 and 3.44). Nothing opens an endpoint yet, so most of iroh is stripped; a throwaway build that did gave **5.30 and 7.02 MiB** (budget 12 MB).
+
 ## In progress
-20. C1: IPv6 and the port mapper on; link `net/` into the desktop app.
-   Done when: an IPv6 loopback test passes, the desktop build succeeds and the installer size is in the Done line.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -291,6 +291,7 @@ FINISH
 - Phone apps: no C item builds a full phone app, and iOS needs a Mac. Add a milestone?
 
 **NEEDS HUMAN: hand tests to run** (note the path chosen and MB/s for each pair)
+- [ ] Install `desktop/src-tauri/target/release/bundle/nsis/Bloop_0.1.0_x64-setup.exe` and check the app opens (step 20 changed its startup; the run was not allowed to launch it).
 - [x] On eduroam, run the diagnostics (iroh-doctor until C14 exists): UDP out yes or no, public IPv6 yes or no, NAT type, relay latency.
 - [x] Repeat on phone mobile data.
 - [ ] Repeat on a home Wi-Fi network.

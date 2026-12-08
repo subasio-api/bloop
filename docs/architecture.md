@@ -30,9 +30,9 @@ desktop/ = the built web/ in a Tauri window
 | `web/src/selftest/`, `pake/`   | Settings > Connection test; the built SPAKE2 WebAssembly                                                                                                                                                     |
 | `signal/src/`                  | The Worker: one Durable Object per room that admits, locks, passes signaling and relays ciphertext (`admit.ts`, `lock.ts`, `ice.ts`)                                                                         |
 | `shared/src/`                  | Room codes, word list, signaling message types                                                                                                                                                               |
-| `desktop/src-tauri/`           | Rust: starts Tauri and its plugins                                                                                                                                                                           |
+| `desktop/src-tauri/`           | Rust: starts Tauri and its plugins; links `net/`                                                                                                                                                             |
 | `pake/`                        | Rust source of SPAKE2                                                                                                                                                                                        |
-| `net/`                         | Rust: account-free connectivity (`docs/connectivity.md`). Now: iroh endpoints with post-quantum TLS (`endpoint.rs`, `tls.rs`); not yet linked into the desktop app                                           |
+| `net/`                         | Rust: account-free connectivity (`docs/connectivity.md`). Now: iroh endpoints with post-quantum TLS (`endpoint.rs`, `tls.rs`); the desktop app takes its TLS provider, nothing opens an endpoint yet         |
 
 Rules: outside `ui/`, only `main.tsx` imports from it (and one test). Heavy work (file encryption, hashing, disk writes) runs in
 `transfer/cipher.worker.ts` and `lib/storage.worker.ts`.
@@ -90,11 +90,11 @@ and offline pairing compresses with the built-in `CompressionStream`.
 
 ### Connectivity (`net/Cargo.toml`)
 
-| Crate                                         | Why it is here                                                                                                         |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `iroh` (no default features, `tls-aws-lc-rs`) | QUIC between endpoint keys, relays and hole punching. Without defaults so ring stays out (it would win over aws-lc-rs) |
-| `rustls` (`aws_lc_rs`, `prefer-post-quantum`) | The TLS provider handed to iroh, with the hybrid X25519MLKEM768 key exchange first                                     |
-| `noq` (no default features)                   | iroh's QUIC library; only its handshake data type, to read which key exchange a connection used                        |
+| Crate                                                       | Why it is here                                                                                                                                                     |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `iroh` (no default features, `portmapper`, `tls-aws-lc-rs`) | QUIC between endpoint keys, relays and hole punching; asks the router to forward the port. Without defaults so iroh's ring stays out (it would win over aws-lc-rs) |
+| `rustls` (`aws_lc_rs`, `prefer-post-quantum`)               | The TLS provider handed to iroh, with the hybrid X25519MLKEM768 key exchange first                                                                                 |
+| `noq` (no default features)                                 | iroh's QUIC library; only its handshake data type, to read which key exchange a connection used                                                                    |
 
 `tokio` is a test-only dependency (iroh already runs on it).
 
@@ -104,6 +104,8 @@ and offline pairing compresses with the built-in `CompressionStream`.
 | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tauri`                                                               | The window around the web app, using the system webview                                                                                     |
 | `tauri-plugin-dialog`, `-fs`, `-notification`, `-process`, `-updater` | The Rust side of the plugins above                                                                                                          |
+| `bloop-net`                                                           | Our `net/` crate. For now its TLS provider is installed at startup, for the updater too (the updater also compiles ring in)                 |
+| `serde_json`                                                          | Used by the code Tauri generates for the `plugins` section of `tauri.conf.json`                                                             |
 | `btleplug`, `uuid`, `futures`, `tokio`                                | Only for `bluetooth.rs`, a scan-only spike the app never calls (`bluetooth.md`). Waiting on the owner's Bluetooth decision in `PROGRESS.md` |
 
 ## Build and test tools (not shipped)
