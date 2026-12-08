@@ -23,9 +23,9 @@
 
 - Q9 door moved (2026-12-07): `transport/door.ts` (211 lines) owns the host token, a joiner waiting for the host, devices waiting at the door, the knock and join sounds, Allow, Deny, lock, safety-code reject, held messages, and code guessers. `mesh.ts` is 746 lines. The move put the room chunk at 90.1 kB, so offline pairing's text codec moved to `lib/bundle.ts`, loaded only when pairing offline (room chunk 89.9 kB). Lint, budget, `npx vitest run offline` and `test:quick` pass (116 passed, 5 skipped, no reruns).
 
+- Q10 `mesh.ts` split (2026-12-07): `mesh.ts` is 299 lines (was 746), a session that ties the parts together. New: `transport/signaling.ts` (101: socket, ICE token, relay frames), `transport/roster.ts` (164: connections, presence, restart, hang up, ghosts, targets), `transport/serverMsgs.ts` (74), `transport/offlinePair.ts` (24), `transfer/control.ts` (48: transfer control messages), `room/messages.ts` (177: text, chat, typing, ask, names, linking, decor), `room/alert.ts`, `room/keys.ts` (changed-key check), `room/fresh.ts`. The UI now calls `mesh.door`, `mesh.receiver`, `mesh.sender` and `mesh.messages`; the `__bloop` test hooks are unchanged. Offline pairing's SDP packing (`transport/offlineSdp.ts`) loads on demand, so `lib/offline.ts` left the room chunk (90.7 → 89.9 kB). Lint, budget and `test:quick` pass (116 passed, 5 skipped, no reruns; includes offline pairing in `room.spec.ts`).
+
 ## In progress
-10. [hard] Q: split the rest of `mesh.ts` (control messages, signaling, room actions).
-   Done when: no file from it is over about 300 lines and `test:quick` passes.
 
 ## Next
 Q: lean, modular foundation (behaviour unchanged, no edits to test assertions)
@@ -304,7 +304,7 @@ FINISH
 ## Known issues
 **Open (a step above handles each)**
 - `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag.
-- Room chunk is 89.9 kB gzipped, 0.1 kB under its budget. Splitting `mesh.ts` into classes adds glue (+0.3 kB in step 9), so step 10 may push it over: if so, lazy-load a room part that isn't needed at once (games, the editor, or the rest of offline pairing: `packSdp` and `deflate` in `lib/offline.ts`) instead of loosening the budget. `npm run budget` fails if it goes over.
+- Room chunk is 89.9 kB gzipped, 0.1 kB under its budget (offline pairing is already lazy). The next split that pushes it over should lazy-load a room part that isn't needed at once (games or the decor editor) instead of loosening the budget. `npm run budget` fails if it goes over.
 - With "Direct only" and no direct path, the other side only sees "isn't answering". (goes away when C7 removes the setting)
 - Safari database fallback: saving a large file loads it into memory. (step 119)
 - 100 small files manage about 8 per second, not profiled. (step 120)

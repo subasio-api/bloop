@@ -5,10 +5,11 @@ Rules and goals: `OVERNIGHT.md`. What's next: `PROGRESS.md`. Spec: `docs/BLOOP_F
 Connectivity: `docs/connectivity.md` is the source of truth; its new Rust crates (first: `net/`) get listed under Folders once added.
 
 ## Folders
-- `web/src/mesh.ts`: room session, peers, file sending and receiving (big, being split)
+- `web/src/mesh.ts`: the room session; ties the parts below together (`mesh.door`, `.sender`, `.receiver`, `.messages`, `.games`)
+- `web/src/room/`: texts, chat, linking, decor messages; alerts; changed-key check
 - `web/src/store.ts`: app state (zustand); `web/src/main.tsx`: entry
-- `web/src/transport/`: relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
-- `web/src/transfer/`: send queue, incoming files, encryption worker
+- `web/src/transport/`: signaling, peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
+- `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker
 - `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games, notifications, sound, updates
 - `web/src/platform/`: storage backends (OPFS, database, memory) and WebRTC detection
 - `web/src/ui/`: screens (`Home`, `Room`, `People`, `Chat`, `Settings`), plus `games/` and `decor/`
