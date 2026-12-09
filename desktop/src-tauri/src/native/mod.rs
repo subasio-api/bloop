@@ -33,10 +33,13 @@ use receiving::Receiving;
 /// Connections one transfer uses (item 36a: four share QUIC's per-connection work).
 const LANES: usize = 4;
 
+/// How long the first offer or accept waits to reach a relay before going on without one.
+const RELAY_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
 /// Where the endpoint listens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Listen {
-    /// Every interface, IPv4 and IPv6, with router port mapping: the app.
+    /// Every interface, IPv4 and IPv6, with router port mapping and n0's public relays: the app.
     Network,
     /// 127.0.0.1 only, nothing else: two apps on one computer.
     Loopback,
@@ -152,20 +155,28 @@ impl Native {
         true
     }
 
-    /// The endpoint's outbox, binding the endpoint the first time.
+    /// The endpoint's outbox, binding the endpoint the first time. On the network it uses n0's
+    /// public relays first (item 42): it waits up to [`RELAY_WAIT`] to reach its home relay so
+    /// the first ticket carries it, and if none answers, tickets carry only its IP addresses.
     async fn outbox(&self) -> Result<&Outbox, String> {
         let listen = self.listen;
         self.outbox
             .get_or_try_init(|| async move {
-                let mut builder = builder(RelayMode::Disabled);
-                if listen == Listen::Loopback {
-                    builder = builder
+                let endpoint = match listen {
+                    Listen::Network => {
+                        let endpoint = builder(RelayMode::Default).bind().await.map_err(|e| e.to_string())?;
+                        let _ = tokio::time::timeout(RELAY_WAIT, endpoint.online()).await;
+                        endpoint
+                    }
+                    Listen::Loopback => builder(RelayMode::Disabled)
                         .portmapper_config(PortmapperConfig::Disabled)
                         .clear_ip_transports()
                         .bind_addr("127.0.0.1:0")
-                        .map_err(|e| e.to_string())?;
-                }
-                let endpoint = builder.bind().await.map_err(|e| e.to_string())?;
+                        .map_err(|e| e.to_string())?
+                        .bind()
+                        .await
+                        .map_err(|e| e.to_string())?,
+                };
                 Ok(Outbox::new(endpoint))
             })
             .await

@@ -78,6 +78,10 @@ zbus-secret-service-keyring-store = { version = "1.0", features = ["rt-async-io-
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 # The local Nostr relay in `tests/nostr.rs` (the server half is already in the tree).
 tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
+# A local iroh relay for `tests/relay.rs` (item 42), and iroh's switch to trust its self-signed
+# certificate there. Tests only: nothing of it ships.
+iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs", "test-utils"] }
+iroh-relay = { version = "1.6", default-features = false, features = ["server", "test-utils", "tls-aws-lc-rs"] }
 
 # Tests send a gigabyte (`tests/transfer.rs`): unoptimised, it crawls at 3 to 4 MB/s (mostly the
 # generic cipher code, which is instantiated in this crate), so test builds are optimised too.
