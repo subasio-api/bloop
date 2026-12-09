@@ -12,3 +12,9 @@ pw-*.txt
 overnight-logs/
 STOP
 .test-full.json
+target/
+test-results/
+playwright-report/
+overnight-logs/
+*.tmp
+*.log
