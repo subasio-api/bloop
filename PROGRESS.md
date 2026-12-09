@@ -12,6 +12,8 @@
 - **Browsers: only a publicly trusted certificate.** A browser WebSocket cannot be given a pin, and a self-signed one would need the person to click through a warning. The only browser API that takes certificate hashes is WebTransport (`serverCertificateHashes`, short-lived certificates only), and iroh-relay speaks WebSocket, not WebTransport. So browsers need the Let's Encrypt IP certificate, which has three problems: (1) iroh-relay's own Let's Encrypt mode (`tokio-rustls-acme` 0.11) only asks for DNS names, so Beam would need its own ACME client (a new dependency, not chosen here); (2) Let's Encrypt must reach the home PC on TCP 80 or 443 at a public IPv4 address (port mapping; impossible behind carrier-grade NAT), and the certificate must be renewed every few days and again whenever the address changes; (3) **every certificate is published in the public Certificate Transparency logs with the home IP address in readable form**, which breaks "never publish IP addresses in readable form". Owner question below.
 - **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 ## In progress
+48. [hard] C9: the home relay serves only the owner's contacts, and joins the racer before n0.
+   Done when: two endpoints with UDP disabled send a file through it on loopback with the racer picking it by itself, and a stranger is refused.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -25,8 +27,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-48. [hard] C9: the home relay serves only the owner's contacts, and joins the racer before n0.
-   Done when: two endpoints with UDP disabled send a file through it on loopback with the racer picking it by itself, and a stranger is refused.
 49. [hard] C10: `arti-client` onion service with restricted discovery (an experimental feature, see Verification notes).
    Done when: an in-app test connects to its own onion service and sends 10 MB.
 50. [hard] C10: Tor as a path: last fallback, and Private mode for discovery as well as data (no DHT).
