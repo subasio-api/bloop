@@ -120,8 +120,6 @@ interface State {
   roomDecor?: Decor;
   /** Show the room plain: no wallpaper animation and no stickers. Saved on this device only. */
   reduceDecor: boolean;
-  /** Never use a relay: if no direct path exists the connection is refused. Saved on this device only. */
-  directOnly: boolean;
   /** Show incoming files by name and size and wait for Accept (off by default; switch in Settings). Saved on this device only. */
   askFirst: boolean;
   /** With askFirst on, files from my verified devices still arrive without asking. */
@@ -180,7 +178,6 @@ export const useBloop = create<State>(() => ({
   keyChanged: {},
   decor: DEFAULT_DECOR,
   reduceDecor: false,
-  directOnly: false,
   askFirst: false,
   autoAcceptVerified: true,
   userName: '',

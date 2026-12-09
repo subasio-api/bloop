@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Popover } from 'radix-ui';
 import { Globe, Lock, ShieldCheck, Trophy, Zap } from 'lucide-react';
-import { patch, useBloop, type PeerView } from '../../store.ts';
+import type { PeerView } from '../../store.ts';
 import { ROUTE_EXPLAIN, ROUTE_LABEL } from '../../lib/route.ts';
 import { SecurityBody } from '../Security.tsx';
 
@@ -34,9 +34,8 @@ export function VerifiedBadge() {
 }
 
 export function ConnectionBadge({ view }: { view: PeerView }) {
-  const directOnly = useBloop((s) => s.directOnly);
   if (!view.via) return null;
-  const direct = view.via !== 'relay';
+  const direct = view.via === 'local' || view.via === 'internet';
   return (
     <Popover.Root>
       <Popover.Trigger
@@ -56,14 +55,6 @@ export function ConnectionBadge({ view }: { view: PeerView }) {
         >
           <p className="font-display text-lg">{ROUTE_LABEL[view.via]}</p>
           <p className="text-sm text-muted">{ROUTE_EXPLAIN[view.via]}</p>
-          <label className="mt-3 flex items-center gap-2 text-sm font-bold">
-            <input
-              type="checkbox"
-              checked={directOnly}
-              onChange={(e) => patch({ directOnly: e.target.checked })}
-            />
-            Direct only (never use a relay)
-          </label>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

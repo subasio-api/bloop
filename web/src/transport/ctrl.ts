@@ -11,7 +11,7 @@ export type Ctrl =
   /** The person changed their name or this device's name in Settings. */
   | { t: 'name'; name: string; owner?: string }
   /** Hang up: because the sender only accepts direct connections, or doesn't trust this one. */
-  | { t: 'bye'; why: 'direct-only' | 'rejected' }
+  | { t: 'bye'; why: 'rejected' }
   | { t: 'text'; id: string; body: string }
   | { t: 'chat'; id: string; body: string; at: number }
   | { t: 'typing' }

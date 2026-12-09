@@ -3,7 +3,7 @@ import { browserInfo, type Kind } from './platform/device.ts';
 import { hasPeerConnection } from './platform/webrtc.ts';
 import { GameCtl } from './lib/gameCtl.ts';
 import type { Identity } from './lib/identity.ts';
-import { cleanName, fullName, personName } from './lib/people.ts';
+import { cleanName, personName } from './lib/people.ts';
 import { perf } from './lib/perf.ts';
 import { freshRoom } from './room/fresh.ts';
 import { checkKeyChange, keepVerifiedName } from './room/keys.ts';
@@ -141,8 +141,6 @@ export class Mesh implements PeerHost {
         patch({ me: { key: this.id.key, ...this.me } });
         this.messages.renamed();
       }
-      if (s.directOnly && !prev.directOnly) this.peers.dropRelayed();
-      if (s.directOnly !== prev.directOnly) this.peers.reroute();
     });
   }
 
@@ -165,14 +163,13 @@ export class Mesh implements PeerHost {
 
   /** Plain text for "Copy debug info": how each connection is going, without anything secret. */
   report(): string {
-    const { directOnly } = useBloop.getState();
     return formatReport({
       browser: browserInfo().ua,
       page: location.origin,
       signaling: this.offline ? 'offline pairing' : (this.signaling?.state ?? 'closed'),
       role: this.door.hostToken ? 'host' : 'guest',
       waiting: this.door.waiting,
-      peers: this.peers.all().map((p) => p.report(directOnly)),
+      peers: this.peers.all().map((p) => p.report()),
       log: this.log.lines(),
     });
   }
@@ -278,13 +275,7 @@ export class Mesh implements PeerHost {
     if (useBloop.getState().keyChanged[from]) return;
     if (this.messages.onMsg(p, m)) return;
     if (m.t === 'game') return this.games.onMsg(from, m.g);
-    if (m.t === 'bye') {
-      if (m.why === 'direct-only')
-        patch({
-          warning: `${fullName(p.device)} only accepts direct connections, so bloop disconnected it.`,
-        });
-      return this.peers.gone(p, false);
-    }
+    if (m.t === 'bye') return this.peers.gone(p, false);
     await onTransferMsg(p, m, this.sender, this.receiver);
   }
 

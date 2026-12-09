@@ -35,7 +35,7 @@ const STORES: Record<StoreKind, string> = {
 
 const ENCODER = new TextEncoder();
 
-export function selfTest(opts: { directOnly: boolean }) {
+export function selfTest() {
   const room = `selftest-${crypto.randomUUID()}`;
   let a: End | undefined;
   let b: End | undefined;
@@ -114,14 +114,11 @@ export function selfTest(opts: { directOnly: boolean }) {
     if (!hasWebRtc())
       throw new Error('This browser can’t connect devices directly. bloop uses the relay instead.');
     const token = (await a!.next('ice-token')).token;
-    const servers: RTCIceServer[] = await fetch(`${SIGNAL_HTTP}/ice`, {
+    const iceServers: RTCIceServer[] = await fetch(`${SIGNAL_HTTP}/ice`, {
       headers: { authorization: `Bearer ${token}` },
     })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .catch(() => STUN_ONLY);
-    const iceServers = opts.directOnly
-      ? servers.filter((s) => ![s.urls].flat().some((u) => /^turns?:/i.test(u)))
-      : servers;
 
     const ends = [a!, b!];
     const up = [0, 1].map((i) => {
@@ -217,7 +214,6 @@ export function selfTest(opts: { directOnly: boolean }) {
       needs: ['key', 'storage'],
       timeoutMs: 60_000,
       late: 'The file didn’t get through the relay within a minute.',
-      skip: () => (opts.directOnly ? '“Direct only” is on, so the relay isn’t used.' : undefined),
       run: relayFile,
     },
     {

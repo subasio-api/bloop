@@ -17,7 +17,7 @@ import { Handshake } from './handshake.ts';
 import type { Link } from './link.ts';
 import type { PeerHost } from './peerHost.ts';
 import { PeerKeys } from './peerKeys.ts';
-import { DIRECT_ONLY_BLOCKED, Routes } from './routes.ts';
+import { Routes } from './routes.ts';
 
 /** A device that still hasn't answered after this long is shown with a Retry. */
 const STALL_MS = 20_000;
@@ -104,8 +104,8 @@ export class Peer {
     this.mesh.log.add(`peer ${this.id.slice(0, 8)}: ${event}`);
   }
 
-  report(directOnly: boolean) {
-    const { pc, pair, relay } = this.routes.report(directOnly);
+  report() {
+    const { pc, pair, relay } = this.routes.report();
     return {
       id: this.id.slice(0, 8),
       state: this.connected ? 'connected' : this.pakeDone ? 'connecting' : 'checking the code',
@@ -144,11 +144,7 @@ export class Peer {
   /** Both sides know the room code: talk through the relay now, and look for a direct path. */
   private start() {
     if (this.mesh.offline) return;
-    if (this.routes.canRelay()) this.routes.openRelay();
-    else if (!hasWebRtc()) {
-      patch({ warning: DIRECT_ONLY_BLOCKED });
-      return this.mesh.gone(this, false);
-    }
+    this.routes.openRelay();
     this.sayHi();
     // Not awaited: fetching ICE servers must not hold up what arrives through the relay.
     if (hasWebRtc() && this.initiator)

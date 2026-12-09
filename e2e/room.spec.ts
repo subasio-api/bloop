@@ -73,7 +73,7 @@ test('an engine without WebRTC still connects, over the relay', async ({
   await b.page.goto(await createRoom(a.page));
   await expect(cards(a.page)).toHaveCount(1);
   await expect(cards(b.page)).toHaveCount(1);
-  await expect(a.page.getByTestId('via')).toHaveText('Encrypted relay');
+  await expect(a.page.getByTestId('via')).toHaveText(/^(Relay|Slow route)$/);
   await a.page.getByLabel('Message or text to send').fill('over the relay');
   await a.page.getByRole('button', { name: 'Send', exact: true }).click();
   await expect(b.page.getByTestId('inbox-text')).toContainText('over the relay');
@@ -97,7 +97,7 @@ test('two devices connect with matching safety codes', async ({ browser }) => {
   for (const label of ea) expect(label).toMatch(/^(Red|Orange|Yellow|Green|Teal|Blue|Purple|Pink) \w+$/);
   await expect(a.page.getByTestId('safety-code').locator('li svg')).toHaveCount(4);
   expect(ea).toEqual(await fruits(b.page));
-  await expect(a.page.getByTestId('via')).toHaveText(/^Direct · (Local|Internet)$/);
+  await expect(a.page.getByTestId('via')).toHaveText(/^(Nearby|Direct)$/);
   await a.page.getByTestId('via').click();
   await expect(a.page.getByTestId('via-panel')).toContainText('end-to-end encrypted');
   // The server never saw the password.

@@ -1,8 +1,8 @@
 import { DATA_OVERHEAD } from '../lib/appCrypto.ts';
 import { RELAY_CHUNK, RelayChannel } from '../lib/relayChannel.ts';
-import { routeOf } from '../lib/route.ts';
+import { relayRoute, routeOf } from '../lib/route.ts';
 import { chunkSize } from '../lib/transfer.ts';
-import { patch, patchPeer, useBloop } from '../store.ts';
+import { patchPeer } from '../store.ts';
 import { cipher } from '../transfer/cipher.ts';
 import { Direct } from './direct.ts';
 import { Link, type RouteName } from './link.ts';
@@ -14,8 +14,6 @@ import type { PeerKeys } from './peerKeys.ts';
 export const HIGH_WATER = 4 * 1024 * 1024;
 /** …until it has drained to this. */
 const LOW_WATER = 1024 * 1024;
-export const DIRECT_ONLY_BLOCKED =
-  'A direct connection wasn’t possible, and “Direct only” is on, so bloop didn’t use a relay.';
 
 /** What the routes need from their peer. */
 export interface RouteHooks {
@@ -49,6 +47,8 @@ export class Routes {
   private webrtc?: Direct;
   private relayCh: RelayChannel[] = [];
   private pair?: string;
+  /** The direct path was lost for good, so the relay is all there is: shown as a slow route. */
+  private directFailed = false;
   private timers: ReturnType<typeof setTimeout>[] = [];
 
   constructor(
@@ -74,17 +74,13 @@ export class Routes {
     return this.link.route === 'direct';
   }
 
-  /** Is a relayed connection allowed? Not when the person chose "Direct only". */
+  /** Is a relayed connection possible? Not offline, where there is no server to relay through. */
   canRelay() {
-    return !this.host.offline && !useBloop.getState().directOnly;
+    return !this.host.offline;
   }
 
   async makeDirect() {
-    const servers = await this.host.iceServers;
-    // "Direct only": never even ask a TURN relay for a path.
-    const iceServers = useBloop.getState().directOnly
-      ? servers.filter((s) => ![s.urls].flat().some((u) => /^turns?:/i.test(u)))
-      : servers;
+    const iceServers = await this.host.iceServers;
     if (this.hooks.closed()) throw new Error('closed');
     const direct = (this.webrtc = new Direct(
       iceServers,
@@ -133,13 +129,22 @@ export class Routes {
   private onRoute(route: RouteName | undefined) {
     this.hooks.note(`route: ${route ?? 'none'}`);
     for (const f of [...this.rerouted]) f();
-    if (route === 'direct') void this.updateVia();
-    else if (route === 'relay') patchPeer(this.peerId, { via: 'relay' });
+    if (route === 'direct') {
+      this.directFailed = false;
+      void this.updateVia();
+    } else if (route === 'relay') patchPeer(this.peerId, { via: relayRoute(this.directFailed) });
   }
 
   /** No direct path, for now or for good. Without the relay to fall back on, that ends the connection. */
   private onDirectDown(lost: boolean) {
-    if (this.hooks.closed() || (this.link.hasRelay && this.host.here(this.peerId))) return;
+    if (this.hooks.closed()) return;
+    const failed = lost || this.webrtc?.pc.connectionState === 'failed';
+    if (failed && this.link.route === 'relay' && !this.directFailed) {
+      // No direct path opened (or it is gone for good) and the relay carries on: say the route is slow.
+      this.directFailed = true;
+      patchPeer(this.peerId, { via: relayRoute(true) });
+    }
+    if (this.link.hasRelay && this.host.here(this.peerId)) return;
     const pc = this.webrtc!.pc;
     if (!lost && pc.connectionState === 'disconnected') {
       this.timers.push(
@@ -147,8 +152,6 @@ export class Routes {
       );
       return;
     }
-    if (!this.hooks.connected() && useBloop.getState().directOnly)
-      patch({ warning: DIRECT_ONLY_BLOCKED });
     this.hooks.gone();
   }
 
@@ -157,12 +160,6 @@ export class Routes {
     if (pair) this.pair = `${pair.local} to ${pair.remote}`;
     this.hooks.note(`selected pair ${this.pair ?? 'unknown'}`);
     const via = pair ? routeOf(pair.local, pair.remote) : undefined;
-    if (via === 'relay' && useBloop.getState().directOnly) {
-      // "Direct only" means never a relay: drop this connection and say why.
-      patch({ warning: DIRECT_ONLY_BLOCKED });
-      this.hooks.gone(false);
-      return;
-    }
     if (this.direct) patchPeer(this.peerId, { via });
   }
 
@@ -201,7 +198,7 @@ export class Routes {
   }
 
   /** For "Copy debug info". */
-  report(directOnly: boolean) {
+  report() {
     const pc = this.webrtc?.pc;
     return {
       pc: pc && {
@@ -214,11 +211,9 @@ export class Routes {
       relay:
         this.link.route === 'relay'
           ? 'in use'
-          : directOnly
-            ? 'not allowed: “Direct only” is on'
-            : this.link.hasRelay
-              ? 'standing by'
-              : 'not started',
+          : this.link.hasRelay
+            ? 'standing by'
+            : 'not started',
     };
   }
 

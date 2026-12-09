@@ -94,13 +94,13 @@ test('with no direct path the relay connects at once, and a file moves to direct
   await b.goto((await createRoom(a)).href);
   await expect(cards(b)).toHaveCount(1, { timeout: 10_000 });
   await expect(cards(a)).toHaveCount(1);
-  await expect(via(a)).toHaveText('Encrypted relay');
+  await expect(via(a)).toHaveText(/^(Relay|Slow route)$/);
 
   await pick(a, 'moving.bin', 40);
   await b.getByRole('button', { name: 'Pause' }).click();
   for (const p of [a, b]) await unblockIce(p);
-  await expect(via(a)).toHaveText(/^Direct/, { timeout: 40_000 });
-  await expect(via(b)).toHaveText(/^Direct/);
+  await expect(via(a)).toHaveText(/^(Nearby|Direct)$/, { timeout: 40_000 });
+  await expect(via(b)).toHaveText(/^(Nearby|Direct)$/);
   await b.getByRole('button', { name: 'Resume' }).click();
   await expect(b.getByTestId('save')).toBeVisible({ timeout: 60_000 });
   expect(resumed.length).toBeGreaterThan(0);
@@ -112,14 +112,14 @@ test('when the direct link drops mid-file, the relay carries on without reconnec
   const a = await page(browser);
   const b = await page(browser);
   await b.goto((await createRoom(a)).href);
-  await expect(via(a)).toHaveText(/^Direct/);
-  await expect(via(b)).toHaveText(/^Direct/);
+  await expect(via(a)).toHaveText(/^(Nearby|Direct)$/);
+  await expect(via(b)).toHaveText(/^(Nearby|Direct)$/);
 
   await pick(a, 'fallback.bin', 40);
   await expect.poll(() => progress(b), { intervals: [20] }).toBeGreaterThan(0);
   await a.evaluate(() => (window as never as { __bloop: { cutDirect(): void } }).__bloop.cutDirect());
-  await expect(via(a)).toHaveText('Encrypted relay');
-  await expect(via(b)).toHaveText('Encrypted relay');
+  await expect(via(a)).toHaveText(/^(Relay|Slow route)$/);
+  await expect(via(b)).toHaveText(/^(Relay|Slow route)$/);
   await expect(b.getByTestId('save')).toBeVisible({ timeout: 90_000 });
   await expect(cards(a)).toHaveCount(1);
   await expect(cards(b)).toHaveCount(1);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROUTE_EXPLAIN, ROUTE_LABEL, routeOf } from './route.ts';
+import { relayRoute, ROUTE_EXPLAIN, ROUTE_LABEL, routeOf, type Route } from './route.ts';
 
 describe('routeOf', () => {
   it('same network: both host candidates', () => expect(routeOf('host', 'host')).toBe('local'));
@@ -12,10 +12,30 @@ describe('routeOf', () => {
     expect(routeOf('relay', 'host')).toBe('relay');
     expect(routeOf('srflx', 'relay')).toBe('relay');
   });
-  it('has a label and explanation for every route', () => {
-    for (const r of ['local', 'internet', 'relay'] as const) {
-      expect(ROUTE_LABEL[r]).toBeTruthy();
-      expect(ROUTE_EXPLAIN[r].length).toBeGreaterThan(20);
-    }
+});
+
+describe('relayRoute', () => {
+  it('is a relay while a direct path may still open, and a slow route once it has failed', () => {
+    expect(relayRoute(false)).toBe('relay');
+    expect(relayRoute(true)).toBe('slow');
+  });
+});
+
+describe('route labels', () => {
+  const labels: Record<Route, string> = {
+    local: 'Nearby',
+    internet: 'Direct',
+    relay: 'Relay',
+    tor: 'Tor',
+    slow: 'Slow route',
+  };
+  it('names every route in plain words', () => {
+    expect(ROUTE_LABEL).toEqual(labels);
+  });
+  it('explains every route', () => {
+    for (const r of Object.keys(labels) as Route[]) expect(ROUTE_EXPLAIN[r].length).toBeGreaterThan(20);
+  });
+  it('no longer offers a "Direct only" switch', () => {
+    for (const r of Object.keys(labels) as Route[]) expect(ROUTE_EXPLAIN[r]).not.toContain('Direct only');
   });
 });

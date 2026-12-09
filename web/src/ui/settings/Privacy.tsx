@@ -5,16 +5,10 @@ import { clearHistory } from '../../lib/history.ts';
 import { Section, Toggle } from './parts.tsx';
 
 export function Privacy() {
-  const { verified, verifiedNames, renames, directOnly, askFirst, autoAcceptVerified } = useBloop();
+  const { verified, verifiedNames, renames, askFirst, autoAcceptVerified } = useBloop();
   const [clearing, setClearing] = useState<'ask' | 'done'>();
   return (
     <Section title="Privacy & security">
-      <Toggle
-        label="Direct only"
-        about="Never use a relay. Some devices may then not connect."
-        checked={directOnly}
-        onChange={(on) => patch({ directOnly: on })}
-      />
       <Toggle
         label="Ask me before receiving files"
         about="You see names and sizes, then accept or decline."

@@ -44,7 +44,7 @@ test('the security panel shows the connection and a verified match survives a re
   await lock(a).click();
   const panel = a.getByTestId('security-panel');
   await expect(panel).toContainText('End-to-end encrypted');
-  await expect(panel).toContainText(/Direct|relay/);
+  await expect(panel).toContainText(/Nearby|Direct|Relay|Slow route/);
   await expect(panel.getByTestId('safety-code').locator('li')).toHaveCount(4);
   await panel.getByRole('button', { name: 'They match' }).click();
   await expect(a.getByTestId('verified')).toBeVisible();

@@ -1,5 +1,5 @@
 import { effectiveExcluded } from '../lib/people.ts';
-import { patch, patchPeer, removePeer, useBloop } from '../store.ts';
+import { patchPeer, removePeer, useBloop } from '../store.ts';
 import { Peer } from './peer.ts';
 import type { PeerHost } from './peerHost.ts';
 
@@ -86,31 +86,12 @@ export class Roster {
   }
 
   /** Tell the other side we are leaving it, take it off the screen, then close. */
-  hangUp(p: Peer, why: 'direct-only' | 'rejected') {
+  hangUp(p: Peer, why: 'rejected') {
     p.send({ t: 'bye', why });
     p.mute();
     removePeer(p.id);
     // Give the goodbye a moment to leave before the connection closes.
     setTimeout(() => this.gone(p, false), 300);
-  }
-
-  /** "Direct only" was just switched on: hang up on every device reached through the relay. */
-  dropRelayed() {
-    const views = useBloop.getState().peers;
-    for (const p of this.all()) {
-      if (views[p.id]?.via !== 'relay') continue;
-      patch({
-        warning:
-          '“Direct only” is on, so bloop disconnected a device it could only reach through a relay.',
-      });
-      this.hangUp(p, 'direct-only');
-    }
-  }
-
-  /** The route setting changed: every connection picks its route again. */
-  reroute() {
-    // A device we are hanging up on keeps its route until the goodbye has left.
-    for (const p of this.peers.values()) if (!p.leaving) p.link.update();
   }
 
   /** The same device came back under a new signaling id: drop its old, dead connection (a ghost). */

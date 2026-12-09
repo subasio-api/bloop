@@ -44,7 +44,7 @@ test('every setting is on one screen and survives a reload', async ({ browser })
   // The defaults: nobody needs to visit.
   await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
   await expect(page.getByRole('radio', { name: 'Limited' })).toBeChecked();
-  await expect(page.getByRole('checkbox', { name: 'Direct only' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Direct only' })).toHaveCount(0);
   await expect(
     page.getByRole('checkbox', { name: 'Accept automatically from my verified devices' }),
   ).toBeDisabled();
@@ -57,7 +57,6 @@ test('every setting is on one screen and survives a reload', async ({ browser })
   await page.getByRole('radio', { name: 'Dark' }).check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('checkbox', { name: 'Reduce effects' }).check();
-  await page.getByRole('checkbox', { name: 'Direct only' }).check();
   await page.getByRole('checkbox', { name: 'Ask me before receiving files' }).check();
   await page
     .getByRole('checkbox', { name: 'Accept automatically from my verified devices' })
@@ -73,7 +72,6 @@ test('every setting is on one screen and survives a reload', async ({ browser })
   await expect(page.getByRole('checkbox', { name: 'Discreet' })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Play sounds' })).not.toBeChecked();
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
-  await expect(page.getByRole('checkbox', { name: 'Direct only' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Ask me before receiving files' })).toBeChecked();
   await expect(
     page.getByRole('checkbox', { name: 'Accept automatically from my verified devices' }),
@@ -159,7 +157,7 @@ test.describe('in a room', () => {
     await a.getByRole('button', { name: 'Open connection test' }).click();
     await expect(a.getByText('Test finished.')).toBeVisible();
     await expect(a.getByTestId('test-local')).toContainText('Same network: works');
-    await expect(a.getByTestId('test-routes')).toContainText('Direct');
+    await expect(a.getByTestId('test-routes')).toContainText(/Nearby|Direct/);
     await a.screenshot({ path: info.outputPath('connection-test.png') });
     await a.getByRole('button', { name: 'Back to settings' }).click();
     await expect(a.getByRole('region', { name: 'You', exact: true })).toBeVisible();

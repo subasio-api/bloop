@@ -43,7 +43,7 @@ test('files arrive whole in both directions over the relay', async ({ browser })
   await a.getByRole('button', { name: 'Create Room' }).click();
   await expect(a.getByText('Waiting for someone to join')).toBeVisible();
   await b.goto(a.url());
-  for (const p of [a, b]) await expect(p.getByTestId('via')).toHaveText('Encrypted relay');
+  for (const p of [a, b]) await expect(p.getByTestId('via')).toHaveText('Relay');
 
   // Several relay chunks plus a part of one, and an empty file.
   await send(a, b, 'there.bin', randomBytes(3 * 1024 * 1024 + 123));

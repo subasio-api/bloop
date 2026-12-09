@@ -36,8 +36,8 @@ test.afterEach(async () => {
 });
 
 for (const [route, label, preferences] of [
-  ['direct', /^Direct/, undefined],
-  ['relay', 'Encrypted relay', NO_UDP],
+  ['direct', /^(Nearby|Direct)$/, undefined],
+  ['relay', /^(Relay|Slow route)$/, NO_UDP],
 ] as const) {
   /** Edge and Brave in one room, on the route being measured. */
   async function pair() {

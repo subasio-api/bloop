@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { useBloop, type PeerView } from '../../store.ts';
+import type { PeerView } from '../../store.ts';
 import { useNow } from '../bits.tsx';
 import { CopyButton } from '../CopyButton.tsx';
 import { current } from '../hooks.ts';
@@ -8,7 +8,6 @@ import { Orb } from '../Orb.tsx';
 /** A device that is still connecting, or not answering. */
 export function PendingChip({ peer }: { peer: PeerView }) {
   const now = useNow(2000);
-  const directOnly = useBloop((s) => s.directOnly);
   const stuck = peer.stalled || now - peer.since > 20_000;
   return (
     <motion.div
@@ -28,9 +27,7 @@ export function PendingChip({ peer }: { peer: PeerView }) {
       <div className="min-w-0 flex-1">
         <p className="text-sm font-bold text-muted">
           {stuck
-            ? directOnly
-              ? 'No direct path to this device yet, and “Direct only” is on. Try again, or turn it off in Settings.'
-              : 'This device isn’t answering. Check that bloop is still open on it, then try again.'
+            ? 'This device isn’t answering. Check that bloop is still open on it, then try again.'
             : peer.state === 'verifying'
               ? 'Checking the room code…'
               : 'Connecting…'}

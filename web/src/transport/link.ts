@@ -36,7 +36,7 @@ export class Link {
   private history: string[] = [];
 
   constructor(
-    /** False with "Direct only" on (or when there is no server to relay through). */
+    /** False when there is no server to relay through. */
     private relayAllowed: () => boolean,
     private onChange: (route: RouteName | undefined) => void,
   ) {}
@@ -64,7 +64,7 @@ export class Link {
     this.update();
   }
 
-  /** Picks the route again (also call it when "Direct only" changes). */
+  /** Picks the route again (also call it when relaying becomes allowed or not). */
   update() {
     const next = this.direct ?? (this.relayAllowed() ? this.relay : undefined);
     if (next === this.used) return;

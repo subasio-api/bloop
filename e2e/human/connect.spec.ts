@@ -60,7 +60,7 @@ for (const script of ['dev', 'dev:phone'] as const) {
           await expect(p.page.getByTestId('status')).toContainText('2 connected', { timeout: 3000 });
         for (const p of [host, guest]) {
           await ui.showTab(p, 'Room');
-          await expect(ui.route(p)).toHaveText(/^Direct/, { timeout: 15_000 });
+          await expect(ui.route(p)).toHaveText(/^(Nearby|Direct)$/, { timeout: 15_000 });
         }
 
         for (const [from, to] of [

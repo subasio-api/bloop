@@ -74,7 +74,7 @@ describe('Link', () => {
     expect(link.epoch).toBe(0);
   });
 
-  it('stops using the relay when "Direct only" is turned on', () => {
+  it('stops using the relay when it stops being allowed', () => {
     const { link, allowed } = setup();
     link.setRelay(pipes().p);
     expect(link.hasRelay).toBe(true);

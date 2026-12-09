@@ -33,7 +33,7 @@ test('2 GB arrives whole, with memory staying flat', async () => {
   await ui.joinByLink(receiver, await ui.createRoom(sender, server.url));
   await ui.allow(sender);
   await ui.connectedCount(receiver, 2);
-  await expect(ui.route(sender)).toHaveText(/^Direct/, { timeout: 15_000 });
+  await expect(ui.route(sender)).toHaveText(/^(Nearby|Direct)$/, { timeout: 15_000 });
 
   const m = await timedSend(
     sender,

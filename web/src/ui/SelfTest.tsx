@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader, Minus, Play, X } from 'lucide-react';
-import { useBloop } from '../store.ts';
 import { browserInfo, deviceKind } from '../platform/device.ts';
 import { formatSelfTest, runSteps, summary, type Result } from '../selftest/steps.ts';
 import { CopyButton } from './CopyButton.tsx';
@@ -27,7 +26,7 @@ export function SelfTest() {
     try {
       // Fetched only when asked for.
       const { selfTest } = await import('../selftest/loopback.ts');
-      const test = selfTest({ directOnly: useBloop.getState().directOnly });
+      const test = selfTest();
       stop.current = test.close;
       await runSteps(test.steps, setResults).finally(test.close);
     } catch {

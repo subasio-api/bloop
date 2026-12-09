@@ -61,7 +61,7 @@ test('a browser without UDP is asked in, and files go through the relay', async 
   for (const p of [host, guest]) {
     await ui.connectedCount(p, 2);
     await ui.showTab(p, 'Room');
-    await expect(ui.route(p)).toHaveText('Encrypted relay');
+    await expect(ui.route(p)).toHaveText(/^(Relay|Slow route)$/);
     await expect(p.page.getByText(/Can’t reach/)).toHaveCount(0);
   }
 });
