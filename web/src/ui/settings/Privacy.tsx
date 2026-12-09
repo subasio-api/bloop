@@ -5,10 +5,17 @@ import { clearHistory } from '../../lib/history.ts';
 import { Section, Toggle } from './parts.tsx';
 
 export function Privacy() {
-  const { verified, verifiedNames, renames, askFirst, autoAcceptVerified } = useBloop();
+  const { verified, verifiedNames, renames, askFirst, autoAcceptVerified, privateMode } =
+    useBloop();
   const [clearing, setClearing] = useState<'ask' | 'done'>();
   return (
     <Section title="Privacy & security">
+      <Toggle
+        label="Private mode"
+        about="Hide your internet address from everyone, even people you trust. Slower. Not applied to transfers yet: it starts working with the new connection path."
+        checked={privateMode}
+        onChange={(on) => patch({ privateMode: on })}
+      />
       <Toggle
         label="Ask me before receiving files"
         about="You see names and sizes, then accept or decline."

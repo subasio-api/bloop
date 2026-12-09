@@ -21,6 +21,7 @@ const PREF_KEYS = [
   'userName',
   'deviceName',
   'onboarded',
+  'privateMode',
 ] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
@@ -75,6 +76,7 @@ export async function loadPrefs() {
     userName,
     deviceName,
     onboarded,
+    privateMode,
   ] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
     Group[]?,
     Renames?,
@@ -90,6 +92,7 @@ export async function loadPrefs() {
     boolean?,
     unknown?,
     unknown?,
+    boolean?,
     boolean?,
   ];
   useBloop.setState({
@@ -108,6 +111,7 @@ export async function loadPrefs() {
     userName: typeof userName === 'string' ? userName.slice(0, 40) : '',
     deviceName: typeof deviceName === 'string' ? deviceName.slice(0, 40) : '',
     onboarded: onboarded === true,
+    privateMode: privateMode === true,
     prefsLoaded: true,
   });
   applyReduce(useBloop.getState().reduceDecor);

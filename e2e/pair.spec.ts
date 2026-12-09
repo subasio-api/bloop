@@ -81,6 +81,74 @@ test('pairs by pasted QR text; a wrong code fails on both sides', async ({ brows
   await compareAndSave(b, 'Sam');
 });
 
+/** Pairs Sam (a) with Alex (b) by code and saves both. */
+async function pairAndSave(browser: Browser) {
+  const a = await device(browser, 'Sam');
+  const b = await device(browser, 'Alex');
+  await a.getByRole('button', { name: 'Show a code' }).click();
+  const code = (await a.getByTestId('pair-code').textContent())!.trim();
+  await b.getByLabel('Or enter their code').fill(code.replaceAll('-', ' ').toUpperCase());
+  await b.getByRole('button', { name: 'Pair', exact: true }).click();
+  await compareAndSave(a, 'Alex');
+  await compareAndSave(b, 'Sam');
+  return a;
+}
+
+test('a new contact is not trusted; Trust and removing trust are saved at once', async ({ browser }) => {
+  const a = await pairAndSave(browser);
+  const people = a.getByRole('region', { name: 'Your people' });
+  await expect(people.getByRole('button', { name: 'Trust Alex', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(a.getByTestId('trust-suggestion')).toHaveCount(0);
+
+  await people.getByRole('button', { name: 'Trust Alex', exact: true }).click();
+  await expect(people.getByRole('button', { name: 'Stop trusting Alex' })).toHaveAttribute('aria-pressed', 'true');
+  await a.reload();
+  await expect(people.getByRole('button', { name: 'Stop trusting Alex' })).toBeVisible();
+
+  // Taken away and the page closed straight after: still untrusted when it comes back.
+  await people.getByRole('button', { name: 'Stop trusting Alex' }).click();
+  await a.reload();
+  await expect(people.getByRole('button', { name: 'Trust Alex', exact: true })).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('after many exchanges bloop suggests trust, only suggests, and "Not now" is remembered', async ({
+  browser,
+}) => {
+  const a = await pairAndSave(browser);
+  const people = a.getByRole('region', { name: 'Your people' });
+  // Stand in for ten transfers: the contact record is where the count lives.
+  await a.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const open = indexedDB.open('bloop-contacts');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const tx = open.result.transaction('contacts', 'readwrite');
+          const store = tx.objectStore('contacts');
+          store.openCursor().onsuccess = (e) => {
+            const cursor = (e.target as IDBRequest<IDBCursorWithValue | null>).result;
+            if (!cursor) return;
+            cursor.update({ ...cursor.value, exchanges: 10 });
+          };
+          tx.oncomplete = () => resolve();
+        };
+      }),
+  );
+  await a.reload();
+  await expect(a.getByTestId('trust-suggestion')).toContainText('Alex');
+  // Only offered: the contact's own button still says not trusted (it comes first in the list).
+  await expect(people.getByRole('button', { name: 'Trust Alex', exact: true }).first()).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+
+  await a.getByRole('button', { name: 'Not now' }).click();
+  await expect(a.getByTestId('trust-suggestion')).toHaveCount(0);
+  await a.reload();
+  await expect(people.getByText('Alex')).toBeVisible();
+  await expect(a.getByTestId('trust-suggestion')).toHaveCount(0);
+});
+
 test('a second tab of the same browser cannot add people', async ({ browser }) => {
   const a = await device(browser, 'Sam');
   const second = await a.context().newPage();

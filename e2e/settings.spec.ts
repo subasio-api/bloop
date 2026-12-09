@@ -45,6 +45,7 @@ test('every setting is on one screen and survives a reload', async ({ browser })
   await expect(page.getByRole('radio', { name: 'System' })).toBeChecked();
   await expect(page.getByRole('radio', { name: 'Limited' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Direct only' })).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Private mode' })).not.toBeChecked();
   await expect(
     page.getByRole('checkbox', { name: 'Accept automatically from my verified devices' }),
   ).toBeDisabled();
@@ -57,6 +58,7 @@ test('every setting is on one screen and survives a reload', async ({ browser })
   await page.getByRole('radio', { name: 'Dark' }).check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.getByRole('checkbox', { name: 'Reduce effects' }).check();
+  await page.getByRole('checkbox', { name: 'Private mode' }).check();
   await page.getByRole('checkbox', { name: 'Ask me before receiving files' }).check();
   await page
     .getByRole('checkbox', { name: 'Accept automatically from my verified devices' })
@@ -72,6 +74,7 @@ test('every setting is on one screen and survives a reload', async ({ browser })
   await expect(page.getByRole('checkbox', { name: 'Discreet' })).not.toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Play sounds' })).not.toBeChecked();
   await expect(page.getByRole('radio', { name: 'Dark' })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Private mode' })).toBeChecked();
   await expect(page.getByRole('checkbox', { name: 'Ask me before receiving files' })).toBeChecked();
   await expect(
     page.getByRole('checkbox', { name: 'Accept automatically from my verified devices' }),
