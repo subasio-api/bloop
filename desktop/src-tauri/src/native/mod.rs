@@ -11,6 +11,7 @@
 
 pub mod commands;
 pub mod event;
+pub mod home_relay;
 pub mod picked;
 pub mod read;
 pub mod receiving;

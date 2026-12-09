@@ -5,6 +5,8 @@ use std::sync::Arc;
 
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 
+use bloop_net::Vault;
+use native::home_relay::HomeRelaySwitch;
 use native::{Listen, Native, commands, event};
 
 pub fn run() {
@@ -26,6 +28,9 @@ pub fn run() {
                 let _ = handle.emit(event::EVENT, update);
             });
             app.manage(Native::new(Listen::Network, emit));
+            // Off until the person turns it on; on any free port, forwarded by the router.
+            let vault = Vault::open(&app.path().app_data_dir()?);
+            app.manage(HomeRelaySwitch::new(vault, ([0, 0, 0, 0], 0).into(), true));
             Ok(())
         })
         // Files dropped on the window may be offered, like picked ones.
@@ -43,7 +48,10 @@ pub fn run() {
             commands::native_resume,
             commands::native_cancel,
             commands::native_hash,
-            commands::native_read
+            commands::native_read,
+            commands::home_relay_start,
+            commands::home_relay_stop,
+            commands::home_relay_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bloop");

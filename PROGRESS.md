@@ -3,6 +3,7 @@
 ## Done
 - Items 1–45 (A1–A15, P1–P5, Q1–Q18, C1–C7, desktop native file layer/offer/fetch/pause/resume/cancel/queue/accept rules): completed and committed. Full history: `git show HEAD:PROGRESS.md`.
 - 46. [hard] C8: home relay trust spike: apps pin the relay's certificate (proven, `net/tests/relay_pin.rs`, 4 tests); browsers can only use a public certificate (finding below).
+- 47. [hard] C9: home relay in the desktop app (`net/src/home_relay.rs`, `relay_trust.rs`; desktop `home_relay_start`/`stop`/`status`, off at launch): HTTPS on a TCP port the router is asked to forward, plaintext probe on loopback only, no UDP; one self-signed certificate in the vault so the pin survives restarts. Tests: 7 in `net/tests/relay_pin.rs` (pin trust, restart, port freed on stop, damaged certificate) and the desktop switch test. Desktop build OK: NSIS installer 6.2 MB, MSI 8.3 MB. Until item 48 it admits any endpoint, and no screen turns it on yet.
 
 **C8 finding (item 46, 2026-12-09)**
 - **Apps: pin at pairing. Works.** iroh 1.6 takes one TLS setting for all of an endpoint's relays (`CaTlsConfig`). `CaTlsConfig::custom_server_cert_verifier` takes our own verifier: a pinned home relay address is checked only against the SHA-256 of its certificate (sent at pairing), and every other relay (n0) against the Mozilla roots as today. The handshake signature is still checked with the pinned key. Tested against a real iroh relay reached by IPv4 address with a self-signed certificate: the right pin connects; a different certificate at that address is refused; an unpinned address with a self-signed certificate is refused (and so is today's setting). No CA, no account, and the address only ever goes to the paired contact.
@@ -24,8 +25,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-47. [hard] C9: embed `iroh-relay` in the desktop app, off by default, port-mapped, using the C8 finding.
-   Done when: it starts and stops cleanly in tests and the desktop build succeeds.
 48. [hard] C9: the home relay serves only the owner's contacts, and joins the racer before n0.
    Done when: two endpoints with UDP disabled send a file through it on loopback with the racer picking it by itself, and a stranger is refused.
 49. [hard] C10: `arti-client` onion service with restricted discovery (an experimental feature, see Verification notes).
@@ -243,6 +242,7 @@ FINISH
 - [ ] Transfer eduroam to eduroam, different buildings.
 - [ ] Transfer eduroam to eduroam, same room, with Nearby off, then with Nearby on.
 - [ ] Nearby: Windows to iPhone, Windows to Android, iPhone to Android.
+- [ ] Home relay port mapping (item 47; not tested automatically, since it would open a port on the real router): call `home_relay_start` in the desktop app at home, check that `forwarded` turns true and that the router's port forwarding list shows the TCP port, then `home_relay_stop` and check that the entry is gone.
 - [ ] Block n0's relays in the Windows hosts file and confirm a transfer still finishes through the home relay or Tor.
 - [ ] Private mode on eduroam, first without bridges, then with Snowflake or WebTunnel.
 - [ ] Capsule: export to a USB stick, import on the other device, and confirm a third device cannot open it.

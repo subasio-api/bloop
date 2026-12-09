@@ -63,6 +63,15 @@ tracing = "0.1"
 # BLAKE3 (already in the tree through iroh).
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 blake3 = "1.8"
+# The home relay (C9, `home_relay.rs`): n0's relay server, which turns on its own `tls-ring` (the
+# endpoint and the relay both get Bloop's provider by name, so the post-quantum exchange stays);
+# rcgen for its self-signed certificate (on ring, which the server brings: its aws-lc-rs
+# backend would add a crate); and n0's port mapper, here for the relay's TCP port.
+# All three were already in the tree (the server and rcgen through the tests, the port mapper
+# through iroh).
+iroh-relay = { version = "1.6", default-features = false, features = ["server", "tls-aws-lc-rs"] }
+rcgen = { version = "0.14", default-features = false, features = ["ring"] }
+portmapper = { version = "0.20", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }
@@ -82,10 +91,6 @@ tokio-websockets = { version = "0.13", default-features = false, features = ["se
 # certificate there. Tests only: nothing of it ships.
 iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs", "test-utils"] }
 iroh-relay = { version = "1.6", default-features = false, features = ["server", "test-utils", "tls-aws-lc-rs"] }
-# Self-signed certificates for the home relay pinning test (`tests/relay_pin.rs`, item 46);
-# already in the tree through the relay server above.
-rcgen = "0.14"
-
 # Tests send a gigabyte (`tests/transfer.rs`): unoptimised, it crawls at 3 to 4 MB/s (mostly the
 # generic cipher code, which is instantiated in this crate), so test builds are optimised too.
 # Debug assertions and overflow checks stay on.

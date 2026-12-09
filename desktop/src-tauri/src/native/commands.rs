@@ -8,6 +8,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
+use super::home_relay::{HomeRelaySwitch, HomeRelayView};
 use super::{Native, OfferView, read};
 
 /// Opens the system picker for files (or folders) and returns the chosen paths, remembering them
@@ -71,6 +72,24 @@ pub fn native_cancel(native: State<'_, Native>, id: String) -> bool {
 pub async fn native_hash(native: State<'_, Native>, path: String) -> Result<String, String> {
     let path = read::picked_file(native.picked(), &path)?;
     tauri::async_runtime::spawn_blocking(move || read::hash_path(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// Turns the home relay on (it is off when the app starts); see [`HomeRelaySwitch::start`].
+#[tauri::command]
+pub async fn home_relay_start(relay: State<'_, HomeRelaySwitch>) -> Result<HomeRelayView, String> {
+    relay.start().await
+}
+
+/// Turns the home relay off, releasing the router's port; see [`HomeRelaySwitch::stop`].
+#[tauri::command]
+pub async fn home_relay_stop(relay: State<'_, HomeRelaySwitch>) -> Result<HomeRelayView, String> {
+    relay.stop().await
+}
+
+/// Whether the home relay runs, and how.
+#[tauri::command]
+pub async fn home_relay_status(relay: State<'_, HomeRelaySwitch>) -> Result<HomeRelayView, String> {
+    Ok(relay.status().await)
 }
 
 /// One piece of a picked file, as raw bytes (an `ArrayBuffer` in the webview); see

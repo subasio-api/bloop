@@ -1,0 +1,115 @@
+//! The home relay switch (C9, item 47): off when the app starts, and on only while the person
+//! wants it. Starting reads the relay's certificate from the app's vault (made the first time),
+//! so its pin stays the same for contacts across restarts; stopping releases the router's port.
+//!
+//! The webview gets whether it runs, its port, its pin and whether the router forwards it, never
+//! the public address.
+
+use std::net::SocketAddr;
+
+use bloop_net::{HomeRelay, RelayCert, Vault};
+use serde::Serialize;
+use tokio::sync::Mutex;
+
+/// What the webview sees.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeRelayView {
+    pub on: bool,
+    pub port: Option<u16>,
+    /// The certificate's SHA-256 in lowercase hex, for pairing.
+    pub pin: Option<String>,
+    /// The router forwards the port (so contacts away from home can reach it).
+    pub forwarded: bool,
+}
+
+impl HomeRelayView {
+    const OFF: Self = Self { on: false, port: None, pin: None, forwarded: false };
+
+    fn of(relay: &HomeRelay) -> Self {
+        Self {
+            on: true,
+            port: Some(relay.local_addr().port()),
+            pin: Some(relay.pin().iter().map(|byte| format!("{byte:02x}")).collect()),
+            forwarded: relay.mapped_addr().borrow().is_some(),
+        }
+    }
+}
+
+/// Where the relay listens, and whether it asks the router to forward its port.
+pub struct HomeRelaySwitch {
+    vault: Vault,
+    bind: SocketAddr,
+    port_map: bool,
+    running: Mutex<Option<HomeRelay>>,
+}
+
+impl HomeRelaySwitch {
+    /// Off until [`HomeRelaySwitch::start`].
+    pub fn new(vault: Vault, bind: SocketAddr, port_map: bool) -> Self {
+        Self { vault, bind, port_map, running: Mutex::new(None) }
+    }
+
+    /// Starts the relay; if it already runs, leaves it as it is.
+    pub async fn start(&self) -> Result<HomeRelayView, String> {
+        let mut running = self.running.lock().await;
+        if let Some(relay) = running.as_ref() {
+            return Ok(HomeRelayView::of(relay));
+        }
+        let cert = RelayCert::load_or_create(&self.vault).map_err(|e| e.to_string())?;
+        let relay = HomeRelay::start(&cert, self.bind, self.port_map).await.map_err(|e| format!("home relay: {e}"))?;
+        let view = HomeRelayView::of(&relay);
+        *running = Some(relay);
+        Ok(view)
+    }
+
+    /// Stops the relay if it runs.
+    pub async fn stop(&self) -> Result<HomeRelayView, String> {
+        let relay = self.running.lock().await.take();
+        if let Some(relay) = relay {
+            relay.stop().await.map_err(|e| format!("home relay: {e}"))?;
+        }
+        Ok(HomeRelayView::OFF)
+    }
+
+    pub async fn status(&self) -> HomeRelayView {
+        self.running.lock().await.as_ref().map_or(HomeRelayView::OFF, HomeRelayView::of)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::TcpListener;
+
+    use bloop_net::MemoryStore;
+
+    use super::*;
+
+    fn switch() -> HomeRelaySwitch {
+        let vault = Vault::new(MemoryStore::default(), MemoryStore::default());
+        HomeRelaySwitch::new(vault, "127.0.0.1:0".parse().unwrap(), false)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn off_until_started_then_starts_and_stops_cleanly() {
+        let switch = switch();
+        assert_eq!(switch.status().await, HomeRelayView::OFF, "off by default");
+
+        let on = switch.start().await.unwrap();
+        assert!(on.on && !on.forwarded);
+        let port = on.port.expect("a port");
+        assert_eq!(on.pin.as_ref().map(String::len), Some(64));
+        assert!(TcpListener::bind(("127.0.0.1", port)).is_err(), "serving");
+        assert_eq!(switch.start().await.unwrap(), on, "starting twice keeps the one running");
+        assert_eq!(switch.status().await, on);
+
+        assert_eq!(switch.stop().await.unwrap(), HomeRelayView::OFF);
+        assert_eq!(switch.status().await, HomeRelayView::OFF);
+        drop(TcpListener::bind(("127.0.0.1", port)).expect("the port is free again"));
+        assert_eq!(switch.stop().await.unwrap(), HomeRelayView::OFF, "stopping twice is fine");
+
+        let again = switch.start().await.unwrap();
+        assert_eq!(again.pin, on.pin, "the same certificate after a restart");
+        switch.stop().await.unwrap();
+    }
+}
