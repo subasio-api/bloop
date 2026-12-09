@@ -82,6 +82,9 @@ tokio-websockets = { version = "0.13", default-features = false, features = ["se
 # certificate there. Tests only: nothing of it ships.
 iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs", "test-utils"] }
 iroh-relay = { version = "1.6", default-features = false, features = ["server", "test-utils", "tls-aws-lc-rs"] }
+# Self-signed certificates for the home relay pinning test (`tests/relay_pin.rs`, item 46);
+# already in the tree through the relay server above.
+rcgen = "0.14"
 
 # Tests send a gigabyte (`tests/transfer.rs`): unoptimised, it crawls at 3 to 4 MB/s (mostly the
 # generic cipher code, which is instantiated in this crate), so test builds are optimised too.

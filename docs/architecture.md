@@ -121,7 +121,7 @@ and offline pairing compresses with the built-in `CompressionStream`.
 | `chacha20poly1305` (no default features, `alloc`)           | The file layer's cipher on CPUs without AES instructions (`chunks.rs`, `file_key.rs`); `aes-gcm` seals files elsewhere. New to the tree with `chacha20` 0.9 and `poly1305`; the same `aead` 0.5 interface as `aes-gcm` |
 | `blake3`                                                    | Hashes every file-layer chunk and the digest in each file's end frame (already in the tree through iroh)                                                          |
 
-The tests also use tokio's macros and networking, and `tokio-websockets`' server half for the local Nostr relay in `net/tests/nostr.rs`, and iroh's `test-utils` with `iroh-relay`'s server for the local iroh relay in `net/tests/relay.rs` (tests only: nothing of either ships).
+The tests also use tokio's macros and networking, and `tokio-websockets`' server half for the local Nostr relay in `net/tests/nostr.rs`, and iroh's `test-utils` with `iroh-relay`'s server for the local iroh relay in `net/tests/relay.rs`, and `rcgen` (already in the tree through that server) for the self-signed home relay certificate in `net/tests/relay_pin.rs` (tests only: nothing of these ships).
 
 ### Desktop app (`desktop/src-tauri/Cargo.toml`)
 

@@ -2,9 +2,15 @@
 
 ## Done
 - Items 1–45 (A1–A15, P1–P5, Q1–Q18, C1–C7, desktop native file layer/offer/fetch/pause/resume/cancel/queue/accept rules): completed and committed. Full history: `git show HEAD:PROGRESS.md`.
+- 46. [hard] C8: home relay trust spike: apps pin the relay's certificate (proven, `net/tests/relay_pin.rs`, 4 tests); browsers can only use a public certificate (finding below).
+
+**C8 finding (item 46, 2026-12-09)**
+- **Apps: pin at pairing. Works.** iroh 1.6 takes one TLS setting for all of an endpoint's relays (`CaTlsConfig`). `CaTlsConfig::custom_server_cert_verifier` takes our own verifier: a pinned home relay address is checked only against the SHA-256 of its certificate (sent at pairing), and every other relay (n0) against the Mozilla roots as today. The handshake signature is still checked with the pinned key. Tested against a real iroh relay reached by IPv4 address with a self-signed certificate: the right pin connects; a different certificate at that address is refused; an unpinned address with a self-signed certificate is refused (and so is today's setting). No CA, no account, and the address only ever goes to the paired contact.
+- **The relay side fits C9.** iroh-relay's `CertConfig::Manual` takes any rustls server config (the home relay keeps one self-signed certificate), and its `AccessControl::on_connect` gets the client's endpoint id, proven by the relay handshake, which is where "only the owner's contacts" goes.
+- **IPv6 addresses don't work in iroh 1.6.** The relay client uses the URL host as written (`[::1]`, with brackets) as the TLS name, which rustls rejects, so the relay is never reached, pinned or not (a test records this). A home relay is published by its IPv4 address until iroh fixes it.
+- **Browsers: only a publicly trusted certificate.** A browser WebSocket cannot be given a pin, and a self-signed one would need the person to click through a warning. The only browser API that takes certificate hashes is WebTransport (`serverCertificateHashes`, short-lived certificates only), and iroh-relay speaks WebSocket, not WebTransport. So browsers need the Let's Encrypt IP certificate, which has three problems: (1) iroh-relay's own Let's Encrypt mode (`tokio-rustls-acme` 0.11) only asks for DNS names, so Beam would need its own ACME client (a new dependency, not chosen here); (2) Let's Encrypt must reach the home PC on TCP 80 or 443 at a public IPv4 address (port mapping; impossible behind carrier-grade NAT), and the certificate must be renewed every few days and again whenever the address changes; (3) **every certificate is published in the public Certificate Transparency logs with the home IP address in readable form**, which breaks "never publish IP addresses in readable form". Owner question below.
+- **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 ## In progress
-46. [hard] C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
-   Done when: a short finding is in this file, saying what browsers can use.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -219,6 +225,7 @@ FINISH
 - Download hosting: installers, updates and the web client need some host account. The release workflow and updater now point at GitHub. Where should they live?
 - Browsers and trust: a browser has neither Tor nor Nearby, and new contacts and room guests are Untrusted. May browser sessions use direct and relay paths (showing your IP), or should they only reach Trusted contacts?
 - Installer budget (12 MB): iroh, Arti, the relay server and bridge programs are unlikely to fit. New budget, or download bridges only when needed?
+- Home relay for browsers (C8 finding above): a browser can only trust the home relay with a Let's Encrypt IP certificate, and every one is published in public Certificate Transparency logs with the home IP address readable. Allow that (opt-in, off by default), or keep browsers off home relays? Until you answer, home relays serve apps only.
 - "Always hide Tor use" and the optional home relay are user choices, beyond "only Trust and Private mode". Keep both?
 - Arti's restricted discovery is an experimental feature. Use it anyway (the plan does)?
 - SPAKE2: keep the current `spake2` crate (not RFC 9382 wire format, unaudited; the plan does), or switch?

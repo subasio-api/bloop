@@ -291,7 +291,7 @@ Checked against crates.io, npm, the published crate sources and the projects' do
 - **iroh is not in the project yet**, so C1 adds it rather than upgrades it.
 - **SPAKE2:** the `spake2` crate Beam already uses is not RFC 9382 wire-compatible and has no formal audit. Only Beam talks to Beam, so C3 keeps it. `pakery-spake2` 0.6.2 claims the RFC test vectors but is young. **Owner**
 - **Trystero** is JavaScript only (browser, Node, Bun, Deno): no Rust peer. It encrypts SDP, but connects before Beam's PAKE could run, so Beam writes its own small signaling over the same public relays.
-- **Browsers cannot trust a pinned certificate.** A home relay with a certificate pinned at pairing would work for apps only; the browser needs the Let's Encrypt IP certificate. C8 must cover this.
+- **Browsers cannot trust a pinned certificate.** A home relay with a certificate pinned at pairing would work for apps only; the browser needs the Let's Encrypt IP certificate. (C8 answered 2026-12-09, item 46 in PROGRESS.md: apps pin, proven in `net/tests/relay_pin.rs`; IPv6 address relay URLs fail in iroh 1.6; iroh-relay's own Let's Encrypt mode cannot ask for an IP certificate; and every such certificate puts the home IP address in the public Certificate Transparency logs. **Owner**)
 - **Arti pluggable transports** are external programs. Its docs show obfs4 and Snowflake; WebTunnel is not named there, so C10 must prove it.
 
 **Matches:** aws-lc-rs provider and `X25519MLKEM768`; browsers are relay-only; n0 relays are free, rate-limited per connection, limits unpublished, for development and hobby use; relay certificate trust is configurable (`ca_tls_config`).
