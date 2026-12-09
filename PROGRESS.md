@@ -1,4 +1,4 @@
-﻿# Bloop run 4 progress
+# Bloop run 4 progress
 
 ## Done
 - Items 1–45 (A1–A15, P1–P5, Q1–Q18, C1–C7, desktop native file layer/offer/fetch/pause/resume/cancel/queue/accept rules): completed and committed. Full history: `git show HEAD:PROGRESS.md`.

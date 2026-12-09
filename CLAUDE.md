@@ -48,3 +48,8 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - Don't push, deploy or log in. Don't read `.dev.vars`.
 - Every payload stays app-layer encrypted; the strict CSP stays; no third-party runtime scripts.
 - Files under about 300 lines. Platform checks belong in `platform/`.
+
+## Completion, accuracy, and efficiency rules
+- Complete one item at a time cleanly: code, required tests, PROGRESS.md update, and git commit before starting the next item.
+- Never mark an item done unless its required verification checks (`cargo test`, `npm test`, `npm run lint`, `npm run budget`, or scoped Playwright checks) pass. If blocked by a missing tool, OS target, or human decision, record exact evidence under `NEEDS HUMAN` or `[blocked]` and commit.
+- Keep diffs focused to the active item, avoid re-running full multi-stage suites unless required by the item or a phase check, and read only the files needed for the current task.

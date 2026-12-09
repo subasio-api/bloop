@@ -1,4 +1,4 @@
-# Bloop overnight runner (Windows PowerShell 5.1 or 7).
+﻿# Bloop overnight runner (Windows PowerShell 5.1 or 7).
 # Starts a fresh headless Claude Code session per run until the top of PROGRESS.md says ALL WORK COMPLETE.
 #
 # Start from C:\Dev\Beam with:
@@ -22,14 +22,15 @@ param(
     [int]$MaxRuns = 80,
     [string]$Model = "",
     [int]$WaitMinutes = 30,
-    [int]$StuckLimit = 3,
-    [int]$MaxRunMinutes = 180
+    [int]$StuckLimit = 15,
+    [int]$MaxRunMinutes = 240
 )
 
 Set-Location -Path $PSScriptRoot
 $logDir = Join-Path $PSScriptRoot "overnight-logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $PSScriptRoot "overnight-log.txt"
+$env:CLAUDE_CONFIG_DIR = "$env:USERPROFILE\.claude-alt"
 
 function Log($msg) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $msg
@@ -169,7 +170,7 @@ if ($StopAt -ne "") {
 }
 
 $claude = (Get-Command claude -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-$basePrompt = "You are running unattended overnight with nobody watching. Follow the 'How to run' section of OVERNIGHT.md exactly: first check git status and finish and commit any uncommitted work from a previous run, then do up to 3 related items from 'Next' in PROGRESS.md, committing on the overnight branch, then stop. NEVER stop in the middle of an item: always finish it fully (code, tests, PROGRESS.md, commit). Only start another item if the run is under ~60 minutes. Accuracy and completeness always come before speed. Never ask questions."
+$basePrompt = "You are running unattended overnight with nobody watching. Follow the 'How to run' section of OVERNIGHT.md exactly: first check git status and finish and commit any uncommitted work from a previous run, then do up to 4 related items from 'Next' in PROGRESS.md, committing each finished item on the overnight branch as soon as its tests pass, then stop. NEVER stop in the middle of an item: always finish it fully (code, tests, PROGRESS.md, commit). Only start another item if the run is under ~50 minutes. Accuracy and completeness always come before speed. Never ask questions."
 $resumePrompt = "You were interrupted by a usage limit. Check git status and PROGRESS.md, then continue the in-progress item."
 $hardPrompt = " This is a [hard] run: work only on items tagged [hard], in order, and end the run when the next unfinished item is not tagged [hard]."
 $easyPrompt = " This is a normal run: work only on items NOT tagged [hard], in order, and end the run when the next unfinished item is tagged [hard]."
@@ -185,7 +186,23 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
     if ($stop -and (Get-Date) -ge $stop) { Log "Stop time reached."; break }
 
     # A continued session keeps the kind, and so the model, it started with.
-    if (-not $resume) { $hard = (Get-TopItem) -match '^\d+[a-z]?\.\s+\[hard\]' }
+    $topLine = Get-TopItem
+    $itemNum = 0
+    if ($topLine -match '^(\d+)[a-z]?\.') { $itemNum = [int]$Matches[1] }
+    $uiMode = ($itemNum -ge 81)
+    $altSettings = "$env:USERPROFILE\.claude-alt\settings.json"
+    if (Test-Path $altSettings) {
+        try {
+            $cfg = Get-Content $altSettings -Raw | ConvertFrom-Json
+            foreach ($k in @("impeccable@impeccable", "ui-ux-pro-max@ui-ux-pro-max-skill", "emil@emilkowalski")) {
+                if ($cfg.enabledPlugins.PSObject.Properties[$k]) { $cfg.enabledPlugins.$k = $uiMode }
+            }
+            $cfg | ConvertTo-Json -Depth 10 | Set-Content $altSettings -Encoding UTF8
+        } catch {}
+    }
+    if (-not $resume) {
+        $hard = ($topLine -match '^\d+[a-z]?\.\s+\[hard\]') -and ($topLine -match '(C9|C10|C13|C check|signaling|Wasm|security review|1-on-1|accept rules|guest pass)')
+    }
     $runModel = if ($Model -ne "") { $Model } elseif ($hard) { "opus" } else { "sonnet" }
     $kindPrompt = if ($hard) { $hardPrompt } else { $easyPrompt }
 
@@ -196,7 +213,7 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
     $claudeArgs = @("-p", "--permission-mode", "acceptEdits", "--model", $runModel)
     if ($resume) {
         $prompt = $resumePrompt
-        $claudeArgs = @("-c") + $claudeArgs
+        # stay on .claude-alt disk state without cross-profile -c
     }
     $prompt += $kindPrompt
 
@@ -223,7 +240,7 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
     # A run that succeeded and committed may mention limits without having hit one.
     if (-not $result.TimedOut -and $tail -match $limitPattern -and ($result.Code -ne 0 -or -not $committed)) {
         $limitWaits++
-        if ($limitWaits -gt 48) { Log "Still limited after 48 waits. Stopping."; break }
+        if ($limitWaits -gt 200) { Log "Still limited after 48 waits. Stopping."; break }
         Log "Usage limit or overload detected. Waiting $WaitMinutes minutes, then trying again."
         for ($w = 0; $w -lt ($WaitMinutes * 6); $w++) { if (Test-Path (Join-Path $PSScriptRoot "STOP")) { break }; Start-Sleep -Seconds 10 }
         $resume = $true
@@ -245,3 +262,5 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
 
 try { [V1.Power]::SetThreadExecutionState([uint32]2147483648) | Out-Null } catch {}
 Log "Runner finished."
+
+
