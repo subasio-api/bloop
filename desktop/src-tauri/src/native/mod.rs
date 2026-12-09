@@ -62,9 +62,10 @@ pub struct OfferView {
 
 pub struct Native {
     listen: Listen,
-    outbox: OnceCell<Outbox>,
+    outbox: OnceCell<Arc<Outbox>>,
     picked: Picked,
-    offers: Mutex<HashMap<String, Token>>,
+    /// Each offer's outbox (this endpoint's, or a Nearby link's) and token.
+    offers: Mutex<HashMap<String, (Arc<Outbox>, Token)>>,
     receiving: Mutex<HashMap<String, Arc<Receiving>>>,
     next_id: AtomicU64,
     emit: Emit,
@@ -92,6 +93,20 @@ impl Native {
     /// wasn't picked by the person or can't be listed. Nothing is sent until the other side
     /// comes for it with the ticket.
     pub async fn offer(&self, paths: Vec<String>) -> Result<OfferView, String> {
+        let paths = self.checked(paths)?;
+        let outbox = self.outbox().await?.clone();
+        Ok(self.offer_on(&outbox, &paths)?.0)
+    }
+
+    /// Offers the picked `paths` from `outbox` (a Nearby link's): the view, and the ticket to
+    /// hand over the link. Withdraw, cancel and progress work as for [`Native::offer`].
+    pub fn offer_from(&self, outbox: &Arc<Outbox>, paths: Vec<String>) -> Result<(OfferView, Ticket), String> {
+        let paths = self.checked(paths)?;
+        self.offer_on(outbox, &paths)
+    }
+
+    /// The paths, if there are some and the person picked every one.
+    fn checked(&self, paths: Vec<String>) -> Result<Vec<PathBuf>, String> {
         let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
         if paths.is_empty() {
             return Err("nothing to send".to_owned());
@@ -99,30 +114,36 @@ impl Native {
         if let Some(path) = paths.iter().find(|path| !self.picked.contains(path)) {
             return Err(format!("not picked: {}", path.display()));
         }
-        let outbox = self.outbox().await?;
-        let offered = outbox.offer(&paths, LANES).map_err(|e| e.to_string())?;
+        Ok(paths)
+    }
+
+    fn offer_on(&self, outbox: &Arc<Outbox>, paths: &[PathBuf]) -> Result<(OfferView, Ticket), String> {
+        let offered = outbox.offer(paths, LANES).map_err(|e| e.to_string())?;
         let id = self.new_id("send");
         let totals = offered.ticket.totals;
-        lock(&self.offers).insert(id.clone(), offered.ticket.token);
+        lock(&self.offers).insert(id.clone(), (outbox.clone(), offered.ticket.token));
         tokio::spawn(report_send(id.clone(), offered.status, offered.meter, totals, self.emit.clone()));
-        Ok(OfferView { id, ticket: offered.ticket.encode(), files: totals.files, folders: totals.folders, bytes: totals.bytes })
+        let view = OfferView { id, ticket: offered.ticket.encode(), files: totals.files, folders: totals.folders, bytes: totals.bytes };
+        Ok((view, offered.ticket))
     }
 
     /// Takes back offer `id` if the other side hasn't come for it. False otherwise.
     pub async fn withdraw(&self, id: &str) -> bool {
-        let Some(token) = lock(&self.offers).remove(id) else { return false };
-        match self.outbox.get() {
-            Some(outbox) => outbox.withdraw(&token),
-            None => false,
-        }
+        let Some((outbox, token)) = lock(&self.offers).remove(id) else { return false };
+        outbox.withdraw(&token)
     }
 
     /// Fetches the offer in `ticket` into `folder` (made if missing); call only once the person
     /// has accepted it. Returns the id its events carry; the files arrive in the background.
     pub async fn accept(&self, ticket: &str, folder: PathBuf) -> Result<String, String> {
+        let endpoint = self.outbox().await?.endpoint().clone();
+        self.accept_on(endpoint, ticket, folder)
+    }
+
+    /// The same, fetched from `endpoint` (a Nearby link's).
+    pub fn accept_on(&self, endpoint: iroh::Endpoint, ticket: &str, folder: PathBuf) -> Result<String, String> {
         let ticket = Ticket::decode(ticket).map_err(|e| e.to_string())?;
         std::fs::create_dir_all(&folder).map_err(|e| format!("download folder: {e}"))?;
-        let endpoint = self.outbox().await?.endpoint().clone();
         let id = self.new_id("receive");
         let receiving = receiving::start(id.clone(), endpoint, ticket, folder, self.emit.clone());
         let mut all = lock(&self.receiving);
@@ -147,8 +168,8 @@ impl Native {
         if self.steer(id, Receiving::cancel) {
             return true;
         }
-        let Some(token) = lock(&self.offers).remove(id) else { return false };
-        self.outbox.get().is_some_and(|outbox| outbox.cancel(&token))
+        let Some((outbox, token)) = lock(&self.offers).remove(id) else { return false };
+        outbox.cancel(&token)
     }
 
     fn steer(&self, id: &str, how: impl FnOnce(&Receiving)) -> bool {
@@ -160,7 +181,7 @@ impl Native {
     /// The endpoint's outbox, binding the endpoint the first time. On the network it uses n0's
     /// public relays first (item 42): it waits up to [`RELAY_WAIT`] to reach its home relay so
     /// the first ticket carries it, and if none answers, tickets carry only its IP addresses.
-    async fn outbox(&self) -> Result<&Outbox, String> {
+    async fn outbox(&self) -> Result<&Arc<Outbox>, String> {
         let listen = self.listen;
         self.outbox
             .get_or_try_init(|| async move {
@@ -179,7 +200,7 @@ impl Native {
                         .await
                         .map_err(|e| e.to_string())?,
                 };
-                Ok(Outbox::new(endpoint))
+                Ok(Arc::new(Outbox::new(endpoint)))
             })
             .await
     }

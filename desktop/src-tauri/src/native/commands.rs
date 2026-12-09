@@ -10,7 +10,7 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
 use super::home_relay::{HomeRelaySwitch, HomeRelayView};
-use super::nearby::{NearbySwitch, NearbyView};
+use super::nearby::session::{LinkView, Nearby};
 use super::{Native, OfferView, read};
 
 /// Opens the system picker for files (or folders) and returns the chosen paths, remembering them
@@ -94,25 +94,55 @@ pub async fn home_relay_status(relay: State<'_, HomeRelaySwitch>) -> Result<Home
     Ok(relay.status().await)
 }
 
-/// Starts the Nearby network (off when the app starts); see [`NearbySwitch::start`]. Blocking, so
-/// it runs off the window's thread.
+/// Hosts a Nearby link (off when the app starts): the access point and the join code; see
+/// [`Nearby::host`].
 #[tauri::command]
-pub async fn nearby_start(nearby: State<'_, Arc<NearbySwitch>>) -> Result<NearbyView, String> {
-    let nearby = nearby.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || nearby.start()).await.map_err(|e| e.to_string())?
+pub async fn nearby_start(nearby: State<'_, Arc<Nearby>>) -> Result<LinkView, String> {
+    nearby.host().await
 }
 
-/// Takes the Nearby network down; see [`NearbySwitch::stop`].
+/// Joins the Nearby link in a scanned or pasted code; see [`Nearby::join`].
 #[tauri::command]
-pub async fn nearby_stop(nearby: State<'_, Arc<NearbySwitch>>) -> Result<NearbyView, String> {
-    let nearby = nearby.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || nearby.stop()).await.map_err(|e| e.to_string())?
+pub async fn nearby_join(nearby: State<'_, Arc<Nearby>>, code: String) -> Result<LinkView, String> {
+    nearby.join(&code).await
 }
 
-/// Whether the Nearby network is up, and how to join it.
+/// Ends the Nearby link: the access point goes down, or the old network comes back.
 #[tauri::command]
-pub fn nearby_status(nearby: State<'_, Arc<NearbySwitch>>) -> NearbyView {
-    nearby.status()
+pub async fn nearby_stop(nearby: State<'_, Arc<Nearby>>) -> Result<LinkView, String> {
+    nearby.end().await
+}
+
+/// Whether a Nearby link is open, and how to join it.
+#[tauri::command]
+pub fn nearby_status(nearby: State<'_, Arc<Nearby>>) -> LinkView {
+    nearby.view()
+}
+
+/// Offers picked paths to the linked device over the Nearby link; progress comes as for
+/// [`native_offer`].
+#[tauri::command]
+pub async fn nearby_offer(native: State<'_, Native>, nearby: State<'_, Arc<Nearby>>, paths: Vec<String>) -> Result<OfferView, String> {
+    let (outbox, link) = nearby.offer_parts().ok_or("no Nearby link")?;
+    let (view, ticket) = native.offer_from(&outbox, paths)?;
+    if let Err(e) = link.send_offer(&ticket).await {
+        native.withdraw(&view.id).await;
+        return Err(e.to_string());
+    }
+    Ok(view)
+}
+
+/// Fetches an accepted offer from the linked device into the download folder.
+#[tauri::command]
+pub async fn nearby_accept<R: Runtime>(
+    app: AppHandle<R>,
+    native: State<'_, Native>,
+    nearby: State<'_, Arc<Nearby>>,
+    ticket: String,
+) -> Result<String, String> {
+    let folder = app.path().download_dir().map_err(|e| format!("no download folder: {e}"))?;
+    let endpoint = nearby.endpoint().ok_or("no Nearby link")?;
+    native.accept_on(endpoint, &ticket, folder)
 }
 
 /// One piece of a picked file, as raw bytes (an `ArrayBuffer` in the webview); see

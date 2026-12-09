@@ -4,12 +4,16 @@
 //!
 //! Off when the app starts. [`NearbySwitch::start`] makes a fresh name and password and asks the
 //! system's driver for the network; [`NearbySwitch::stop`] takes it down, and the credentials
-//! are forgotten, so a later start never reuses them. The QR join code (item 54) is built from
-//! [`NearbyView`].
+//! are forgotten, so a later start never reuses them. The link itself, its QR join code and
+//! joining from the other device are in [`session`] (item 54).
 
 mod credentials;
+pub mod session;
+pub mod station;
 #[cfg(windows)]
 mod wifi_direct;
+#[cfg(windows)]
+mod wlan;
 
 use std::sync::{Mutex, PoisonError};
 

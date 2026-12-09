@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 
-use bloop_net::Vault;
+use bloop_net::{IdentityKey, Vault};
 use native::home_relay::HomeRelaySwitch;
+use native::nearby::session::{self, Nearby, NearbyEmit};
 use native::nearby::{self, NearbySwitch};
 use native::{Listen, Native, commands, event};
 
@@ -30,10 +31,18 @@ pub fn run() {
             });
             app.manage(Native::new(Listen::Network, emit));
             // Off until the person turns it on; on any free port, forwarded by the router.
-            let vault = Vault::open(&app.path().app_data_dir()?);
-            app.manage(HomeRelaySwitch::new(vault, ([0, 0, 0, 0], 0).into(), true));
-            // Off until the person starts it; dropped (and so taken down) when the app quits.
-            app.manage(Arc::new(NearbySwitch::new(nearby::system_access_point())));
+            let data = app.path().app_data_dir()?;
+            app.manage(HomeRelaySwitch::new(Vault::open(&data), ([0, 0, 0, 0], 0).into(), true));
+            // Off until the person starts or joins one; dropped (so the access point goes down,
+            // or the old network comes back) when the app quits.
+            let handle = app.handle().clone();
+            let emit: NearbyEmit = Arc::new(move |update| {
+                let _ = handle.emit(session::EVENT, update);
+            });
+            let identity = Box::new(move || IdentityKey::load_or_create(&Vault::open(&data)).map_err(|e| e.to_string()));
+            let switch = Arc::new(NearbySwitch::new(nearby::system_access_point()));
+            let station = Box::new(nearby::station::system_station);
+            app.manage(Nearby::new(switch, station, identity, Listen::Network, emit));
             Ok(())
         })
         // Files dropped on the window may be offered, like picked ones.
@@ -56,8 +65,11 @@ pub fn run() {
             commands::home_relay_stop,
             commands::home_relay_status,
             commands::nearby_start,
+            commands::nearby_join,
             commands::nearby_stop,
-            commands::nearby_status
+            commands::nearby_status,
+            commands::nearby_offer,
+            commands::nearby_accept
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bloop");

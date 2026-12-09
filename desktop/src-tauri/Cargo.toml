@@ -38,9 +38,10 @@ blake3 = "1.8"
 # Nearby link (`src/native/nearby/`): the access point's one-time name and password.
 getrandom = "0.4"
 
-# Windows Wi-Fi Direct legacy access point (item 53); other systems get "not supported here".
+# Windows Wi-Fi Direct legacy access point (item 53) and joining another device's Nearby network
+# with the Native Wifi API (item 54); other systems get "not supported here".
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Devices_WiFiDirect", "Security_Credentials", "Foundation"] }
+windows = { version = "0.61", features = ["Devices_WiFiDirect", "Security_Credentials", "Foundation", "Win32_Foundation", "Win32_NetworkManagement_WiFi", "Win32_NetworkManagement_Ndis"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }
