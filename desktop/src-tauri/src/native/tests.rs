@@ -112,6 +112,37 @@ async fn an_accepted_offer_arrives_with_progress_and_no_file_bytes_in_the_webvie
     .expect("finishes in time");
 }
 
+/// The download folder already holds files with the same names: they stay as they were, and the
+/// arrivals are saved beside them, numbered, as the old path's browser download does.
+#[tokio::test(flavor = "multi_thread")]
+async fn arrivals_never_replace_what_is_already_in_the_download_folder() {
+    tokio::time::timeout(LIMIT, async {
+        let (src, dst) = (TempDir::new("cmd-keep-src"), TempDir::new("cmd-keep-dst"));
+        let paths = files(&src.0);
+        fs::write(dst.0.join("notes.txt"), "mine").unwrap();
+        fs::create_dir_all(dst.0.join("Folder")).unwrap();
+        fs::write(dst.0.join("Folder").join("small.txt"), "also mine").unwrap();
+        let ((sender, _), (receiver, received)) = (app(), app());
+        sender.picked().allow(paths.clone());
+        let offer = sender.offer(strings(&paths)).await.unwrap();
+        let id = receiver.accept(&offer.ticket, dst.0.clone()).await.unwrap();
+        let last = until_over(&received, &id).await.pop().unwrap();
+        assert_eq!(last.state, State::Done);
+
+        assert_eq!(names(&dst.0), ["Folder", "Folder (1)", "notes (1).txt", "notes.txt"]);
+        assert_eq!(fs::read(dst.0.join("notes.txt")).unwrap(), b"mine");
+        assert_eq!(fs::read(dst.0.join("Folder").join("small.txt")).unwrap(), b"also mine");
+        assert_eq!(fs::read(dst.0.join("notes (1).txt")).unwrap(), fs::read(&paths[0]).unwrap());
+        assert_eq!(fs::read(dst.0.join("Folder (1)").join("small.txt")).unwrap(), MARKER.as_bytes());
+        // What the webview shows ("In Downloads", with the path) is where they really are.
+        let mut saved: Vec<PathBuf> = last.saved.iter().map(PathBuf::from).collect();
+        saved.sort();
+        assert_eq!(saved, [dst.0.join("Folder (1)").join("small.txt"), dst.0.join("notes (1).txt")]);
+    })
+    .await
+    .expect("finishes in time");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn only_picked_paths_can_be_offered() {
     let src = TempDir::new("cmd-unpicked");

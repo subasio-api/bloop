@@ -64,9 +64,9 @@
 
 - 44 C7 Trust button, suggestion and Private mode switch (2026-12-08), not enforced yet. New pure `lib/trust.ts` (`withTrust`, `withExchange`, `shouldSuggestTrust` after `SUGGEST_AFTER` = 10 exchanges, never when trusted or after "Not now"; removing trust also turns the suggestion off so it doesn't come straight back). `Contact` (`lib/contacts.ts`) gets optional `trusted`, `exchanges`, `suggestionDismissed` (old saved contacts read as untrusted, no migration); `setTrusted`, `noteExchange`, `dismissTrustSuggestion` read and write one contact at a time through a queue and never create a contact. "Your people" shows a Trust / Trusted button on each contact (new contacts start untrusted) and the suggestion line with Trust and Not now. Settings > Privacy has the Private mode switch (`privateMode` in store and saved prefs; its text says it isn't applied yet). Tests: `trust.test.ts` (9: rules, suggestion, never automatic, removing trust written before the call returns, concurrent counts, no contact created); e2e `pair.spec.ts` (Trust and Stop trusting survive a reload; the suggestion shows after 10 exchanges, only suggests, Not now is remembered) and `settings.spec.ts` (Private mode saved). `npm run lint`, unit (291), `test:quick -- pair settings` (10 passed). Not done: nothing calls `noteExchange` yet, because no transfer or message is tied to a saved contact until the new path reaches the app (item 45), and nothing reads `trusted` or `privateMode` (enforcement is item 52).
 
+- 45 Desktop: the new path keeps what exists (2026-12-08). What exists by now: the accept rules (Ask first, "my verified devices arrive without asking", Decline), the send queue (4 at once per device, a file kept until confirmed, offered again after a lost connection), the sender's Cancel, and saving into the app's Downloads folder. Not yet existing, so nothing to keep: receiving from the tray (N4; item 96 now also asks for the iroh path) and the offline queue (N3; item 91 likewise). Tests: new `transfer/appToApp.test.ts` (8) drives the real `Sender` and `Receiver` between two fake apps (`appRig.ts`: each app's Rust side faked, fetches can be held mid-way, room messages through the real `onTransferMsg`): six picked files go 4 at a time with 4 different tickets and the rest follow as each finishes, all saved, the webview reads no byte and no ticket is left; a lost connection while asking takes the old ticket back, the new connection offers a new one and Accept fetches that one; a connection lost mid-fetch: the fetch carries on, saved once, one `ok`; the sender's Cancel cancels its app offer and the receiving app's fetch, the 5th file then goes; Ask first fetches nothing before Accept; Decline never fetches, takes the ticket back, no error; a verified device arrives without asking, not with that switch off, and a non-verified one is asked; saved into Downloads (`native`, the path shown as "In Downloads"), nothing in browser storage. Checked that they catch breakage: with Ask first ignored 4 fail, without the ticket withdrawal 3 fail. Desktop `tests.rs` adds `arrivals_never_replace_what_is_already_in_the_download_folder`: an existing `notes.txt` and `Folder/small.txt` stay, the arrivals land as `notes (1).txt` and `Folder (1)/small.txt`, and the event's saved paths are those. Desktop `cargo test --lib` (9), `npm test` (299), `lint` passed; `knip` reports only `MAX_NAMEPLATE` (`lib/pairing/code.ts`, unused export from earlier, not touched).
+
 ## In progress
-45. [hard] Desktop: the new path keeps accept rules, receiving from the tray, save location and queued sends that exist by now.
-   Done when: each existing one has a test on the new path.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -179,7 +179,7 @@ N: the new features (details in OVERNIGHT.md, Tier 1)
 90. N3: the offline send queue on the sender's device, surviving reloads.
    Done when: unit tests cover queue, cancel and reload (copy on web, reference on desktop).
 91. N3: send the queue when both are online; queued parcels and card in the room.
-   Done when: e2e queues while the other is closed, reloads the sender, and the files arrive and verify.
+   Done when: e2e queues while the other is closed, reloads the sender, and the files arrive and verify; a unit test covers it app to app over iroh too.
 92. [hard] N3: open a 1-on-1 with a contact without a room code.
    Done when: e2e covers it and what reaches relays holds no names, keys or filenames.
 93. N4: tray icon, close hides to tray, single instance.
@@ -189,7 +189,7 @@ N: the new features (details in OVERNIGHT.md, Tier 1)
 95. N4: tray states (unread, receiving, do not disturb); no room animation while hidden.
    Done when: unit tests cover the state choice.
 96. N4: receive while hidden: native notification for approval, auto-accepted files saved to the download folder.
-   Done when: tests cover the rules and the desktop build succeeds.
+   Done when: tests cover the rules (app to app over iroh too) and the desktop build succeeds.
 97. N4: macOS and Linux tray code in CI; script a launch of the built Windows app and measure idle CPU and RAM.
    Done when: numbers are in the Done line, and anything unscriptable is under Known issues as NEEDS HUMAN.
 98. [hard] N5: accept rules per OVERNIGHT.md "Owner decisions": ask first for everyone except your own linked devices; "Always accept from <name>".
