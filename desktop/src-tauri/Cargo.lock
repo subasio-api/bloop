@@ -778,6 +778,7 @@ dependencies = [
  "bloop-net",
  "btleplug",
  "futures",
+ "getrandom 0.4.3",
  "iroh",
  "serde",
  "serde_json",
@@ -790,6 +791,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "uuid",
+ "windows 0.61.3",
 ]
 
 [[package]]

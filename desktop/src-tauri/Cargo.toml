@@ -35,6 +35,13 @@ serde = { version = "1", features = ["derive"] }
 # webview uses; already in the tree through `bloop-net`.
 blake3 = "1.8"
 
+# Nearby link (`src/native/nearby/`): the access point's one-time name and password.
+getrandom = "0.4"
+
+# Windows Wi-Fi Direct legacy access point (item 53); other systems get "not supported here".
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Devices_WiFiDirect", "Security_Credentials", "Foundation"] }
+
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }
 

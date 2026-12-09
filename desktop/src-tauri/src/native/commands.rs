@@ -2,6 +2,7 @@
 //! here because it needs the app's dialog.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, Runtime, State};
@@ -9,6 +10,7 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
 use super::home_relay::{HomeRelaySwitch, HomeRelayView};
+use super::nearby::{NearbySwitch, NearbyView};
 use super::{Native, OfferView, read};
 
 /// Opens the system picker for files (or folders) and returns the chosen paths, remembering them
@@ -90,6 +92,27 @@ pub async fn home_relay_stop(relay: State<'_, HomeRelaySwitch>) -> Result<HomeRe
 #[tauri::command]
 pub async fn home_relay_status(relay: State<'_, HomeRelaySwitch>) -> Result<HomeRelayView, String> {
     Ok(relay.status().await)
+}
+
+/// Starts the Nearby network (off when the app starts); see [`NearbySwitch::start`]. Blocking, so
+/// it runs off the window's thread.
+#[tauri::command]
+pub async fn nearby_start(nearby: State<'_, Arc<NearbySwitch>>) -> Result<NearbyView, String> {
+    let nearby = nearby.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || nearby.start()).await.map_err(|e| e.to_string())?
+}
+
+/// Takes the Nearby network down; see [`NearbySwitch::stop`].
+#[tauri::command]
+pub async fn nearby_stop(nearby: State<'_, Arc<NearbySwitch>>) -> Result<NearbyView, String> {
+    let nearby = nearby.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || nearby.stop()).await.map_err(|e| e.to_string())?
+}
+
+/// Whether the Nearby network is up, and how to join it.
+#[tauri::command]
+pub fn nearby_status(nearby: State<'_, Arc<NearbySwitch>>) -> NearbyView {
+    nearby.status()
 }
 
 /// One piece of a picked file, as raw bytes (an `ArrayBuffer` in the webview); see

@@ -7,6 +7,7 @@ use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 
 use bloop_net::Vault;
 use native::home_relay::HomeRelaySwitch;
+use native::nearby::{self, NearbySwitch};
 use native::{Listen, Native, commands, event};
 
 pub fn run() {
@@ -31,6 +32,8 @@ pub fn run() {
             // Off until the person turns it on; on any free port, forwarded by the router.
             let vault = Vault::open(&app.path().app_data_dir()?);
             app.manage(HomeRelaySwitch::new(vault, ([0, 0, 0, 0], 0).into(), true));
+            // Off until the person starts it; dropped (and so taken down) when the app quits.
+            app.manage(Arc::new(NearbySwitch::new(nearby::system_access_point())));
             Ok(())
         })
         // Files dropped on the window may be offered, like picked ones.
@@ -51,7 +54,10 @@ pub fn run() {
             commands::native_read,
             commands::home_relay_start,
             commands::home_relay_stop,
-            commands::home_relay_status
+            commands::home_relay_status,
+            commands::nearby_start,
+            commands::nearby_stop,
+            commands::nearby_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bloop");
