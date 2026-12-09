@@ -2,7 +2,7 @@
 name = "bloop-net"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.91"
+rust-version = "1.92"
 license = "MIT"
 publish = false
 description = "Account-free connectivity for Bloop: iroh endpoints with post-quantum TLS"
@@ -72,6 +72,21 @@ blake3 = "1.8"
 iroh-relay = { version = "1.6", default-features = false, features = ["server", "tls-aws-lc-rs"] }
 rcgen = { version = "0.14", default-features = false, features = ["ring"] }
 portmapper = { version = "0.20", default-features = false }
+# Tor (C10, `tor.rs`): Arti, the Tor Project's Rust client, with an onion service that only the
+# owner's contacts can find (restricted discovery, an experimental feature: owner question in
+# PROGRESS.md; `experimental-api` is what lets a client hold its discovery key). Its links use
+# rustls with Bloop's provider (installed as the default before a client starts); SQLite is built
+# in, since Windows has none. The other tor crates are Arti's own, named only for their types
+# (the service's settings, keys and stream requests); `safelog` prints an onion address.
+arti-client = { version = "0.49", default-features = false, features = ["tokio", "rustls", "static-sqlite", "compression", "onion-service-client", "onion-service-service", "restricted-discovery", "experimental-api", "keymgr"] }
+tor-hsservice = { version = "0.49", default-features = false, features = ["restricted-discovery"] }
+tor-hscrypto = { version = "0.49", default-features = false }
+tor-llcrypto = { version = "0.49", default-features = false }
+tor-cell = { version = "0.49", default-features = false }
+tor-proto = { version = "0.49", default-features = false }
+tor-persist = { version = "0.49", default-features = false }
+tor-rtcompat = { version = "0.49", default-features = false }
+safelog = { version = "0.10", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-native-keyring-store = { version = "1.1", default-features = false }
