@@ -38,7 +38,9 @@ pub fn run() {
             commands::native_pick,
             commands::native_offer,
             commands::native_withdraw,
-            commands::native_accept
+            commands::native_accept,
+            commands::native_hash,
+            commands::native_read
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bloop");

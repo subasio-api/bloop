@@ -31,6 +31,9 @@ tokio = { version = "1", features = ["time", "macros", "sync"] }
 iroh = { version = "1.6", default-features = false }
 # The events and offers the webview gets (already in the tree through tauri).
 serde = { version = "1", features = ["derive"] }
+# A picked file's hash for the old path's offer (`src/native/read.rs`), the same BLAKE3 the
+# webview uses; already in the tree through `bloop-net`.
+blake3 = "1.8"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }

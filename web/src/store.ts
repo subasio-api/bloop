@@ -47,6 +47,10 @@ export interface InboxItem {
     status: 'offered' | 'receiving' | 'done' | 'bad';
     /** The receiver paused this file; the sender holds its chunks. */
     paused?: boolean;
+    /** Coming app to app over iroh, straight to disk (nothing in `store`). */
+    native?: boolean;
+    /** Where it was saved on this computer, when it came app to app. */
+    saved?: string;
   };
 }
 /** A send, receive or save that failed. Shown on the side it happened with a Retry button. */

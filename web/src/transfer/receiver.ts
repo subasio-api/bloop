@@ -9,7 +9,10 @@ import { reasonFor, sayReason, type FailReason } from '../lib/transferErrors.ts'
 import { alertMe } from '../room/alert.ts';
 import { addTransferError, clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
 import type { Peer } from '../transport/peer.ts';
+import { nativeTransfers } from '../platform/nativeTransfer.ts';
 import type { Arriving } from './inbound.ts';
+import { canFetch } from './iroh.ts';
+import { takeViaIroh } from './irohReceive.ts';
 
 const PROGRESS_STEP = 1024 * 1024;
 /** Progress is reported at most this often: every report redraws both screens. */
@@ -30,8 +33,14 @@ export class Receiver {
   /** Offers waiting for the person's Accept or Decline. */
   private offered = new Map<string, { p: Peer; m: FileOffer }>();
   private failWrite = false;
+  /** Files the app is fetching over iroh, with their latest offer (for the old way, if that fails). */
+  private viaIroh = new Map<string, { p: Peer; m: FileOffer }>();
 
-  constructor(private readonly host: ReceiverHost) {}
+  constructor(
+    private readonly host: ReceiverHost,
+    /** The desktop app's own transfers (iroh); null in a browser. */
+    private readonly native = nativeTransfers(),
+  ) {}
 
   /** A device offers a file: take it now, or ask first. */
   async offer(p: Peer, m: FileOffer) {
@@ -172,6 +181,10 @@ export class Receiver {
   /** Start taking a file: storage, quota check, then tell the sender to go ahead. */
   private async begin(p: Peer, m: FileOffer) {
     const from = p.device!.key;
+    // Offered again (the route changed) while the app fetches it: that carries on and says "ok".
+    if (this.viaIroh.has(m.id)) return void this.viaIroh.set(m.id, { p, m });
+    if (canFetch(this.native, m.ticket) && !this.doneAlready(m.id))
+      return this.fetchViaIroh(p, m, m.ticket!);
     // Named by this device, the sender and the transfer, so two tabs of one browser profile (which
     // share one OPFS) never touch each other's files, and sending the same file twice can't clash.
     const store = `${this.host.myKey().slice(0, 16)}-${from.slice(0, 16)}-${m.id}`;
@@ -223,6 +236,24 @@ export class Receiver {
     show();
     p.send({ t: 'accept', id: m.id, offset: have, ks: m.ks });
     if (m.size === 0) await this.onChunk(p, arriving, new Uint8Array());
+  }
+
+  private doneAlready(id: string) {
+    return useBloop.getState().inbox.find((i) => i.id === id)?.file?.status === 'done';
+  }
+
+  /**
+   * App to app: fetched over iroh in the background (not holding up this device's messages). If
+   * that fails it is taken the old way, answering the latest offer, with no error shown.
+   */
+  private fetchViaIroh(p: Peer, m: FileOffer, ticket: string) {
+    const from = p.device!.key;
+    this.viaIroh.set(m.id, { p, m });
+    void takeViaIroh(this.native!, { ...m, ticket }, from, this.host.peerFor).then((saved) => {
+      const latest = this.viaIroh.get(m.id)!;
+      this.viaIroh.delete(m.id);
+      if (!saved && !latest.p.closed) void this.begin(latest.p, { ...latest.m, ticket: undefined });
+    });
   }
 
   /** The receiver's own Retry: ask the sender to offer the file again. */

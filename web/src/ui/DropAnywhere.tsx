@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Undo2, UploadCloud } from 'lucide-react';
+import { watchNativeDrops } from '../platform/nativeFiles.ts';
+import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
 import { current, useTargets } from './hooks.ts';
 import { hideNotice, notify, queueSend, sendFilesTo, useNotice } from './send.ts';
 
@@ -51,12 +53,25 @@ export function DropAnywhere() {
       const text = e.clipboardData?.getData('text/plain') ?? '';
       if (text.trim() && !editable(e.target)) queueSend({ text });
     };
+    // In the desktop app the window takes drops itself and gives paths (a `File` drop never fires).
+    let stopNative: (() => void) | null = null;
+    let gone = false;
+    void watchNativeDrops({
+      hover: setDragging,
+      drop: (entries) => {
+        const files = nativeFiles(entries);
+        if (files.length) queueDrop(files);
+        else if (entries.length) notify('Folders can’t be sent yet. Drop the files inside them.');
+      },
+    }).then((stop) => (gone ? stop?.() : (stopNative = stop)));
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
     window.addEventListener('dragleave', leave);
     window.addEventListener('drop', drop);
     document.addEventListener('paste', paste);
     return () => {
+      gone = true;
+      stopNative?.();
       window.removeEventListener('dragenter', enter);
       window.removeEventListener('dragover', over);
       window.removeEventListener('dragleave', leave);
@@ -125,7 +140,7 @@ export function DropAnywhere() {
 }
 
 /** A file dropped on empty space goes straight to the picked people (no Undo: it was deliberate). */
-function queueDrop(files: File[]) {
+function queueDrop(files: Outgoing[]) {
   const keys = current.mesh?.targets() ?? [];
   if (keys.length) sendFilesTo(files, keys);
   else notify('Pick someone first, then drop again.');

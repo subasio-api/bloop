@@ -12,6 +12,7 @@
 pub mod commands;
 pub mod event;
 pub mod picked;
+pub mod read;
 
 use std::collections::HashMap;
 use std::path::PathBuf;

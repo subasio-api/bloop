@@ -11,6 +11,7 @@ import { Messages } from './room/messages.ts';
 import { patch, trustNewKey, useBloop, type RoomError } from './store.ts';
 import { onTransferMsg } from './transfer/control.ts';
 import type { Arriving } from './transfer/inbound.ts';
+import type { Outgoing } from './transfer/outgoing.ts';
 import { Receiver } from './transfer/receiver.ts';
 import { Sender } from './transfer/sender.ts';
 import { ConnectionLog, formatReport } from './transport/connectionLog.ts';
@@ -259,7 +260,7 @@ export class Mesh implements PeerHost {
     this.messages.sendText(body, keys);
   }
 
-  sendFiles(files: File[], keys = this.targets()) {
+  sendFiles(files: Outgoing[], keys = this.targets()) {
     return this.sender.sendFiles(files, keys);
   }
 

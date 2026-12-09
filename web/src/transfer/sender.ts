@@ -3,19 +3,22 @@ import { detailOf, type FailDetail } from '../lib/debugInfo.ts';
 import { perf } from '../lib/perf.ts';
 import { bloop } from '../lib/sound.ts';
 import { hashFile } from '../lib/storage.ts';
-import { chunks, type FileOffer } from '../lib/transfer.ts';
+import type { FileOffer } from '../lib/transfer.ts';
 import { reasonFor, sayReason, type FailReason } from '../lib/transferErrors.ts';
 import { addTransferError, clearTransferError, patch } from '../store.ts';
 import { REROUTED } from '../transport/link.ts';
 import type { Peer } from '../transport/peer.ts';
+import { nativeTransfers, type NativeOffer } from '../platform/nativeTransfer.ts';
 import { HIGH_WATER } from '../transport/routes.ts';
 import { cipher } from './cipher.ts';
+import { offerIroh, withdrawIroh } from './iroh.ts';
+import { hashNative, isNative, readChunks, type Outgoing } from './outgoing.ts';
 import { ahead } from './sealed.ts';
 import { SendQueue, type Queued } from './sendQueue.ts';
 
 interface Job {
   offer: FileOffer;
-  file: Blob;
+  file: Outgoing;
 }
 
 /**
@@ -30,16 +33,20 @@ export class Sender {
   /** Files being read and hashed before they can be queued. */
   private preparing = 0;
 
-  /** `peerFor`: the connected device with this key that we may send to, if any. */
-  constructor(private readonly peerFor: (key: string) => Peer | undefined) {}
+  constructor(
+    /** The connected device with this key that we may send to, if any. */
+    private readonly peerFor: (key: string) => Peer | undefined,
+    /** The desktop app's own transfers (picked paths, iroh); null in a browser. */
+    private readonly native = nativeTransfers(),
+  ) {}
 
-  async sendFiles(files: File[], keys: string[]) {
+  async sendFiles(files: Outgoing[], keys: string[]) {
     if (keys.length) patch({ sentOnce: true });
     for (const file of files) {
       let hash: string;
       this.preparing++;
       try {
-        hash = await hashFile(file);
+        hash = await (isNative(file) ? hashNative(file, this.native) : hashFile(file));
       } catch (e) {
         const id = crypto.randomUUID();
         const why = reasonFor(e);
@@ -135,18 +142,23 @@ export class Sender {
     const epoch = p.link.epoch;
     const moved = () => p.link.epoch !== epoch;
     let ks: string | undefined;
+    let viaIroh: NativeOffer | undefined;
     try {
       // Every attempt gets a fresh transfer key, so a resume never reuses a nonce.
       const attempt = await p.startSend(job.offer);
       ks = attempt.ks;
-      p.offer(attempt);
+      // App to app: the receiving app may fetch it itself over iroh, or still accept the old way.
+      viaIroh = await offerIroh(this.native, job.file, p.iroh);
+      p.offer(viaIroh ? { ...attempt, ticket: viaIroh.ticket } : attempt);
       let accepted = await p.waits.wait(job.offer.id, 'accept');
       // An answer to an earlier attempt, still on its way when the route changed: not ours.
       while (accepted.t === 'accept' && accepted.ks !== attempt.ks)
         accepted = await p.waits.wait(job.offer.id, 'accept');
       let result = accepted;
       if (accepted.t === 'accept') {
-        const pieces = chunks(job.file, accepted.offset, p.chunkSize());
+        // Taken the old way (the receiver couldn't fetch it over iroh): its ticket must not work now.
+        withdrawIroh(this.native, viaIroh);
+        const pieces = readChunks(job.file, accepted.offset, p.chunkSize(), this.native);
         for await (const frame of ahead(pieces, (c) => cipher.seal(attempt.ks!, c))) {
           if (p.closed) throw new Error('peer gone');
           if (p.waits.aborted.has(job.offer.id)) break; // the sender cancelled this file
@@ -206,6 +218,7 @@ export class Sender {
       );
     } finally {
       if (ks) void cipher.end(ks);
+      withdrawIroh(this.native, viaIroh);
       this.outbox.release(entry, p);
       this.pump(key);
     }

@@ -6,6 +6,7 @@ import { perf } from '../lib/perf.ts';
 import { storage } from '../lib/storage.ts';
 import type { FileOffer } from '../lib/transfer.ts';
 import { cleanName, type Device } from '../lib/people.ts';
+import { nativeTransfers } from '../platform/nativeTransfer.ts';
 import { hasWebRtc } from '../platform/webrtc.ts';
 import { patch, patchPeer } from '../store.ts';
 import { cipher } from '../transfer/cipher.ts';
@@ -30,6 +31,8 @@ export class Peer {
   connected = false;
   closed = false;
   device?: Device;
+  /** It said it is the desktop app, so files can go to it over iroh (`transfer/iroh.ts`). */
+  iroh = false;
   /** The routes to this device: the encrypted relay, and a direct link when there is one. */
   readonly link: Link;
   /** Control messages that arrived while we were still waiting to be let in. */
@@ -171,7 +174,8 @@ export class Peer {
     // certificates are authenticated separately: their fingerprints travel sealed with that same key.)
     const hash = this.keys.helloHash();
     const { key, secret } = this.mesh.id;
-    this.send({ t: 'hi', key, ...this.mesh.me, sig: b64(sign(hash, secret)) });
+    const iroh = nativeTransfers() ? { iroh: true } : {};
+    this.send({ t: 'hi', key, ...this.mesh.me, ...iroh, sig: b64(sign(hash, secret)) });
   }
 
   /** The device proves it holds its key, over this exact connection. */
@@ -188,6 +192,7 @@ export class Peer {
       kind: m.kind,
       owner: cleanName(m.owner),
     };
+    this.iroh = m.iroh === true;
     this.connected = true;
     if (this.mesh.holds(this)) return this.mesh.hold(this);
     this.finishHi();

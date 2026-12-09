@@ -8,6 +8,11 @@ export interface FileOffer {
   hash: string;
   /** Fresh random salt (base64, 16 bytes) for this transfer attempt's own encryption key. Added when sending. */
   ks?: string;
+  /**
+   * App to app only: a one-time ticket the receiving app fetches the file with over iroh. The
+   * receiver may ignore it and accept the old way instead (`transfer/iroh.ts`).
+   */
+  ticket?: string;
 }
 
 /** Where incoming bytes go. In the app this is OPFS in a worker; in tests, memory. */

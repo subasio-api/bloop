@@ -10,7 +10,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `web/src/room/`: texts, chat, linking, decor messages; alerts; changed-key check
 - `web/src/store.ts`: app state (zustand); `prefs.ts`: what is saved on the device; `web/src/main.tsx`: entry
 - `web/src/transport/`: signaling, peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
-- `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker
+- `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker; app-to-app iroh route with fallback (`iroh.ts`, `irohReceive.ts`, `outgoing.ts`)
 - `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games (`gameCtl.ts`, rules in `game/`), notifications, sound, updates; `pairing/` (port of `net/` pairing, checked by `net/tests/fixtures/`) and `contacts.ts`
 - `web/src/platform/`: device and browser checks, desktop (Tauri) helpers, notifications, saving, audio, WebRTC detection, storage backends (OPFS, database, memory)
 - `web/src/ui/`: screens (`Home`, `Room`, `People`, `Chat`, `Settings`), plus `room/` (header, alerts, tabs, empty room), `people/` (desks, menus, badges), `settings/`, `games/`, `decor/` and `pair/` (Add a person)
@@ -18,7 +18,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `web/public/`: icons, sounds, service worker extras
 - `signal/src/`: Worker and one Durable Object per room (`index.ts`, `admit.ts`, `lock.ts`, `ice.ts`)
 - `shared/src/`: room codes, word list, signaling protocol
-- `desktop/src-tauri/`: Tauri app (Rust); `src/native/`: offer, withdraw and accept commands with progress events (`commands.rs`, `event.rs`, `picked.rs`); `pake/`: SPAKE2 Rust source
+- `desktop/src-tauri/`: Tauri app (Rust); `src/native/`: offer, withdraw and accept commands with progress events, and picked-file reads for the old path (`commands.rs`, `event.rs`, `picked.rs`, `read.rs`); `pake/`: SPAKE2 Rust source
 - `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; identity and endpoint keys: `identity.rs`, `vault.rs`, `keystore.rs`; pairing: `pairing.rs`, `pair_code.rs`, `safety.rs`; per-connection proof: `auth.rs`; rendezvous records: `rendezvous.rs`, `record.rs`, found by `lookup.rs` (contacts: `contact_book.rs`) on the DHT and Nostr: `board.rs`, `nostr.rs`, `nostr_relays.rs`, and on the local network: `local.rs`; file layer: `chunks.rs`, `chunk_progress.rs`, `file_key.rs`, `file_error.rs`, manifest: `manifest.rs`, `manifest_entry.rs`; disk: `file_source.rs`, `file_sink.rs`, `placement.rs`, `safe_name.rs`, `disk_error.rs`; parts of a file: `part.rs`, `part_sink.rs`; a whole transfer: `outgoing.rs`, `incoming.rs`, over iroh connections (one lane each): `transfer.rs`, `send.rs`, `receive.rs`, `transfer_error.rs`; offers fetched once accepted: `listing.rs`, `outbox.rs`, `fetch.rs`, `ticket.rs`, `meter.rs`; tests in `net/tests/`, seal and transfer benchmarks in `net/examples/`)
 - `e2e/`: Playwright specs; `e2e/human/`: real Edge and Brave; `e2e/bench/`: speed; `e2e/fixtures.ts`: helpers
 - `scripts/`: dev, stop, test runner, release, size report

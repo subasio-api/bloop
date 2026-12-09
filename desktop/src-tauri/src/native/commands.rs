@@ -3,11 +3,12 @@
 
 use std::path::PathBuf;
 
+use tauri::ipc::Response;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
-use super::{Native, OfferView};
+use super::{Native, OfferView, read};
 
 /// Opens the system picker for files (or folders) and returns the chosen paths, remembering them
 /// as offerable; an empty list if the person cancels.
@@ -45,4 +46,19 @@ pub async fn native_withdraw(native: State<'_, Native>, id: String) -> Result<bo
 pub async fn native_accept<R: Runtime>(app: AppHandle<R>, native: State<'_, Native>, ticket: String) -> Result<String, String> {
     let folder = app.path().download_dir().map_err(|e| format!("no download folder: {e}"))?;
     native.accept(&ticket, folder).await
+}
+
+/// A picked file's BLAKE3 hash, for sending it the old way; see [`read::hash_file`].
+#[tauri::command]
+pub async fn native_hash(native: State<'_, Native>, path: String) -> Result<String, String> {
+    let path = read::picked_file(native.picked(), &path)?;
+    tauri::async_runtime::spawn_blocking(move || read::hash_path(&path)).await.map_err(|e| e.to_string())?
+}
+
+/// One piece of a picked file, as raw bytes (an `ArrayBuffer` in the webview); see
+/// [`read::read_piece`]. Async so the disk read stays off the window's thread.
+#[tauri::command]
+pub async fn native_read(native: State<'_, Native>, path: String, offset: u64, len: u64) -> Result<Response, String> {
+    let path = read::picked_file(native.picked(), &path)?;
+    tauri::async_runtime::spawn_blocking(move || read::read_path(&path, offset, len)).await.map_err(|e| e.to_string())?.map(Response::new)
 }

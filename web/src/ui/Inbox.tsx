@@ -78,7 +78,7 @@ function Item({ item }: { item: InboxItem }) {
   const pick = useRef<HTMLInputElement>(null);
   const speed = useSpeed(f?.received ?? 0, f?.status === 'receiving');
   const dismiss = async () => {
-    if (f) await forget(f.store).catch(() => {});
+    if (f?.store) await forget(f.store).catch(() => {});
     clearTransferError(item.id, 'receive');
     clearTransferError(item.id, 'save');
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== item.id) }));
@@ -219,7 +219,7 @@ function Item({ item }: { item: InboxItem }) {
           </button>
         </div>
       )}
-      {f?.status === 'receiving' && (
+      {f?.status === 'receiving' && !f.native && (
         <button
           data-testid="pause-receive"
           onClick={() => current.mesh?.receiver.setPaused(item.id, !f.paused)}
@@ -228,7 +228,7 @@ function Item({ item }: { item: InboxItem }) {
           {f.paused ? 'Resume' : 'Pause'}
         </button>
       )}
-      {f?.status === 'receiving' && (
+      {f?.status === 'receiving' && !f.native && (
         <button
           data-testid="cancel-receive"
           onClick={() => current.mesh?.receiver.cancel(item.id)}
@@ -237,7 +237,12 @@ function Item({ item }: { item: InboxItem }) {
           Cancel
         </button>
       )}
-      {f?.status === 'done' && (
+      {f?.status === 'done' && f.saved && (
+        <span data-testid="saved-to" title={f.saved} className="self-center text-sm font-bold text-muted">
+          In Downloads
+        </span>
+      )}
+      {f?.status === 'done' && !f.saved && (
         <button
           data-testid="save"
           onClick={save}

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { AnimatePresence, motion } from 'motion/react';
 import { Paperclip, Send } from 'lucide-react';
+import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
+import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
 import { current, useTargets } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
 import { RecipientPicker } from './RecipientPicker.tsx';
@@ -15,8 +17,8 @@ export function SendBox() {
   // Why Send is greyed out, in plain words.
   const why = none ? 'Pick someone first' : empty ? 'Add a file or message' : '';
 
-  const sendFiles = (files: File[]) => {
-    if (none) return;
+  const sendFiles = (files: Outgoing[]) => {
+    if (none || !files.length) return;
     if (
       sendFilesTo(
         files,
@@ -30,6 +32,12 @@ export function SendBox() {
     current.mesh?.sendText(text);
     setText('');
     setWhoosh((n) => n + 1);
+  };
+  // The desktop app picks paths, so Rust reads the files (and can send them app to app).
+  const pick = async () => {
+    if (!hasNativeFiles()) return open();
+    const entries = await pickNativeFiles();
+    if (entries) sendFiles(nativeFiles(entries));
   };
   const { getRootProps, getInputProps, open } = useDropzone({
     onDrop: sendFiles,
@@ -72,7 +80,7 @@ export function SendBox() {
           <RecipientPicker />
         </div>
         <button
-          onClick={open}
+          onClick={() => void pick()}
           disabled={none}
           title={none ? 'Pick someone first' : 'Choose files to send'}
           className="btn btn-quiet ml-auto max-sm:ml-0 max-sm:flex-1"

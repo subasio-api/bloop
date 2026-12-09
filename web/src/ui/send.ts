@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useBloop } from '../store.ts';
 import { isIOS } from '../platform/device.ts';
+import type { Outgoing } from '../transfer/outgoing.ts';
 import { current } from './hooks.ts';
 import { formatSize } from './bits.tsx';
 
@@ -9,7 +10,7 @@ const BIG_FOR_IPHONE = 1024 ** 3;
 const UNDO_MS = 3000;
 
 /** Sends files to these device keys now. Asks first if a huge file is headed for an iPhone. */
-export function sendFilesTo(files: File[], keys: string[]): boolean {
+export function sendFilesTo(files: Outgoing[], keys: string[]): boolean {
   if (!files.length || !keys.length) return false;
   const { known } = useBloop.getState();
   const big = files.find((f) => f.size > BIG_FOR_IPHONE);
@@ -56,7 +57,7 @@ export const hideNotice = () => {
 const plural = (n: number, one: string) => `${n} ${one}${n > 1 ? 's' : ''}`;
 
 /** Files or text pasted or dropped on the window: sent to the current selection after a short Undo. */
-export function queueSend(item: { files: File[] } | { text: string }) {
+export function queueSend(item: { files: Outgoing[] } | { text: string }) {
   const keys = current.mesh?.targets() ?? [];
   if (!keys.length) {
     show('Pick someone first, then try again.');

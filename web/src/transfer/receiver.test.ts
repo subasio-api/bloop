@@ -1,0 +1,135 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FileOffer } from '../lib/transfer.ts';
+import type { NativeEvent, NativeTransfers } from '../platform/nativeTransfer.ts';
+import type { Ctrl } from '../transport/ctrl.ts';
+import type { Peer } from '../transport/peer.ts';
+
+// The storage worker, sounds, confetti and alerts are not what is checked here.
+vi.mock('../lib/storage.ts', () => ({
+  storage: { quota: async () => null, remove: async () => {} },
+  sealedStorage: { size: async () => 0, write: async () => {}, hash: async () => '', remove: async () => {} },
+}));
+vi.mock('../lib/sound.ts', () => ({ bloop: () => {} }));
+vi.mock('../lib/confetti.ts', () => ({ celebrate: () => {} }));
+vi.mock('../room/alert.ts', () => ({ alertMe: () => {} }));
+
+const { Receiver } = await import('./receiver.ts');
+const { useBloop } = await import('../store.ts');
+
+/** A connected device as the receiver sees it: what it was sent, and its file waits. */
+function peer(key = 'k-sender') {
+  const sent: Ctrl[] = [];
+  const p = {
+    device: { key, name: 'PC', kind: 'windows' },
+    closed: false,
+    sent,
+    send: (m: Ctrl) => void sent.push(m),
+    inbound: { drop: () => {}, stillToCome: () => 0, add: () => ({}) },
+    flushWrites: async () => {},
+    startReceive: async () => new Uint8Array(4),
+  };
+  return p as unknown as Peer & { sent: Ctrl[] };
+}
+
+/** The receiving app's Rust side: `fetch` decides what its events say. */
+function app(fetch: 'saves' | 'fails' | 'hangs') {
+  let handler: (e: NativeEvent) => void = () => {};
+  const event = (state: NativeEvent['state'], extra: Partial<NativeEvent> = {}) =>
+    handler({ id: 'receive-1', direction: 'receive', state, done: 0, total: 5, files: 1, error: null, saved: [], ...extra });
+  const api = {
+    accept: vi.fn(async () => {
+      setTimeout(() => {
+        if (fetch === 'saves') {
+          event('active', { done: 2 });
+          event('done', { done: 5, saved: ['C:/Users/me/Downloads/a.txt'] });
+        } else if (fetch === 'fails') event('failed', { error: 'no route' });
+      });
+      return 'receive-1';
+    }),
+    listen: async (h: (e: NativeEvent) => void) => {
+      handler = h;
+      return () => {};
+    },
+  };
+  return api as unknown as NativeTransfers & { accept: typeof api.accept };
+}
+
+const offer = (extra: Partial<FileOffer> = {}): FileOffer => ({
+  t: 'file',
+  id: 'f1',
+  name: 'a.txt',
+  size: 5,
+  mime: 'text/plain',
+  hash: 'h',
+  ks: 'AAAAAAAAAAAAAAAAAAAAAA==',
+  ...extra,
+});
+
+const host = (p: Peer) => ({ myKey: () => 'k-me', peerFor: () => p });
+const until = async (check: () => boolean) => {
+  for (let i = 0; i < 200 && !check(); i++) await new Promise((r) => setTimeout(r, 5));
+  expect(check()).toBe(true);
+};
+const item = () => useBloop.getState().inbox.find((i) => i.id === 'f1')?.file;
+
+beforeEach(() => {
+  useBloop.setState({ inbox: [], transferErrors: [], askFirst: false });
+  vi.spyOn(console, 'info').mockImplementation(() => {});
+});
+
+describe('Receiver: app to app', () => {
+  it('fetches over iroh, reports progress and "ok", and never asks for chunks', async () => {
+    const p = peer();
+    const native = app('saves');
+    await new Receiver(host(p), native).offer(p, offer({ ticket: 'T' }));
+    await until(() => item()?.status === 'done');
+    expect(native.accept).toHaveBeenCalledWith('T');
+    expect(item()).toMatchObject({ native: true, saved: 'C:/Users/me/Downloads/a.txt', received: 5 });
+    expect(p.sent).toEqual([
+      { t: 'prog', id: 'f1', bytes: 2 },
+      { t: 'ok', id: 'f1' },
+    ]);
+  });
+
+  it('with iroh blocked, takes it the old way, answering the latest offer, with no error', async () => {
+    const p = peer();
+    const receiver = new Receiver(host(p), app('fails'));
+    await receiver.offer(p, offer({ ticket: 'T1', ks: 'first' }));
+    // The route changed meanwhile and the sender offered it again with a new key.
+    await receiver.offer(p, offer({ ticket: 'T2', ks: 'second' }));
+    await until(() => p.sent.some((m) => m.t === 'accept'));
+    expect(p.sent).toEqual([{ t: 'accept', id: 'f1', offset: 0, ks: 'second' }]);
+    expect(item()).toMatchObject({ status: 'receiving', received: 0 });
+    expect(item()?.native).toBeUndefined();
+    expect(useBloop.getState().transferErrors).toEqual([]);
+  });
+
+  it('asks first before fetching anything', async () => {
+    useBloop.setState({ askFirst: true, autoAcceptVerified: false });
+    const p = peer();
+    const native = app('saves');
+    const receiver = new Receiver(host(p), native);
+    await receiver.offer(p, offer({ ticket: 'T' }));
+    expect(item()?.status).toBe('offered');
+    expect(native.accept).not.toHaveBeenCalled();
+    receiver.acceptOffer('f1');
+    await until(() => item()?.status === 'done');
+    expect(native.accept).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Receiver: browser or no ticket', () => {
+  it('a browser ignores a ticket and accepts the old way', async () => {
+    const p = peer();
+    await new Receiver(host(p), null).offer(p, offer({ ticket: 'T' }));
+    expect(p.sent).toEqual([{ t: 'accept', id: 'f1', offset: 0, ks: 'AAAAAAAAAAAAAAAAAAAAAA==' }]);
+  });
+
+  it('the app takes an offer without a ticket (from a browser) the old way', async () => {
+    const p = peer();
+    const native = app('saves');
+    await new Receiver(host(p), native).offer(p, offer());
+    expect(native.accept).not.toHaveBeenCalled();
+    expect(p.sent[0]).toMatchObject({ t: 'accept', id: 'f1' });
+  });
+});
