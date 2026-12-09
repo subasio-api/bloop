@@ -9,8 +9,8 @@
 //! the record. Endpoints of strangers are never looked up.
 //!
 //! What each contact's record holds follows that contact's [`Trust`]: a Trusted contact gets the
-//! endpoint id, relays and IP addresses, an Untrusted one only the onion address
-//! ([`Record::for_contact`]). Changing a contact's trust republishes its record at once, with a
+//! endpoint id, relays and IP addresses, an Untrusted one only the shielded endpoint's id and
+//! onion address (`shield.rs`). Changing a contact's trust republishes its record at once, with a
 //! later publish time, so the new record replaces the old one.
 //!
 //! With a [`LocalNetwork`], Trusted contacts are also announced to and found on the local
@@ -25,20 +25,19 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use iroh::address_lookup::{AddressLookup, EndpointData, EndpointInfo, Error, Item};
-use iroh::{EndpointId, PublicKey, TransportAddr};
-use n0_future::boxed::BoxStream;
-use n0_future::{StreamExt, stream};
+use iroh::address_lookup::EndpointData;
+use iroh::{EndpointId, PublicKey};
 use tokio::task::JoinHandle;
 
 use crate::board::{Board, Put};
 use crate::contact_book::ContactBook;
-use crate::local::{self, LocalNetwork};
+use crate::local::LocalNetwork;
 use crate::nostr_relays::{NostrRelays, OutDialer};
-use crate::onion::onion_id;
-use crate::tor_transport::tor_addr;
 use crate::record::{Record, RecordError, Trust};
 use crate::rendezvous::{Slot, day_of};
+use crate::shield::{Shield, record_for};
+
+mod find;
 
 /// How often records are published again.
 pub const REPUBLISH: Duration = Duration::from_secs(30 * 60);
@@ -66,6 +65,8 @@ struct Inner {
     latest: Mutex<Option<EndpointData>>,
     /// This device's onion service address, once Tor runs.
     onion: RwLock<Option<String>>,
+    /// The endpoint Untrusted contacts are given, once it runs.
+    shield: RwLock<Option<Shield>>,
     /// Endpoint ids learned from contacts' records, and the contact each belongs to.
     found: Mutex<HashMap<EndpointId, (PublicKey, Record)>>,
     republish: Mutex<Option<JoinHandle<()>>>,
@@ -132,6 +133,7 @@ impl RendezvousLookup {
             contacts: ContactBook::default(),
             latest: Mutex::default(),
             onion: RwLock::default(),
+            shield: RwLock::default(),
             found: Mutex::default(),
             republish: Mutex::default(),
         }))
@@ -161,10 +163,16 @@ impl RendezvousLookup {
         self.0.contacts.trust(identity)
     }
 
-    /// Sets the onion service address put in every record (for Trusted and Untrusted contacts
-    /// alike), and republishes.
+    /// Sets this endpoint's onion service address (in Trusted contacts' records, and in Untrusted
+    /// ones' while no shield runs), and republishes.
     pub fn set_onion(&self, onion: Option<String>) {
         *self.0.onion.write().unwrap_or_else(|p| p.into_inner()) = onion;
+        self.restart_publishing();
+    }
+
+    /// Sets the shielded endpoint Untrusted contacts' records name (`shield.rs`), and republishes.
+    pub fn set_shield(&self, shield: Option<Shield>) {
+        *self.0.shield.write().unwrap_or_else(|p| p.into_inner()) = shield;
         self.restart_publishing();
     }
 
@@ -192,13 +200,12 @@ impl RendezvousLookup {
             return Ok(0);
         }
         let onion = self.0.onion.read().unwrap_or_else(|p| p.into_inner()).clone();
+        let shield = self.0.shield.read().unwrap_or_else(|p| p.into_inner()).clone();
         let day = day_of(SystemTime::now());
         let mut puts = Vec::with_capacity(contacts.len());
         for (contact, secret, trust) in contacts {
-            let mut record = match self.0.private {
-                true => Record::private(published, self.0.endpoint, onion.as_deref()),
-                false => Record::for_contact(trust, published, self.0.endpoint, data, onion.as_deref()),
-            };
+            let (private, endpoint) = (self.0.private, self.0.endpoint);
+            let mut record = record_for(trust, private, published, endpoint, data, onion.as_deref(), shield.as_ref());
             let slot = Slot::outgoing(&secret, &self.0.me, &contact, day);
             let sealed = loop {
                 match slot.seal(&record) {
@@ -218,47 +225,6 @@ impl RendezvousLookup {
         .await;
         let stored = (0..puts.len()).filter(|&i| per_board.iter().any(|stored| stored[i])).count();
         if stored == 0 { Err(LookupError::NotStored) } else { Ok(stored) }
-    }
-
-    /// Reads a contact's newest record from every board (today's slot, or yesterday's or
-    /// tomorrow's for clocks on either side of midnight). Only a record sealed for this device
-    /// opens. iroh can dial the contact only if the record holds an endpoint id (the contact
-    /// trusts this device).
-    pub async fn find(&self, contact: &PublicKey) -> Option<Record> {
-        let secret = self.0.contacts.secret(contact)?;
-        let today = day_of(SystemTime::now());
-        let slots: Vec<Slot> = [today, today.saturating_sub(1), today.saturating_add(1)]
-            .into_iter()
-            .map(|day| Slot::incoming(&secret, &self.0.me, contact, day))
-            .collect();
-        let per_board = n0_future::join_all(self.0.boards.iter().map(|board| async {
-            tokio::time::timeout(BOARD_TIMEOUT, board.get(&slots)).await.unwrap_or_default()
-        }))
-        .await;
-        let remote = per_board
-            .into_iter()
-            .flatten()
-            .filter_map(|(i, sealed)| slots.get(i)?.open(&sealed).ok())
-            .max_by_key(|r| r.published);
-        let heard = self.0.local.as_ref().and_then(|local| local.find(&slots));
-        let best = local::merge(remote, heard, now_secs())?;
-        let mut found = self.0.found.lock().unwrap_or_else(|p| p.into_inner());
-        found.retain(|_, (who, _)| who != contact);
-        if let Some(endpoint) = best.endpoint {
-            found.insert(endpoint, (*contact, best.clone()));
-        }
-        Some(best)
-    }
-
-    fn item(endpoint: EndpointId, record: &Record) -> Item {
-        let tor = record.onion.as_deref().and_then(onion_id).map(|id| TransportAddr::Custom(tor_addr(id)));
-        let mut data = EndpointData::new(tor.into_iter().collect());
-        for relay in &record.relays {
-            data.add_relay_url(relay.clone());
-        }
-        data.add_ip_addrs(record.direct.clone());
-        let info = EndpointInfo::from_parts(endpoint, data);
-        Item::new(info, PROVENANCE, Some(record.published.saturating_mul(1_000_000)))
     }
 
     /// Publishes the latest addresses now, then again every [`REPUBLISH`], for every contact.
@@ -292,26 +258,5 @@ impl RendezvousLookup {
                 tokio::time::sleep(REPUBLISH).await;
             }
         }));
-    }
-}
-
-impl AddressLookup for RendezvousLookup {
-    /// iroh calls this when this device's addresses change: publish at once, then keep it fresh.
-    fn publish(&self, data: &EndpointData) {
-        *self.0.latest.lock().unwrap_or_else(|p| p.into_inner()) = Some(data.clone());
-        self.restart_publishing();
-    }
-
-    /// Answers only for endpoints learned from a contact's record: first what that record said,
-    /// then whatever a fresh read of the contact's slots says.
-    fn resolve(&self, endpoint: EndpointId) -> Option<BoxStream<Result<Item, Error>>> {
-        let (contact, record) = self.0.found.lock().unwrap_or_else(|p| p.into_inner()).get(&endpoint).cloned()?;
-        let lookup = self.clone();
-        let cached = stream::once(Ok(Self::item(endpoint, &record)));
-        let fresh = stream::once_future(async move {
-            lookup.find(&contact).await.filter(|r| r.endpoint == Some(endpoint) && *r != record)
-        })
-        .filter_map(move |r| r.map(|r| Ok(Self::item(endpoint, &r))));
-        Some(cached.chain(fresh).boxed())
     }
 }

@@ -175,8 +175,9 @@ pub(crate) fn onion_name(id: &HsId) -> String {
     id.display_unredacted().to_string()
 }
 
-/// The 32-byte id of a v3 `.onion` address (what the Tor transport's addresses carry).
-pub(crate) fn onion_id(address: &str) -> Option<[u8; 32]> {
+/// The 32-byte id of a v3 `.onion` address (what the Tor transport's addresses carry, and what
+/// [`crate::TorPaths::new`] takes for the app's own service).
+pub fn onion_id(address: &str) -> Option<[u8; 32]> {
     address.parse::<HsId>().ok().map(|id| *id.as_ref())
 }
 
