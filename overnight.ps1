@@ -225,6 +225,9 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
     Get-ChildItem "E:\BeamScratch\tmp" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     $tr = Join-Path $PSScriptRoot "test-results"
     if (Test-Path $tr) { Remove-Item $tr -Recurse -Force -ErrorAction SilentlyContinue }
+    Get-ChildItem "E:\BeamScratch\tmp" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    $tr = Join-Path $PSScriptRoot "test-results"
+    if (Test-Path $tr) { Remove-Item $tr -Recurse -Force -ErrorAction SilentlyContinue }
     if ($result.TimedOut) { Log "Run $i timed out." }
     else { Log "Run $i finished (exit code $($result.Code))." }
 
@@ -265,6 +268,7 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
 
 try { [V1.Power]::SetThreadExecutionState([uint32]2147483648) | Out-Null } catch {}
 Log "Runner finished."
+
 
 
 
