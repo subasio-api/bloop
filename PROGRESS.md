@@ -59,6 +59,8 @@
 - 41 C7 path racer as pure logic (2026-12-08): `net/src/racer.rs`, no sockets and no clock (the caller passes a `Duration` that only goes forward). `Route` ranks the live routes, best first: Nearby, Local, Direct, HomeRelay, PublicRelay, Tor (a Capsule isn't live). The caller reports `start`, `up(route)`, `down(route)` and `tick`, and does what comes back: `Start(route)`, `Use(route)` (carry on from the receiver's next chunk), `Stop(route)`, or `Stalled` (nothing up; not over). Every allowed route starts at once except Tor, which starts once no direct-class route (Nearby, Local, Direct) is up after `tor_after` (5 s for `RacerConfig::trusted()`; at once in `RacerConfig::private()`, which races only Nearby and Tor); the transfer rides the best route up and moves up or down as they open and fail; Tor is stopped once a direct-class route carries it; a route not allowed that comes up is stopped; a failed route starts again after 1 s, doubling to 30 s, reset when it comes up. Ranking is by route only; measured speed (the "Slow route" label) is item 43's. Tests: unit (5): what starts, Tor's delay and never starting with a direct path in time, up and down with retries and backoff (1, 2, 4, 8, 16, 30, 30, 30 s), stalled, private mode. `net/tests/racer.rs` (3): a 64 MiB file's real sealed frames over a slow far relay and a near fast direct link, the receiver one `Opener` throughout taking only its next chunk: it moves from relay to direct without starting over (both routes carried part, each frame opened once, never back to an earlier chunk, bytes equal); the direct path cut once the receiver has 33 chunks, losing what was on it, falls back to the relay and still verifies; 400 MiB with the direct path reopened after the racer's retry moves relay → direct → relay → direct. `net` `cargo test` (all pass), desktop `cargo check`. Nothing calls the racer yet (item 42 wires it to iroh).
 
 ## In progress
+42. [hard] C7: n0 public relay first, then hole punch over IPv6 and IPv4; hook to start Tor after a few seconds without a direct path.
+   Done when: against a local test relay, a connection starts relayed and becomes direct; with UDP disabled, a file completes over the relay with no user action.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -72,8 +74,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-42. [hard] C7: n0 public relay first, then hole punch over IPv6 and IPv4; hook to start Tor after a few seconds without a direct path.
-   Done when: against a local test relay, a connection starts relayed and becomes direct; with UDP disabled, a file completes over the relay with no user action.
 43. C7: show Nearby, Direct, Relay, Tor or Slow route; remove the "Direct only" setting (users choose only Trust and Private mode).
    Done when: `test:quick` passes with every label covered.
 44. C7: Trust button on each contact, a suggestion after repeated exchanges (never automatic), and the Private mode switch. Not enforced yet.
