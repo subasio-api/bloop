@@ -63,6 +63,8 @@
 - 43 C7 route shown in plain words, "Direct only" removed (2026-12-08). The route chip, its panel, the person dialog and Diagnostics now say Nearby (same network), Direct (internet), Relay, Tor or Slow route (`lib/route.ts`; `Route` has `tor` and `slow` too). The web path produces Nearby, Direct, Relay and Slow: `relayRoute(directFailed)` makes a relay a Slow route once the direct WebRTC link failed or was lost for good (`Routes.directFailed`, reset when a direct link comes up); Tor is a label only until the desktop path (C10) feeds it. The setting is gone everywhere: store, saved prefs (an old saved value is ignored), Settings > Privacy, the route panel, the pending chip, the self-test, ICE filtering, the hang-up and "only accepts direct connections" message, and the Known issue it caused. Relaying is only off offline. Tests: `route.test.ts` (labels for all five, `relayRoute`, no "Direct only" text), `link.test.ts` renamed; e2e labels updated (`Relay|Slow route`, `Nearby|Direct`), the two "Direct only" e2e tests replaced by one that checks the switch is gone and the relay still connects, settings spec checks it is absent. `npm run lint`, unit (282), `test:quick` (first run 117 passed, 2 failed on old wording; those two fixed and rerun 13 passed). Not done: Slow route on the native iroh path (item 45 onward).
 
 ## In progress
+44. C7: Trust button on each contact, a suggestion after repeated exchanges (never automatic), and the Private mode switch. Not enforced yet.
+   Done when: tests cover the suggestion, and removing trust is saved at once.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -76,8 +78,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-44. C7: Trust button on each contact, a suggestion after repeated exchanges (never automatic), and the Private mode switch. Not enforced yet.
-   Done when: tests cover the suggestion, and removing trust is saved at once.
 45. [hard] Desktop: the new path keeps accept rules, receiving from the tray, save location and queued sends that exist by now.
    Done when: each existing one has a test on the new path.
 46. [hard] C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
