@@ -10,7 +10,7 @@ mod common;
 
 use std::time::{Duration, Instant};
 
-use bloop_net::{DiscoverySecret, Tor};
+use bloop_net::{BridgeLines, Bridges, DiscoverySecret, Helpers, Tor, TorAccess};
 use common::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -25,17 +25,49 @@ fn a_contact_sends_10_mb_to_the_owners_onion_service_and_a_stranger_cannot_find_
     let contact_dir = TempDir::new("tor-contact");
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("runtime");
     rt.block_on(async {
-        tokio::time::timeout(PATIENCE, run(&owner_dir, &contact_dir)).await.expect("in time");
+        let started = Instant::now();
+        let (owner, contact) = tokio::join!(Tor::start(owner_dir.path()), Tor::start(contact_dir.path()));
+        let (owner, contact) = (owner.expect("owner bootstraps"), contact.expect("contact bootstraps"));
+        println!("both bootstrapped in {:.1?}", started.elapsed());
+        tokio::time::timeout(PATIENCE, run(owner, contact, TEN_MB)).await.expect("in time");
     });
     // Arti's tasks keep files open in the folders until the runtime stops (then they go).
     rt.shutdown_timeout(Duration::from_secs(10));
 }
 
-async fn run(owner_dir: &TempDir, contact_dir: &TempDir) {
+/// "Always hide Tor use" on the live network (item 51): the contact never connects to a Tor relay
+/// directly, only through a bridge, and still reaches the owner's onion service. Needs the helper
+/// programs (lyrebird, snowflake-client) in the folder `BLOOP_TOR_HELPERS` names; WebTunnel is
+/// tried only if `BLOOP_WEBTUNNEL` holds a bridge line, else Snowflake's built-in bridges.
+#[test]
+#[ignore = "uses the live Tor network and the bridge helper programs; run with --ignored"]
+fn a_contact_hiding_tor_use_reaches_the_owner_through_a_bridge() {
+    let helpers = std::env::var_os("BLOOP_TOR_HELPERS").expect("BLOOP_TOR_HELPERS names the helpers' folder");
+    let mut bridges = Bridges { helpers: Helpers::beside(std::path::Path::new(&helpers)), lines: BridgeLines::builtin() };
+    if let Ok(line) = std::env::var("BLOOP_WEBTUNNEL") {
+        bridges.lines.add(&line).expect("a WebTunnel bridge line");
+    }
+    assert!(!bridges.usable().is_empty(), "no helper found in {helpers:?}");
+    let owner_dir = TempDir::new("tor-owner");
+    let contact_dir = TempDir::new("tor-bridge-contact");
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("runtime");
+    rt.block_on(async {
+        let started = Instant::now();
+        let per_way = Duration::from_secs(120);
+        let (owner, contact) =
+            tokio::join!(Tor::start(owner_dir.path()), Tor::reach(contact_dir.path(), &bridges, true, per_way));
+        let (owner, (contact, access)) = (owner.expect("owner bootstraps"), contact.expect("contact reaches Tor"));
+        assert_ne!(access, TorAccess::Plain);
+        println!("contact up through {access} in {:.1?}", started.elapsed());
+        tokio::time::timeout(PATIENCE, run(owner, contact, 1024 * 1024)).await.expect("in time");
+    });
+    rt.shutdown_timeout(Duration::from_secs(10));
+}
+
+/// The contact sends `len` random bytes to the owner's onion service and gets back their hash;
+/// a client without a listed secret cannot reach the service.
+async fn run(owner: Tor, contact: Tor, len: usize) {
     let started = Instant::now();
-    let (owner, contact) = tokio::join!(Tor::start(owner_dir.path()), Tor::start(contact_dir.path()));
-    let (owner, contact) = (owner.expect("owner bootstraps"), contact.expect("contact bootstraps"));
-    println!("both bootstrapped in {:.1?}", started.elapsed());
 
     let secret = DiscoverySecret::random();
     let mut service = owner.serve("bloop", &[secret.public()]).expect("service starts");
@@ -44,14 +76,14 @@ async fn run(owner_dir: &TempDir, contact_dir: &TempDir) {
     service.reachable().await.expect("descriptor published");
     println!("service reachable after {:.1?}", started.elapsed());
 
-    // The owner receives one stream, reads 10 MB and answers with its BLAKE3 hash.
+    // The owner receives one stream, reads the bytes and answers with its BLAKE3 hash.
     let receiving = tokio::spawn(async move {
         let mut stream = service.accept().await.expect("a stream");
         let mut hasher = blake3::Hasher::new();
         let mut buf = vec![0u8; 64 * 1024];
         let mut total = 0;
-        while total < TEN_MB {
-            let want = (TEN_MB - total).min(buf.len());
+        while total < len {
+            let want = (len - total).min(buf.len());
             let n = stream.read(&mut buf[..want]).await.expect("read");
             assert!(n > 0, "stream ended after {total} bytes");
             hasher.update(&buf[..n]);
@@ -62,7 +94,7 @@ async fn run(owner_dir: &TempDir, contact_dir: &TempDir) {
         service
     });
 
-    let mut data = vec![0u8; TEN_MB];
+    let mut data = vec![0u8; len];
     getrandom::fill(&mut data).expect("random");
     let sent_hash = blake3::hash(&data);
     let mut stream = contact.connect(&address, &secret).await.expect("contact connects");
@@ -73,8 +105,8 @@ async fn run(owner_dir: &TempDir, contact_dir: &TempDir) {
     let mut answer = [0u8; 32];
     stream.read_exact(&mut answer).await.expect("hash back");
     let secs = sending.elapsed().as_secs_f64();
-    assert_eq!(&answer, sent_hash.as_bytes(), "the owner got exactly the 10 MB sent");
-    println!("10 MB over Tor in {secs:.1} s ({:.2} MB/s)", TEN_MB as f64 / secs / 1e6);
+    assert_eq!(&answer, sent_hash.as_bytes(), "the owner got exactly the bytes sent");
+    println!("{len} bytes over Tor in {secs:.1} s ({:.2} MB/s)", len as f64 / secs / 1e6);
     let _service = receiving.await.expect("owner side");
 
     // A client whose secret the service does not list cannot read its descriptor, so it never

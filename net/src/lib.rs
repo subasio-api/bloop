@@ -21,6 +21,7 @@
 
 mod auth;
 mod board;
+mod bridges;
 mod chunk_progress;
 mod chunks;
 mod contact_book;
@@ -65,6 +66,7 @@ mod send;
 mod ticket;
 mod tls;
 mod tor;
+mod tor_access;
 mod tor_route;
 mod tor_transport;
 mod transfer;
@@ -75,6 +77,7 @@ pub use auth::{
     Answer, AuthError, CHALLENGE_LEN, Challenge, PROOF_LEN, Role, authenticate, channel_binding,
 };
 pub use board::Board;
+pub use bridges::{BridgeLines, Bridges, Helpers};
 pub use chunk_progress::{Summary, chunk_hash};
 pub use chunks::{CHUNK_LEN, Chunk, Frame, MAX_CHUNKS, MAX_FRAME_LEN, Opener, Sealer};
 pub use disk_error::DiskError;
@@ -118,6 +121,7 @@ pub use onion::{DiscoveryKey, DiscoverySecret, MAX_DISCOVERY_KEYS, OnionService}
 pub use tls::{POST_QUANTUM, crypto_provider, install_crypto_provider, key_exchange};
 pub use path_rank::PathLadder;
 pub use tor::{ONION_PORT, Tor, TorDialer, TorError, serve_paths};
+pub use tor_access::{TorAccess, TorReady, TorStarting, Tried, ladder, start_first, tor_starting};
 pub use tor_route::connect_racing;
 pub use tor_transport::{OnionDialer, OnionLink, TOR_TRANSPORT_ID, TorPaths, tor_addr};
 pub use transfer::MAX_LANES;
