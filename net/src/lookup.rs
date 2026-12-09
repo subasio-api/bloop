@@ -17,13 +17,16 @@
 //! network, with no internet needed (`local.rs`).
 //!
 //! Boards see only keys that change daily and sealed records of one fixed size.
+//!
+//! Private mode ([`RendezvousLookup::private`]): Nostr through Tor only (no DHT, no local
+//! network), and records hold just the endpoint id and onion address ([`Record::private`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iroh::address_lookup::{AddressLookup, EndpointData, EndpointInfo, Error, Item};
-use iroh::{EndpointId, PublicKey};
+use iroh::{EndpointId, PublicKey, TransportAddr};
 use n0_future::boxed::BoxStream;
 use n0_future::{StreamExt, stream};
 use tokio::task::JoinHandle;
@@ -31,6 +34,9 @@ use tokio::task::JoinHandle;
 use crate::board::{Board, Put};
 use crate::contact_book::ContactBook;
 use crate::local::{self, LocalNetwork};
+use crate::nostr_relays::{NostrRelays, OutDialer};
+use crate::onion::onion_id;
+use crate::tor_transport::tor_addr;
 use crate::record::{Record, RecordError, Trust};
 use crate::rendezvous::{Slot, day_of};
 
@@ -48,6 +54,8 @@ pub struct RendezvousLookup(Arc<Inner>);
 struct Inner {
     boards: Vec<Board>,
     local: Option<LocalNetwork>,
+    /// Private mode: records hold no relay or IP address for anyone.
+    private: bool,
     /// This device's identity key.
     me: PublicKey,
     /// The endpoint id this device answers on (it goes in Trusted contacts' records).
@@ -96,18 +104,29 @@ impl RendezvousLookup {
     /// `me` is this device's identity key, `endpoint` the id of the endpoint this lookup serves;
     /// records go to and come from every one of `boards`.
     pub fn new(boards: Vec<Board>, me: PublicKey, endpoint: EndpointId) -> Self {
-        Self::build(boards, None, me, endpoint)
+        Self::build(boards, None, false, me, endpoint)
     }
 
     /// The same, also announcing to and finding Trusted contacts on the local network.
     pub fn with_local_network(boards: Vec<Board>, local: LocalNetwork, me: PublicKey, endpoint: EndpointId) -> Self {
-        Self::build(boards, Some(local), me, endpoint)
+        Self::build(boards, Some(local), false, me, endpoint)
     }
 
-    fn build(boards: Vec<Board>, local: Option<LocalNetwork>, me: PublicKey, endpoint: EndpointId) -> Self {
+    /// Private mode, for a `crate::private_builder` endpoint: `relays` reached through `tor` only.
+    pub fn private(relays: NostrRelays, tor: Arc<dyn OutDialer>, me: PublicKey, endpoint: EndpointId) -> Self {
+        Self::build(vec![Board::nostr(relays.through(tor))], None, true, me, endpoint)
+    }
+
+    /// Whether this lookup is in Private mode.
+    pub fn is_private(&self) -> bool {
+        self.0.private
+    }
+
+    fn build(boards: Vec<Board>, local: Option<LocalNetwork>, private: bool, me: PublicKey, endpoint: EndpointId) -> Self {
         Self(Arc::new(Inner {
             boards,
             local,
+            private,
             me,
             endpoint,
             contacts: ContactBook::default(),
@@ -176,7 +195,10 @@ impl RendezvousLookup {
         let day = day_of(SystemTime::now());
         let mut puts = Vec::with_capacity(contacts.len());
         for (contact, secret, trust) in contacts {
-            let mut record = Record::for_contact(trust, published, self.0.endpoint, data, onion.as_deref());
+            let mut record = match self.0.private {
+                true => Record::private(published, self.0.endpoint, onion.as_deref()),
+                false => Record::for_contact(trust, published, self.0.endpoint, data, onion.as_deref()),
+            };
             let slot = Slot::outgoing(&secret, &self.0.me, &contact, day);
             let sealed = loop {
                 match slot.seal(&record) {
@@ -229,7 +251,8 @@ impl RendezvousLookup {
     }
 
     fn item(endpoint: EndpointId, record: &Record) -> Item {
-        let mut data = EndpointData::new(Vec::new());
+        let tor = record.onion.as_deref().and_then(onion_id).map(|id| TransportAddr::Custom(tor_addr(id)));
+        let mut data = EndpointData::new(tor.into_iter().collect());
         for relay in &record.relays {
             data.add_relay_url(relay.clone());
         }

@@ -4,20 +4,34 @@
 //! with the same post-quantum TLS provider as everything else; plain `ws://` is accepted only for
 //! a relay on this machine (tests). Every relay is asked at once, each with its own time limit,
 //! so a slow or dead relay never holds up the others.
+//!
+//! In Private mode the TCP connections go out through Tor ([`NostrRelays::through`]): each relay
+//! sees a Tor exit's address, never this computer's, and the name is looked up by the exit.
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use data_encoding::HEXLOWER;
 use futures_util::{SinkExt, StreamExt};
+use rustls::pki_types::ServerName;
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
-use tokio_websockets::{ClientBuilder, Connector, MaybeTlsStream, Message, WebSocketStream};
+use tokio_websockets::{ClientBuilder, Message, WebSocketStream};
 use url::{Host, Url};
 
 use crate::nostr::{KIND, id_of};
+use crate::tor_transport::OnionLink;
+
+/// Opens TCP streams to hosts on the open internet some other way than from this computer
+/// (through Tor's exits: [`crate::Tor`]).
+pub trait OutDialer: Send + Sync + 'static {
+    fn connect_out(&self, host: String, port: u16) -> Pin<Box<dyn Future<Output = io::Result<Box<dyn OnionLink>>> + Send>>;
+}
 
 /// Public relays that take events without an account (all free, none run by Bloop). Records go
 /// to all of them; one answering is enough.
@@ -27,18 +41,23 @@ pub const PUBLIC_RELAYS: &[&str] =
 /// The most one relay gets for connecting and answering.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Socket = WebSocketStream<Box<dyn OnionLink>>;
 
 /// A set of Nostr relays to publish records to and look them up on.
 #[derive(Clone)]
 pub struct NostrRelays {
     urls: Vec<Url>,
     tls: TlsConnector,
+    /// Where connections go out, if not straight from this computer.
+    through: Option<Arc<dyn OutDialer>>,
 }
 
 impl std::fmt::Debug for NostrRelays {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.urls.iter().map(Url::as_str)).finish()
+        f.debug_struct("NostrRelays")
+            .field("urls", &self.urls.iter().map(Url::as_str).collect::<Vec<_>>())
+            .field("through", &self.through.is_some())
+            .finish()
     }
 }
 
@@ -77,7 +96,7 @@ impl NostrRelays {
             .expect("aws-lc-rs supports TLS 1.2 and 1.3")
             .with_root_certificates(roots)
             .with_no_client_auth();
-        Ok(Self { urls, tls: TlsConnector::from(Arc::new(config)) })
+        Ok(Self { urls, tls: TlsConnector::from(Arc::new(config)), through: None })
     }
 
     /// [`PUBLIC_RELAYS`].
@@ -85,13 +104,38 @@ impl NostrRelays {
         Self::new(PUBLIC_RELAYS).expect("the public relay list is valid")
     }
 
+    /// The same relays, every connection opened by `dialer` (Tor in Private mode) instead of
+    /// from this computer. TLS still runs end to end with the relay.
+    pub fn through(self, dialer: Arc<dyn OutDialer>) -> Self {
+        Self { through: Some(dialer), ..self }
+    }
+
+    /// Whether connections go out through a dialer.
+    pub fn is_routed(&self) -> bool {
+        self.through.is_some()
+    }
+
     async fn connect(&self, url: &Url) -> Result<Socket, String> {
-        let connector = match url.scheme() {
-            "wss" => Connector::Rustls(self.tls.clone()),
-            _ => Connector::Plain,
+        let host = match url.host() {
+            Some(Host::Domain(name)) => name.to_owned(),
+            Some(Host::Ipv4(ip)) => ip.to_string(),
+            Some(Host::Ipv6(ip)) => ip.to_string(),
+            None => return Err("no host".into()),
+        };
+        let port = url.port_or_known_default().ok_or("no port")?;
+        let stream: Box<dyn OnionLink> = match &self.through {
+            Some(dialer) => dialer.connect_out(host.clone(), port).await.map_err(|e| e.to_string())?,
+            None => Box::new(TcpStream::connect((host.as_str(), port)).await.map_err(|e| e.to_string())?),
+        };
+        let stream: Box<dyn OnionLink> = match url.scheme() {
+            "wss" => {
+                let name = ServerName::try_from(host).map_err(|e| e.to_string())?;
+                Box::new(self.tls.connect(name, stream).await.map_err(|e| e.to_string())?)
+            }
+            _ => stream,
         };
         let builder = ClientBuilder::new().uri(url.as_str()).map_err(|e| e.to_string())?;
-        let (socket, _) = builder.connector(&connector).connect().await.map_err(|e| e.to_string())?;
+        let (socket, _) = builder.connect_on(stream).await.map_err(|e| e.to_string())?;
         Ok(socket)
     }
 

@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod nostr_relay;
 pub mod wire;
 
 use std::fs;

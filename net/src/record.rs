@@ -78,6 +78,13 @@ impl Record {
         }
     }
 
+    /// The record a device in Private mode publishes, for every contact whatever its trust: the
+    /// endpoint id and the onion address, nothing else. The endpoint then has Tor as its only
+    /// transport (`crate::private_builder`), so its id leads to no IP address.
+    pub fn private(published: u64, endpoint: PublicKey, onion: Option<&str>) -> Self {
+        Self { published, endpoint: Some(endpoint), relays: Vec::new(), direct: Vec::new(), onion: onion.map(str::to_owned) }
+    }
+
     /// The padded plain bytes, always [`PLAIN_LEN`] long.
     pub(crate) fn encode(&self) -> Result<Vec<u8>, RecordError> {
         let mut body = vec![FORMAT];

@@ -18,20 +18,22 @@ use n0_future::StreamExt;
 use tokio::time::Instant;
 
 use crate::racer::{Action, Racer, RacerConfig, Route};
+use crate::tor_transport::TOR_TRANSPORT_ID;
 
 /// How often time passes for the racer (Tor's turn, retries) when no path changes.
 const TICK: Duration = Duration::from_millis(250);
 
 /// The kind of route a path is: an IP path to a local network address is Local, any other IP
 /// path is Direct, a relay path through one of `homes` (Beam home relays, from the contact's
-/// record or the app's own) is HomeRelay, and any other relay path is PublicRelay. A transport
-/// iroh adds later is not counted.
+/// record or the app's own) is HomeRelay, any other relay path is PublicRelay, and a path over
+/// Bloop's Tor transport is Tor. Any other transport is not counted.
 pub fn route_of(addr: &TransportAddr, homes: &[RelayUrl]) -> Option<Route> {
     match addr {
         TransportAddr::Relay(url) if homes.contains(url) => Some(Route::HomeRelay),
         TransportAddr::Relay(_) => Some(Route::PublicRelay),
         TransportAddr::Ip(socket) if is_local(socket.ip()) => Some(Route::Local),
         TransportAddr::Ip(_) => Some(Route::Direct),
+        TransportAddr::Custom(custom) if custom.id() == TOR_TRANSPORT_ID => Some(Route::Tor),
         _ => None,
     }
 }
@@ -111,5 +113,8 @@ mod tests {
         assert_eq!(route_of(&public, &homes), Some(Route::PublicRelay));
         assert_eq!(route_of(&TransportAddr::Relay(home.clone()), &homes), Some(Route::HomeRelay));
         assert_eq!(route_of(&TransportAddr::Relay(home), &[]), Some(Route::PublicRelay), "only a known home relay counts");
+        assert_eq!(route_of(&TransportAddr::Custom(crate::tor_addr([3; 32])), &homes), Some(Route::Tor));
+        let other = TransportAddr::Custom(iroh_base::CustomAddr::from_parts(0x20, &[3; 32]));
+        assert_eq!(route_of(&other, &homes), None);
     }
 }

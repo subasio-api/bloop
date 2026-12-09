@@ -11,7 +11,15 @@ description = "Account-free connectivity for Bloop: iroh endpoints with post-qua
 # No default features: ring must stay out, or it wins over aws-lc-rs and there is no
 # post-quantum key exchange (docs/connectivity.md, Verification notes). Dropping them also
 # drops the port mapper, so it is asked for by name; without the feature it does nothing.
-iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs"] }
+iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs", "unstable-custom-transports"] }
+# Tor as an iroh transport (`tor_transport.rs`, item 50): iroh's custom transports (above, an
+# unstable feature: it may change in any iroh release) pass packets as `Bytes`, receive into
+# `noq-udp`'s buffers and report addresses (`iroh-base`'s `CustomAddr`) through an `n0-watcher`.
+# All four are iroh's own.
+bytes = "1"
+iroh-base = { version = "1.6", default-features = false }
+noq-udp = { version = "1.6", default-features = false }
+n0-watcher = "1"
 # Only to read the negotiated key exchange group from iroh's handshake data.
 noq = { version = "1.6", default-features = false, features = ["rustls"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
@@ -104,7 +112,7 @@ tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-threa
 tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
 # A local iroh relay for `tests/relay.rs` (item 42), and iroh's switch to trust its self-signed
 # certificate there. Tests only: nothing of it ships.
-iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs", "test-utils"] }
+iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs", "unstable-custom-transports", "test-utils"] }
 iroh-relay = { version = "1.6", default-features = false, features = ["server", "test-utils", "tls-aws-lc-rs"] }
 # Tests send a gigabyte (`tests/transfer.rs`): unoptimised, it crawls at 3 to 4 MB/s (mostly the
 # generic cipher code, which is instantiated in this crate), so test builds are optimised too.

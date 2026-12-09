@@ -5,15 +5,22 @@
 //! of the app's own. Contacts reach the owner's [`OnionService`] by its `.onion` address and
 //! their [`DiscoverySecret`]; strangers who learn the address alone cannot (restricted discovery).
 
+use std::collections::HashMap;
 use std::fmt;
+use std::future::Future;
+use std::io;
 use std::path::Path;
-use std::sync::Arc;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
 
 use arti_client::config::{BoolOrAuto, TorClientConfigBuilder};
 use arti_client::{DataStream, HsId, KeystoreSelector, StreamPrefs, TorClient};
 use tor_rtcompat::PreferredRuntime;
 
-use crate::onion::{DiscoverySecret, OnionService};
+use crate::nostr_relays::OutDialer;
+use crate::onion::{DiscoverySecret, OnionService, onion_name};
+use crate::tor_transport::{OnionDialer, OnionLink, TorPaths};
+use crate::transfer::lock;
 
 /// The port Bloop's streams use inside the onion service (never a port on the computer).
 pub const ONION_PORT: u16 = 443;
@@ -85,6 +92,12 @@ impl Tor {
             .map_err(TorError::Arti)
     }
 
+    /// Opens a stream through a Tor exit to `host:port` on the open internet (Nostr relays in
+    /// Private mode), so the host sees the exit's address, not this computer's.
+    pub async fn connect_out(&self, host: &str, port: u16) -> Result<DataStream, TorError> {
+        self.client.connect((host, port)).await.map_err(TorError::Arti)
+    }
+
     /// Puts `secret` in Arti's key store for `id`, in place of any older one.
     fn hold_secret(&self, id: HsId, secret: &DiscoverySecret) -> Result<(), TorError> {
         let client = &self.client;
@@ -96,6 +109,60 @@ impl Tor {
             .map_err(TorError::Arti)?;
         Ok(())
     }
+}
+
+/// Dials contacts' onion services for the Tor transport, each with its discovery secret.
+pub struct TorDialer {
+    tor: Tor,
+    secrets: Mutex<HashMap<[u8; 32], Arc<DiscoverySecret>>>,
+}
+
+impl TorDialer {
+    pub fn new(tor: Tor) -> Self {
+        Self { tor, secrets: Mutex::default() }
+    }
+
+    /// Learns a contact's onion address (from its record) and the secret that finds it. Returns
+    /// the onion id, for [`crate::tor_addr`].
+    pub fn add_contact(&self, address: &str, secret: DiscoverySecret) -> Result<[u8; 32], TorError> {
+        let id: HsId = address.parse().map_err(|_| TorError::BadAddress)?;
+        let onion: [u8; 32] = *id.as_ref();
+        lock(&self.secrets).insert(onion, Arc::new(secret));
+        Ok(onion)
+    }
+}
+
+impl OnionDialer for TorDialer {
+    fn dial(&self, onion: [u8; 32]) -> Pin<Box<dyn Future<Output = io::Result<Box<dyn OnionLink>>> + Send>> {
+        let secret = lock(&self.secrets).get(&onion).cloned();
+        let tor = self.tor.clone();
+        Box::pin(async move {
+            let secret = secret.ok_or_else(|| io::Error::other("no secret for this onion service"))?;
+            let address = onion_name(&HsId::from(onion));
+            let stream = tor.connect(&address, &secret).await.map_err(io::Error::other)?;
+            Ok(Box::new(stream) as Box<dyn OnionLink>)
+        })
+    }
+}
+
+/// Nostr relays in Private mode are reached through Tor's exits.
+impl OutDialer for Tor {
+    fn connect_out(&self, host: String, port: u16) -> Pin<Box<dyn Future<Output = io::Result<Box<dyn OnionLink>>> + Send>> {
+        let tor = self.clone();
+        Box::pin(async move {
+            let stream = tor.connect_out(&host, port).await.map_err(io::Error::other)?;
+            Ok(Box::new(stream) as Box<dyn OnionLink>)
+        })
+    }
+}
+
+/// Hands every stream `service` accepts to the Tor transport, until the service stops.
+pub fn serve_paths(mut service: OnionService, paths: TorPaths) {
+    tokio::spawn(async move {
+        while let Some(stream) = service.accept().await {
+            paths.accept(Box::new(stream));
+        }
+    });
 }
 
 /// Arti's settings with state and cache under `dir`.

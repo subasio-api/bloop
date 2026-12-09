@@ -95,6 +95,12 @@ impl OnionService {
         &self.address
     }
 
+    /// The service's 32-byte id (what the Tor transport's addresses carry).
+    pub fn id(&self) -> [u8; 32] {
+        let id: HsId = self.address.parse().expect("an address this service made");
+        *id.as_ref()
+    }
+
     /// Waits until the service's descriptor is published and it can be reached.
     pub async fn reachable(&self) -> Result<(), TorError> {
         let mut events = self.running.status_events();
@@ -167,6 +173,11 @@ fn service_config(
 /// `<56 base32 letters>.onion`.
 pub(crate) fn onion_name(id: &HsId) -> String {
     id.display_unredacted().to_string()
+}
+
+/// The 32-byte id of a v3 `.onion` address (what the Tor transport's addresses carry).
+pub(crate) fn onion_id(address: &str) -> Option<[u8; 32]> {
+    address.parse::<HsId>().ok().map(|id| *id.as_ref())
 }
 
 #[cfg(test)]
