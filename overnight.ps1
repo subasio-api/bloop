@@ -201,7 +201,7 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
         } catch {}
     }
     if (-not $resume) {
-        $hard = ($topLine -match '^\d+[a-z]?\.\s+\[hard\]') -and ($topLine -match '(C9|C10|C13|C check|signaling|Wasm|security review|1-on-1|accept rules|guest pass)')
+        $hard = $topLine -match '^\d+[a-z]?\.\s+\[hard\]'
     }
     $runModel = if ($Model -ne "") { $Model } elseif ($hard) { "opus" } else { "sonnet" }
     $kindPrompt = if ($hard) { $hardPrompt } else { $easyPrompt }
@@ -262,5 +262,6 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
 
 try { [V1.Power]::SetThreadExecutionState([uint32]2147483648) | Out-Null } catch {}
 Log "Runner finished."
+
 
 
