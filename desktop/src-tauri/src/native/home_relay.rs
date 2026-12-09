@@ -1,5 +1,5 @@
-//! The home relay switch (C9, item 47): off when the app starts, and on only while the person
-//! wants it. Starting reads the relay's certificate from the app's vault (made the first time),
+//! The home relay switch (C9, items 47 and 48): off when the app starts, and on only while the
+//! person wants it, serving only the endpoints in [`HomeRelaySwitch::admitted`]. Starting reads the relay's certificate from the app's vault (made the first time),
 //! so its pin stays the same for contacts across restarts; stopping releases the router's port.
 //!
 //! The webview gets whether it runs, its port, its pin and whether the router forwards it, never
@@ -7,7 +7,7 @@
 
 use std::net::SocketAddr;
 
-use bloop_net::{HomeRelay, RelayCert, Vault};
+use bloop_net::{Admitted, HomeRelay, RelayCert, Vault};
 use serde::Serialize;
 use tokio::sync::Mutex;
 
@@ -36,18 +36,25 @@ impl HomeRelayView {
     }
 }
 
-/// Where the relay listens, and whether it asks the router to forward its port.
+/// Where the relay listens, whether it asks the router to forward its port, and whom it serves.
 pub struct HomeRelaySwitch {
     vault: Vault,
     bind: SocketAddr,
     port_map: bool,
+    admitted: Admitted,
     running: Mutex<Option<HomeRelay>>,
 }
 
 impl HomeRelaySwitch {
-    /// Off until [`HomeRelaySwitch::start`].
+    /// Off until [`HomeRelaySwitch::start`], and serving nobody until [`HomeRelaySwitch::admitted`]
+    /// is given the owner's and the contacts' endpoint ids.
     pub fn new(vault: Vault, bind: SocketAddr, port_map: bool) -> Self {
-        Self { vault, bind, port_map, running: Mutex::new(None) }
+        Self { vault, bind, port_map, admitted: Admitted::default(), running: Mutex::new(None) }
+    }
+
+    /// Who the relay serves; changes apply to connections made after them, running or not.
+    pub fn admitted(&self) -> &Admitted {
+        &self.admitted
     }
 
     /// Starts the relay; if it already runs, leaves it as it is.
@@ -57,7 +64,7 @@ impl HomeRelaySwitch {
             return Ok(HomeRelayView::of(relay));
         }
         let cert = RelayCert::load_or_create(&self.vault).map_err(|e| e.to_string())?;
-        let relay = HomeRelay::start(&cert, self.bind, self.port_map).await.map_err(|e| format!("home relay: {e}"))?;
+        let relay = HomeRelay::start(&cert, self.bind, self.port_map, self.admitted.clone()).await.map_err(|e| format!("home relay: {e}"))?;
         let view = HomeRelayView::of(&relay);
         *running = Some(relay);
         Ok(view)
@@ -94,6 +101,8 @@ mod tests {
     async fn off_until_started_then_starts_and_stops_cleanly() {
         let switch = switch();
         assert_eq!(switch.status().await, HomeRelayView::OFF, "off by default");
+        let someone = iroh::SecretKey::generate().public();
+        assert!(!switch.admitted().contains(&someone), "serves nobody until told");
 
         let on = switch.start().await.unwrap();
         assert!(on.on && !on.forwarded);

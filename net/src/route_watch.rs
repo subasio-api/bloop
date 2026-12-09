@@ -1,7 +1,7 @@
 //! Watching one iroh connection's paths with the path racer (item 42).
 //!
 //! iroh itself does the racing between the relay and the direct internet: a connection starts
-//! on the relay (n0's public relays, or none in tests and Private mode), hole punches over IPv6
+//! on a relay (a home relay or n0's public relays, or none in tests and Private mode), hole punches over IPv6
 //! and IPv4 at the same time, and moves the open QUIC connection onto the direct path once it
 //! works, without starting the transfer over. What iroh cannot do is start a route outside it:
 //! Tor. So this watches which kinds of path the connection has open, tells the [`Racer`], and
@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use std::net::IpAddr;
 use std::time::Duration;
 
-use iroh::TransportAddr;
+use iroh::{RelayUrl, TransportAddr};
 use iroh::endpoint::{Connection, PathList};
 use n0_future::StreamExt;
 use tokio::time::Instant;
@@ -23,10 +23,12 @@ use crate::racer::{Action, Racer, RacerConfig, Route};
 const TICK: Duration = Duration::from_millis(250);
 
 /// The kind of route a path is: an IP path to a local network address is Local, any other IP
-/// path is Direct, and a relay path is PublicRelay (Beam's home relays are not built yet). A
-/// transport iroh adds later is not counted.
-pub fn route_of(addr: &TransportAddr) -> Option<Route> {
+/// path is Direct, a relay path through one of `homes` (Beam home relays, from the contact's
+/// record or the app's own) is HomeRelay, and any other relay path is PublicRelay. A transport
+/// iroh adds later is not counted.
+pub fn route_of(addr: &TransportAddr, homes: &[RelayUrl]) -> Option<Route> {
     match addr {
+        TransportAddr::Relay(url) if homes.contains(url) => Some(Route::HomeRelay),
         TransportAddr::Relay(_) => Some(Route::PublicRelay),
         TransportAddr::Ip(socket) if is_local(socket.ip()) => Some(Route::Local),
         TransportAddr::Ip(_) => Some(Route::Direct),
@@ -46,15 +48,16 @@ fn is_local(ip: IpAddr) -> bool {
 }
 
 /// The kinds of route among a connection's open paths.
-fn routes_in(paths: &PathList<'_>) -> BTreeSet<Route> {
-    paths.iter().filter_map(|path| route_of(path.remote_addr())).collect()
+fn routes_in(paths: &PathList<'_>, homes: &[RelayUrl]) -> BTreeSet<Route> {
+    paths.iter().filter_map(|path| route_of(path.remote_addr(), homes)).collect()
 }
 
 /// Races `connection`'s paths until it closes, calling `hook` with each of the racer's actions.
 /// iroh opens and closes the relay and direct paths itself, so for those the actions only report
 /// (`Use` says which kind of path carries the connection now); `Start(Route::Tor)` and
 /// `Stop(Route::Tor)` are the ones the hook must act on. Routes not in `config` are ignored.
-pub async fn watch_routes(connection: &Connection, config: RacerConfig, mut hook: impl FnMut(Action)) {
+/// Relay paths through `homes` are home relay paths, which the racer prefers to n0's.
+pub async fn watch_routes(connection: &Connection, config: RacerConfig, homes: &[RelayUrl], mut hook: impl FnMut(Action)) {
     let allowed: BTreeSet<Route> = config.routes.iter().copied().collect();
     let mut racer = Racer::new(config);
     let start = Instant::now();
@@ -64,7 +67,7 @@ pub async fn watch_routes(connection: &Connection, config: RacerConfig, mut hook
     }
     let mut open = BTreeSet::new();
     let mut snapshots = connection.paths_stream();
-    let mut next = Some(routes_in(&connection.paths()));
+    let mut next = Some(routes_in(&connection.paths(), homes));
     loop {
         if let Some(now_open) = next.take() {
             let now_open: BTreeSet<Route> = now_open.intersection(&allowed).copied().collect();
@@ -82,7 +85,7 @@ pub async fn watch_routes(connection: &Connection, config: RacerConfig, mut hook
             return;
         }
         match tokio::time::timeout(TICK, snapshots.next()).await {
-            Ok(Some(paths)) => next = Some(routes_in(&paths)),
+            Ok(Some(paths)) => next = Some(routes_in(&paths, homes)),
             Ok(None) => return,
             Err(_) => {}
         }
@@ -96,13 +99,17 @@ mod tests {
     #[test]
     fn paths_are_sorted_into_routes() {
         let ip = |text: &str| TransportAddr::Ip(text.parse().unwrap());
-        assert_eq!(route_of(&ip("192.168.1.20:4000")), Some(Route::Local));
-        assert_eq!(route_of(&ip("127.0.0.1:4000")), Some(Route::Local));
-        assert_eq!(route_of(&ip("[fe80::1]:4000")), Some(Route::Local));
-        assert_eq!(route_of(&ip("[fd12::1]:4000")), Some(Route::Local));
-        assert_eq!(route_of(&ip("203.0.113.9:4000")), Some(Route::Direct));
-        assert_eq!(route_of(&ip("[2001:db8::1]:4000")), Some(Route::Direct));
-        let relay = TransportAddr::Relay("https://relay.example.com".parse().unwrap());
-        assert_eq!(route_of(&relay), Some(Route::PublicRelay));
+        let home: RelayUrl = "https://203.0.113.7:4443".parse().unwrap();
+        let homes = [home.clone()];
+        assert_eq!(route_of(&ip("192.168.1.20:4000"), &homes), Some(Route::Local));
+        assert_eq!(route_of(&ip("127.0.0.1:4000"), &homes), Some(Route::Local));
+        assert_eq!(route_of(&ip("[fe80::1]:4000"), &homes), Some(Route::Local));
+        assert_eq!(route_of(&ip("[fd12::1]:4000"), &homes), Some(Route::Local));
+        assert_eq!(route_of(&ip("203.0.113.9:4000"), &homes), Some(Route::Direct));
+        assert_eq!(route_of(&ip("[2001:db8::1]:4000"), &homes), Some(Route::Direct));
+        let public = TransportAddr::Relay("https://relay.example.com".parse().unwrap());
+        assert_eq!(route_of(&public, &homes), Some(Route::PublicRelay));
+        assert_eq!(route_of(&TransportAddr::Relay(home.clone()), &homes), Some(Route::HomeRelay));
+        assert_eq!(route_of(&TransportAddr::Relay(home), &[]), Some(Route::PublicRelay), "only a known home relay counts");
     }
 }

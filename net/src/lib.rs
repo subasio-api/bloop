@@ -75,7 +75,7 @@ pub use chunks::{CHUNK_LEN, Chunk, Frame, MAX_CHUNKS, MAX_FRAME_LEN, Opener, Sea
 pub use disk_error::DiskError;
 pub use endpoint::{ALPN, builder};
 pub use fetch::{Fetch, FetchControl, Fetched, fetch};
-pub use home_relay::{HomeRelay, RELAY_CERT_NAME, RelayCert};
+pub use home_relay::{Admitted, HomeRelay, RELAY_CERT_NAME, RelayCert};
 pub use file_error::FileError;
 pub use file_key::{FILE_KEY_LEN, FileKey, Suite};
 pub use file_sink::FileSink;

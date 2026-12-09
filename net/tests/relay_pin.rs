@@ -3,25 +3,32 @@
 //!
 //! Each test runs a real home relay ([`HomeRelay`]) on a loopback address, as a home relay is
 //! reached by address, and an endpoint whose only way out is that relay (no UDP, no port mapping).
-//! Port mapping is left off: on this machine it would open a port on the real router.
+//! Port mapping is left off: on this machine it would open a port on the real router. Who the
+//! relay admits is tested in `tests/home_relay.rs`.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr, TcpListener};
 use std::time::Duration;
 
-use bloop_net::{HomeRelay, MemoryStore, RELAY_CERT_NAME, RelayCert, RelayPin, Vault, builder, relay_trust};
+use bloop_net::{Admitted, HomeRelay, MemoryStore, RELAY_CERT_NAME, RelayCert, RelayPin, Vault, builder, relay_trust};
 use iroh::endpoint::PortmapperConfig;
 use iroh::tls::CaTlsConfig;
-use iroh::{Endpoint, RelayMode, RelayUrl};
+use iroh::{Endpoint, RelayMode, RelayUrl, SecretKey};
 
 /// Long enough for a relay on loopback to answer many times over.
 const ONLINE: Duration = Duration::from_secs(5);
 
 const V4: &str = "127.0.0.1";
 
+/// Who the relays in these tests admit: every endpoint [`reaches`] makes.
+fn admitted() -> &'static Admitted {
+    static ADMITTED: std::sync::OnceLock<Admitted> = std::sync::OnceLock::new();
+    ADMITTED.get_or_init(Admitted::default)
+}
+
 async fn start(cert: &RelayCert, ip: &str) -> HomeRelay {
     let ip: IpAddr = ip.parse().expect("address");
-    HomeRelay::start(cert, SocketAddr::new(ip, 0), false).await.expect("relay starts")
+    HomeRelay::start(cert, SocketAddr::new(ip, 0), false, admitted().clone()).await.expect("relay starts")
 }
 
 fn url_of(relay: &HomeRelay) -> RelayUrl {
@@ -36,9 +43,13 @@ fn pins(ip: &str, pin: RelayPin) -> HashMap<IpAddr, RelayPin> {
     HashMap::from([(ip.parse().expect("address"), pin)])
 }
 
-/// An endpoint whose only way out is `relay`, trusting relays by `tls`: whether it gets online.
+/// An endpoint the relay admits, whose only way out is `relay`, trusting relays by `tls`:
+/// whether it gets online.
 async fn reaches(relay: &RelayUrl, tls: CaTlsConfig) -> bool {
+    let key = SecretKey::generate();
+    admitted().insert(key.public());
     let endpoint: Endpoint = builder(RelayMode::custom([relay.clone()]))
+        .secret_key(key)
         .ca_tls_config(tls)
         .portmapper_config(PortmapperConfig::Disabled)
         .clear_ip_transports()

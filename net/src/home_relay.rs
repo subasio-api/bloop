@@ -6,14 +6,19 @@
 //! key store, so its pin ([`RelayCert::pin`]) stays the same across restarts and contacts can
 //! trust it by that pin ([`crate::relay_trust`]); no certificate authority is involved (C8
 //! finding). Plain HTTP (iroh's captive portal probe) is served on loopback only, and the relay
-//! runs no QUIC address discovery, so it opens no UDP port.
+//! runs no QUIC address discovery, so it opens no UDP port. It serves only the endpoints in its
+//! [`Admitted`] set; a path through it counts as [`crate::Route::HomeRelay`], ahead of n0's
+//! relays, once the watcher is told its URL ([`crate::watch_routes`]).
 
+use std::collections::HashSet;
 use std::io;
 use std::net::{SocketAddr, SocketAddrV4};
 use std::num::NonZeroU16;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
-use iroh_relay::server::{CertConfig, RelayConfig, Server, ServerConfig, TlsConfig};
+use iroh::EndpointId;
+use iroh_relay::server::{Access, AccessControl, CertConfig, ClientRequest, RelayConfig, Server, ServerConfig, TlsConfig};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio::sync::watch;
 use zeroize::Zeroizing;
@@ -96,6 +101,36 @@ impl RelayCert {
     }
 }
 
+/// Who may use the home relay: the owner's own endpoints and their contacts' (item 48). Endpoint
+/// ids change every day, so the app keeps this up to date from its contacts' records. The relay
+/// asks it once per connection, after the client has proven its endpoint id; a change applies to
+/// connections made after it. Everyone else is refused, so the relay carries nothing for
+/// strangers.
+#[derive(Clone, Debug, Default)]
+pub struct Admitted(Arc<RwLock<HashSet<EndpointId>>>);
+
+impl Admitted {
+    /// Admits exactly `ids` from now on.
+    pub fn set(&self, ids: impl IntoIterator<Item = EndpointId>) {
+        *self.0.write().unwrap_or_else(PoisonError::into_inner) = ids.into_iter().collect();
+    }
+
+    pub fn insert(&self, id: EndpointId) {
+        self.0.write().unwrap_or_else(PoisonError::into_inner).insert(id);
+    }
+
+    pub fn contains(&self, id: &EndpointId) -> bool {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).contains(id)
+    }
+}
+
+impl AccessControl for Admitted {
+    fn on_connect(&self, request: &ClientRequest) -> impl Future<Output = Access> + Send {
+        let admitted = self.contains(&request.endpoint_id());
+        async move { if admitted { Access::Allow } else { Access::Deny { reason: None } } }
+    }
+}
+
 /// A running home relay. [`HomeRelay::stop`] ends it and releases the router's port.
 pub struct HomeRelay {
     server: Server,
@@ -105,12 +140,13 @@ pub struct HomeRelay {
 }
 
 impl HomeRelay {
-    /// Starts serving HTTPS on `bind` (port 0 picks one) with `cert`, and with `port_map` asks the
-    /// router to forward that TCP port.
-    pub async fn start(cert: &RelayCert, bind: SocketAddr, port_map: bool) -> io::Result<Self> {
+    /// Starts serving HTTPS on `bind` (port 0 picks one) with `cert` for the endpoints in
+    /// `admitted` only, and with `port_map` asks the router to forward that TCP port.
+    pub async fn start(cert: &RelayCert, bind: SocketAddr, port_map: bool, admitted: Admitted) -> io::Result<Self> {
         let loopback: SocketAddr = if bind.is_ipv6() { "[::1]:0" } else { "127.0.0.1:0" }.parse().expect("loopback address");
         let mut relay = RelayConfig::new(loopback);
         relay.tls = Some(TlsConfig::new(bind, CertConfig::Manual { server_config: cert.server_config()? }));
+        relay.access = Arc::new(admitted);
         let mut config = ServerConfig::default();
         config.relay = Some(relay);
         let server = Server::spawn(config).await.map_err(io::Error::other)?;
