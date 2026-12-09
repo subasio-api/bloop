@@ -33,8 +33,11 @@ export class Receiver {
   /** Offers waiting for the person's Accept or Decline. */
   private offered = new Map<string, { p: Peer; m: FileOffer }>();
   private failWrite = false;
-  /** Files the app is fetching over iroh, with their latest offer (for the old way, if that fails). */
-  private viaIroh = new Map<string, { p: Peer; m: FileOffer }>();
+  /**
+   * Files the app is fetching over iroh: their latest offer (for the old way, if that fails) and
+   * the app's id for the receive (to pause, resume or cancel it).
+   */
+  private viaIroh = new Map<string, { p: Peer; m: FileOffer; nativeId?: string }>();
 
   constructor(
     private readonly host: ReceiverHost,
@@ -95,7 +98,16 @@ export class Receiver {
     const p = this.host.peerFor(item.from);
     if (!p) return;
     updateInbox(id, (i) => ({ ...i, file: { ...i.file!, paused: on } }));
+    // App to app, the app stops and starts it again from every full chunk it kept.
+    const native = this.viaIroh.get(id)?.nativeId;
+    if (native) void (on ? this.native?.pause(native) : this.native?.resume(native));
     p.send({ t: 'pause', id, on });
+  }
+
+  /** App to app: stop the app's receive, deleting its partial file. */
+  private cancelIroh(id: string) {
+    const native = this.viaIroh.get(id)?.nativeId;
+    if (native) void this.native?.cancel(native);
   }
 
   /** The receiver's own Cancel on a file that is still arriving: stop, delete the partial file, tell the sender. */
@@ -104,8 +116,9 @@ export class Receiver {
     const f = item?.file;
     if (!item || !f || f.status !== 'receiving') return;
     const p = this.host.peerFor(item.from);
+    this.cancelIroh(id);
     p?.inbound.drop(id);
-    void storage.remove(f.store).catch(() => {});
+    if (f.store) void storage.remove(f.store).catch(() => {});
     clearTransferError(id, 'receive');
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
     p?.send({ t: 'bad', id, reason: 'cancelled' });
@@ -115,8 +128,9 @@ export class Receiver {
   aborted(p: Peer, id: string) {
     const item = useBloop.getState().inbox.find((i) => i.id === id);
     if (!item?.file || item.file.status === 'done') return;
+    this.cancelIroh(id);
     p.inbound.drop(id);
-    void storage.remove(item.file.store).catch(() => {});
+    if (item.file.store) void storage.remove(item.file.store).catch(() => {});
     clearTransferError(id, 'receive');
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
   }
@@ -249,10 +263,15 @@ export class Receiver {
   private fetchViaIroh(p: Peer, m: FileOffer, ticket: string) {
     const from = p.device!.key;
     this.viaIroh.set(m.id, { p, m });
-    void takeViaIroh(this.native!, { ...m, ticket }, from, this.host.peerFor).then((saved) => {
+    const started = (nativeId: string) => {
+      const going = this.viaIroh.get(m.id);
+      if (going) going.nativeId = nativeId;
+    };
+    void takeViaIroh(this.native!, { ...m, ticket }, from, this.host.peerFor, started).then((how) => {
       const latest = this.viaIroh.get(m.id)!;
       this.viaIroh.delete(m.id);
-      if (!saved && !latest.p.closed) void this.begin(latest.p, { ...latest.m, ticket: undefined });
+      if (how === 'old way' && !latest.p.closed)
+        void this.begin(latest.p, { ...latest.m, ticket: undefined });
     });
   }
 

@@ -18,7 +18,7 @@ export interface NativeOffer {
 export interface NativeEvent {
   id: string;
   direction: 'send' | 'receive';
-  state: 'waiting' | 'active' | 'done' | 'failed' | 'withdrawn';
+  state: 'waiting' | 'active' | 'done' | 'failed' | 'withdrawn' | 'paused' | 'cancelled';
   done: number;
   total: number;
   files: number;
@@ -32,6 +32,12 @@ export interface NativeTransfers {
   withdraw(id: string): Promise<boolean>;
   /** Starts fetching into Downloads; returns the id its events carry. */
   accept(ticket: string): Promise<string>;
+  /** Pauses a receive, keeping every full chunk that arrived; false if there is no such receive. */
+  pause(id: string): Promise<boolean>;
+  /** Resumes a paused receive from what it kept. */
+  resume(id: string): Promise<boolean>;
+  /** Cancels a send or a receive; the receiving side deletes its partial files. */
+  cancel(id: string): Promise<boolean>;
   /** A picked file's BLAKE3 hash, as the webview's own hash of a `File` gives it. */
   hash(path: string): Promise<string>;
   /** Up to `len` bytes of a picked file from `offset` (fewer only at its end). */
@@ -49,6 +55,9 @@ const tauri: NativeTransfers = {
   offer: (paths) => invoke('native_offer', { paths }),
   withdraw: (id) => invoke('native_withdraw', { id }),
   accept: (ticket) => invoke('native_accept', { ticket }),
+  pause: (id) => invoke('native_pause', { id }),
+  resume: (id) => invoke('native_resume', { id }),
+  cancel: (id) => invoke('native_cancel', { id }),
   hash: (path) => invoke('native_hash', { path }),
   read: async (path, offset, len) =>
     new Uint8Array(await invoke<ArrayBuffer>('native_read', { path, offset, len })),

@@ -43,15 +43,23 @@ function app(fetch: 'saves' | 'fails' | 'hangs') {
           event('active', { done: 2 });
           event('done', { done: 5, saved: ['C:/Users/me/Downloads/a.txt'] });
         } else if (fetch === 'fails') event('failed', { error: 'no route' });
+        else event('active', { done: 1 });
       });
       return 'receive-1';
+    }),
+    pause: vi.fn(async () => true),
+    resume: vi.fn(async () => true),
+    // As the app does: the receive ends as cancelled.
+    cancel: vi.fn(async () => {
+      setTimeout(() => event('cancelled'));
+      return true;
     }),
     listen: async (h: (e: NativeEvent) => void) => {
       handler = h;
       return () => {};
     },
   };
-  return api as unknown as NativeTransfers & { accept: typeof api.accept };
+  return api as unknown as NativeTransfers & Pick<typeof api, 'accept' | 'pause' | 'resume' | 'cancel'>;
 }
 
 const offer = (extra: Partial<FileOffer> = {}): FileOffer => ({
@@ -115,6 +123,49 @@ describe('Receiver: app to app', () => {
     receiver.acceptOffer('f1');
     await until(() => item()?.status === 'done');
     expect(native.accept).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Receiver: pause, resume and cancel app to app', () => {
+  it('pause and resume go to the app, which keeps what arrived', async () => {
+    const p = peer();
+    const native = app('hangs');
+    const receiver = new Receiver(host(p), native);
+    await receiver.offer(p, offer({ ticket: 'T' }));
+    await until(() => item()?.received === 1);
+    receiver.setPaused('f1', true);
+    expect(native.pause).toHaveBeenCalledWith('receive-1');
+    expect(item()?.paused).toBe(true);
+    receiver.setPaused('f1', false);
+    expect(native.resume).toHaveBeenCalledWith('receive-1');
+    expect(p.sent).toContainEqual({ t: 'pause', id: 'f1', on: true });
+  });
+
+  it('the receiver’s Cancel stops the app, tells the sender, and never goes the old way', async () => {
+    const p = peer();
+    const native = app('hangs');
+    const receiver = new Receiver(host(p), native);
+    await receiver.offer(p, offer({ ticket: 'T' }));
+    await until(() => item()?.received === 1);
+    receiver.cancel('f1');
+    expect(native.cancel).toHaveBeenCalledWith('receive-1');
+    expect(item()).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(p.sent.filter((m) => m.t !== 'prog')).toEqual([{ t: 'bad', id: 'f1', reason: 'cancelled' }]);
+    expect(item()).toBeUndefined();
+  });
+
+  it('the sender’s Cancel stops the app too', async () => {
+    const p = peer();
+    const native = app('hangs');
+    const receiver = new Receiver(host(p), native);
+    await receiver.offer(p, offer({ ticket: 'T' }));
+    await until(() => item()?.received === 1);
+    receiver.aborted(p, 'f1');
+    expect(native.cancel).toHaveBeenCalledWith('receive-1');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(p.sent.some((m) => m.t === 'accept')).toBe(false);
+    expect(item()).toBeUndefined();
   });
 });
 

@@ -219,7 +219,7 @@ function Item({ item }: { item: InboxItem }) {
           </button>
         </div>
       )}
-      {f?.status === 'receiving' && !f.native && (
+      {f?.status === 'receiving' && (
         <button
           data-testid="pause-receive"
           onClick={() => current.mesh?.receiver.setPaused(item.id, !f.paused)}
@@ -228,7 +228,7 @@ function Item({ item }: { item: InboxItem }) {
           {f.paused ? 'Resume' : 'Pause'}
         </button>
       )}
-      {f?.status === 'receiving' && !f.native && (
+      {f?.status === 'receiving' && (
         <button
           data-testid="cancel-receive"
           onClick={() => current.mesh?.receiver.cancel(item.id)}

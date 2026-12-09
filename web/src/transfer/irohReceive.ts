@@ -9,15 +9,17 @@ import { receiveIroh } from './iroh.ts';
 
 /**
  * Receiver, app to app: the accepted file is fetched over iroh straight into Downloads. Progress
- * and the final "ok" go back through the room's encrypted channel as for any file. Resolves true
- * once saved; false means "take it the old way" (nothing is shown as an error).
+ * and the final "ok" go back through the room's encrypted channel as for any file. `started`
+ * gets the app's id for the receive (to pause or cancel it). Resolves "old way" if it should be
+ * taken the old way instead (nothing is shown as an error).
  */
 export async function takeViaIroh(
   api: NativeTransfers,
   m: FileOffer & { ticket: string },
   from: string,
   peerFor: (key: string) => Peer | undefined,
-): Promise<boolean> {
+  started: (id: string) => void,
+): Promise<'saved' | 'cancelled' | 'old way'> {
   const file = {
     name: displayName(m.name),
     size: m.size,
@@ -32,14 +34,22 @@ export async function takeViaIroh(
       ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
       : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
   );
-  const result = await receiveIroh(api, m.ticket, (bytes) => {
-    // The connection to the sender may have been replaced meanwhile: whoever is there now hears it.
-    peerFor(from)?.send({ t: 'prog', id: m.id, bytes });
-    updateInbox(m.id, (i) => ({ ...i, file: { ...i.file!, received: bytes } }));
+  const result = await receiveIroh(api, m.ticket, {
+    progress: (bytes) => {
+      // The connection to the sender may have been replaced meanwhile: whoever is there now hears it.
+      peerFor(from)?.send({ t: 'prog', id: m.id, bytes });
+      updateInbox(m.id, (i) => (i.file ? { ...i, file: { ...i.file, received: bytes } } : i));
+    },
+    started,
   });
   if ('fallback' in result) {
     console.info(`bloop: ${m.name} goes the old way: ${result.fallback}`);
-    return false;
+    return 'old way';
+  }
+  // Cancelled here (the inbox item is gone already) or by the sender: nothing is left of it.
+  if ('cancelled' in result) {
+    patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== m.id) }));
+    return 'cancelled';
   }
   peerFor(from)?.send({ t: 'ok', id: m.id });
   updateInbox(m.id, (i) => ({
@@ -50,5 +60,5 @@ export async function takeViaIroh(
   celebrate();
   const p = peerFor(from);
   if (p?.device) alertMe('file', p.device, displayName(m.name));
-  return true;
+  return 'saved';
 }

@@ -32,6 +32,8 @@ export class Sender {
   private sent = new Map<string, Job>();
   /** Files being read and hashed before they can be queued. */
   private preparing = 0;
+  /** App-to-app offers of the attempts going now, by device and file, so Cancel can stop them. */
+  private viaIroh = new Map<string, NativeOffer>();
 
   constructor(
     /** The connected device with this key that we may send to, if any. */
@@ -116,6 +118,9 @@ export class Sender {
     const p = this.peerFor(key);
     if (!job || !p) return;
     p.waits.aborted.add(job.offer.id);
+    // App to app, the app stops it too: the receiving app deletes its partial file.
+    const via = this.viaIroh.get(`${key}:${job.offer.id}`);
+    if (via) void this.native?.cancel(via.id).catch(() => {});
     p.send({ t: 'abort', id: job.offer.id });
     // The receiver doesn't answer for a file it was told to drop, so stop waiting for one.
     p.waits.resolve(job.offer.id, 'result', { t: 'bad', id: job.offer.id, reason: 'cancelled' });
@@ -149,6 +154,7 @@ export class Sender {
       ks = attempt.ks;
       // App to app: the receiving app may fetch it itself over iroh, or still accept the old way.
       viaIroh = await offerIroh(this.native, job.file, p.iroh);
+      if (viaIroh) this.viaIroh.set(`${key}:${job.offer.id}`, viaIroh);
       p.offer(viaIroh ? { ...attempt, ticket: viaIroh.ticket } : attempt);
       let accepted = await p.waits.wait(job.offer.id, 'accept');
       // An answer to an earlier attempt, still on its way when the route changed: not ours.
@@ -219,6 +225,8 @@ export class Sender {
     } finally {
       if (ks) void cipher.end(ks);
       withdrawIroh(this.native, viaIroh);
+      if (viaIroh && this.viaIroh.get(`${key}:${job.offer.id}`) === viaIroh)
+        this.viaIroh.delete(`${key}:${job.offer.id}`);
       this.outbox.release(entry, p);
       this.pump(key);
     }

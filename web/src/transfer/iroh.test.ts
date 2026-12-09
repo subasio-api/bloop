@@ -45,6 +45,9 @@ function network(opts: { blocked?: boolean; silent?: boolean; offerFails?: boole
         });
         return id;
       }),
+      pause: vi.fn(async () => true),
+      resume: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
       hash: vi.fn(async (path: string) => `hash-of-${path}`),
       read: vi.fn(async (path: string, offset: number, len: number) =>
         disk.get(path)!.slice(offset, offset + len),
@@ -58,6 +61,8 @@ function network(opts: { blocked?: boolean; silent?: boolean; offerFails?: boole
   };
   return { app, offers };
 }
+
+const quiet = { progress: () => {} };
 
 const picked = (path: string, n: number): NativeFile => {
   disk.set(path, bytes(n));
@@ -81,7 +86,7 @@ async function deliver(file: Outgoing, from: NativeTransfers | null, to: NativeT
   const via = await offerIroh(from, file, peerHasIroh).catch((e) => void errors.push(String(e)));
   const ticket = via ? via.ticket : undefined;
   if (canFetch(to, ticket)) {
-    const r = await receiveIroh(to!, ticket!, () => {}, 50);
+    const r = await receiveIroh(to!, ticket!, quiet, 50);
     if ('saved' in r) return { how: 'iroh' as const, via, errors };
   }
   // The old way: the receiver accepts in the room's channel, and the sender withdraws its ticket.
@@ -185,7 +190,7 @@ describe('with iroh blocked the file arrives the old way, with no error', () => 
   it('accept itself fails (a damaged ticket)', async () => {
     const b = network().app();
     b.accept.mockRejectedValueOnce('bad ticket');
-    expect(await receiveIroh(b, 'junk', () => {}, 1000)).toEqual({ fallback: 'bad ticket' });
+    expect(await receiveIroh(b, 'junk', quiet, 1000)).toEqual({ fallback: 'bad ticket' });
   });
 });
 
@@ -195,11 +200,31 @@ describe('receiveIroh', () => {
     const [a, b] = [net.app(), net.app()];
     const offer = (await offerIroh(a, picked('one.txt', 100), true))!;
     const progress = vi.fn();
-    const done = receiveIroh(b, offer.ticket, progress);
+    const started = vi.fn();
+    const done = receiveIroh(b, offer.ticket, { progress, started });
     // Someone else's transfer and a send on this app are not this one.
     b.emit({ id: 'receive-x', direction: 'receive', state: 'failed', done: 0, total: 1, files: 1, error: 'x', saved: [] });
     expect(await done).toEqual({ saved: ['Downloads/one.txt'] });
     expect(progress).toHaveBeenCalledWith(50);
+    expect(started).toHaveBeenCalledWith(expect.stringMatching(/^receive-/));
+  });
+
+  it('a pause is not a failure, even before anything moved; a cancel ends it', async () => {
+    vi.useFakeTimers();
+    const b = network().app();
+    b.accept.mockImplementationOnce(async () => 'receive-p');
+    const progress = vi.fn();
+    const result = receiveIroh(b, 't', { progress }, 1000);
+    await vi.advanceTimersByTimeAsync(10);
+    const at = (state: NativeEvent['state'], done: number) =>
+      b.emit({ id: 'receive-p', direction: 'receive', state, done, total: 9, files: 1, error: null, saved: [] });
+    at('paused', 0);
+    // Paused for longer than the start timer: still not taken the old way.
+    await vi.advanceTimersByTimeAsync(5000);
+    at('active', 4);
+    at('cancelled', 4);
+    expect(await result).toEqual({ cancelled: true });
+    expect(progress).toHaveBeenLastCalledWith(4);
   });
 
   it('once moving, a slow transfer is not cut off by the start timer', async () => {
@@ -207,7 +232,7 @@ describe('receiveIroh', () => {
     const b = network().app();
     let id = '';
     b.accept.mockImplementationOnce(async () => (id = 'receive-slow'));
-    const result = receiveIroh(b, 't', () => {}, 1000);
+    const result = receiveIroh(b, 't', quiet, 1000);
     await vi.advanceTimersByTimeAsync(10);
     b.emit({ id, direction: 'receive', state: 'active', done: 1, total: 9, files: 1, error: null, saved: [] });
     await vi.advanceTimersByTimeAsync(5000);
@@ -220,7 +245,7 @@ describe('receiveIroh', () => {
     const b = net.app();
     const stop = vi.fn();
     b.listen.mockImplementationOnce(async () => stop);
-    await receiveIroh(b, 'ticket-none', () => {}, 1000);
+    await receiveIroh(b, 'ticket-none', quiet, 1000);
     // `listen` was replaced, so nothing reports; the timer gives the answer and listening stops.
     expect(stop).toHaveBeenCalled();
   });

@@ -37,16 +37,24 @@ export function withdrawIroh(api: NativeTransfers | null, offer: NativeOffer | u
 export const canFetch = (api: NativeTransfers | null, ticket: string | undefined): boolean =>
   !!api && !!ticket;
 
-export type IrohResult = { saved: string[] } | { fallback: string };
+export type IrohResult = { saved: string[] } | { fallback: string } | { cancelled: true };
+
+export interface IrohHooks {
+  /** Bytes saved so far (on resuming, it starts at what was kept). */
+  progress(bytes: number): void;
+  /** The app's id for this receive, for pausing and cancelling it. */
+  started?(id: string): void;
+}
 
 /**
- * Receiver: fetches an accepted offer into Downloads. Resolves with where it was saved, or with
- * why it should be taken the old way: the fetch failed, or nothing moved within `startMs`.
+ * Receiver: fetches an accepted offer into Downloads. Resolves with where it was saved, with
+ * "cancelled" (either side; no partial file is left), or with why it should be taken the old
+ * way: the fetch failed, or nothing moved within `startMs`. Pausing doesn't end it.
  */
 export function receiveIroh(
   api: NativeTransfers,
   ticket: string,
-  progress: (bytes: number) => void,
+  hooks: IrohHooks,
   startMs = IROH_START_MS,
 ): Promise<IrohResult> {
   return new Promise((resolve) => {
@@ -70,10 +78,11 @@ export function receiveIroh(
       if (e.direction !== 'receive') return;
       if (id === undefined) return void early.push(e);
       if (e.id !== id) return;
-      if (e.state === 'active') {
+      if (e.state === 'active' || e.state === 'paused') {
         moving = true;
-        progress(e.done);
+        hooks.progress(e.done);
       } else if (e.state === 'done') end({ saved: e.saved });
+      else if (e.state === 'cancelled') end({ cancelled: true });
       else if (e.state === 'failed') end({ fallback: e.error ?? 'the app-to-app transfer failed' });
     };
     api
@@ -82,6 +91,7 @@ export function receiveIroh(
         stop = unlisten;
         if (settled) return unlisten();
         id = await api.accept(ticket);
+        hooks.started?.(id);
         for (const e of early.splice(0)) on(e);
       })
       .catch((e) => end({ fallback: String(e) }));
