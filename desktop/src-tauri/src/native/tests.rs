@@ -15,10 +15,10 @@ const LIMIT: Duration = Duration::from_secs(60);
 const MARKER: &str = "PRIVATE-FILE-CONTENT-";
 
 /// A temp folder named `bloop-…` (found by `npm run clean:temp`), removed on drop.
-struct TempDir(PathBuf);
+pub(super) struct TempDir(pub(super) PathBuf);
 
 impl TempDir {
-    fn new(label: &str) -> Self {
+    pub(super) fn new(label: &str) -> Self {
         let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("bloop-desktop-{label}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
@@ -33,7 +33,7 @@ impl Drop for TempDir {
 }
 
 /// An app on loopback and the events it sent.
-fn app() -> (Native, Arc<Mutex<Vec<TransferEvent>>>) {
+pub(super) fn app() -> (Native, Arc<Mutex<Vec<TransferEvent>>>) {
     let seen = Arc::new(Mutex::new(Vec::new()));
     let sink = seen.clone();
     let emit: Emit = Arc::new(move |event| sink.lock().unwrap().push(event));
@@ -65,7 +65,7 @@ async fn until_over(seen: &Mutex<Vec<TransferEvent>>, id: &str) -> Vec<TransferE
     }
 }
 
-fn names(dir: &Path) -> Vec<String> {
+pub(super) fn names(dir: &Path) -> Vec<String> {
     let mut found: Vec<String> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
     found.sort();
     found

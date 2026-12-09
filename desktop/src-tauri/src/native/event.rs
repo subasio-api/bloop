@@ -5,7 +5,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bloop_net::{Meter, SendStatus, Totals, TransferError};
+use bloop_net::{Fetched, Meter, SendStatus, Totals, TransferError};
 use serde::Serialize;
 use tokio::sync::watch;
 
@@ -32,6 +32,10 @@ pub enum State {
     Failed,
     /// Taken back before the other side came for it.
     Withdrawn,
+    /// The receiver paused; it can resume from what it kept.
+    Paused,
+    /// Cancelled by either side; no partial file is left.
+    Cancelled,
 }
 
 /// One update about one transfer.
@@ -78,6 +82,8 @@ pub async fn report_send(id: String, mut status: watch::Receiver<SendStatus>, me
                 event.error = Some(why.clone());
             }
             SendStatus::Withdrawn => event.state = State::Withdrawn,
+            SendStatus::Paused => event.state = State::Paused,
+            SendStatus::Cancelled => event.state = State::Cancelled,
         }
         if last.as_ref() != Some(&event) {
             emit(event.clone());
@@ -86,7 +92,7 @@ pub async fn report_send(id: String, mut status: watch::Receiver<SendStatus>, me
         if now.is_over() {
             return;
         }
-        let changed = if now == SendStatus::Waiting {
+        let changed = if matches!(now, SendStatus::Waiting | SendStatus::Paused) {
             status.changed().await.is_ok()
         } else {
             tokio::select! {
@@ -104,19 +110,23 @@ pub async fn report_send(id: String, mut status: watch::Receiver<SendStatus>, me
     }
 }
 
-/// Runs `fetching` and reports it: active at once, every [`TICK`] while the count moves, then
-/// done with where the files went, or failed.
+/// Runs one go of `fetching` and reports it: active at once, every [`TICK`] while the count
+/// moves, then done with where the files went, paused, cancelled or failed. True if paused.
 pub async fn report_receive(
-    id: String,
-    fetching: impl Future<Output = Result<Vec<std::path::PathBuf>, TransferError>>,
-    meter: Meter,
+    id: &str,
+    fetching: impl Future<Output = Result<Fetched, TransferError>>,
+    meter: &Meter,
     totals: Totals,
-    emit: Emit,
-) {
-    let active = |done| TransferEvent::new(&id, Direction::Receive, State::Active, done, totals);
-    let mut reported = 0;
-    emit(active(reported));
+    emit: &Emit,
+) -> bool {
+    let active = |done| TransferEvent::new(id, Direction::Receive, State::Active, done, totals);
     tokio::pin!(fetching);
+    // Polled once first: a resumed go sets the count to what was kept before it connects.
+    if let std::task::Poll::Ready(result) = futures::poll!(&mut fetching) {
+        return finish(id, result, meter, totals, emit);
+    }
+    let mut reported = meter.bytes();
+    emit(active(reported));
     let result = loop {
         tokio::select! {
             result = &mut fetching => break result,
@@ -129,13 +139,27 @@ pub async fn report_receive(
             }
         }
     };
-    let mut event = TransferEvent::new(&id, Direction::Receive, State::Done, meter.bytes(), totals);
+    finish(id, result, meter, totals, emit)
+}
+
+/// Reports how one go of a receive ended. True if paused.
+fn finish(id: &str, result: Result<Fetched, TransferError>, meter: &Meter, totals: Totals, emit: &Emit) -> bool {
+    let mut event = TransferEvent::new(id, Direction::Receive, State::Done, meter.bytes(), totals);
+    let paused = matches!(result, Ok(Fetched::Paused));
     match result {
-        Ok(saved) => event.saved = saved.iter().map(|path| path.display().to_string()).collect(),
+        Ok(Fetched::Saved(saved)) => event.saved = saved.iter().map(|path| path.display().to_string()).collect(),
+        Ok(Fetched::Paused) => event.state = State::Paused,
+        Err(TransferError::Cancelled) => event.state = State::Cancelled,
         Err(e) => {
             event.state = State::Failed;
             event.error = Some(e.to_string());
         }
     }
     emit(event);
+    paused
+}
+
+/// A receive the person cancelled while it was paused.
+pub fn report_cancelled(id: &str, meter: &Meter, totals: Totals, emit: &Emit) {
+    emit(TransferEvent::new(id, Direction::Receive, State::Cancelled, meter.bytes(), totals));
 }

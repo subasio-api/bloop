@@ -48,6 +48,24 @@ pub async fn native_accept<R: Runtime>(app: AppHandle<R>, native: State<'_, Nati
     native.accept(&ticket, folder).await
 }
 
+/// Pauses a receive, keeping what arrived; see [`Native::pause`].
+#[tauri::command]
+pub fn native_pause(native: State<'_, Native>, id: String) -> bool {
+    native.pause(&id)
+}
+
+/// Resumes a paused receive; see [`Native::resume`].
+#[tauri::command]
+pub fn native_resume(native: State<'_, Native>, id: String) -> bool {
+    native.resume(&id)
+}
+
+/// Cancels a send or a receive, leaving no partial file; see [`Native::cancel`].
+#[tauri::command]
+pub fn native_cancel(native: State<'_, Native>, id: String) -> bool {
+    native.cancel(&id)
+}
+
 /// A picked file's BLAKE3 hash, for sending it the old way; see [`read::hash_file`].
 #[tauri::command]
 pub async fn native_hash(native: State<'_, Native>, path: String) -> Result<String, String> {

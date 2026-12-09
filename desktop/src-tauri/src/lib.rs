@@ -39,6 +39,9 @@ pub fn run() {
             commands::native_offer,
             commands::native_withdraw,
             commands::native_accept,
+            commands::native_pause,
+            commands::native_resume,
+            commands::native_cancel,
             commands::native_hash,
             commands::native_read
         ])

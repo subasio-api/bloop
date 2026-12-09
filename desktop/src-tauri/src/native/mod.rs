@@ -13,20 +13,22 @@ pub mod commands;
 pub mod event;
 pub mod picked;
 pub mod read;
+pub mod receiving;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use bloop_net::{Meter, Outbox, Ticket, Token, builder, fetch};
+use bloop_net::{Outbox, Ticket, Token, builder};
 use iroh::RelayMode;
 use iroh::endpoint::PortmapperConfig;
 use serde::Serialize;
 use tokio::sync::OnceCell;
 
-use event::{Emit, report_receive, report_send};
+use event::{Emit, report_send};
 use picked::Picked;
+use receiving::Receiving;
 
 /// Connections one transfer uses (item 36a: four share QUIC's per-connection work).
 const LANES: usize = 4;
@@ -58,13 +60,22 @@ pub struct Native {
     outbox: OnceCell<Outbox>,
     picked: Picked,
     offers: Mutex<HashMap<String, Token>>,
+    receiving: Mutex<HashMap<String, Arc<Receiving>>>,
     next_id: AtomicU64,
     emit: Emit,
 }
 
 impl Native {
     pub fn new(listen: Listen, emit: Emit) -> Self {
-        Self { listen, outbox: OnceCell::new(), picked: Picked::default(), offers: Mutex::default(), next_id: AtomicU64::new(1), emit }
+        Self {
+            listen,
+            outbox: OnceCell::new(),
+            picked: Picked::default(),
+            offers: Mutex::default(),
+            receiving: Mutex::default(),
+            next_id: AtomicU64::new(1),
+            emit,
+        }
     }
 
     /// The paths the person picked or dropped.
@@ -108,13 +119,37 @@ impl Native {
         std::fs::create_dir_all(&folder).map_err(|e| format!("download folder: {e}"))?;
         let endpoint = self.outbox().await?.endpoint().clone();
         let id = self.new_id("receive");
-        let (meter, totals, emit) = (Meter::new(), ticket.totals, self.emit.clone());
-        let report_id = id.clone();
-        tokio::spawn(async move {
-            let fetching = fetch(&endpoint, &ticket, folder, &meter);
-            report_receive(report_id, fetching, meter.clone(), totals, emit).await;
-        });
+        let receiving = receiving::start(id.clone(), endpoint, ticket, folder, self.emit.clone());
+        let mut all = lock(&self.receiving);
+        all.retain(|_, earlier| !earlier.is_over());
+        all.insert(id.clone(), receiving);
         Ok(id)
+    }
+
+    /// Pauses receive `id`, keeping what arrived. False if there is no such receive.
+    pub fn pause(&self, id: &str) -> bool {
+        self.steer(id, Receiving::pause)
+    }
+
+    /// Resumes paused receive `id` from what it kept. False if there is no such receive.
+    pub fn resume(&self, id: &str) -> bool {
+        self.steer(id, Receiving::resume)
+    }
+
+    /// Cancels transfer `id`, either way: a receive deletes its partial files, a send stops
+    /// (waiting, paused or going) and the receiver deletes its own. False if nothing had that id.
+    pub fn cancel(&self, id: &str) -> bool {
+        if self.steer(id, Receiving::cancel) {
+            return true;
+        }
+        let Some(token) = lock(&self.offers).remove(id) else { return false };
+        self.outbox.get().is_some_and(|outbox| outbox.cancel(&token))
+    }
+
+    fn steer(&self, id: &str, how: impl FnOnce(&Receiving)) -> bool {
+        let Some(receiving) = lock(&self.receiving).get(id).cloned() else { return false };
+        how(&receiving);
+        true
     }
 
     /// The endpoint's outbox, binding the endpoint the first time.
@@ -145,5 +180,7 @@ fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(test)]
+mod pause_tests;
 #[cfg(test)]
 mod tests;
