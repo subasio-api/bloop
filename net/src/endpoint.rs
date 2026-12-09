@@ -44,6 +44,18 @@ pub fn with_tor(builder: Builder, tor: TorPaths) -> Builder {
     builder.add_custom_transport(Arc::new(tor)).path_selector(Arc::new(PathLadder))
 }
 
+/// The one-time endpoint a device uses on the Nearby link (item 54): a fresh key (unless the
+/// caller sets one), no relay, no address lookup and no router port mapping, so nothing about it
+/// leaves this network; it listens on every interface, the Nearby network's included. It speaks
+/// offers ([`ALPN`]) and pairing over the link ([`crate::NEARBY_ALPN`]); serve it with
+/// [`crate::Outbox::with_nearby`]. Untrusted contacts may use it too: a direct Wi-Fi link reveals
+/// no internet address.
+pub fn nearby_builder() -> Builder {
+    builder(RelayMode::Disabled)
+        .portmapper_config(PortmapperConfig::Disabled)
+        .alpns(vec![ALPN.to_vec(), crate::nearby::NEARBY_ALPN.to_vec()])
+}
+
 /// Private mode: an endpoint with Tor as its only transport. It binds no UDP socket, uses no
 /// relay and asks no router to forward a port, so it never sends a packet outside Tor and
 /// nobody, the contact included, learns its IP address. (Nearby joins it in C11.)

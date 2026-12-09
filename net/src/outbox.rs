@@ -15,13 +15,14 @@ use std::time::Duration;
 
 use iroh::Endpoint;
 use iroh::endpoint::{Connection, ConnectionError, Incoming, VarInt};
-use tokio::sync::watch;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::disk_error::DiskError;
 use crate::file_key::FileKey;
 use crate::listing::list_paths;
 use crate::meter::Meter;
+use crate::nearby::NEARBY_ALPN;
 use crate::outgoing::Outgoing;
 use crate::resume::{Have, MAX_HAVE_LEN};
 use crate::send::send_resumed;
@@ -107,8 +108,18 @@ impl Outbox {
     /// Serves offers on `endpoint`: every connection it accepts from now on is taken as a
     /// request for one. Must be called inside a tokio runtime.
     pub fn new(endpoint: Endpoint) -> Self {
+        Self::serving(endpoint, None)
+    }
+
+    /// The same on a Nearby endpoint ([`crate::nearby_builder`]): connections that come to pair
+    /// over the link ([`NEARBY_ALPN`]) go to `nearby` instead, for [`crate::NearbyHost::accept`].
+    pub fn with_nearby(endpoint: Endpoint, nearby: mpsc::UnboundedSender<Connection>) -> Self {
+        Self::serving(endpoint, Some(nearby))
+    }
+
+    fn serving(endpoint: Endpoint, nearby: Option<mpsc::UnboundedSender<Connection>>) -> Self {
         let offers = Offers::default();
-        let accepting = tokio::spawn(accept_loop(endpoint.clone(), offers.clone()));
+        let accepting = tokio::spawn(accept_loop(endpoint.clone(), offers.clone(), nearby));
         Self { endpoint, offers, accepting }
     }
 
@@ -171,9 +182,9 @@ impl Drop for Outbox {
     }
 }
 
-async fn accept_loop(endpoint: Endpoint, offers: Offers) {
+async fn accept_loop(endpoint: Endpoint, offers: Offers, nearby: Option<mpsc::UnboundedSender<Connection>>) {
     while let Some(incoming) = endpoint.accept().await {
-        tokio::spawn(serve(incoming, offers.clone()));
+        tokio::spawn(serve(incoming, offers.clone(), nearby.clone()));
     }
 }
 
@@ -189,8 +200,15 @@ enum Taken {
     Ready(Waiting),
 }
 
-async fn serve(incoming: Incoming, offers: Offers) {
+async fn serve(incoming: Incoming, offers: Offers, nearby: Option<mpsc::UnboundedSender<Connection>>) {
     let Ok(conn) = incoming.await else { return };
+    if conn.alpn() == NEARBY_ALPN {
+        // Only a Nearby endpoint offers this protocol, and only that one passes `nearby`.
+        if let Some(Err(refused)) = nearby.map(|nearby| nearby.send(conn.clone())) {
+            refused.0.close(VarInt::from_u32(BAD_REQUEST), b"not pairing now");
+        }
+        return;
+    }
     let (request, have) = match tokio::time::timeout(REQUEST_WAIT, read_request(&conn, &offers)).await {
         Ok(Some(request)) => request,
         _ => return conn.close(VarInt::from_u32(BAD_REQUEST), b"bad request"),

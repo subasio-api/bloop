@@ -72,7 +72,7 @@ struct Heard {
 }
 
 /// An address only devices on this network can use.
-fn on_this_network(ip: IpAddr) -> bool {
+pub(crate) fn on_this_network(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => ip.is_private() || ip.is_link_local() || ip.is_loopback(),
         IpAddr::V6(ip) => ip.is_loopback() || ip.is_unicast_link_local() || ip.is_unique_local(),

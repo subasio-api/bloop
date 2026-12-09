@@ -151,8 +151,12 @@ impl Exchange {
 /// QR pairing, the device that shows the code.
 pub struct ShowQr {
     secret: Zeroizing<[u8; 32]>,
+    bytes: Zeroizing<Vec<u8>>,
     payload: String,
 }
+
+/// The bytes a QR code carries: the shower's identity key, then the one-time secret.
+pub(crate) const QR_BYTES: usize = 64;
 
 impl ShowQr {
     pub fn new(identity: &IdentityKey) -> Result<Self, PairError> {
@@ -161,7 +165,12 @@ impl ShowQr {
         let public = identity.public();
         let bytes = Zeroizing::new([public.as_bytes().as_slice(), secret.as_slice()].concat());
         let payload = format!("{QR_PREFIX}{}", BASE32_NOPAD.encode(&bytes));
-        Ok(Self { secret, payload })
+        Ok(Self { secret, bytes, payload })
+    }
+
+    /// The code's [`QR_BYTES`], for a code that carries more (the Nearby join code).
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
     }
 
     /// The text to put in the QR code. It holds a secret: show it, never send it.
@@ -189,6 +198,11 @@ impl ScannedQr {
     pub fn parse(payload: &str) -> Result<Self, PairError> {
         let body = payload.trim().strip_prefix(QR_PREFIX).ok_or(PairError::BadMessage)?;
         let bytes = Zeroizing::new(BASE32_NOPAD.decode(body.as_bytes()).map_err(bad)?);
+        Self::from_bytes(&bytes)
+    }
+
+    /// Reads a code's [`QR_BYTES`] (see [`ShowQr::bytes`]).
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, PairError> {
         let (key, secret) = bytes.split_at_checked(32).ok_or(PairError::BadMessage)?;
         let shower = PublicKey::try_from(key).map_err(bad)?;
         let secret: [u8; 32] = secret.try_into().map_err(bad)?;
