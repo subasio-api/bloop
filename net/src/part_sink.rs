@@ -55,6 +55,15 @@ impl PartSink {
         self.opener.next_index()
     }
 
+    /// Stops here to be resumed later: syncs what was written and returns
+    /// [`PartSink::next_index`]. Nothing is deleted.
+    pub fn pause(mut self) -> Result<u64, DiskError> {
+        if let Some(file) = self.file.take() {
+            file.sync_all()?;
+        }
+        Ok(self.opener.next_index())
+    }
+
     /// Writes the next frame. Once the part is complete and checked, hands back the file handle
     /// (written, not yet synced). A frame that doesn't open changes nothing; after any other
     /// error the part can only be resumed or discarded.

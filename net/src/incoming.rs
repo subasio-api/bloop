@@ -22,6 +22,16 @@ use crate::manifest_entry::EntryKind;
 use crate::part::{Part, part_count};
 use crate::part_sink::PartSink;
 use crate::placement::{Placement, Placer};
+use crate::resume::{Have, Kept, full_chunks};
+
+/// Where a started part is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PartState {
+    Writing,
+    /// Paused with this many full chunks written and checked; picked up from there.
+    Kept(u64),
+    Done,
+}
 
 /// A listed file not saved yet.
 struct Listed {
@@ -29,9 +39,9 @@ struct Listed {
     size: u64,
     /// Parts not finished yet.
     left: u64,
-    /// The parts started so far, and whether each is done. Grows with the parts that arrive,
-    /// never with the size the manifest claims.
-    parts: BTreeMap<u64, bool>,
+    /// The parts started so far, and where each is. Grows with the parts that arrive, never
+    /// with the size the manifest claims.
+    parts: BTreeMap<u64, PartState>,
     /// Where it goes and its partial file, once a part has started.
     partial: Option<(Placement, PathBuf)>,
 }
@@ -43,6 +53,8 @@ pub struct IncomingFiles {
     manifest: Option<ManifestOpener>,
     files: HashMap<u64, Listed>,
     saved: Vec<(u64, PathBuf)>,
+    /// Each saved file's number, parts and size, for [`IncomingFiles::have`].
+    saved_parts: Vec<(u64, u64, u64)>,
     stopped: bool,
 }
 
@@ -55,8 +67,50 @@ impl IncomingFiles {
             manifest: Some(ManifestOpener::new(key)),
             files: HashMap::new(),
             saved: Vec::new(),
+            saved_parts: Vec::new(),
             stopped: false,
         }
+    }
+
+    /// Records that `part` was paused after its first `opened` chunks (counted in the whole file,
+    /// as [`PartSink::next_index`] gives them), its writes synced. Only its full chunks are kept.
+    pub fn pause_part(&mut self, part: Part, next_index: u64) {
+        let Some(file) = self.files.get_mut(&part.file) else { return };
+        let (Some(span), Some(state)) = (part.span(file.size), file.parts.get_mut(&part.index)) else { return };
+        if *state == PartState::Writing {
+            *state = PartState::Kept(full_chunks(span, next_index.saturating_sub(span.first)));
+        }
+    }
+
+    /// What this side has, for resuming: parts done and full chunks kept. A part still marked
+    /// as being written (its lane ended without pausing it) starts again from nothing.
+    pub fn have(&mut self) -> Have {
+        let mut have = Have::new();
+        for &(file, parts, _) in &self.saved_parts {
+            for index in 0..parts {
+                have.insert(Part { file, index }, Kept::Done);
+            }
+        }
+        for (&file, listed) in &mut self.files {
+            listed.parts.retain(|_, state| *state != PartState::Writing);
+            for (&index, state) in &listed.parts {
+                let kept = if let PartState::Kept(n) = state { Kept::Chunks(*n) } else { Kept::Done };
+                have.insert(Part { file, index }, kept);
+            }
+        }
+        have
+    }
+
+    /// File bytes this side has, as [`IncomingFiles::have`] counts them.
+    pub fn have_bytes(&mut self) -> u64 {
+        let have = self.have();
+        let saved: u64 = self.saved_parts.iter().map(|&(_, _, size)| size).sum();
+        saved + self.files.iter().map(|(&number, listed)| have.bytes_of(number, listed.size)).sum::<u64>()
+    }
+
+    /// Takes the key of a resumed fetch of the same offer: its parts come sealed under it.
+    pub fn rekey(&mut self, key: &FileKey) {
+        self.key = key.clone();
     }
 
     /// True once the manifest is in.
@@ -155,7 +209,7 @@ impl IncomingFiles {
         self.check()?;
         let file = self.files.get_mut(&part.file).ok_or(DiskError::BadPart)?;
         match file.parts.get_mut(&part.index) {
-            Some(done @ false) => *done = true,
+            Some(state @ PartState::Writing) => *state = PartState::Done,
             _ => return Err(DiskError::BadPart),
         }
         file.left -= 1;
@@ -167,6 +221,7 @@ impl IncomingFiles {
         let file = self.files.get(&number).filter(|file| file.left == 0).ok_or(DiskError::BadPart)?;
         let (placement, partial) = file.partial.as_ref().expect("a file with every part done has a partial file");
         let path = put_in_place(partial, placement)?;
+        self.saved_parts.push((number, part_count(file.size), file.size));
         self.files.remove(&number);
         self.saved.push((number, path.clone()));
         Ok(path)
@@ -179,11 +234,14 @@ impl IncomingFiles {
         }
         let file = self.files.get_mut(&part.file).ok_or(DiskError::BadPart)?;
         let span = part.span(file.size).ok_or(DiskError::BadPart)?;
-        if file.parts.insert(part.index, false).is_some() {
-            return Err(DiskError::BadPart);
-        }
+        // A part starts once, or once more after a pause.
+        let kept = match file.parts.insert(part.index, PartState::Writing) {
+            None => 0,
+            Some(PartState::Kept(kept)) => kept,
+            Some(_) => return Err(DiskError::BadPart),
+        };
         let handle = match &file.partial {
-            Some((_, partial)) => File::options().write(true).open(partial)?,
+            Some((_, partial)) => File::options().read(true).write(true).open(partial)?,
             None => {
                 let placement = self.placer.place_file(&file.path)?;
                 let (partial, handle) = create_partial(&placement.dir)?;
@@ -191,7 +249,7 @@ impl IncomingFiles {
                 handle
             }
         };
-        PartSink::new(handle, &self.key, part.file, span)
+        if kept > 0 { PartSink::resume(handle, &self.key, part.file, span, kept) } else { PartSink::new(handle, &self.key, part.file, span) }
     }
 }
 

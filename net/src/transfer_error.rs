@@ -23,6 +23,8 @@ pub enum TransferError {
     },
     /// The sender has no such offer: withdrawn, already fetched, or never made.
     NoOffer,
+    /// One side cancelled the transfer.
+    Cancelled,
 }
 
 impl TransferError {
@@ -39,6 +41,7 @@ impl fmt::Display for TransferError {
             Self::Protocol(what) => write!(f, "not a bloop transfer: {what}"),
             Self::Incomplete { sent, saved } => write!(f, "sent {sent} files, the other side saved {saved}"),
             Self::NoOffer => f.write_str("the sender has no such offer any more"),
+            Self::Cancelled => f.write_str("cancelled"),
         }
     }
 }

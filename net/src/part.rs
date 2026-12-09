@@ -16,7 +16,7 @@ pub const PART_CHUNKS: u64 = 16;
 pub const PART_HEAD_LEN: usize = 16;
 
 /// One part of one file of a transfer.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Part {
     /// The file's entry number in the manifest.
     pub file: u64,

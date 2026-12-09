@@ -14,7 +14,7 @@ use crate::incoming::IncomingFiles;
 use crate::meter::Meter;
 use crate::part::{PART_HEAD_LEN, Part};
 use crate::part_sink::PartSink;
-use crate::transfer::{Abort, FAILED, HEAD_LEN, LaneEnd, VERSION, ahead, check_lanes, first_failure, is_end, lock, read_frame};
+use crate::transfer::{Abort, FAILED, HEAD_LEN, LaneEnd, PAUSED, VERSION, ahead, check_lanes, first_failure, is_end, lock, read_frame};
 use crate::transfer_error::TransferError;
 
 /// What a lane's reader hands to its writing thread.
@@ -39,6 +39,29 @@ pub async fn receive_files_metered(
     root: impl Into<PathBuf>,
     meter: &Meter,
 ) -> Result<Vec<PathBuf>, TransferError> {
+    match receive_resumable(conns, root.into(), None, meter, &Abort::new()).await? {
+        Received::Saved(saved) => Ok(saved),
+        Received::Paused(_) => unreachable!("nothing pauses it"),
+    }
+}
+
+/// How a resumable receive ended.
+pub(crate) enum Received {
+    Saved(Vec<PathBuf>),
+    /// Paused: the partial files stay, and this picks them up again.
+    Paused(IncomingFiles),
+}
+
+/// [`receive_files_metered`] that stops when `pause` fires, keeping what has arrived. `prior`,
+/// from an earlier pause of the same offer, means the sender resumes it: no manifest comes and
+/// the parts it has are not sent again.
+pub(crate) async fn receive_resumable(
+    conns: &[Connection],
+    root: PathBuf,
+    prior: Option<IncomingFiles>,
+    meter: &Meter,
+    pause: &Abort,
+) -> Result<Received, TransferError> {
     check_lanes(conns.len())?;
     let mut sends = Vec::with_capacity(conns.len());
     let mut recvs = Vec::with_capacity(conns.len());
@@ -47,9 +70,9 @@ pub async fn receive_files_metered(
         sends.push(send);
         recvs.push(recv);
     }
-    let result = receive_on(&mut recvs, root.into(), meter).await;
+    let result = receive_on(&mut recvs, root, prior, meter, pause).await;
     match &result {
-        Ok(saved) => {
+        Ok(Received::Saved(saved)) => {
             let reply = (saved.len() as u64).to_be_bytes();
             sends[0].write_all(&reply).await.map_err(TransferError::network)?;
             for send in &mut sends {
@@ -58,28 +81,44 @@ pub async fn receive_files_metered(
             // Wait until the sender has the answer, so closing the connection can't lose it.
             sends[0].stopped().await.map_err(TransferError::network)?;
         }
-        Err(_) => stop_all(&mut sends, &mut recvs),
+        Ok(Received::Paused(_)) => stop_all(&mut sends, &mut recvs, PAUSED),
+        Err(_) => stop_all(&mut sends, &mut recvs, FAILED),
     }
     result
 }
 
-fn stop_all(sends: &mut [SendStream], recvs: &mut [RecvStream]) {
+fn stop_all(sends: &mut [SendStream], recvs: &mut [RecvStream], code: u32) {
     for recv in recvs {
-        let _ = recv.stop(VarInt::from_u32(FAILED));
+        let _ = recv.stop(VarInt::from_u32(code));
     }
     for send in sends {
-        let _ = send.reset(VarInt::from_u32(FAILED));
+        let _ = send.reset(VarInt::from_u32(code));
     }
 }
 
-async fn receive_on(recvs: &mut Vec<RecvStream>, root: PathBuf, meter: &Meter) -> Result<Vec<PathBuf>, TransferError> {
+async fn receive_on(
+    recvs: &mut Vec<RecvStream>,
+    root: PathBuf,
+    prior: Option<IncomingFiles>,
+    meter: &Meter,
+    pause: &Abort,
+) -> Result<Received, TransferError> {
     let key = read_heads(recvs).await?;
-    let files: Shared = Arc::new(Mutex::new(IncomingFiles::new(root, &key)));
-    let result = receive_lanes(recvs, &files, meter).await;
+    let resumed = prior.is_some();
+    let files = match prior {
+        Some(mut files) => {
+            files.rekey(&key);
+            files
+        }
+        None => IncomingFiles::new(root, &key),
+    };
+    let files: Shared = Arc::new(Mutex::new(files));
+    let result = receive_lanes(recvs, &files, meter, resumed, pause).await;
     // Every lane's writer has ended, so this is the last reference.
     let files = Arc::into_inner(files).expect("lanes have ended").into_inner().unwrap_or_else(|e| e.into_inner());
     match result {
-        Ok(()) => Ok(files.finish()?),
+        Ok(()) if pause.is_fired() && !files.is_complete() => Ok(Received::Paused(files)),
+        Ok(()) => Ok(Received::Saved(files.finish()?)),
         // Dropping `files` deletes every unfinished file.
         Err(e) => Err(e),
     }
@@ -109,16 +148,15 @@ async fn read_heads(recvs: &mut [RecvStream]) -> Result<FileKey, TransferError> 
 }
 
 /// Takes the manifest from lane 0, then every lane's parts at once.
-async fn receive_lanes(recvs: &mut Vec<RecvStream>, files: &Shared, meter: &Meter) -> Result<(), TransferError> {
-    let result = receive_manifest(&mut recvs[0], files).await;
-    if result.is_err() {
-        return result;
+async fn receive_lanes(recvs: &mut Vec<RecvStream>, files: &Shared, meter: &Meter, resumed: bool, pause: &Abort) -> Result<(), TransferError> {
+    if !resumed {
+        receive_manifest(&mut recvs[0], files).await?;
     }
     let abort = Abort::new();
     let ahead = ahead(recvs.len());
     let tasks: Vec<_> = recvs
         .drain(..)
-        .map(|recv| tokio::spawn(receive_lane(recv, files.clone(), ahead, abort.clone(), meter.clone())))
+        .map(|recv| tokio::spawn(receive_lane(recv, files.clone(), ahead, abort.clone(), pause.clone(), meter.clone())))
         .collect();
     let mut ends = Vec::with_capacity(tasks.len());
     for task in tasks {
@@ -141,19 +179,25 @@ async fn receive_manifest(recv: &mut RecvStream, files: &Shared) -> Result<(), T
     }
 }
 
-/// Runs one lane until its stream ends, it fails, or another lane does.
-async fn receive_lane(mut recv: RecvStream, files: Shared, ahead: usize, abort: Abort, meter: Meter) -> (RecvStream, LaneEnd) {
+/// Runs one lane until its stream ends, it fails, another lane does, or the receiver pauses.
+async fn receive_lane(mut recv: RecvStream, files: Shared, ahead: usize, abort: Abort, pause: Abort, meter: Meter) -> (RecvStream, LaneEnd) {
     let (tx, rx) = mpsc::channel::<In>(ahead);
     let writer = tokio::task::spawn_blocking(move || write_lane(rx, &files, &meter));
+    let mut paused = false;
     let read = tokio::select! {
         read = read_parts(&mut recv, tx) => Some(read),
         () = abort.fired() => None,
+        () = pause.fired() => {
+            paused = true;
+            None
+        }
     };
     // The writer ends once the reader (and its sender) is gone, closing its part's handle.
     let written = writer.await.expect("the writer doesn't panic");
     // The writer's own error counts even when the abort came first: it may be the cause.
     let end = match (read, written) {
         (_, Err(e)) => LaneEnd::Failed(e.into()),
+        (None, Ok(())) if paused => LaneEnd::Paused,
         (None, Ok(())) => LaneEnd::Aborted,
         (Some(Err(e)), Ok(())) => LaneEnd::Failed(e),
         (Some(Ok(())), Ok(())) => LaneEnd::Done,
@@ -211,6 +255,11 @@ fn write_lane(mut rx: mpsc::Receiver<In>, files: &Mutex<IncomingFiles>, meter: &
                 }
             }
         }
+    }
+    // Stopped mid-part (paused, or another lane failed): keep what was written and checked.
+    if let Some((part, sink)) = current {
+        let next = sink.pause()?;
+        lock(files).pause_part(part, next);
     }
     Ok(())
 }

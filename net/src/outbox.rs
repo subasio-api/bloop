@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iroh::Endpoint;
-use iroh::endpoint::{Connection, Incoming, VarInt};
+use iroh::endpoint::{Connection, ConnectionError, Incoming, VarInt};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -23,9 +23,10 @@ use crate::file_key::FileKey;
 use crate::listing::list_paths;
 use crate::meter::Meter;
 use crate::outgoing::Outgoing;
-use crate::send::send_files_metered;
+use crate::resume::{Have, MAX_HAVE_LEN};
+use crate::send::send_resumed;
 use crate::ticket::{REQUEST_LEN, Request, TOKEN_LEN, Ticket, Token};
-use crate::transfer::{FAILED, MAX_LANES, lock};
+use crate::transfer::{CANCELLED, FAILED, MAX_LANES, PAUSED, lock};
 
 /// Connection close code: no offer has this token (withdrawn, already fetched, or never made).
 pub(crate) const NO_OFFER: u32 = 2;
@@ -52,12 +53,16 @@ pub enum SendStatus {
     Failed(String),
     /// Taken back before the receiver came.
     Withdrawn,
+    /// The receiver paused; the offer waits for it to resume (or for [`Outbox::cancel`]).
+    Paused,
+    /// Cancelled by either side; the receiver deletes its partial files.
+    Cancelled,
 }
 
 impl SendStatus {
     /// True once nothing more will happen to the offer.
     pub fn is_over(&self) -> bool {
-        matches!(self, Self::Sent { .. } | Self::Failed(_) | Self::Withdrawn)
+        matches!(self, Self::Sent { .. } | Self::Failed(_) | Self::Withdrawn | Self::Cancelled)
     }
 }
 
@@ -71,16 +76,25 @@ pub struct Offered {
     pub meter: Meter,
 }
 
-/// An offer the receiver hasn't come for yet.
+/// An offer the receiver hasn't come for yet (or is coming back to after a pause).
 struct Waiting {
     items: Vec<Outgoing>,
     /// One per connection the ticket asks for, filled as they arrive.
     lanes: Vec<Option<Connection>>,
     status: watch::Sender<SendStatus>,
     meter: Meter,
+    /// What a resuming receiver says it has (from its first connection's request).
+    have: Option<Have>,
 }
 
-type Offers = Arc<Mutex<HashMap<Token, Waiting>>>;
+/// Every offer on the endpoint: waiting, or being sent (its connections, so it can be cancelled).
+#[derive(Default)]
+struct Book {
+    waiting: HashMap<Token, Waiting>,
+    sending: HashMap<Token, Vec<Connection>>,
+}
+
+type Offers = Arc<Mutex<Book>>;
 
 /// Offers waiting on one endpoint, which this serves.
 pub struct Outbox {
@@ -113,8 +127,8 @@ impl Outbox {
         let lanes = lanes.clamp(1, MAX_LANES);
         let (status, watching) = watch::channel(SendStatus::Waiting);
         let meter = Meter::new();
-        let waiting = Waiting { items, lanes: vec![None; lanes], status, meter: meter.clone() };
-        lock(&self.offers).insert(token, waiting);
+        let waiting = Waiting { items, lanes: vec![None; lanes], status, meter: meter.clone(), have: None };
+        lock(&self.offers).waiting.insert(token, waiting);
         let ticket = Ticket { addr: self.endpoint.addr(), token, lanes: lanes as u8, totals };
         Ok(Offered { ticket, status: watching, meter })
     }
@@ -122,11 +136,31 @@ impl Outbox {
     /// Takes back an offer the receiver hasn't come for. False if it already has (or the token
     /// names nothing).
     pub fn withdraw(&self, token: &Token) -> bool {
-        let Some(waiting) = lock(&self.offers).remove(token) else { return false };
+        let Some(waiting) = lock(&self.offers).waiting.remove(token) else { return false };
         for conn in waiting.lanes.iter().flatten() {
             conn.close(VarInt::from_u32(NO_OFFER), b"withdrawn");
         }
         waiting.status.send_replace(SendStatus::Withdrawn);
+        true
+    }
+
+    /// Stops an offer whatever it is doing: waiting (or paused) it is withdrawn, as
+    /// [`SendStatus::Cancelled`]; being sent, its connections close and the receiver deletes its
+    /// partial files. False if it is over already.
+    pub fn cancel(&self, token: &Token) -> bool {
+        let mut book = lock(&self.offers);
+        if let Some(waiting) = book.waiting.remove(token) {
+            for conn in waiting.lanes.iter().flatten() {
+                conn.close(VarInt::from_u32(CANCELLED), b"cancelled");
+            }
+            waiting.status.send_replace(SendStatus::Cancelled);
+            return true;
+        }
+        // Taken out of `sending`, so the send knows the cancel came from this side.
+        let Some(conns) = book.sending.remove(token) else { return false };
+        for conn in &conns {
+            conn.close(VarInt::from_u32(CANCELLED), b"cancelled");
+        }
         true
     }
 }
@@ -157,11 +191,11 @@ enum Taken {
 
 async fn serve(incoming: Incoming, offers: Offers) {
     let Ok(conn) = incoming.await else { return };
-    let request = match tokio::time::timeout(REQUEST_WAIT, read_request(&conn)).await {
+    let (request, have) = match tokio::time::timeout(REQUEST_WAIT, read_request(&conn, &offers)).await {
         Ok(Some(request)) => request,
         _ => return conn.close(VarInt::from_u32(BAD_REQUEST), b"bad request"),
     };
-    match take(&offers, request, &conn) {
+    match take(&offers, request, have, &conn) {
         Taken::Unknown => conn.close(VarInt::from_u32(NO_OFFER), b"no such offer"),
         Taken::Bad => conn.close(VarInt::from_u32(BAD_REQUEST), b"bad request"),
         Taken::Waiting => {
@@ -169,52 +203,78 @@ async fn serve(incoming: Incoming, offers: Offers) {
             conn.closed().await;
             release(&offers, request, &conn);
         }
-        Taken::Ready(waiting) => send(waiting).await,
+        Taken::Ready(waiting) => send(request.token, waiting, offers).await,
     }
 }
 
-async fn read_request(conn: &Connection) -> Option<Request> {
+/// A connection's request, and on the first connection of a resuming receiver what it has. The
+/// list is only read for an offer that exists, so a stranger can't make this hold megabytes.
+async fn read_request(conn: &Connection, offers: &Offers) -> Option<(Request, Option<Have>)> {
     let mut recv = conn.accept_uni().await.ok()?;
-    let bytes = recv.read_to_end(REQUEST_LEN).await.ok()?;
-    Request::from_bytes(&bytes)
+    let mut head = [0u8; REQUEST_LEN];
+    recv.read_exact(&mut head).await.ok()?;
+    let request = Request::from_bytes(&head)?;
+    if request.lane != 0 || !lock(offers).waiting.contains_key(&request.token) {
+        return recv.read_to_end(0).await.ok().map(|_| (request, None));
+    }
+    let rest = recv.read_to_end(MAX_HAVE_LEN).await.ok()?;
+    if rest.is_empty() {
+        return Some((request, None));
+    }
+    Some((request, Some(Have::from_bytes(&rest)?)))
 }
 
-fn take(offers: &Offers, request: Request, conn: &Connection) -> Taken {
-    let mut offers = lock(offers);
-    let Some(waiting) = offers.get_mut(&request.token) else { return Taken::Unknown };
+fn take(offers: &Offers, request: Request, have: Option<Have>, conn: &Connection) -> Taken {
+    let mut book = lock(offers);
+    let Some(waiting) = book.waiting.get_mut(&request.token) else { return Taken::Unknown };
     if waiting.lanes.len() != request.lanes || waiting.lanes[request.lane].is_some() {
         return Taken::Bad;
     }
     waiting.lanes[request.lane] = Some(conn.clone());
+    if request.lane == 0 {
+        waiting.have = have;
+    }
     if waiting.lanes.iter().any(Option::is_none) {
         return Taken::Waiting;
     }
-    Taken::Ready(offers.remove(&request.token).expect("found above"))
+    let waiting = book.waiting.remove(&request.token).expect("found above");
+    book.sending.insert(request.token, waiting.lanes.iter().flatten().cloned().collect());
+    Taken::Ready(waiting)
 }
 
 /// Empties a gathered lane whose connection closed, if the offer is still waiting on it.
 fn release(offers: &Offers, request: Request, conn: &Connection) {
-    let mut offers = lock(offers);
-    let Some(waiting) = offers.get_mut(&request.token) else { return };
+    let mut book = lock(offers);
+    let Some(waiting) = book.waiting.get_mut(&request.token) else { return };
     let slot = &mut waiting.lanes[request.lane];
     if slot.as_ref().is_some_and(|held| held.stable_id() == conn.stable_id()) {
         *slot = None;
     }
 }
 
-async fn send(waiting: Waiting) {
-    let Waiting { items, lanes, status, meter } = waiting;
+async fn send(token: Token, waiting: Waiting, offers: Offers) {
+    let Waiting { items, lanes, status, meter, have } = waiting;
     let conns: Vec<Connection> = lanes.into_iter().flatten().collect();
     status.send_replace(SendStatus::Sending);
     let result = match FileKey::random() {
-        Some(key) => send_files_metered(&conns, &key, items, &meter).await,
+        Some(key) => send_resumed(&conns, &key, items.clone(), have, &meter).await,
         None => Err(DiskError::from(crate::file_error::FileError::Random).into()),
     };
+    let cancelled_here = lock(&offers).sending.remove(&token).is_none();
     match result {
         Ok(files) => {
             // The receiver closes once it has everything; closing first could cut off its end.
             let _ = tokio::time::timeout(CLOSE_WAIT, conns[0].closed()).await;
             status.send_replace(SendStatus::Sent { files });
+        }
+        Err(_) if !cancelled_here && closed_with(&conns, PAUSED) => {
+            // The receiver paused: the offer waits for it to come back for the rest.
+            let lanes = vec![None; conns.len()];
+            status.send_replace(SendStatus::Paused);
+            lock(&offers).waiting.insert(token, Waiting { items, lanes, status, meter, have: None });
+        }
+        Err(_) if cancelled_here || closed_with(&conns, CANCELLED) => {
+            status.send_replace(SendStatus::Cancelled);
         }
         Err(e) => {
             for conn in &conns {
@@ -223,4 +283,10 @@ async fn send(waiting: Waiting) {
             status.send_replace(SendStatus::Failed(e.to_string()));
         }
     }
+}
+
+/// True if the receiver closed one of the connections with this code.
+fn closed_with(conns: &[Connection], code: u32) -> bool {
+    let code = VarInt::from_u32(code);
+    conns.iter().any(|conn| matches!(conn.close_reason(), Some(ConnectionError::ApplicationClosed(close)) if close.error_code == code))
 }

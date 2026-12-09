@@ -10,12 +10,14 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
 
+use crate::chunks::CHUNK_LEN;
 use crate::disk_error::DiskError;
 use crate::file_key::FileKey;
 use crate::file_source::FileSource;
 use crate::manifest::ManifestSealer;
 use crate::manifest_entry::{Entry, EntryKind};
 use crate::part::{Part, part_count};
+use crate::resume::{Have, Kept};
 
 /// One file or folder to send.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -63,6 +65,8 @@ pub struct OutgoingFiles {
     manifest: Vec<Vec<u8>>,
     files: VecDeque<Listed>,
     count: u64,
+    /// What a resuming receiver already has.
+    have: Have,
 }
 
 impl OutgoingFiles {
@@ -84,7 +88,17 @@ impl OutgoingFiles {
             manifest.extend(sealer.add(&entry)?);
         }
         manifest.extend(sealer.finish()?);
-        Ok(Self { manifest, count: files.len() as u64, files })
+        Ok(Self { manifest, count: files.len() as u64, files, have: Have::new() })
+    }
+
+    /// For a receiver picking a paused transfer back up: it has the manifest already, so none is
+    /// sent; parts it has whole are skipped and the others start at their kept chunk. Returns the
+    /// file bytes it already has.
+    pub fn resume(&mut self, have: Have) -> u64 {
+        self.manifest.clear();
+        let bytes = self.files.iter().map(|file| have.bytes_of(file.number, file.size)).sum();
+        self.have = have;
+        bytes
     }
 
     /// How many files are listed.
@@ -100,17 +114,21 @@ impl OutgoingFiles {
 
     /// The next part to send, in manifest order, or `None` once every part has been handed out.
     pub fn next_part(&mut self) -> Option<NextPart> {
-        let file = self.files.front_mut()?;
-        let next = NextPart {
-            source: file.source.clone(),
-            size: file.size,
-            part: Part { file: file.number, index: file.next_part },
-        };
-        file.next_part += 1;
-        if file.next_part == part_count(file.size) {
-            self.files.pop_front();
+        loop {
+            let file = self.files.front_mut()?;
+            let part = Part { file: file.number, index: file.next_part };
+            let (source, size) = (file.source.clone(), file.size);
+            file.next_part += 1;
+            if file.next_part == part_count(file.size) {
+                self.files.pop_front();
+            }
+            let kept = match self.have.get(part) {
+                Some(Kept::Done) => continue,
+                Some(Kept::Chunks(kept)) => kept,
+                None => 0,
+            };
+            return Some(NextPart { source, size, part, kept });
         }
-        Some(next)
     }
 }
 
@@ -120,12 +138,17 @@ pub struct NextPart {
     size: u64,
     /// Which part of which file.
     pub part: Part,
+    /// Chunks of it the receiver already has.
+    kept: u64,
 }
 
 impl NextPart {
-    /// Opens the file to read and seal this part from the start.
+    /// Opens the file to read and seal this part, after the chunks the receiver kept.
     pub fn open(&self, key: &FileKey) -> Result<FileSource, DiskError> {
         let span = self.part.span(self.size).expect("only listed parts are handed out");
-        FileSource::part(&self.source, self.size, key, self.part.file, span, span.first)
+        if self.kept.saturating_mul(CHUNK_LEN as u64) > span.end - span.start {
+            return Err(DiskError::BadResume);
+        }
+        FileSource::part(&self.source, self.size, key, self.part.file, span, span.first + self.kept)
     }
 }

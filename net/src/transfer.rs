@@ -42,6 +42,10 @@ pub(crate) fn ahead(lanes: usize) -> usize {
 }
 /// Stream error code: the transfer failed on this side.
 pub(crate) const FAILED: u32 = 1;
+/// Connection close code: the receiver paused; the sender keeps the offer for it to resume.
+pub(crate) const PAUSED: u32 = 4;
+/// Connection close code: either side cancelled; the offer is gone and partial files deleted.
+pub(crate) const CANCELLED: u32 = 5;
 
 /// How one lane ended.
 pub(crate) enum LaneEnd {
@@ -49,6 +53,8 @@ pub(crate) enum LaneEnd {
     Failed(TransferError),
     /// Stopped because another lane failed.
     Aborted,
+    /// Stopped because the receiver paused the transfer.
+    Paused,
 }
 
 /// Tells every lane of a transfer to stop once one has failed.
@@ -62,6 +68,10 @@ impl Abort {
 
     pub(crate) fn fire(&self) {
         self.0.send_replace(true);
+    }
+
+    pub(crate) fn is_fired(&self) -> bool {
+        *self.0.borrow()
     }
 
     /// Resolves once [`Abort::fire`] has been called, by any lane.
@@ -79,7 +89,7 @@ pub(crate) fn first_failure(ends: Vec<LaneEnd>) -> Result<(), TransferError> {
     let mut after = None;
     for end in ends {
         match end {
-            LaneEnd::Done => {}
+            LaneEnd::Done | LaneEnd::Paused => {}
             LaneEnd::Failed(TransferError::Disk(DiskError::Stopped)) => {
                 after.get_or_insert(TransferError::Disk(DiskError::Stopped));
             }

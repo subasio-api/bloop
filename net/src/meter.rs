@@ -23,6 +23,11 @@ impl Meter {
         self.0.load(Ordering::Relaxed)
     }
 
+    /// Starts again from `bytes` (a resumed transfer, at what the receiver kept).
+    pub(crate) fn set(&self, bytes: u64) {
+        self.0.store(bytes, Ordering::Relaxed);
+    }
+
     pub(crate) fn add(&self, bytes: u64) {
         self.0.fetch_add(bytes, Ordering::Relaxed);
     }

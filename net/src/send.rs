@@ -11,6 +11,7 @@ use crate::file_key::FileKey;
 use crate::meter::Meter;
 use crate::outgoing::{Outgoing, OutgoingFiles};
 use crate::part::Part;
+use crate::resume::Have;
 use crate::transfer::{Abort, FAILED, LaneEnd, ahead, check_lanes, first_failure, head, lock};
 use crate::transfer_error::TransferError;
 
@@ -36,8 +37,24 @@ pub async fn send_files_metered(
     items: Vec<Outgoing>,
     meter: &Meter,
 ) -> Result<u64, TransferError> {
+    send_resumed(conns, key, items, None, meter).await
+}
+
+/// [`send_files_metered`] to a receiver that may already have some of the files (`have`, from
+/// a paused fetch of the same offer): no manifest goes, and only what it lacks. The meter starts
+/// at the bytes it has.
+pub(crate) async fn send_resumed(
+    conns: &[Connection],
+    key: &FileKey,
+    items: Vec<Outgoing>,
+    have: Option<Have>,
+    meter: &Meter,
+) -> Result<u64, TransferError> {
     check_lanes(conns.len())?;
     let mut files = OutgoingFiles::new(key, items)?;
+    if let Some(have) = have {
+        meter.set(files.resume(have));
+    }
     let sent = files.file_count();
     let mut manifest = files.take_manifest();
     let files = Arc::new(Mutex::new(files));
