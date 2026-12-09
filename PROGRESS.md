@@ -67,6 +67,8 @@
 - 45 Desktop: the new path keeps what exists (2026-12-08). What exists by now: the accept rules (Ask first, "my verified devices arrive without asking", Decline), the send queue (4 at once per device, a file kept until confirmed, offered again after a lost connection), the sender's Cancel, and saving into the app's Downloads folder. Not yet existing, so nothing to keep: receiving from the tray (N4; item 96 now also asks for the iroh path) and the offline queue (N3; item 91 likewise). Tests: new `transfer/appToApp.test.ts` (8) drives the real `Sender` and `Receiver` between two fake apps (`appRig.ts`: each app's Rust side faked, fetches can be held mid-way, room messages through the real `onTransferMsg`): six picked files go 4 at a time with 4 different tickets and the rest follow as each finishes, all saved, the webview reads no byte and no ticket is left; a lost connection while asking takes the old ticket back, the new connection offers a new one and Accept fetches that one; a connection lost mid-fetch: the fetch carries on, saved once, one `ok`; the sender's Cancel cancels its app offer and the receiving app's fetch, the 5th file then goes; Ask first fetches nothing before Accept; Decline never fetches, takes the ticket back, no error; a verified device arrives without asking, not with that switch off, and a non-verified one is asked; saved into Downloads (`native`, the path shown as "In Downloads"), nothing in browser storage. Checked that they catch breakage: with Ask first ignored 4 fail, without the ticket withdrawal 3 fail. Desktop `tests.rs` adds `arrivals_never_replace_what_is_already_in_the_download_folder`: an existing `notes.txt` and `Folder/small.txt` stay, the arrivals land as `notes (1).txt` and `Folder (1)/small.txt`, and the event's saved paths are those. Desktop `cargo test --lib` (9), `npm test` (299), `lint` passed; `knip` reports only `MAX_NAMEPLATE` (`lib/pairing/code.ts`, unused export from earlier, not touched).
 
 ## In progress
+46. [hard] C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
+   Done when: a short finding is in this file, saying what browsers can use.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -80,8 +82,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-46. [hard] C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
-   Done when: a short finding is in this file, saying what browsers can use.
 47. [hard] C9: embed `iroh-relay` in the desktop app, off by default, port-mapped, using the C8 finding.
    Done when: it starts and stops cleanly in tests and the desktop build succeeds.
 48. [hard] C9: the home relay serves only the owner's contacts, and joins the racer before n0.
