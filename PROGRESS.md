@@ -65,6 +65,8 @@
 - 44 C7 Trust button, suggestion and Private mode switch (2026-12-08), not enforced yet. New pure `lib/trust.ts` (`withTrust`, `withExchange`, `shouldSuggestTrust` after `SUGGEST_AFTER` = 10 exchanges, never when trusted or after "Not now"; removing trust also turns the suggestion off so it doesn't come straight back). `Contact` (`lib/contacts.ts`) gets optional `trusted`, `exchanges`, `suggestionDismissed` (old saved contacts read as untrusted, no migration); `setTrusted`, `noteExchange`, `dismissTrustSuggestion` read and write one contact at a time through a queue and never create a contact. "Your people" shows a Trust / Trusted button on each contact (new contacts start untrusted) and the suggestion line with Trust and Not now. Settings > Privacy has the Private mode switch (`privateMode` in store and saved prefs; its text says it isn't applied yet). Tests: `trust.test.ts` (9: rules, suggestion, never automatic, removing trust written before the call returns, concurrent counts, no contact created); e2e `pair.spec.ts` (Trust and Stop trusting survive a reload; the suggestion shows after 10 exchanges, only suggests, Not now is remembered) and `settings.spec.ts` (Private mode saved). `npm run lint`, unit (291), `test:quick -- pair settings` (10 passed). Not done: nothing calls `noteExchange` yet, because no transfer or message is tied to a saved contact until the new path reaches the app (item 45), and nothing reads `trusted` or `privateMode` (enforcement is item 52).
 
 ## In progress
+45. [hard] Desktop: the new path keeps accept rules, receiving from the tray, save location and queued sends that exist by now.
+   Done when: each existing one has a test on the new path.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -78,8 +80,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
 
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-45. [hard] Desktop: the new path keeps accept rules, receiving from the tray, save location and queued sends that exist by now.
-   Done when: each existing one has a test on the new path.
 46. [hard] C8: spike: how the iroh relay client trusts a home relay (Let's Encrypt IP certificate or one pinned at pairing; browsers cannot pin).
    Done when: a short finding is in this file, saying what browsers can use.
 47. [hard] C9: embed `iroh-relay` in the desktop app, off by default, port-mapped, using the C8 finding.
