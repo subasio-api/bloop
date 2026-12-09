@@ -17,6 +17,8 @@
 - **Browsers: only a publicly trusted certificate.** A browser WebSocket cannot be given a pin, and a self-signed one would need the person to click through a warning. The only browser API that takes certificate hashes is WebTransport (`serverCertificateHashes`, short-lived certificates only), and iroh-relay speaks WebSocket, not WebTransport. So browsers need the Let's Encrypt IP certificate, which has three problems: (1) iroh-relay's own Let's Encrypt mode (`tokio-rustls-acme` 0.11) only asks for DNS names, so Beam would need its own ACME client (a new dependency, not chosen here); (2) Let's Encrypt must reach the home PC on TCP 80 or 443 at a public IPv4 address (port mapping; impossible behind carrier-grade NAT), and the certificate must be renewed every few days and again whenever the address changes; (3) **every certificate is published in the public Certificate Transparency logs with the home IP address in readable form**, which breaks "never publish IP addresses in readable form". Owner question below.
 - **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 ## In progress
+53. C11: Windows Wi-Fi Direct legacy access point that starts and stops from the app.
+   Done when: it starts and stops cleanly; the cross-device run is a hand test.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -32,8 +34,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
    Done when: with plain Tor blocked in a test it switches by itself and a file arrives and verifies; installer size is in the Done line.
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-53. C11: Windows Wi-Fi Direct legacy access point that starts and stops from the app.
-   Done when: it starts and stops cleanly; the cross-device run is a hand test.
 54. [hard] C11: Nearby screen: QR join code (network name, password, one-time secret), connect over that link, reconnect to the old network after.
    Done when: tests cover the QR payload and the restore step; with internet, relays, DHT and Nostr blocked, a file completes over the local link (simulated on loopback).
 55. C12: Tauri Android project that builds with `net/` inside. If the Android SDK is missing, record it under NEEDS HUMAN.
