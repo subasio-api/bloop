@@ -56,6 +56,13 @@ for (const [name, t] of [
     );
     add(`${a} UI edge on card (non-text, 3:1)`, t['outline'], c, 3);
   }
+  // Fiber strands are non-text lines, so they need 3:1 against the page and cards they cross.
+  for (let i = 1; i <= 5; i++) {
+    add(`strand ${i} on bg (UI, 3:1)`, t[`strand-${i}`], t.bg, 3);
+    add(`strand ${i} on card (UI, 3:1)`, t[`strand-${i}`], t.card, 3);
+  }
+  // The white tip shows on the dark page only; on the light page it rides on its strand's colour.
+  if (name === 'dark') add('strand tip on bg (UI, 3:1)', t['strand-tip'] ?? '#ffffff', t.bg, 3);
   // The brand gradient carries white text (primary buttons, wordmark on cards), at both ends.
   add('on-brand on brand-from (primary button)', t['on-brand'], t['brand-from']);
   add('on-brand on brand-to (primary button)', t['on-brand'], t['brand-to']);

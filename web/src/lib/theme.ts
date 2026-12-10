@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 export type Theme = 'light' | 'dark';
 export type ThemeChoice = 'system' | Theme;
 const KEY = 'bloop-theme';
-const COLORS: Record<Theme, string> = { light: '#f6f7fb', dark: '#0b0b10' };
+const COLORS: Record<Theme, string> = { light: '#f5f3ff', dark: '#07071a' };
 
 const saved = (): Theme | null => {
   try {

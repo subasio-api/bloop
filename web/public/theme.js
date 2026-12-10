@@ -12,7 +12,7 @@
   if (saved) {
     document.querySelectorAll('meta[name=theme-color]').forEach(function (m) {
       m.removeAttribute('media');
-      m.setAttribute('content', dark ? '#0b0b10' : '#f6f7fb');
+      m.setAttribute('content', dark ? '#07071a' : '#f5f3ff');
     });
   }
 })();

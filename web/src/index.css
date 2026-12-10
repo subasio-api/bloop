@@ -8,12 +8,12 @@
  */
 :root {
   color-scheme: light;
-  --bg: #f6f7fb;
-  --bg2: #eef0f7;
+  --bg: #f5f3ff;
+  --bg2: #ebe8fb;
   --card: #ffffff;
   --text: #11121a;
   --muted: #484b5e;
-  --line: #d5d8e4;
+  --line: #d6d2ee;
   --edge: #767a90;
   --focus: #4f46e5;
   /* Strength of colour tints: dark cards need softer tints so light text stays readable. */
@@ -40,6 +40,16 @@
   --on-cyan: #11121a;
   --on-mint: #11121a;
   --outline: #11121a;
+  /* Fiber strands: violet, pink, amber, green, cyan. Lines between desks, the bloom and the wordmark use these. */
+  --strand-1: #7c4dff;
+  --strand-2: #ff3d8b;
+  --strand-3: #c97300;
+  --strand-4: #1f9d44;
+  --strand-5: #0b8fb8;
+  --strand-tip: #ffffff;
+  /* How strongly strands glow (0 to 1); "Reduce effects" sets it to 0. */
+  --strand-glow: 0.35;
+  --strand: linear-gradient(90deg, var(--strand-1), var(--strand-2), var(--strand-3), var(--strand-4), var(--strand-5));
   --radius: 12px;
   --elev: 0 1px 2px rgb(17 18 26 / 0.06), 0 6px 18px -8px rgb(17 18 26 / 0.18);
   --elev-lg: 0 2px 4px rgb(17 18 26 / 0.06), 0 16px 36px -14px rgb(17 18 26 / 0.28);
@@ -67,12 +77,12 @@
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0b0b10;
-  --bg2: #101018;
-  --card: #16161f;
+  --bg: #07071a;
+  --bg2: #0d0d26;
+  --card: #12122c;
   --text: #f2f3f8;
   --muted: #c3c6d6;
-  --line: #2c2d3b;
+  --line: #2b2b4f;
   --edge: #8a8ea6;
   --focus: #8ea2ff;
   --k: 0.6;
@@ -84,14 +94,20 @@
   --c-lime: #7be858;
   --c-cyan: #3ad0f5;
   --c-mint: #3eebc0;
-  --on-violet: #0b0b10;
-  --on-pink: #0b0b10;
-  --on-coral: #0b0b10;
-  --on-sunny: #0b0b10;
-  --on-lime: #0b0b10;
-  --on-cyan: #0b0b10;
-  --on-mint: #0b0b10;
-  --outline: #0b0b10;
+  --on-violet: #07071a;
+  --on-pink: #07071a;
+  --on-coral: #07071a;
+  --on-sunny: #07071a;
+  --on-lime: #07071a;
+  --on-cyan: #07071a;
+  --on-mint: #07071a;
+  --strand-1: #9b7bff;
+  --strand-2: #ff5fa2;
+  --strand-3: #ffc23d;
+  --strand-4: #4be37a;
+  --strand-5: #3ad0f5;
+  --strand-glow: 0.8;
+  --outline: #07071a;
   --elev: 0 0 0 1px rgb(255 255 255 / 0.05), 0 8px 24px -10px rgb(0 0 0 / 0.7);
   --elev-lg: 0 0 0 1px rgb(255 255 255 / 0.07), 0 20px 48px -16px rgb(0 0 0 / 0.8);
   --blob-a: rgb(106 53 240 / 0.14);
@@ -108,8 +124,8 @@
   --desk: #6a5846;
   --desk-edge: #3f3328;
   --device-body: #d8dbe8;
-  --device-edge: #0b0b10;
-  --cable: #0b0b10;
+  --device-edge: #07071a;
+  --cable: #07071a;
 }
 
 .room-floor {
