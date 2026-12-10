@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, Loader, Minus, Play, X } from 'lucide-react';
+import { networkTest } from '../platform/connectionTest.ts';
 import { browserInfo, deviceKind } from '../platform/device.ts';
 import { formatSelfTest, runSteps, summary, type Result } from '../selftest/steps.ts';
 import { CopyButton } from './CopyButton.tsx';
@@ -16,6 +17,7 @@ const WORDS = {
 /** One tap, a pass or fail for every step, and a report to paste to whoever is helping. */
 export function SelfTest() {
   const [results, setResults] = useState<Result[]>([]);
+  const [network, setNetwork] = useState<string>();
   const [running, setRunning] = useState(false);
   const stop = useRef<() => void>(undefined);
   useEffect(() => () => stop.current?.(), []);
@@ -23,6 +25,9 @@ export function SelfTest() {
   const run = async () => {
     setRunning(true);
     setResults([]);
+    setNetwork(undefined);
+    // The app also checks the network itself (UDP, IPv6, NAT, relays, Tor); it runs beside the steps.
+    const asked = networkTest()?.().catch(() => 'Network\nThe app could not run its network test.');
     try {
       // Fetched only when asked for.
       const { selfTest } = await import('../selftest/loopback.ts');
@@ -39,17 +44,22 @@ export function SelfTest() {
         },
       ]);
     }
+    setNetwork(await asked);
     setRunning(false);
   };
 
   const report = () =>
-    formatSelfTest(results, {
-      version: __APP_VERSION__,
-      when: new Date().toISOString(),
-      device: deviceKind(),
-      browser: browserInfo().ua,
-      page: location.origin,
-    });
+    formatSelfTest(
+      results,
+      {
+        version: __APP_VERSION__,
+        when: new Date().toISOString(),
+        device: deviceKind(),
+        browser: browserInfo().ua,
+        page: location.origin,
+      },
+      network,
+    );
 
   return (
     <section aria-label="Full self-test" className="flex flex-col gap-2">
@@ -82,6 +92,14 @@ export function SelfTest() {
             );
           })}
         </ul>
+      )}
+      {network && (
+        <pre
+          data-testid="selftest-network"
+          className="whitespace-pre-wrap rounded-xl border border-line p-3 text-muted"
+        >
+          {network}
+        </pre>
       )}
       <p role="status" data-testid="selftest-summary" className="font-bold">
         {running ? 'Running the self-test…' : results.length > 0 && summary(results)}

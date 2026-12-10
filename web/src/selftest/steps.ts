@@ -82,7 +82,12 @@ export function summary(results: Result[]): string {
 }
 
 /** Plain text for "Copy report". */
-export function formatSelfTest(results: Result[], about: Record<string, string>): string {
+export function formatSelfTest(
+  results: Result[],
+  about: Record<string, string>,
+  /** The app's connection test report (`platform/connectionTest.ts`), joined on at the end. */
+  network?: string,
+): string {
   return [
     'bloop self-test',
     ...Object.entries(about).map(([k, v]) => `${k}: ${v}`),
@@ -93,5 +98,6 @@ export function formatSelfTest(results: Result[], about: Record<string, string>)
     }),
     '',
     summary(results),
+    ...(network ? ['', network] : []),
   ].join('\n');
 }

@@ -94,6 +94,18 @@ pub async fn home_relay_status(relay: State<'_, HomeRelaySwitch>) -> Result<Home
     Ok(relay.status().await)
 }
 
+/// Runs the connection test (UDP, IPv6, NAT type, relays, Tor), keeps the answers in a file in the
+/// app's folder (nowhere else) and returns them as text with no address in it.
+#[tauri::command]
+pub async fn connection_test<R: Runtime>(app: AppHandle<R>) -> Result<String, String> {
+    let report = bloop_net::run_connection_test(&bloop_net::Targets::public()).await;
+    if let Ok(dir) = app.path().app_data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = report.save(&dir.join("connection-test.txt"));
+    }
+    Ok(report.text())
+}
+
 /// Hosts a Nearby link (off when the app starts): the access point and the join code; see
 /// [`Nearby::host`].
 #[tauri::command]

@@ -64,6 +64,7 @@ pub fn run() {
             commands::home_relay_start,
             commands::home_relay_stop,
             commands::home_relay_status,
+            commands::connection_test,
             commands::nearby_start,
             commands::nearby_join,
             commands::nearby_stop,

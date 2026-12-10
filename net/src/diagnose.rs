@@ -182,6 +182,30 @@ impl Report {
         Self::from_lines(&std::fs::read_to_string(file).ok()?)
     }
 
+    /// The report in words, to paste to whoever is helping. It says only what the network allows,
+    /// never an address, so it is safe to share.
+    pub fn text(&self) -> String {
+        let yes = |on: bool| if on { "yes" } else { "no" };
+        let nat = match self.nat {
+            Nat::Unknown => "could not be told",
+            Nat::Easy => "easy (direct connections usually work)",
+            Nat::Hard => "hard (direct connections need the other side to be easy)",
+        };
+        let relays = match self.relay_ms {
+            Some(ms) => format!("{} of {} reached, quickest {ms} ms", self.relays_reached, self.relays_tried),
+            None => format!("0 of {} reached", self.relays_tried),
+        };
+        [
+            "Network".to_owned(),
+            format!("UDP out over IPv4: {}", yes(self.udp_v4)),
+            format!("UDP out over IPv6: {}", yes(self.udp_v6)),
+            format!("NAT: {nat}"),
+            format!("Relays: {relays}"),
+            format!("Tor reachable without bridges: {}", yes(self.tor_reachable)),
+        ]
+        .join("\n")
+    }
+
     fn to_lines(&self) -> String {
         let nat = match self.nat {
             Nat::Unknown => "unknown",

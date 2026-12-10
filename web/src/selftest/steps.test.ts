@@ -37,6 +37,14 @@ describe('the self-test', () => {
     expect(report).toContain('SKIPPED  Step d: Switched off.');
   });
 
+  it('joins the app’s network report onto the end of the report', async () => {
+    const results = await runSteps([step('a')], () => {});
+    const network = 'Network\nUDP out over IPv4: yes';
+    const report = formatSelfTest(results, { browser: 'Test' }, network);
+    expect(report.endsWith(`Every step passed.\n\n${network}`)).toBe(true);
+    expect(formatSelfTest(results, { browser: 'Test' })).not.toContain('Network');
+  });
+
   it('gives up on a step that hangs', async () => {
     vi.useFakeTimers();
     const done = runSteps([step('a', { run: () => new Promise(() => {}) })], () => {});
