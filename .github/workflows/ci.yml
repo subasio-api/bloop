@@ -9,6 +9,18 @@ permissions:
   contents: read
 
 jobs:
+  dev-scripts:
+    # `npm run dev` must end cleanly on Ctrl+C: the check sends a real Ctrl+C, which needs Windows.
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check:dev
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 60

@@ -4,11 +4,12 @@ import { UPDATE_TEXT, checkNow, type UpdateState } from '../../lib/updates.ts';
 import { InstallButton } from '../InstallButton.tsx';
 import { UpdateRow } from '../Update.tsx';
 import { Section } from './parts.tsx';
+import { WhoSeesWhat } from './WhoSeesWhat.tsx';
 
 const PROMISES = [
   'Free: no accounts, no ads, no paid tiers, no tracking.',
   'End-to-end encrypted: only the devices involved can read files, file names, text and chat.',
-  'bloop’s server only introduces devices and passes along data it can’t read. It stores no files, messages or contacts.',
+  'No server of bloop’s stores your files, messages or contacts. Relays only pass along data they can’t read.',
   'Choose files, choose who, send.',
 ];
 
@@ -22,17 +23,20 @@ export function About({ onIntro }: { onIntro: () => void }) {
           <li key={p}>{p}</li>
         ))}
       </ul>
-      <h3 className="mt-2 text-[13px] font-bold">What Cloudflare can see</h3>
-      <p className="text-[13px]">
-        Cloudflare runs bloop’s server. It can see that devices connected, when, from which internet
-        address, and roughly how much data moved. It can’t see what: not your files, names, messages
-        or the words in your room code.
-      </p>
+      <WhoSeesWhat />
       <details className="text-[13px]">
         <summary className="flex min-h-11 cursor-pointer items-center font-bold">Licence</summary>
         <p className="text-muted">
           MIT License. Copyright (c) 2026 Bloop contributors. You may use, copy, change and share
-          bloop, keeping this notice. It comes with no warranty. Built with open-source software.
+          bloop, keeping this notice. It comes with no warranty. Built with open-source software.{' '}
+          <a
+            className="underline"
+            href="https://opensource.org/license/mit"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Read the full MIT licence
+          </a>
         </p>
       </details>
       <button

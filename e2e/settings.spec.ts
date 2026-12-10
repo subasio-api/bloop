@@ -83,7 +83,15 @@ test('every setting is on one screen and survives a reload', async ({ browser })
   await page.getByRole('radio', { name: 'Light' }).check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(page.getByRole('region', { name: 'About' })).toContainText(/version \d+\.\d+\.\d+/);
-  await expect(page.getByRole('region', { name: 'About' })).toContainText('Cloudflare');
+  const about = page.getByRole('region', { name: 'About' });
+  await expect(about).not.toContainText('Cloudflare');
+  for (const who of ['Nostr relays', 'Relays', 'BitTorrent network', 'STUN servers', 'Tor'])
+    await expect(about.getByTestId('who-sees-what')).toContainText(who);
+  await about.getByText('Licence', { exact: true }).click();
+  await expect(about.getByRole('link', { name: /full MIT licence/ })).toHaveAttribute(
+    'href',
+    /opensource\.org/,
+  );
   await page.getByRole('button', { name: 'Check for updates' }).click();
   // The dev server has no service worker.
   await expect(page.getByText('can’t check for updates')).toBeVisible();
