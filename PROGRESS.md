@@ -24,6 +24,8 @@
 - **Browsers: only a publicly trusted certificate.** A browser WebSocket cannot be given a pin, and a self-signed one would need the person to click through a warning. The only browser API that takes certificate hashes is WebTransport (`serverCertificateHashes`, short-lived certificates only), and iroh-relay speaks WebSocket, not WebTransport. So browsers need the Let's Encrypt IP certificate, which has three problems: (1) iroh-relay's own Let's Encrypt mode (`tokio-rustls-acme` 0.11) only asks for DNS names, so Beam would need its own ACME client (a new dependency, not chosen here); (2) Let's Encrypt must reach the home PC on TCP 80 or 443 at a public IPv4 address (port mapping; impossible behind carrier-grade NAT), and the certificate must be renewed every few days and again whenever the address changes; (3) **every certificate is published in the public Certificate Transparency logs with the home IP address in readable form**, which breaks "never publish IP addresses in readable form". Owner question below.
 - **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 ## In progress
+61a. [hard] C check: hostile networks, one test each, through the path racer with no route setting: UDP fully blocked; only the TCP relay port (standing for 443) open; UDP, relays and plain Tor blocked (bridges); no internet (Nearby); no live path at all (Capsule).
+   Done when: each test blocks those paths itself, the transfer completes and verifies, and `test:full -- base` runs them.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -45,9 +47,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
    Done when: it builds and its unit tests pass.
 57. [blocked] C12: Android local-only hotspot fallback.
    Done when: it builds and its unit tests pass.
-61a. [hard] C check: hostile networks, one test each, through the path racer with no route setting: UDP fully blocked; only the TCP relay port (standing for 443) open; UDP, relays and plain Tor blocked (bridges); no internet (Nearby); no live path at all (Capsule).
-   Done when: each test blocks those paths itself, the transfer completes and verifies, and `test:full -- base` runs them.
-
 W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing and the app connecting)
 
 62. W: put signaling behind one interface in `transport/`, with the Worker as its first implementation.
