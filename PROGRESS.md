@@ -35,11 +35,11 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
    Done when: with plain Tor blocked in a test it switches by itself and a file arrives and verifies; installer size is in the Done line.
 36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
    Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-55. C12: Tauri Android project that builds with `net/` inside. If the Android SDK is missing, record it under NEEDS HUMAN.
+55. [blocked] C12: Tauri Android project that builds with `net/` inside. If the Android SDK is missing, record it under NEEDS HUMAN.
    Done when: a debug APK builds, or the missing tool is recorded.
-56. C12: Android Wi-Fi Aware plugin (Kotlin).
+56. [blocked] C12: Android Wi-Fi Aware plugin (Kotlin).
    Done when: it builds and its unit tests pass.
-57. C12: Android local-only hotspot fallback.
+57. [blocked] C12: Android local-only hotspot fallback.
    Done when: it builds and its unit tests pass.
 58. C12: iOS Wi-Fi Aware plugin (Swift). Building it needs a Mac: write it and record that under NEEDS HUMAN.
    Done when: the plugin and its tests are written and the Mac step is recorded.
@@ -235,6 +235,8 @@ FINISH
 - Web Push (old B2) needed a Worker. Drop it, or have the desktop app send pushes straight to the push service?
 - Bluetooth (old C2) is not in the design, so it left Next. Confirm. If so, may the unused scan-only spike go too (`bluetooth.rs`, `docs/bluetooth.md`, and the `btleplug`, `uuid`, `futures`, `tokio` crates only it uses)?
 - Phone apps: no C item builds a full phone app, and iOS needs a Mac. Add a milestone?
+
+- Android tools (items 55–57): this machine has no `java`, `adb` or `sdkmanager` on PATH, and the run may not read the Android SDK folder, so `tauri android init` and a debug APK cannot be built or checked. Install Android Studio (SDK, NDK, JDK 17), set `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME`, add the Rust targets (`rustup target add aarch64-linux-android`), then run `npx tauri android init` in `desktop/`. Items 55, 56 and 57 stay [blocked] until then (56 and 57 need Gradle to run their unit tests).
 
 **NEEDS HUMAN: hand tests to run** (note the path chosen and MB/s for each pair)
 - [ ] Install `desktop/src-tauri/target/release/bundle/nsis/Bloop_0.1.0_x64-setup.exe` and check the app opens (step 20 changed its startup; the run was not allowed to launch it).
