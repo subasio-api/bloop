@@ -63,6 +63,9 @@ export async function initTray() {
     ]);
     useBloop.subscribe(push);
     await listen<boolean>('window-visible', (e) => setWindowVisible(e.payload));
+    // Started by the login entry, the window was never shown: no event will come for that.
+    const { getCurrentWindow } = await import('@tauri-apps/api/window');
+    setWindowVisible(await getCurrentWindow().isVisible());
     await listen<boolean>('tray-dnd', (e) => (dnd = e.payload));
     dnd = await invoke<boolean>('tray_dnd');
   } catch {

@@ -36,7 +36,8 @@
     "filelayer": "wasm-pack build filelayer/wasm --target web --out-dir ../../web/src/filelayer/pkg --release",
     "e2e:human": "playwright test -c playwright.human.config.ts",
     "bench": "playwright test -c playwright.bench.config.ts",
-    "bench:native": "cargo run --release --manifest-path net/Cargo.toml --example native_bench --"
+    "bench:native": "cargo run --release --manifest-path net/Cargo.toml --example native_bench --",
+    "bench:idle": "node scripts/idle-measure.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
