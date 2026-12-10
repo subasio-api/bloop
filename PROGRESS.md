@@ -73,12 +73,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 
 # ── PHASE 1: FINISH ACTIVE DESKTOP UX (N4–N5) ──────────────────────────────
 # (Delete any N4/N5 item below that the active run has already moved to Done.)
-3. N4: tray states (unread, receiving, do not disturb); no room animation while hidden.
-   Done when: unit tests cover the state choice.
-4. N4: receive while hidden: native notification for approval, auto-accepted files saved to the download folder.
-   Done when: tests cover the rules (app to app over iroh too) and the desktop build succeeds.
-5. N4: macOS and Linux tray code in CI; create/use `scripts/record-bench.mjs` as sole writer to `BENCHMARKS.md`, script a launch of the built Windows app, and record idle CPU and RAM (desktop tray target: <1% CPU, <200 MB RAM).
-   Done when: measured idle CPU/RAM numbers are recorded in `BENCHMARKS.md` and the Done line, and anything unscriptable is under Known issues as NEEDS HUMAN.
 
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 7. [hard] W-align: align signaling, room security, and repo hygiene with finalized blueprints and `OWNER_DECISIONS.md`, and eliminate Item 73's 5.8 s join lag:
