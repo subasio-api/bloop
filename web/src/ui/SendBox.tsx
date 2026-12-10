@@ -4,18 +4,19 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Paperclip, Send } from 'lucide-react';
 import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
 import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
-import { current, useTargets } from './hooks.ts';
+import { current, useDevices, useTargets } from './hooks.ts';
 import { sendFilesTo } from './send.ts';
 import { RecipientPicker } from './RecipientPicker.tsx';
 
 export function SendBox() {
   const targets = useTargets();
+  const nobody = useDevices().length === 0;
   const [text, setText] = useState('');
   const [whoosh, setWhoosh] = useState(0);
   const none = targets.length === 0;
   const empty = !text.trim();
   // Why Send is greyed out, in plain words.
-  const why = none ? 'Pick someone first' : empty ? 'Add a file or message' : '';
+  const why = none ? (nobody ? 'Nobody to send to yet' : 'Pick someone first') : empty ? 'Add a file or message' : '';
 
   const sendFiles = (files: Outgoing[]) => {
     if (none || !files.length) return;
@@ -71,7 +72,13 @@ export function SendBox() {
         }}
         rows={1}
         aria-label="Message or text to send"
-        placeholder={none ? 'Tap someone above to pick them' : 'Type text, or drop files anywhere'}
+        placeholder={
+          none
+            ? nobody
+              ? 'Nobody to send to yet'
+              : 'Tap a name below to pick who gets it'
+            : 'Type text, or drop files anywhere'
+        }
         className="w-full resize-none bg-transparent text-lg text-text outline-none placeholder:text-muted"
       />
       <div className="mt-2 flex flex-wrap items-center gap-2">

@@ -12,6 +12,7 @@ const chip =
  */
 export function RecipientPicker() {
   const { groups, renames, excluded: saved } = useBloop();
+  const open = useBloop((s) => s.status === 'open');
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);
   const keys = devices.map((d) => d.key);
@@ -23,7 +24,8 @@ export function RecipientPicker() {
   if (!cards.length) {
     return (
       <p data-testid="recipients" className="text-sm font-bold text-muted">
-        To: nobody here yet
+        {/* Tests and people read this exact line as "the room is open and empty", so only then. */}
+        {open ? 'Waiting for someone to join' : 'Getting the room ready…'}
       </p>
     );
   }
