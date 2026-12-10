@@ -81,7 +81,7 @@ export function Room({
                   hostName={hostName}
                   hostHere={Object.keys(peers).length > 0}
                 />
-              ) : empty ? (
+              ) : empty && joinRequests.length === 0 ? (
                 <EmptyRoom link={link} tiles={formatCode(code).split('-')} />
               ) : (
                 <>

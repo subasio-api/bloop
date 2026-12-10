@@ -10,6 +10,7 @@ import { Cables, Floor } from './RoomParts.tsx';
 import { current, useDevices } from './hooks.ts';
 import { Optional } from './Optional.tsx';
 import { DEVICE_PREFIX, isDevice, keyOf } from './people/ids.ts';
+import { DoorCrowd } from './people/DoorCrowd.tsx';
 import { PendingChip } from './people/PendingChip.tsx';
 import { PersonDesk } from './people/PersonDesk.tsx';
 import { Toolbar } from './people/Toolbar.tsx';
@@ -25,10 +26,13 @@ const DecorEditor = lazy(() => import('./decor/Editor.tsx'));
 const Games = lazy(() => import('./games/Games.tsx'));
 
 export function People() {
-  const { peers, groups, renames, layout, sending } = useBloop();
+  const { peers, groups, renames, layout, sending, joinRequests } = useBloop();
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);
   const pending = Object.values(peers).filter((p) => p.state !== 'connected' && !p.held);
+  // Connecting people stand at the door; one that stopped answering gets a card with Retry.
+  const connecting = pending.filter((p) => !p.stalled);
+  const stuck = pending.filter((p) => p.stalled);
   const keys = devices.map((d) => d.key);
   const [scene, sceneRef, width] = useWidth();
   const maxH = useMaxHeight();
@@ -77,7 +81,7 @@ export function People() {
     if (alone) patch({ game: undefined, gaming: false });
   }, [alone]);
 
-  if (!cards.length && !pending.length) return null;
+  if (!cards.length && !pending.length && !joinRequests.length) return null;
   return (
     <section aria-label="People in this room" className="flex flex-col gap-3 lg:gap-2">
       <Toolbar keys={keys} many={cards.length > 1} />
@@ -144,6 +148,7 @@ export function People() {
                   )}
                 />
                 <YouDesk geo={geo} />
+                <DoorCrowd geo={geo} waiting={joinRequests} connecting={connecting} calm={calm} />
                 <AnimatePresence>
                   {cards.map((c) => {
                     const p = placed[c.id];
@@ -198,10 +203,10 @@ export function People() {
         </Optional>
       )}
 
-      {pending.length > 0 && (
+      {stuck.length > 0 && (
         <div className="flex flex-wrap gap-3">
           <AnimatePresence>
-            {pending.map((p) => (
+            {stuck.map((p) => (
               <PendingChip key={p.id} peer={p} />
             ))}
           </AnimatePresence>
