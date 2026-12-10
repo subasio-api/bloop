@@ -18,7 +18,7 @@ export interface SignalingHooks {
 }
 
 /** The Worker, and Nostr relays and trackers when some are set, all at once: whichever reaches the others. */
-function pickSocket(code: RoomCode, id: string, query: () => Record<string, string>) {
+export function pickSocket(code: RoomCode, id: string, query: () => Record<string, string>) {
   const parts: MixPart[] = [
     { backend: { name: 'worker', frames: true }, open: (q) => workerSocket(code.nameplate, id, q) },
   ];

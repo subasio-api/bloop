@@ -14,6 +14,8 @@ import {
   sealFrame,
 } from '../lib/relayChannel.ts';
 import { PUBLIC_STUN } from '../lib/publicStun.ts';
+import type { RoomCode } from '@bloop/shared';
+import type { RelayCard } from '../transport/iroh/irohRelays.ts';
 import { storage } from '../lib/storage.ts';
 import { audioState, soundSettings } from '../lib/sound.ts';
 import { chunkSize } from '../lib/transfer.ts';
@@ -36,6 +38,8 @@ const ENCODER = new TextEncoder();
 
 export function selfTest() {
   const room = `selftest-${crypto.randomUUID()}`;
+  // Whole code to every backend; Nostr and trackers derive their topic and key from both parts.
+  const code: RoomCode = { nameplate: room, password: b64(crypto.getRandomValues(new Uint8Array(12))) };
   let a: End | undefined;
   let b: End | undefined;
   let keys: [CryptoKey, CryptoKey];
@@ -46,9 +50,9 @@ export function selfTest() {
   let received: (frame: ArrayBuffer) => void = () => {};
 
   async function reach() {
-    a = new End(room, 'create');
+    a = new End(code, 'create');
     await a.next('peers');
-    b = new End(room, 'join');
+    b = new End(code, 'join');
     await b.next('peers');
     return 'Both ends are in a private test room.';
   }
@@ -71,7 +75,29 @@ export function selfTest() {
     pa.free();
     pb.free();
     await open(keys[1], await seal(keys[0], 'bloop'));
+    await meetOnRelays();
     return 'Both ends agreed on an encryption key.';
+  }
+
+  /** Each end tells the other, sealed, where it listens on an iroh relay (as a room does). */
+  async function meetOnRelays() {
+    const ends = [a!, b!];
+    await Promise.all(
+      ends.map((from, i) => {
+        const to = ends[1 - i];
+        const card = from.card;
+        // No iroh relay configured: nothing to tell.
+        if (!card) return;
+        return new Promise<void>((resolve) => {
+          const previous = to.onRelay;
+          to.onRelay = (d) => {
+            if (d.k !== 'card') return previous(d);
+            void open<RelayCard>(keys[1 - i], d.box).then((c) => (to.meet(from, c), resolve()));
+          };
+          void seal(keys[i], card).then((box) => from.relay(to, { k: 'card', box }));
+        });
+      }),
+    );
   }
 
   async function saving() {
@@ -95,7 +121,7 @@ export function selfTest() {
         1,
         (frame) => a!.frame(b!, frame),
         () => keys[0],
-        () => a!.backlog,
+        () => a!.backlogTo(b!),
       );
       let opening: Promise<unknown> = Promise.resolve();
       b!.onFrame = (frame) => {
@@ -182,9 +208,9 @@ export function selfTest() {
   const steps: Step[] = [
     {
       id: 'server',
-      label: 'Reach the bloop server',
+      label: 'Reach the signaling network',
       timeoutMs: 8000,
-      late: 'The bloop server didn’t answer. Check your internet, or try a phone hotspot.',
+      late: 'Nothing answered (the bloop server, Nostr relays and trackers). Check your internet, or try a phone hotspot.',
       run: reach,
     },
     {

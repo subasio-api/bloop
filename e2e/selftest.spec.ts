@@ -1,5 +1,4 @@
 // P3: Settings > Connection test > "Run a full self-test", the one tap the owner uses on the iPhone.
-import { NO_WORKER } from './fixtures.ts';
 // Runs in WebKit too, where there is no WebRTC: the relay and storage steps must still pass.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
@@ -38,9 +37,6 @@ async function report(page: Page) {
   return page.evaluate(() => (window as { copied?: string }).copied ?? '');
 }
 
-// The self-test talks to the Worker's echo partner until item 71.
-test.skip(NO_WORKER, 'the self-test needs the Worker (item 71)');
-
 test('every connection step passes, and the report can be copied', async ({
   browser,
   browserName,
@@ -78,11 +74,13 @@ test('a direct link that is forced to fail is reported as that step', async ({ b
   expect(await report(page)).toContain('FAIL  Open a direct link');
 });
 
-test('a server that does not answer fails the first step and says so', async ({ browser }) => {
-  // The socket opens and then nothing is ever said.
-  const page = await selfTestPage(browser, (p) => p.routeWebSocket(/selftest-/, () => {}));
+test('signaling that does not answer fails the first step and says so', async ({ browser }) => {
+  // The Worker, Nostr relays and trackers are all out of reach.
+  const page = await selfTestPage(browser, (p) =>
+    p.routeWebSocket(/selftest-|127.0.0.1:(7447|7448)/, (ws) => ws.close()),
+  );
   await status(page, 'server', 'fail');
-  await expect(step(page, 'server')).toContainText('didn’t answer');
+  await expect(step(page, 'server')).toContainText('Nothing answered');
   for (const id of ['key', 'relay', 'direct', 'direct-file']) await status(page, id, 'skip');
   // Storage doesn't need the server, so it is still checked.
   await status(page, 'storage', 'pass');
