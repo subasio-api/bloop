@@ -73,9 +73,15 @@ export async function* blocks(file: Blob): AsyncGenerator<Uint8Array> {
   }
 }
 
+/**
+ * Characters that change how the text around them is shown (direction marks and overrides): an
+ * override can make `exe.txt` read as `txt.exe`. As `net/src/safe_name.rs` removes them.
+ */
+const HIDES_ORDER = /[‎‏؜‪-‮⁦-⁩]/g;
+
 /** A name safe to save under on any OS: no path parts, no reserved characters, no trailing dots/spaces. */
 export function safeFileName(name: string): string {
-  let n = name.normalize('NFC');
+  let n = name.normalize('NFC').replace(HIDES_ORDER, '');
   // eslint-disable-next-line no-control-regex
   n = n.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]/g, '_');
   n = n.replace(/^[.\s]+|[.\s]+$/g, '');
@@ -88,14 +94,20 @@ export function safeFileName(name: string): string {
   return n || 'file';
 }
 
-/** The name to show: undoes URL-style %XX escaping that some apps leave in a filename. */
+/**
+ * The name to show: undoes URL-style %XX escaping that some apps leave in a filename, and drops
+ * characters that would show it in another order.
+ */
 export function displayName(name: string): string {
-  if (!/%[0-9a-f]{2}/i.test(name)) return name;
-  try {
-    return decodeURIComponent(name);
-  } catch {
-    return name;
+  let shown = name;
+  if (/%[0-9a-f]{2}/i.test(name)) {
+    try {
+      shown = decodeURIComponent(name);
+    } catch {
+      // Not real escaping: shown as it came.
+    }
   }
+  return shown.replace(HIDES_ORDER, '');
 }
 
 /** Receiving side of one file. Bytes already in the sink are kept, which is what makes resume work. */

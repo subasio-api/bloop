@@ -6,7 +6,7 @@ mod common;
 
 use std::fs;
 
-use bloop_net::{CHUNK_LEN, DiskError, FileError, FileKey, IncomingFiles, Outgoing, OutgoingFiles, PART_CHUNKS};
+use bloop_net::{CHUNK_LEN, DiskError, FileError, FileKey, IncomingFiles, Outgoing, OutgoingFiles, PART_CHUNKS, Part, Totals};
 use common::wire::{Rec, part_starts, records, two_files};
 use common::{TempDir, tree};
 
@@ -54,6 +54,49 @@ fn a_file_that_changes_after_listing_stops_both_sides() {
     drop(sink);
     assert!(matches!(incoming.finish(), Err(DiskError::File(FileError::Truncated))));
     assert!(tree(dst.path()).is_empty(), "{:?}", tree(dst.path()));
+}
+
+/// A manifest for a folder `f` holding `a` (5 bytes), and `b` (3 bytes) at the top.
+fn small_offer(src: &std::path::Path, key: &FileKey) -> Vec<Vec<u8>> {
+    fs::write(src.join("a"), b"hello").unwrap();
+    fs::write(src.join("b"), b"bye").unwrap();
+    let items = vec![Outgoing::folder(&["f"]), Outgoing::file(src.join("a"), &["f", "a"]), Outgoing::file(src.join("b"), &["b"])];
+    OutgoingFiles::new(key, items).unwrap().take_manifest()
+}
+
+#[test]
+fn a_manifest_listing_more_than_was_accepted_is_refused_before_anything_is_saved() {
+    let src = TempDir::new("offer-src");
+    let key = FileKey::random().unwrap();
+    let manifest = small_offer(src.path(), &key);
+    let exact = Totals { files: 2, folders: 1, bytes: 8 };
+    let open = |offered: Totals| {
+        let dst = TempDir::new("offer-dst");
+        let mut incoming = IncomingFiles::within(dst.path(), &key, offered);
+        let result = manifest.iter().try_for_each(|frame| incoming.open_manifest(frame));
+        drop(incoming);
+        (result, tree(dst.path()))
+    };
+    let (result, saved) = open(exact);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(saved, ["f"], "the listed folder is made");
+    for less in [Totals { files: 1, ..exact }, Totals { folders: 0, ..exact }, Totals { bytes: 7, ..exact }] {
+        let (result, saved) = open(less);
+        assert!(matches!(result, Err(DiskError::OverOffer)), "{less:?}: {result:?}");
+        assert!(saved.is_empty() || saved == ["f"], "nothing past the limit: {saved:?}");
+    }
+    // Accepting more than comes is fine: the files just arrive.
+    let (result, _) = open(Totals { files: 9, folders: 9, bytes: 1 << 40 });
+    assert!(result.is_ok());
+}
+
+#[test]
+fn a_part_of_a_file_near_the_largest_size_is_refused_not_a_panic() {
+    let size = u64::MAX;
+    let parts = size.div_ceil(PART_CHUNKS * CHUNK_LEN as u64);
+    let last = Part { file: 0, index: parts - 1 }.span(size).expect("the last part");
+    assert_eq!(last.end, size);
+    assert!(last.start < last.end);
 }
 
 #[test]

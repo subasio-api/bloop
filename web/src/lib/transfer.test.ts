@@ -111,4 +111,17 @@ describe('safari-style files and names', () => {
     expect(safeFileName('  ')).toBe('file');
     expect(safeFileName('Lab_04 (Student version).pdf')).toBe('Lab_04 (Student version).pdf');
   });
+  it('a name from another device can name no folder and hide no order', () => {
+    // Given to the desktop save dialog as its default path: a path would open it in that folder.
+    const startup = 'C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\run.bat';
+    for (const name of [startup, '..\\..\\run.bat', '../../run.bat', '/etc/cron.d/x']) {
+      expect(safeFileName(name)).not.toMatch(/[\\/:]/);
+      expect(safeFileName(name)).not.toMatch(/^\./);
+    }
+    // A right-to-left override would show "photo\u202Egpj.exe" as "photoexe.jpg".
+    expect(safeFileName('photo\u202Egpj.exe')).toBe('photogpj.exe');
+    expect(displayName('photo\u202Egpj.exe')).toBe('photogpj.exe');
+    expect(displayName('photo%E2%80%AEgpj.exe')).toBe('photogpj.exe');
+    expect(displayName('\u2067report\u2069.pdf')).toBe('report.pdf');
+  });
 });

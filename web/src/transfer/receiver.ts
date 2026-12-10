@@ -18,6 +18,10 @@ const PROGRESS_STEP = 1024 * 1024;
 /** Progress is reported at most this often: every report redraws both screens. */
 const PROGRESS_MS = 150;
 
+/** The inbox entry for file `id` offered by the device with key `from`. */
+const itemOf = (from: string, id: string) =>
+  useBloop.getState().inbox.find((i) => i.id === id && i.from === from);
+
 export interface ReceiverHost {
   /** This device's identity key. */
   myKey(): string;
@@ -38,6 +42,11 @@ export class Receiver {
    * the app's id for the receive (to pause, resume or cancel it).
    */
   private viaIroh = new Map<string, { p: Peer; m: FileOffer; nativeId?: string }>();
+  /**
+   * Who offered each file id. One offer goes to every device it is sent to with the same id, so
+   * another device in the room knows it: only the first device to offer an id may use it.
+   */
+  private owners = new Map<string, string>();
 
   constructor(
     private readonly host: ReceiverHost,
@@ -49,7 +58,10 @@ export class Receiver {
   async offer(p: Peer, m: FileOffer) {
     const from = p.device!.key;
     const st = useBloop.getState();
-    const seen = st.inbox.find((i) => i.id === m.id && i.from === from)?.file;
+    const owner = this.owners.get(m.id) ?? st.inbox.find((i) => i.id === m.id)?.from;
+    if (owner && owner !== from) return;
+    this.owners.set(m.id, from);
+    const seen = itemOf(from, m.id)?.file;
     // Offered again after a route change: it was already accepted, so carry on.
     const accepted = seen?.status === 'receiving' || seen?.status === 'done';
     if (accepted || !st.askFirst || (st.autoAcceptVerified && st.verified.includes(from))) {
@@ -126,7 +138,7 @@ export class Receiver {
 
   /** The sender cancelled a file that is still arriving: drop it quietly. */
   aborted(p: Peer, id: string) {
-    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    const item = itemOf(p.device!.key, id);
     if (!item?.file || item.file.status === 'done') return;
     this.cancelIroh(id);
     p.inbound.drop(id);
@@ -137,7 +149,7 @@ export class Receiver {
 
   /** Our Retry reached a sender that no longer has the file. */
   noJob(from: string, id: string) {
-    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    const item = itemOf(from, id);
     if (!item?.file) return;
     const { name } = item.file;
     updateInbox(id, (i) => ({ ...i, file: { ...i.file!, status: 'bad' } }));

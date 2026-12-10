@@ -169,6 +169,51 @@ describe('Receiver: pause, resume and cancel app to app', () => {
   });
 });
 
+/**
+ * An offer goes to every device it is sent to with the same id, so another device in the room
+ * knows it. Only the device that offered a file may change, cancel or fail it.
+ */
+describe('Receiver: another device reusing an offer id', () => {
+  const sender = () => peer('k-alex');
+  const other = () => peer('k-eve');
+  const inbox = () => useBloop.getState().inbox;
+
+  it('cannot put its own file in place of an offer waiting for Accept', async () => {
+    useBloop.setState({ askFirst: true, autoAcceptVerified: false });
+    const [alex, eve] = [sender(), other()];
+    const receiver = new Receiver({ myKey: () => 'k-me', peerFor: (k) => (k === 'k-alex' ? alex : eve) }, null);
+    await receiver.offer(alex, offer({ name: 'plan.pdf' }));
+    await receiver.offer(eve, offer({ name: 'plan.pdf.exe', size: 9 }));
+    expect(inbox()).toHaveLength(1);
+    expect(inbox()[0]).toMatchObject({ from: 'k-alex', file: { name: 'plan.pdf', size: 5, status: 'offered' } });
+    receiver.acceptOffer('f1');
+    await until(() => alex.sent.some((m) => m.t === 'accept'));
+    expect(eve.sent).toEqual([]);
+  });
+
+  it('cannot take over a file that is arriving', async () => {
+    const [alex, eve] = [sender(), other()];
+    const receiver = new Receiver({ myKey: () => 'k-me', peerFor: (k) => (k === 'k-alex' ? alex : eve) }, null);
+    await receiver.offer(alex, offer());
+    await receiver.offer(eve, offer({ name: 'other.exe' }));
+    expect(inbox()).toHaveLength(1);
+    expect(inbox()[0]).toMatchObject({ from: 'k-alex', file: { name: 'a.txt', status: 'receiving' } });
+    expect(eve.sent).toEqual([]);
+  });
+
+  it('cannot cancel or fail it', async () => {
+    const [alex, eve] = [sender(), other()];
+    const receiver = new Receiver({ myKey: () => 'k-me', peerFor: (k) => (k === 'k-alex' ? alex : eve) }, null);
+    await receiver.offer(alex, offer());
+    receiver.aborted(eve, 'f1');
+    receiver.noJob('k-eve', 'f1');
+    expect(item()).toMatchObject({ status: 'receiving' });
+    expect(useBloop.getState().transferErrors).toEqual([]);
+    receiver.aborted(alex, 'f1');
+    expect(item()).toBeUndefined();
+  });
+});
+
 describe('Receiver: browser or no ticket', () => {
   it('a browser ignores a ticket and accepts the old way', async () => {
     const p = peer();

@@ -25,6 +25,8 @@ pub enum DiskError {
     Stopped,
     /// A part the manifest doesn't list, one sent twice, or one before the manifest.
     BadPart,
+    /// The manifest lists more files, folders or bytes than the offer the receiver accepted.
+    OverOffer,
 }
 
 impl fmt::Display for DiskError {
@@ -39,6 +41,7 @@ impl fmt::Display for DiskError {
             Self::NoFreeName => f.write_str("no free name for the file"),
             Self::Stopped => f.write_str("file stopped after an earlier error"),
             Self::BadPart => f.write_str("a part the manifest doesn't list, or sent twice"),
+            Self::OverOffer => f.write_str("the sender sent more than it offered"),
         }
     }
 }

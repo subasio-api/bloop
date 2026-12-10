@@ -141,7 +141,9 @@ impl Fetch {
             self.paused = prior;
             return Ok(Fetched::Paused);
         }
-        let result = receive_resumable(&conns, self.root.clone(), prior, meter, &control.stop).await;
+        // Held to what the person accepted: the ticket's totals.
+        let offered = Some(self.ticket.totals);
+        let result = receive_resumable(&conns, self.root.clone(), offered, prior, meter, &control.stop).await;
         let code = match &result {
             Ok(Received::Paused(_)) if control.is_cancelled() => CANCELLED,
             Ok(Received::Paused(_)) => PAUSED,

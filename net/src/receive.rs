@@ -11,6 +11,7 @@ use bloop_file_layer::{FILE_KEY_LEN, FileError, FileKey};
 
 use crate::disk_error::DiskError;
 use crate::incoming::IncomingFiles;
+use crate::listing::Totals;
 use crate::meter::Meter;
 use crate::part::{PART_HEAD_LEN, Part};
 use crate::part_sink::PartSink;
@@ -39,7 +40,7 @@ pub async fn receive_files_metered(
     root: impl Into<PathBuf>,
     meter: &Meter,
 ) -> Result<Vec<PathBuf>, TransferError> {
-    match receive_resumable(conns, root.into(), None, meter, &Abort::new()).await? {
+    match receive_resumable(conns, root.into(), None, None, meter, &Abort::new()).await? {
         Received::Saved(saved) => Ok(saved),
         Received::Paused(_) => unreachable!("nothing pauses it"),
     }
@@ -54,10 +55,12 @@ pub(crate) enum Received {
 
 /// [`receive_files_metered`] that stops when `pause` fires, keeping what has arrived. `prior`,
 /// from an earlier pause of the same offer, means the sender resumes it: no manifest comes and
-/// the parts it has are not sent again.
+/// the parts it has are not sent again. `offered` is what the person accepted: a manifest listing
+/// more is refused ([`IncomingFiles::within`]).
 pub(crate) async fn receive_resumable(
     conns: &[Connection],
     root: PathBuf,
+    offered: Option<Totals>,
     prior: Option<IncomingFiles>,
     meter: &Meter,
     pause: &Abort,
@@ -70,7 +73,7 @@ pub(crate) async fn receive_resumable(
         sends.push(send);
         recvs.push(recv);
     }
-    let result = receive_on(&mut recvs, root, prior, meter, pause).await;
+    let result = receive_on(&mut recvs, root, offered, prior, meter, pause).await;
     match &result {
         Ok(Received::Saved(saved)) => {
             let reply = (saved.len() as u64).to_be_bytes();
@@ -99,18 +102,20 @@ fn stop_all(sends: &mut [SendStream], recvs: &mut [RecvStream], code: u32) {
 async fn receive_on(
     recvs: &mut Vec<RecvStream>,
     root: PathBuf,
+    offered: Option<Totals>,
     prior: Option<IncomingFiles>,
     meter: &Meter,
     pause: &Abort,
 ) -> Result<Received, TransferError> {
     let key = read_heads(recvs).await?;
     let resumed = prior.is_some();
-    let files = match prior {
-        Some(mut files) => {
+    let files = match (prior, offered) {
+        (Some(mut files), _) => {
             files.rekey(&key);
             files
         }
-        None => IncomingFiles::new(root, &key),
+        (None, Some(offered)) => IncomingFiles::within(root, &key, offered),
+        (None, None) => IncomingFiles::new(root, &key),
     };
     let files: Shared = Arc::new(Mutex::new(files));
     let result = receive_lanes(recvs, &files, meter, resumed, pause).await;

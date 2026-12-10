@@ -17,6 +17,7 @@ use bloop_file_layer::{EntryKind, FileError, FileKey, ManifestOpener};
 
 use crate::disk_error::DiskError;
 use crate::file_sink::{create_partial, put_in_place, remove_partial};
+use crate::listing::Totals;
 use crate::part::{Part, part_count};
 use crate::part_sink::PartSink;
 use crate::placement::{Placement, Placer};
@@ -54,6 +55,10 @@ pub struct IncomingFiles {
     /// Each saved file's number, parts and size, for [`IncomingFiles::have`].
     saved_parts: Vec<(u64, u64, u64)>,
     stopped: bool,
+    /// What the person accepted (the offer's totals): the manifest may list no more.
+    limit: Option<Totals>,
+    /// What the manifest has listed so far.
+    listed: Totals,
 }
 
 impl IncomingFiles {
@@ -67,7 +72,18 @@ impl IncomingFiles {
             saved: Vec::new(),
             saved_parts: Vec::new(),
             stopped: false,
+            limit: None,
+            listed: Totals::default(),
         }
+    }
+
+    /// The same for an offer the person accepted as `offered`: a manifest listing more files,
+    /// folders or bytes than that is refused ([`DiskError::OverOffer`]) before anything is saved,
+    /// so a sender can't show "1 file, 1 KB" and then fill the disk.
+    pub fn within(root: impl Into<PathBuf>, key: &FileKey, offered: Totals) -> Self {
+        let mut files = Self::new(root, key);
+        files.limit = Some(offered);
+        files
     }
 
     /// Records that `part` was paused after its first `opened` chunks (counted in the whole file,
@@ -189,6 +205,7 @@ impl IncomingFiles {
         self.check()?;
         let manifest = self.manifest.as_mut().ok_or(FileError::AfterEnd)?;
         for (number, entry) in manifest.open(frame)? {
+            count(&mut self.listed, entry.kind, self.limit)?;
             match entry.kind {
                 EntryKind::File { size } => {
                     let listed = Listed { path: entry.path, size, left: part_count(size), parts: BTreeMap::new(), partial: None };
@@ -249,6 +266,20 @@ impl IncomingFiles {
         };
         if kept > 0 { PartSink::resume(handle, &self.key, part.file, span, kept) } else { PartSink::new(handle, &self.key, part.file, span) }
     }
+}
+
+/// Adds one manifest entry to `listed`; refused if that goes past `limit`.
+fn count(listed: &mut Totals, kind: EntryKind, limit: Option<Totals>) -> Result<(), DiskError> {
+    let Some(limit) = limit else { return Ok(()) };
+    match kind {
+        EntryKind::File { size } => {
+            listed.files += 1;
+            listed.bytes = listed.bytes.checked_add(size).ok_or(DiskError::OverOffer)?;
+        }
+        EntryKind::Folder => listed.folders += 1,
+    }
+    let over = listed.files > limit.files || listed.folders > limit.folders || listed.bytes > limit.bytes;
+    if over { Err(DiskError::OverOffer) } else { Ok(()) }
 }
 
 impl Drop for IncomingFiles {

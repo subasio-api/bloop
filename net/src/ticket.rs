@@ -34,7 +34,8 @@ pub struct Ticket {
     pub token: Token,
     /// Connections to make, 1 to [`MAX_LANES`].
     pub lanes: u8,
-    /// What the sender says it holds (for showing progress; the manifest is what counts).
+    /// What the sender says it holds: shown when asking, and the receiver refuses a manifest
+    /// that lists more ([`crate::IncomingFiles::within`]).
     pub totals: Totals,
 }
 

@@ -55,7 +55,8 @@ impl Part {
         }
         let first = self.index * PART_CHUNKS;
         let start = first * CHUNK_LEN as u64;
-        let end = (start + PART_CHUNKS * CHUNK_LEN as u64).min(size);
+        // Saturating: a manifest may claim a size near u64::MAX (its last part then fails to open).
+        let end = start.saturating_add(PART_CHUNKS * CHUNK_LEN as u64).min(size);
         Some(Span { first, start, end })
     }
 

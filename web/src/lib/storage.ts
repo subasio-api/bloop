@@ -57,7 +57,8 @@ export async function saveFile(file: File) {
     canShare: canShareFile(file),
   });
   await trySave(order, {
-    native: () => saveFileNative(file),
+    // The name is the sender's: cleaned, so it can't name a folder for the dialog to open.
+    native: () => saveFileNative(file, safeFileName(file.name)),
     picker: async () => {
       const handle = await picker!({ suggestedName: safeFileName(file.name) });
       const w = await (

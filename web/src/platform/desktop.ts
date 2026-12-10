@@ -4,9 +4,10 @@ export const isTauri = (): boolean =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 /** Native "Save as" dialog, then stream the file to the chosen path. Returns false if the user cancelled. */
-export async function saveFileNative(file: File): Promise<boolean> {
+export async function saveFileNative(file: File, name: string): Promise<boolean> {
   const { save } = await import('@tauri-apps/plugin-dialog');
-  const path = await save({ defaultPath: file.name });
+  // `name` must be one plain file name: a path here would open the dialog in that folder.
+  const path = await save({ defaultPath: name });
   if (!path) return false;
   const { open } = await import('@tauri-apps/plugin-fs');
   const out = await open(path, { write: true, create: true, truncate: true });

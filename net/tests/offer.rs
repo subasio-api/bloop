@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use bloop_net::{ALPN, Meter, Outbox, SendStatus, Ticket, TransferError, fetch, list_paths};
+use bloop_net::{ALPN, DiskError, Meter, Outbox, SendStatus, Ticket, Totals, TransferError, fetch, list_paths};
 use common::{TempDir, bind, tree};
 use iroh::endpoint::VarInt;
 
@@ -157,6 +157,34 @@ async fn a_withdrawn_offer_cant_be_fetched() {
         assert!(matches!(fetched, Err(TransferError::NoOffer)), "{fetched:?}");
         assert!(tree(dst.path()).is_empty());
         assert_eq!(offered.meter.bytes(), 0);
+        drop(outbox);
+        tokio::join!(sender.close(), receiver.close());
+    })
+    .await
+    .expect("finishes in time");
+}
+
+/// A sender whose ticket says less than it sends (shown "3 files", sends 4) is refused: the
+/// receiver holds the transfer to what its person accepted, and no file arrives.
+#[tokio::test]
+async fn a_transfer_bigger_than_its_ticket_said_is_refused() {
+    tokio::time::timeout(LIMIT, async {
+        let src = TempDir::new("over-src");
+        let paths = picked(src.path());
+        let (sender, receiver) = (bind().await, bind().await);
+        let outbox = Outbox::new(sender.clone());
+        // One file fewer, then one byte fewer, than what comes.
+        let understated: [fn(Totals) -> Totals; 2] = [|t| Totals { files: t.files - 1, ..t }, |t| Totals { bytes: t.bytes - 1, ..t }];
+        for understate in understated {
+            let dst = TempDir::new("over-dst");
+            let offered = outbox.offer(&paths, 2).unwrap();
+            let ticket = Ticket { totals: understate(offered.ticket.totals), ..offered.ticket.clone() };
+            let fetched = fetch(&receiver, &ticket, dst.path(), &Meter::new()).await;
+            assert!(matches!(fetched, Err(TransferError::Disk(DiskError::OverOffer))), "{fetched:?}");
+            let files: Vec<_> = tree(dst.path()).into_iter().filter(|p| dst.path().join(p).is_file()).collect();
+            assert!(files.is_empty(), "no file arrived: {files:?}");
+            assert!(matches!(status_after(offered.status).await, SendStatus::Failed(_)));
+        }
         drop(outbox);
         tokio::join!(sender.close(), receiver.close());
     })
