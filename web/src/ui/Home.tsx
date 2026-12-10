@@ -1,10 +1,11 @@
 import { useEffect } from 'react';
-import { Lock, LogIn, Plus, UserPlus, WifiOff } from 'lucide-react';
+import { Lock, LogIn, Plus, Radio, UserPlus, WifiOff } from 'lucide-react';
 import { newCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
 import { ThemeToggle, Wordmark } from './bits.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
 import { InstallButton } from './InstallButton.tsx';
+import { nearbyLink } from '../platform/nearby.ts';
 
 export function Home() {
   // Both buttons lead to a key exchange: fetch the next screens and the wasm while the user decides.
@@ -47,6 +48,11 @@ export function Home() {
         <button onClick={() => go('/offline')} className="btn btn-quiet">
           <WifiOff size={18} /> Pair offline
         </button>
+        {nearbyLink() && (
+          <button onClick={() => go('/nearby')} className="btn btn-quiet">
+            <Radio size={18} /> Nearby
+          </button>
+        )}
       </div>
       <InstallButton className="items-center" />
       <p className="flex items-center gap-2 text-center text-sm text-muted">
