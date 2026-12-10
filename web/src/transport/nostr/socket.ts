@@ -2,7 +2,7 @@ import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
 import type { SignalSocket } from '../signalSocket.ts';
 import { NostrKey, ROOM_KIND, type NostrEvent } from './event.ts';
 import { RelayPool } from './relays.ts';
-import { NostrRoom, type Envelope } from './room.ts';
+import { DeviceRoom, type Envelope } from './room.ts';
 import { openBody, roomKeys, sealBody, type RoomKeys } from './roomKeys.ts';
 
 const TICK_MS = 3_000;
@@ -17,7 +17,7 @@ const isEnvelope = (v: unknown): v is Envelope => {
 /**
  * Signaling through public Nostr relays: no server of our own. Every event is tagged with a topic made
  * from the room code, sealed with a key made from it, and signed by a key used for this session only.
- * The room itself (who is here, the host's door) is kept by the devices: see `NostrRoom`. It carries no
+ * The room itself (who is here, the host's door) is kept by the devices: see `DeviceRoom`. It carries no
  * relay frames: files need the direct link (or, later, the iroh relay).
  */
 export function openNostrSocket(
@@ -35,7 +35,7 @@ export function openNostrSocket(
   let outTail: Promise<unknown> = Promise.resolve();
   let inTail: Promise<unknown> = Promise.resolve();
 
-  const room = new NostrRoom(id, {
+  const room = new DeviceRoom(id, {
     toApp: (m: ServerMsg) => s.onMessage(JSON.stringify(m)),
     publish: (e: Envelope) => {
       outTail = outTail

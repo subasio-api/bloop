@@ -61,12 +61,29 @@ export function workerSocket(
 }
 
 /** Public Nostr relays (`nostr/socket.ts`), loaded only when used: its signing code stays out of the room chunk. */
-export function nostrSocket(
+export const nostrSocket = (
   code: RoomCode,
   id: string,
   query: () => Record<string, string>,
   relays: string[],
-): SignalSocket {
+) =>
+  lazySocket(() =>
+    import('./nostr/socket.ts').then((m) => m.openNostrSocket(code, id, query, relays)),
+  );
+
+/** Public WebSocket trackers (`tracker/socket.ts`), loaded only when used. */
+export const trackerSocket = (
+  code: RoomCode,
+  id: string,
+  query: () => Record<string, string>,
+  trackers: string[],
+) =>
+  lazySocket(() =>
+    import('./tracker/socket.ts').then((m) => m.openTrackerSocket(code, id, query, trackers)),
+  );
+
+/** A backend without relay frames whose module loads on first use. */
+function lazySocket(load: () => Promise<SignalSocket>): SignalSocket {
   let inner: SignalSocket | undefined;
   let closed = false;
   const s: SignalSocket = {
@@ -89,10 +106,10 @@ export function nostrSocket(
       inner?.close();
     },
   };
-  import('./nostr/socket.ts').then(
-    (m) => {
-      if (closed) return;
-      inner = m.openNostrSocket(code, id, query, relays);
+  load().then(
+    (opened) => {
+      if (closed) return opened.close();
+      inner = opened;
       inner.onMessage = (d) => s.onMessage(d);
       inner.onOpen = () => s.onOpen();
       inner.onError = () => s.onError();

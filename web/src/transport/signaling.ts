@@ -1,9 +1,9 @@
 import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
-import { SIGNAL_HTTP, nostrRelays } from '../lib/env.ts';
+import { SIGNAL_HTTP, nostrRelays, trackers } from '../lib/env.ts';
 import { unwrap, wrap } from '../lib/relayChannel.ts';
 import { patch, useBloop } from '../store.ts';
 import type { ConnectionLog } from './connectionLog.ts';
-import { nostrSocket, workerSocket, type SignalSocket } from './signalSocket.ts';
+import { nostrSocket, trackerSocket, workerSocket, type SignalSocket } from './signalSocket.ts';
 
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
@@ -13,6 +13,15 @@ export interface SignalingHooks {
   onMsg(m: ServerMsg): void;
   /** An encrypted relay frame from a peer (ciphertext only). */
   onFrame(peerId: string, frame: Uint8Array): void;
+}
+
+/** Nostr relays or trackers if some are set (one at a time until item 66 runs them together), else the Worker. */
+function pickSocket(code: RoomCode, id: string, query: () => Record<string, string>) {
+  const relays = nostrRelays();
+  if (relays.length) return nostrSocket(code, id, query, relays);
+  const swarm = trackers();
+  if (swarm.length) return trackerSocket(code, id, query, swarm);
+  return workerSocket(code.nameplate, id, query);
 }
 
 /** The room's connection to the signaling server: its messages, relay frames, and the ICE servers it hands out. */
@@ -33,10 +42,7 @@ export class Signaling {
       this.resolveIce = resolve;
       setTimeout(() => resolve(FALLBACK_ICE), 15_000);
     });
-    const relays = nostrRelays();
-    this.socket = relays.length
-      ? nostrSocket(code, id, () => hooks.query(), relays)
-      : workerSocket(code.nameplate, id, () => hooks.query());
+    this.socket = pickSocket(code, id, () => hooks.query());
     // Without a server there are no relay credentials to fetch: public STUN it is.
     if (!this.socket.frames) this.resolveIce(FALLBACK_ICE);
     this.socket.onOpen = () => log.add('signaling open');

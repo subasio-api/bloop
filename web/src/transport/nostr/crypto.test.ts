@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { NostrKey, ROOM_KIND, eventId, isValidEvent } from './event.ts';
-import { openBody, roomKeys, sealBody } from './roomKeys.ts';
+import { infoHash, openBody, roomKeys, sealBody } from './roomKeys.ts';
 
 // Few rounds here: the count only sets how slow a guess is, not what comes out.
 const keysFor = (nameplate: string, password: string) => roomKeys({ nameplate, password }, 1000);
@@ -48,6 +48,15 @@ describe('room keys', () => {
     expect((await keysFor('42', 'tiger-sun')).topic).not.toBe(a.topic);
     expect(a.topic).toMatch(/^[0-9a-f]{32}$/);
     expect(a.topic).not.toContain('42');
+  });
+
+  it('the tracker swarm is 20 bytes made from the topic', async () => {
+    const a = await keysFor('42', 'tiger-moon');
+    const hash = infoHash(a);
+    expect(hash).toHaveLength(20);
+    expect([...hash].every((c) => c.charCodeAt(0) < 256)).toBe(true);
+    expect(infoHash(await keysFor('42', 'tiger-moon'))).toBe(hash);
+    expect(infoHash(await keysFor('42', 'tiger-sun'))).not.toBe(hash);
   });
 
   it('seals bodies only this room, from this signer, can open', async () => {

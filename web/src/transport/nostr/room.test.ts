@@ -1,6 +1,6 @@
 import type { ServerMsg } from '@bloop/shared';
 import { describe, expect, it } from 'vitest';
-import { EXPIRE_MS, HEARTBEAT_MS, NO_ROOM_MS, NostrRoom, type Envelope } from './room.ts';
+import { EXPIRE_MS, HEARTBEAT_MS, NO_ROOM_MS, DeviceRoom, type Envelope } from './room.ts';
 
 /** Devices on one shared relay: every published envelope reaches everyone else, in order. */
 function net() {
@@ -21,7 +21,7 @@ function net() {
     id: string;
     pubkey: string;
     online: boolean;
-    room: NostrRoom;
+    room: DeviceRoom;
     got: ServerMsg[];
     sent: Envelope[];
     token(): string;
@@ -34,11 +34,11 @@ function net() {
       online: true,
       got: [],
       sent: [],
-      room: undefined as unknown as NostrRoom,
+      room: undefined as unknown as DeviceRoom,
       token: () => d.last('host')!.token,
       last: (t) => d.got.filter((m) => m.t === t).at(-1) as never,
     };
-    d.room = new NostrRoom(id, {
+    d.room = new DeviceRoom(id, {
       toApp: (m) => d.got.push(m),
       publish: (e) => {
         d.sent.push(e);
@@ -62,7 +62,7 @@ function net() {
 
 const types = (msgs: ServerMsg[]) => msgs.map((m) => m.t);
 
-describe('NostrRoom', () => {
+describe('DeviceRoom', () => {
   it('a newcomer waits for the host, who lets it in', () => {
     const n = net();
     const host = n.join('A', { mode: 'create' });

@@ -12,9 +12,16 @@ export const SIGNAL_WS_PROTOCOL = tls ? 'wss' : 'ws';
  * by commas); none by default until item 66 runs both. Dev builds also read `bloop-test-nostr`, so a
  * test can point the page at a local relay.
  */
-export function nostrRelays(): string[] {
-  const test = import.meta.env.DEV ? localStorage.getItem('bloop-test-nostr') : null;
-  const list: string = test ?? import.meta.env.VITE_NOSTR_RELAYS ?? '';
+export const nostrRelays = (): string[] =>
+  wsList('bloop-test-nostr', import.meta.env.VITE_NOSTR_RELAYS);
+
+/** Public WebSocket (WebTorrent) trackers to signal through (VITE_TRACKERS; dev: `bloop-test-trackers`). */
+export const trackers = (): string[] =>
+  wsList('bloop-test-trackers', import.meta.env.VITE_TRACKERS);
+
+function wsList(testKey: string, configured: string | undefined): string[] {
+  const test = import.meta.env.DEV ? localStorage.getItem(testKey) : null;
+  const list: string = test ?? configured ?? '';
   return list
     .split(',')
     .map((u) => u.trim())

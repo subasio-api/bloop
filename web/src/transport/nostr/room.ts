@@ -3,7 +3,7 @@ import type { ClientMsg, ServerMsg } from '@bloop/shared';
 /** Turned away by the host. */
 type Refusal = 'denied' | 'kicked' | 'room-locked';
 
-/** What travels, sealed, inside one Nostr event. Without `to` it is for everyone in the room. */
+/** What travels, sealed, inside one Nostr event or tracker message. Without `to` it is for everyone. */
 export type Wire =
   /** I am here: on arrival, and again every HEARTBEAT_MS. */
   | { t: 'hello' }
@@ -58,12 +58,13 @@ const newToken = () =>
   ).join('');
 
 /**
- * The room as the Worker ran it, kept by the devices themselves over Nostr: who is here (hellos and
- * heartbeats), who may see whom (the host lets newcomers in), the lock, and handshake messages.
- * The app gets the same `ServerMsg`s as from the Worker. Pure logic: the socket feeds it events and
- * the clock. The host's word is trusted as said here; item 65 makes the host enforce it.
+ * The room as the Worker ran it, kept by the devices themselves over Nostr relays or WebSocket
+ * trackers (both sockets use it): who is here (hellos and heartbeats), who may see whom (the host lets
+ * newcomers in), the lock, and handshake messages. The app gets the same `ServerMsg`s as from the
+ * Worker. Pure logic: the socket feeds it sealed bodies and the clock. The host's word is trusted as
+ * said here; item 65 makes the host enforce it.
  */
-export class NostrRoom {
+export class DeviceRoom {
   private host = false;
   private approved = false;
   private token?: string;
