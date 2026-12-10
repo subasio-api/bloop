@@ -4,7 +4,8 @@ import { isTauri } from '../platform/desktop.ts';
 import { setBadge } from '../platform/notifications.ts';
 import { setTrayUnread } from '../platform/tray.ts';
 
-export type NoteEvent = 'file' | 'text' | 'request' | 'chat' | 'mention' | 'door';
+/** `approval`: files offered that wait for your Accept (they are not on this device yet). */
+export type NoteEvent = 'file' | 'text' | 'request' | 'chat' | 'mention' | 'door' | 'approval';
 export type NotifyLevel = 'all' | 'limited' | 'none';
 
 export const TITLE = 'You have a bloop!';
@@ -20,10 +21,12 @@ const WHAT: Record<NoteEvent, string> = {
   chat: 'wrote in chat',
   mention: 'mentioned you in chat',
   door: 'wants to join your room',
+  approval: 'wants to send you a file',
 };
 
-/** The in-app line: who and what. */
-export const noteLine = (e: NoteEvent, who: string) => `${who} ${WHAT[e]}`;
+/** The in-app line: who and what. `count` is how many files an approval is for. */
+export const noteLine = (e: NoteEvent, who: string, count = 1) =>
+  e === 'approval' && count > 1 ? `${who} wants to send you ${count} files` : `${who} ${WHAT[e]}`;
 
 /**
  * What the operating system may show, possibly on a lock screen. Discreet says nothing but the title.
@@ -34,10 +37,12 @@ export function systemNote(
   who: string,
   detail: string | undefined,
   discreet: boolean,
+  count = 1,
 ): { title: string; body?: string } {
   if (discreet) return { title: TITLE };
-  const line = noteLine(e, who);
-  return { title: TITLE, body: detail ? `${line}: ${detail.slice(0, 120)}` : line };
+  const line = noteLine(e, who, count);
+  // One file named after the line; several are counted in it already.
+  return { title: TITLE, body: detail && count === 1 ? `${line}: ${detail.slice(0, 120)}` : line };
 }
 
 /** Nobody is looking: the tab is hidden, or the desktop window is behind something else. */

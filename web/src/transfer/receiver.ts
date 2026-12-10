@@ -7,6 +7,7 @@ import { definitelyTooBig } from '../lib/storageFit.ts';
 import { Incoming, displayName, type FileOffer } from '../lib/transfer.ts';
 import { reasonFor, sayReason, type FailReason } from '../lib/transferErrors.ts';
 import { alertMe } from '../room/alert.ts';
+import { askedAbout } from '../room/approval.ts';
 import { addTransferError, clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
 import type { Peer } from '../transport/peer.ts';
 import { nativeTransfers } from '../platform/nativeTransfer.ts';
@@ -85,7 +86,7 @@ export class Receiver {
     );
     if (seen?.status === 'offered') return;
     bloop('file');
-    alertMe('file', p.device!, file.name);
+    askedAbout(p.device!, file.name);
   }
 
   acceptOffer(id: string) {
