@@ -1,3 +1,4 @@
+pub mod autostart;
 pub mod bluetooth;
 pub mod native;
 pub mod tray;
@@ -22,6 +23,10 @@ pub fn run() {
     tauri::Builder::default()
         // Registered first (its docs say so): a second launch shows the first copy's window.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![autostart::HIDDEN_ARG]),
+        ))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_fs::init())
@@ -46,7 +51,12 @@ pub fn run() {
             let switch = Arc::new(NearbySwitch::new(nearby::system_access_point()));
             let station = Box::new(nearby::station::system_station);
             app.manage(Nearby::new(switch, station, identity, Listen::Network, emit));
+            autostart::apply_default(app.handle());
             tray::setup(app.handle())?;
+            // Started by the login entry: sit in the tray; the window opens from there.
+            if !autostart::start_hidden(std::env::args()) {
+                tray::show_main(app.handle());
+            }
             Ok(())
         })
         // Files dropped on the window may be offered, like picked ones.
@@ -57,6 +67,9 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            autostart::autostart_status,
+            autostart::autostart_set,
+            autostart::autostart_explained,
             commands::native_pick,
             commands::native_offer,
             commands::native_withdraw,

@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { loadPrefs } from '../prefs.ts';
 import { patch, useBloop } from '../store.ts';
 import { useUpdate } from '../lib/updates.ts';
+import { isTauri } from '../platform/desktop.ts';
 import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
 import { lazyAnimated } from './lazyAnimated.tsx';
@@ -19,13 +20,21 @@ const OneOnOne = lazyAnimated(() => import('./OneOnOne.tsx').then((m) => m.OneOn
 const Nearby = lazyAnimated(() => import('./nearby/Nearby.tsx').then((m) => m.Nearby));
 const UpdateToast = lazyAnimated(() => import('./Update.tsx').then((m) => m.UpdateToast));
 
+const StartupNote = lazyAnimated(() => import('./StartupNote.tsx').then((m) => m.StartupNote));
+
 export function App() {
   const updateReady = useUpdate((s) => s.ready);
+  const onboarded = useBloop((s) => s.onboarded);
   return (
     <>
       <Suspense fallback={null}>
         <Screens />
       </Suspense>
+      {onboarded && isTauri() && (
+        <Optional>
+          <StartupNote />
+        </Optional>
+      )}
       {updateReady && (
         <Optional>
           <UpdateToast />

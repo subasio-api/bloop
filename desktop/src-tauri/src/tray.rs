@@ -5,12 +5,15 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent, Wry};
+
+use crate::autostart;
 
 const MAIN: &str = "main";
 const OPEN: &str = "open";
+const LOGIN: &str = "login";
 const QUIT: &str = "quit";
 
 /// What closing the window does.
@@ -67,18 +70,37 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-/// Builds the tray icon and its menu (Open bloop, Quit).
+/// The "Launch at login" check in the tray menu, kept to show what the system has.
+struct LoginItem(CheckMenuItem<Wry>);
+
+/// Re-reads the system's answer into the tray's check (after Settings changed it).
+pub fn refresh_autostart(app: &AppHandle) {
+    if let (Some(item), Ok(status)) = (app.try_state::<LoginItem>(), autostart::status(app)) {
+        let _ = item.0.set_checked(status.enabled);
+    }
+}
+
+/// Builds the tray icon and its menu (Open bloop, Launch at login, Quit).
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Quitting::default());
     let open = MenuItem::with_id(app, OPEN, "Open bloop", true, None::<&str>)?;
+    let enabled = autostart::status(app).map(|s| s.enabled).unwrap_or(false);
+    let login = CheckMenuItem::with_id(app, LOGIN, "Launch at login", true, enabled, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &login, &quit])?;
+    app.manage(LoginItem(login));
     let mut tray = TrayIconBuilder::with_id("main")
         .tooltip("bloop")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN => show_main(app),
+            LOGIN => {
+                // The check flips itself first; set the system to match, and re-read it after.
+                let on = autostart::status(app).map(|s| !s.enabled).unwrap_or(true);
+                let _ = autostart::set(app, on);
+                refresh_autostart(app);
+            }
             QUIT => {
                 app.state::<Quitting>().set();
                 app.exit(0);

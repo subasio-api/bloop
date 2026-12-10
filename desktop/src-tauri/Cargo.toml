@@ -38,6 +38,7 @@ blake3 = "1.8"
 # Nearby link (`src/native/nearby/`): the access point's one-time name and password.
 getrandom = "0.4"
 tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
 
 # Windows Wi-Fi Direct legacy access point (item 53) and joining another device's Nearby network
 # with the Native Wifi API (item 54); other systems get "not supported here".
