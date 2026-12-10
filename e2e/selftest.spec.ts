@@ -1,4 +1,5 @@
 // P3: Settings > Connection test > "Run a full self-test", the one tap the owner uses on the iPhone.
+import { NO_WORKER } from './fixtures.ts';
 // Runs in WebKit too, where there is no WebRTC: the relay and storage steps must still pass.
 import { expect, test, type Browser, type Page } from '@playwright/test';
 
@@ -36,6 +37,9 @@ async function report(page: Page) {
   await page.getByRole('button', { name: 'Copy report' }).click();
   return page.evaluate(() => (window as { copied?: string }).copied ?? '');
 }
+
+// The self-test talks to the Worker's echo partner until item 71.
+test.skip(NO_WORKER, 'the self-test needs the Worker (item 71)');
 
 test('every connection step passes, and the report can be copied', async ({
   browser,

@@ -11,6 +11,12 @@ export interface SignalSocket {
   onClose: (code: number) => void;
   /** Does it carry relay frames (the encrypted relay route)? Without, only a direct link carries the session. */
   readonly frames: boolean;
+  /** Can a relay frame reach this device now? (Only the mix knows per device; else `frames`.) */
+  framesTo?(id: string): boolean;
+  /** Relay frames can reach device `id` now, where they couldn't (only the mix calls it). */
+  onFramesTo?: (id: string) => void;
+  /** Is a backend with relay frames (the Worker) connected now? Only the mix says. */
+  readonly framesOpen?: boolean;
   send(data: string | Uint8Array): void;
   /** Bytes still waiting to leave. */
   readonly backlog: number;

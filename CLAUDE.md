@@ -9,7 +9,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `web/src/mesh.ts`: the room session; ties the parts below together (`mesh.door`, `.sender`, `.receiver`, `.messages`, `.games`)
 - `web/src/room/`: texts, chat, linking, decor messages; alerts; changed-key check
 - `web/src/store.ts`: app state (zustand); `prefs.ts`: what is saved on the device; `web/src/main.tsx`: entry
-- `web/src/transport/`: signaling (`signalSocket.ts`: the Worker, Nostr relays in `nostr/`, or WebSocket trackers in `tracker/`; the room they share is `nostr/room.ts`), peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
+- `web/src/transport/`: signaling (`signalSocket.ts`: the Worker, Nostr relays in `nostr/`, and WebSocket trackers in `tracker/`, run together by `mixSocket.ts`/`signalMix.ts`; the room Nostr and trackers share is `nostr/room.ts`; public hosts in `lib/publicSignal.ts`), peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
 - `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker; app-to-app iroh route with fallback (`iroh.ts`, `irohReceive.ts`, `outgoing.ts`)
 - `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games (`gameCtl.ts`, rules in `game/`), notifications, sound, updates; `pairing/` (port of `net/` pairing, checked by `net/tests/fixtures/`) and `contacts.ts`
 - `web/src/platform/`: device and browser checks, desktop (Tauri) helpers, notifications, saving, audio, WebRTC detection, storage backends (OPFS, database, memory)
@@ -33,14 +33,14 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - Desktop Rust tests (offer and accept commands): `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib`
 - Seal speed (one core, release settings): `cargo run --release --manifest-path net/Cargo.toml --example seal_bench`
 - Native transfer speed (disk, QUIC alone, file to file on loopback): `npm run bench:native` (optional MiB, default 1024)
-- Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`
+- Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`; with the Worker stopped: add `--no-worker`
 - Everything: `npm run test:full -- <stage>`, one stage per command, 10-minute command timeout. Stages: `base rust-big chromium-1 chromium-2 chromium-3 firefox-1 firefox-2 firefox-3 webkit real-msedge real-brave human bench`
 - `npm run test:full` with no stage runs them all (about 45 min, too long for one command in a session)
 - Run the app: `npm run dev` (phone on Wi-Fi: `npm run dev:phone`)
 - Desktop build: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` from `desktop/`
 
 ## Ports and cleanup
-- Signaling Worker: 8787. Web app: 5173. `dev` takes the next free port if one is busy.
+- Signaling Worker: 8787. Web app: 5173. Test Nostr relay and tracker: 7447, 7448. `dev` takes the next free port if one is busy.
 - `npm run stop`: ends this project's leftover dev servers and frees the ports
 - `npm run clean:temp`: deletes `bloop-*` test folders in the OS temp folder
 

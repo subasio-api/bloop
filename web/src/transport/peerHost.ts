@@ -20,8 +20,8 @@ export interface PeerHost {
   /** Bytes still waiting to leave on the signaling socket. */
   readonly socketBacklog: number;
   signal(m: ClientMsg): void;
-  /** Does the signaling route carry relay frames? (Not offline, and not over Nostr.) */
-  readonly relayFrames: boolean;
+  /** Can relay frames reach this device? (Not offline, and not where only Nostr or trackers reach it.) */
+  relayFramesTo(id: string): boolean;
   /** One encrypted relay frame for a peer (ciphertext only). */
   signalFrame(to: string, frame: Uint8Array): void;
   /** Is this device still in the room, as far as the server knows? */

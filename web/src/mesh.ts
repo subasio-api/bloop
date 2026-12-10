@@ -119,6 +119,8 @@ export class Mesh implements PeerHost {
       },
       onMsg: (m) => onServerMsg(onServer, m),
       onFrame: (id, frame) => this.peers.get(id)?.onFrame(frame),
+      // The relay route is judged when it opens: look again now the Worker reaches this device.
+      onFramesTo: (id) => this.peers.get(id)?.link.update(),
     });
     this.iceServers = this.signaling.iceServers;
   }
@@ -156,9 +158,9 @@ export class Mesh implements PeerHost {
   get socketBacklog() {
     return this.signaling?.backlog ?? 0;
   }
-  /** Can sessions run over the encrypted relay? Not offline, nor over Nostr signaling. */
-  get relayFrames() {
-    return this.signaling?.frames ?? false;
+  /** Can a session with `id` run over the encrypted relay? Not offline, nor where only Nostr or trackers reach it. */
+  relayFramesTo(id: string) {
+    return this.signaling?.framesTo(id) ?? false;
   }
   /** One encrypted relay frame for a peer (ciphertext only). */
   signalFrame(to: string, frame: Uint8Array) {

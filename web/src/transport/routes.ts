@@ -76,7 +76,7 @@ export class Routes {
 
   /** Is a relayed connection possible? Not offline, nor when signaling has no relay (Nostr). */
   canRelay() {
-    return !this.host.offline && this.host.relayFrames;
+    return !this.host.offline && this.host.relayFramesTo(this.peerId);
   }
 
   async makeDirect() {

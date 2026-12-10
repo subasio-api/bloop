@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { NO_WORKER } from './fixtures.ts';
 
 // Add a person: two devices pair through the UI, by typed code and by pasted QR text, compare the
 // safety number and save each other. Pairing needs no WebRTC, so this runs in every browser.
@@ -29,6 +30,7 @@ async function compareAndSave(page: Page, other: string) {
 test('two devices pair by code, see the same safety number, and the contact survives a reload', async ({
   browser,
 }) => {
+  test.skip(NO_WORKER, 'pairing at a distance goes through a Worker room until Nostr carries it');
   const a = await device(browser, 'Sam');
   const b = await device(browser, 'Alex');
   const frames: string[] = [];
@@ -56,6 +58,7 @@ test('two devices pair by code, see the same safety number, and the contact surv
 });
 
 test('pairs by pasted QR text; a wrong code fails on both sides', async ({ browser }) => {
+  test.skip(NO_WORKER, 'pairing at a distance goes through a Worker room until Nostr carries it');
   const a = await device(browser, 'Sam');
   const b = await device(browser, 'Alex');
 
@@ -95,6 +98,7 @@ async function pairAndSave(browser: Browser) {
 }
 
 test('a new contact is not trusted; Trust and removing trust are saved at once', async ({ browser }) => {
+  test.skip(NO_WORKER, 'pairing at a distance goes through a Worker room until Nostr carries it');
   const a = await pairAndSave(browser);
   const people = a.getByRole('region', { name: 'Your people' });
   await expect(people.getByRole('button', { name: 'Trust Alex', exact: true })).toHaveAttribute('aria-pressed', 'false');
@@ -114,6 +118,7 @@ test('a new contact is not trusted; Trust and removing trust are saved at once',
 test('after many exchanges bloop suggests trust, only suggests, and "Not now" is remembered', async ({
   browser,
 }) => {
+  test.skip(NO_WORKER, 'pairing at a distance goes through a Worker room until Nostr carries it');
   const a = await pairAndSave(browser);
   const people = a.getByRole('region', { name: 'Your people' });
   // Stand in for ten transfers: the contact record is where the count lives.

@@ -1,6 +1,8 @@
 // The strict Content-Security-Policy of the built app, and the signal server rules it depends on.
 // vite.config.ts uses it: the web build writes it to `_headers` (Cloudflare Pages), the desktop build
-// puts it in a <meta> tag. Both name the one signal host the app was built with. The dev server has none.
+// puts it in a <meta> tag. Both name the one signal host the app was built with, and the Nostr relays
+// and trackers it signals through. The dev server has none.
+import { wsOrigin } from './publicSignal.ts';
 
 const isLocalHost = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
 
@@ -11,18 +13,31 @@ const isLocalHost = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h
 export const signalTls = (configured: string | undefined, pageProtocol: string) =>
   (!!configured && !isLocalHost(configured)) || pageProtocol === 'https:';
 
+/** The Nostr relays and trackers a build signals through (`publicSignal.ts`), by origin. */
+export function signalOrigins(urls: string[]): string[] {
+  const origins = [...new Set(urls.map(wsOrigin))];
+  for (const o of origins)
+    if (!/^wss:\/\/[a-z0-9.-]+(:\d+)?$/.test(o) && !/^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o))
+      throw new Error(`Nostr relays and trackers must be wss:// hosts, got "${o}"`);
+  return origins;
+}
+
 export function contentSecurityPolicy({
   signalHost,
   desktop = false,
+  publicSignal = [],
 }: {
   signalHost?: string;
   desktop?: boolean;
+  /** Nostr relays and trackers (URLs); the policy names exactly their hosts. */
+  publicSignal?: string[];
 }) {
   if (signalHost && !/^[a-z0-9.-]+(:\d+)?$/i.test(signalHost)) {
     throw new Error(
       `VITE_SIGNAL_HOST must be a bare host like bloop-signal.you.workers.dev (no https://, no path), got "${signalHost}"`,
     );
   }
+  const relays = signalOrigins(publicSignal);
   const signal = !signalHost
     ? []
     : isLocalHost(signalHost)
@@ -40,7 +55,7 @@ export function contentSecurityPolicy({
     'font-src': ["'self'"],
     'media-src': ["'self'", 'blob:'],
     // `ipc:` and ipc.localhost are how the desktop app's page talks to the app itself.
-    'connect-src': ["'self'", ...signal, ...(desktop ? ['ipc:', 'http://ipc.localhost'] : [])],
+    'connect-src': ["'self'", ...signal, ...relays, ...(desktop ? ['ipc:', 'http://ipc.localhost'] : [])],
     'manifest-src': ["'self'"],
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
@@ -53,8 +68,11 @@ export function contentSecurityPolicy({
 }
 
 /** The response headers of the deployed web app. */
-export const securityHeaders = (signalHost?: string): Record<string, string> => ({
-  'Content-Security-Policy': contentSecurityPolicy({ signalHost }),
+export const securityHeaders = (
+  signalHost?: string,
+  publicSignal: string[] = [],
+): Record<string, string> => ({
+  'Content-Security-Policy': contentSecurityPolicy({ signalHost, publicSignal }),
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
 });

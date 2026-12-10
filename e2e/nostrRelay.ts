@@ -22,8 +22,8 @@ const matches = (f: Filter, e: NostrEvent) =>
  * relay does, passes ephemeral events to matching subscriptions and stores nothing. `captured` is
  * every frame it received, as a relay operator would see them.
  */
-export async function startNostrRelay() {
-  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+export async function startNostrRelay({ port = 0, keep = true } = {}) {
+  const wss = new WebSocketServer({ host: '127.0.0.1', port });
   await new Promise((r) => wss.once('listening', r));
   const subs = new Map<WebSocket, Map<string, Filter[]>>();
   const captured: string[] = [];
@@ -33,7 +33,7 @@ export async function startNostrRelay() {
     ws.on('close', () => subs.delete(ws));
     ws.on('message', (raw) => {
       const text = String(raw);
-      captured.push(text);
+      if (keep) captured.push(text);
       let msg: unknown[];
       try {
         msg = JSON.parse(text);
@@ -51,7 +51,7 @@ export async function startNostrRelay() {
           const id = (e as { id?: string })?.id ?? '';
           return ws.send(JSON.stringify(['OK', id, false, 'invalid: bad id or signature']));
         }
-        events.push(e);
+        if (keep) events.push(e);
         ws.send(JSON.stringify(['OK', e.id, true, '']));
         for (const [peer, byId] of subs)
           for (const [sub, filters] of byId)
@@ -59,9 +59,9 @@ export async function startNostrRelay() {
       }
     });
   });
-  const { port } = wss.address() as AddressInfo;
+  const bound = (wss.address() as AddressInfo).port;
   return {
-    url: `ws://127.0.0.1:${port}`,
+    url: `ws://127.0.0.1:${bound}`,
     captured,
     events,
     close: () =>

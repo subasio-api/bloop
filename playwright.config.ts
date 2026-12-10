@@ -44,6 +44,9 @@ if (!CHROME) console.warn('bloop e2e: Chrome not found, skipping real-chrome');
 // Ports can be overridden (E2E_WEB_PORT, SIGNAL_PORT) when a stale dev server is squatting on the defaults.
 const WEB = process.env.E2E_WEB_PORT ?? '5173';
 const SIGNAL = process.env.SIGNAL_PORT ?? '8787';
+const NOSTR = process.env.E2E_NOSTR_PORT ?? '7447';
+const TRACKER = process.env.E2E_TRACKER_PORT ?? '7448';
+const NO_WORKER = process.env.E2E_NO_WORKER === '1';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -85,16 +88,31 @@ export default defineConfig({
     ...realProjects.map((p) => ({ ...p, testMatch: /real-.*.spec.ts/ })),
   ],
   webServer: [
+    // E2E_NO_WORKER=1 runs the suite with the Worker stopped: rooms meet over Nostr and trackers.
+    ...(NO_WORKER
+      ? []
+      : [
+          {
+            command: `npm exec -w signal -- wrangler dev --port ${SIGNAL}`,
+            port: Number(SIGNAL),
+            reuseExistingServer: true,
+            timeout: 120_000,
+          },
+        ]),
+    // Every room also signals through a local Nostr relay and tracker, as built apps do through public ones.
     {
-      command: `npm exec -w signal -- wrangler dev --port ${SIGNAL}`,
-      port: Number(SIGNAL),
+      command: `node e2e/signalServers.ts ${NOSTR} ${TRACKER}`,
+      port: Number(NOSTR),
       reuseExistingServer: true,
-      timeout: 120_000,
     },
     {
       command: `npm run dev -w web -- --port ${WEB} --strictPort${WEB === '5173' ? '' : ' --bypass-lock'}`,
       port: Number(WEB),
       reuseExistingServer: true,
+      env: {
+        VITE_NOSTR_RELAYS: `ws://127.0.0.1:${NOSTR}`,
+        VITE_TRACKERS: `ws://127.0.0.1:${TRACKER}`,
+      },
     },
   ],
 });

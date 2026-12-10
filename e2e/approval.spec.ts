@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { NO_WORKER } from './fixtures.ts';
 
 // These tests use the real join approval: no auto-allow (the config's default storage state is replaced,
 // keeping only "the introduction was already seen").
@@ -106,6 +107,7 @@ test('a locked room refuses a newcomer', async ({ browser }) => {
 });
 
 test('a flood of join attempts from one address is throttled', async () => {
+  test.skip(NO_WORKER, 'a limit per IP address is only the Worker’s; the host limits per key (item 65)');
   const port = process.env.SIGNAL_PORT ?? '8787';
   const room = `flood-${Math.floor(Math.random() * 1e6)}`;
   const codes: string[] = [];

@@ -24,6 +24,8 @@ async function device(browser: Browser, tracker: string) {
           localStorage: [
             { name: 'bloop-pref:onboarded', value: 'true' },
             { name: 'bloop-test-trackers', value: tracker },
+            // Only this tracker: not the suite's shared Nostr relay either.
+            { name: 'bloop-test-nostr', value: '' },
           ],
         },
       ],

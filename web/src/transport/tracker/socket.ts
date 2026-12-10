@@ -68,8 +68,8 @@ export function openTrackerSocket(
           .catch((err) => console.warn('bloop tracker send', String(err)));
       },
     },
-    // The room opens only once the keys exist.
-    () => storedHostMemory(keys!.topic),
+    // The room opens only once the keys exist. Its own, apart from the Nostr room (own token).
+    () => storedHostMemory(`tracker:${keys!.topic}`),
   );
 
   const onMessage = ({ from, body }: Forwarded) => {

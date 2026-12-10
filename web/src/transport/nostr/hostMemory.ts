@@ -9,16 +9,17 @@ const strings = (v: unknown) =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
 
 /**
- * The host's memory of its room on this device, under the room's topic (never the code). Like the
+ * The host's memory of its room on this device, under the backend's name and the room's topic (never
+ * the code), as `room` (`nostr:<topic>`: each backend keeps its own room and token). Like the
  * Worker's room, who was let in, the lock and wrong codes are forgotten once nobody has kept them
  * fresh for EMPTY_MS.
  */
 export function storedHostMemory(
-  topic: string,
+  room: string,
   storage: () => Storage = () => localStorage,
   now: () => number = Date.now,
 ): HostMemory {
-  const key = KEY + topic;
+  const key = KEY + room;
   return {
     load() {
       try {

@@ -1,4 +1,5 @@
-// `npm run test:quick [-- <spec filter>]`  unit tests and the chromium browser tests.
+// `npm run test:quick [-- <spec filter>]`  unit tests and the chromium browser tests (add --no-worker
+//                                          to run them with the Worker stopped).
 // `npm run test:full [-- <stage>]`         everything. One stage fits in a 10-minute command.
 // Output is failures and a summary. Dev servers are stopped before and after.
 import { execFileSync, spawn } from 'node:child_process';
@@ -85,7 +86,7 @@ async function stopServers() {
 
 /** The browser tests reuse whatever answers on these ports, so it must not be something else. */
 async function portsAreFree() {
-  for (const port of [8787, 5173])
+  for (const port of [8787, 5173, 7447, 7448])
     if (await isBusy(port)) {
       console.log(`FAIL port ${port} is taken by something that isn't bloop. Free it and retry.`);
       return false;
@@ -131,7 +132,10 @@ function record(name, ok) {
   return results;
 }
 
-const [mode, ...args] = process.argv.slice(2);
+const [mode, ...rest] = process.argv.slice(2);
+// `--no-worker`: the browser tests run with the Worker stopped (rooms meet over Nostr and trackers).
+const args = rest.filter((a) => a !== '--no-worker');
+if (rest.includes('--no-worker')) process.env.E2E_NO_WORKER = '1';
 if (mode === 'quick') {
   // Four browsers at once is quick but can starve a timing test, so what fails gets one run alone.
   const chromium = playwright('--project=chromium', '--workers=4', ...args);

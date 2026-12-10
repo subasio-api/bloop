@@ -50,8 +50,8 @@ export function openNostrSocket(
           .catch((err) => console.warn('bloop nostr send', String(err)));
       },
     },
-    // The room opens only once the keys exist.
-    () => storedHostMemory(keys!.topic),
+    // The room opens only once the keys exist. Its own, apart from the trackers' room (own token).
+    () => storedHostMemory(`nostr:${keys!.topic}`),
   );
 
   const onEvent = (ev: NostrEvent) => {

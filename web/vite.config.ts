@@ -6,6 +6,7 @@ import tailwind from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { contentSecurityPolicy, headersFile, securityHeaders } from './src/lib/csp.ts';
+import { PUBLIC_NOSTR_RELAYS, PUBLIC_TRACKERS, signalList } from './src/lib/publicSignal.ts';
 
 // Port of the local signaling server (`wrangler dev`). Override with SIGNAL_PORT if 8787 is taken.
 const SIGNAL_PORT = process.env.SIGNAL_PORT ?? '8787';
@@ -16,7 +17,7 @@ const { version } = JSON.parse(
 ) as { version: string };
 
 // The Content-Security-Policy goes into builds only: the dev server needs inline scripts of its own.
-const csp = (signalHost: string | undefined, desktop: boolean): Plugin => ({
+const csp = (signalHost: string | undefined, desktop: boolean, publicSignal: string[]): Plugin => ({
   name: 'bloop-csp',
   apply: 'build',
   transformIndexHtml: () =>
@@ -26,7 +27,7 @@ const csp = (signalHost: string | undefined, desktop: boolean): Plugin => ({
             tag: 'meta',
             attrs: {
               'http-equiv': 'Content-Security-Policy',
-              content: contentSecurityPolicy({ signalHost, desktop }),
+              content: contentSecurityPolicy({ signalHost, desktop, publicSignal }),
             },
             injectTo: 'head-prepend',
           },
@@ -34,7 +35,7 @@ const csp = (signalHost: string | undefined, desktop: boolean): Plugin => ({
       : [],
   generateBundle() {
     if (desktop) return;
-    const source = headersFile(securityHeaders(signalHost));
+    const source = headersFile(securityHeaders(signalHost, publicSignal));
     this.emitFile({ type: 'asset', fileName: '_headers', source });
   },
 });
@@ -45,12 +46,17 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
   const signalHost = env.VITE_SIGNAL_HOST || undefined;
   const desktop = process.env.VITE_TAURI === '1';
+  // The Nostr relays and trackers a build signals through, as `lib/env.ts` picks them.
+  const publicSignal = [
+    ...signalList(env.VITE_NOSTR_RELAYS, PUBLIC_NOSTR_RELAYS),
+    ...signalList(env.VITE_TRACKERS, PUBLIC_TRACKERS),
+  ];
   return {
     define: { __APP_VERSION__: JSON.stringify(version) },
     // `vite preview` sends the same headers as the deployed site (e2e/csp.ts relies on it).
-    preview: { headers: securityHeaders(signalHost) },
+    preview: { headers: securityHeaders(signalHost, publicSignal) },
     plugins: [
-      csp(signalHost, desktop),
+      csp(signalHost, desktop, publicSignal),
       ...(mode === 'phone' ? [basicSsl()] : []),
       react(),
       tailwind(),

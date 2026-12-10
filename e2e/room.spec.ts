@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { NO_WORKER } from './fixtures.ts';
 
 function bigFile(name: string, mb: number) {
   const path = join(test.info().outputDir, name);
@@ -114,7 +115,8 @@ test('a wrong code is refused and never connects', async ({ browser }) => {
   await b.page.goto('/join');
   await b.page.getByLabel('Room code').fill(`${wrong}-${link.pathname.split('/')[2]}-${w2}`);
   await b.page.getByRole('button', { name: 'Join', exact: true }).click();
-  await expect(b.page.getByRole('alert')).toContainText('doesn’t match');
+  // Nostr and trackers meet by a topic made from the whole code: a wrong code finds no room at all.
+  await expect(b.page.getByRole('alert')).toContainText(NO_WORKER ? 'no room' : 'doesn’t match');
   await expect(cards(a.page)).toHaveCount(0);
 });
 

@@ -42,8 +42,12 @@ export function devProcesses(list, root = ROOT, self = process.pid) {
 
   const escaped = normal(root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const server = new RegExp(`${escaped}/node_modules/${SERVER}`);
+  // The tests' local Nostr relay and tracker, started from the project folder with a relative path.
+  const signal = /node(\.exe)?"? e2e\/signalservers\.ts\b/;
   const found = new Set(
-    list.filter((p) => !mine.has(p.pid) && server.test(normal(p.command))).map((p) => p.pid),
+    list
+      .filter((p) => !mine.has(p.pid) && (server.test(normal(p.command)) || signal.test(normal(p.command))))
+      .map((p) => p.pid),
   );
   for (let grew = true; grew; ) {
     grew = false;

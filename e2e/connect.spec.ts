@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { NO_WORKER } from './fixtures.ts';
 
 const open: { close(): Promise<void> }[] = [];
 test.afterEach(async () => {
@@ -84,6 +85,7 @@ test('with no direct path the relay connects at once, and a file moves to direct
   browser,
   browserName,
 }) => {
+  test.skip(NO_WORKER, 'relay frames need the Worker (item 70)');
   // Firefox puts its candidates inside the SDP itself, so blocking addIceCandidate can't stop it.
   test.skip(browserName !== 'chromium', 'blocking candidates only works where they trickle');
   const a = await page(browser);
@@ -109,6 +111,7 @@ test('with no direct path the relay connects at once, and a file moves to direct
 test('when the direct link drops mid-file, the relay carries on without reconnecting', async ({
   browser,
 }) => {
+  test.skip(NO_WORKER, 'relay frames need the Worker (item 70)');
   const a = await page(browser);
   const b = await page(browser);
   await b.goto((await createRoom(a)).href);
@@ -128,7 +131,8 @@ test('when the direct link drops mid-file, the relay carries on without reconnec
 test('an unreachable server is said plainly, and Retry recovers', async ({ browser }) => {
   const a = await page(browser);
   let down = true;
-  await a.routeWebSocket(/\/parties\//, (ws) => {
+  // Every signaling route: the Worker, and the suite's Nostr relay and tracker (any one would carry the room).
+  await a.routeWebSocket(/\/parties\/|^ws:\/\/127\.0\.0\.1:\d+\/?$/, (ws) => {
     if (down) void ws.close();
     else ws.connectToServer();
   });

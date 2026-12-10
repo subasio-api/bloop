@@ -20,8 +20,8 @@ const isId = (v: unknown): v is string => typeof v === 'string' && v.length === 
  * `{type: 'answer', sdp}`. Each offer goes to a different other peer in the swarm; an answer goes to
  * the peer it names. `captured` is every frame it received, as a tracker operator would see them.
  */
-export async function startTracker() {
-  const wss = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+export async function startTracker({ port = 0, keep = true } = {}) {
+  const wss = new WebSocketServer({ host: '127.0.0.1', port });
   await new Promise((r) => wss.once('listening', r));
   const swarms = new Map<string, Map<string, WebSocket>>();
   const captured: string[] = [];
@@ -35,7 +35,7 @@ export async function startTracker() {
     });
     ws.on('message', (raw) => {
       const text = String(raw);
-      captured.push(text);
+      if (keep) captured.push(text);
       let m: Announce;
       try {
         m = JSON.parse(text);
@@ -53,7 +53,7 @@ export async function startTracker() {
       if (m.answer !== undefined) {
         if (m.answer.type !== 'answer' || typeof m.answer.sdp !== 'string' || !isId(m.to_peer_id))
           return reply(ws, { 'failure reason': 'invalid answer' });
-        bodies.push(m.answer.sdp);
+        if (keep) bodies.push(m.answer.sdp);
         const to = swarm.get(m.to_peer_id);
         if (to)
           reply(to, {
@@ -74,7 +74,7 @@ export async function startTracker() {
         return reply(ws, { 'failure reason': 'invalid offers' });
       const others = [...swarm].filter(([id]) => id !== m.peer_id);
       offers.forEach((o, i) => {
-        bodies.push(o.offer!.sdp as string);
+        if (keep) bodies.push(o.offer!.sdp as string);
         const peer = others[i];
         if (peer)
           reply(peer[1], {
@@ -94,9 +94,9 @@ export async function startTracker() {
       });
     });
   });
-  const { port } = wss.address() as AddressInfo;
+  const bound = (wss.address() as AddressInfo).port;
   return {
-    url: `ws://127.0.0.1:${port}`,
+    url: `ws://127.0.0.1:${bound}`,
     captured,
     bodies,
     close: () =>
