@@ -3,20 +3,34 @@ import { ShieldCheck, Trash2 } from 'lucide-react';
 import {
   dismissTrustSuggestion,
   listContacts,
+  onContactsChange,
   removeContact,
   setTrusted,
+  sourceOf,
   type Contact,
+  type ContactSource,
 } from '../../lib/contacts.ts';
 import { colorFor } from '../../lib/people.ts';
 import { isTrusted, shouldSuggestTrust } from '../../lib/trust.ts';
 
-/** The people saved on this device by pairing. */
-export function SavedPeople() {
+const SOURCE: Record<ContactSource, string> = {
+  paired: 'Paired',
+  room: 'Met in a room',
+  linked: 'Your device',
+};
+
+/** The people saved on this device: paired, saved from a room, or your own linked devices. */
+export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
   const [people, setPeople] = useState<Contact[]>();
-  const load = () => void listContacts().then(setPeople);
-  useEffect(load, []);
-  if (!people?.length) return null;
-  const then = (done: Promise<unknown>) => void done.then(load);
+  useEffect(() => {
+    const load = () => void listContacts().then(setPeople);
+    load();
+    return onContactsChange(load);
+  }, []);
+  if (!people) return null;
+  if (!people.length) return empty ?? null;
+  // The list reloads itself through onContactsChange once each change is written.
+  const act = (done: Promise<unknown>) => void done;
   return (
     <section className="surface flex flex-col gap-3 border border-edge p-5" aria-labelledby="saved-people">
       <h2 id="saved-people" className="text-sm font-extrabold uppercase tracking-widest text-muted">
@@ -26,8 +40,15 @@ export function SavedPeople() {
         {people.map((p) => (
           <li key={p.key} className="flex flex-col gap-2">
             <div className="flex items-center gap-3">
-              <span aria-hidden className="size-3 shrink-0 rounded-full" style={{ background: colorFor(p.key) }} />
-              <span className="min-w-0 flex-1 truncate font-bold">{p.name}</span>
+              <span
+                aria-hidden
+                className="size-3 shrink-0 rounded-full"
+                style={{ background: p.color ?? colorFor(p.key) }}
+              />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate font-bold">{p.name}</span>
+                <span className="text-xs text-muted">{SOURCE[sourceOf(p)]}</span>
+              </span>
               {p.verified && (
                 <span className="flex items-center gap-1 text-sm text-muted">
                   <ShieldCheck size={16} aria-hidden /> Checked
@@ -42,14 +63,14 @@ export function SavedPeople() {
                     ? 'Trusted: they can see your internet address. Tap to go back to Private mode.'
                     : 'Not trusted: files go in Private mode, so they never see your internet address.'
                 }
-                onClick={() => then(setTrusted(p.key, !isTrusted(p)))}
+                onClick={() => act(setTrusted(p.key, !isTrusted(p)))}
               >
                 {isTrusted(p) ? 'Trusted' : 'Trust'}
               </button>
               <button
                 className="btn btn-quiet !p-2"
                 aria-label={`Remove ${p.name}`}
-                onClick={() => then(removeContact(p.key))}
+                onClick={() => act(removeContact(p.key))}
               >
                 <Trash2 size={16} />
               </button>
@@ -58,10 +79,10 @@ export function SavedPeople() {
               <p data-testid="trust-suggestion" className="flex flex-wrap items-center gap-2 text-sm text-muted">
                 You often exchange files with {p.name}. Trust them for faster direct transfers? They would then
                 see your internet address.
-                <button className="btn btn-quiet" onClick={() => then(setTrusted(p.key, true))}>
+                <button className="btn btn-quiet" onClick={() => act(setTrusted(p.key, true))}>
                   Trust {p.name}
                 </button>
-                <button className="btn btn-quiet" onClick={() => then(dismissTrustSuggestion(p.key))}>
+                <button className="btn btn-quiet" onClick={() => act(dismissTrustSuggestion(p.key))}>
                   Not now
                 </button>
               </p>

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Lock, LogIn, Plus, Radio, UserPlus, WifiOff } from 'lucide-react';
+import { Lock, LogIn, Plus, Radio, UserPlus, Users, WifiOff } from 'lucide-react';
 import { newCode } from '@bloop/shared';
 import { go, roomPath } from './nav.ts';
 import { ThemeToggle, Wordmark } from './bits.tsx';
@@ -42,6 +42,9 @@ export function Home() {
         />
       </div>
       <div className="flex flex-wrap justify-center gap-3">
+        <button onClick={() => go('/people')} className="btn btn-quiet">
+          <Users size={18} /> My people
+        </button>
         <button onClick={() => go('/pair')} className="btn btn-quiet">
           <UserPlus size={18} /> Add a person
         </button>

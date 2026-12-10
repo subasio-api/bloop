@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { saveContact } from '../../lib/contacts.ts';
-import { cleanName } from '../../lib/people.ts';
+import { cleanName, colorFor } from '../../lib/people.ts';
 import { showSafetyNumber } from '../../lib/pairing/safety.ts';
 import type { PairState } from '../../lib/pairing/session.ts';
 
@@ -30,12 +30,15 @@ export function PairDone({ state, onDone }: { state: Paired; onDone: (saved: boo
     );
 
   const save = async () => {
+    const key = bytesToHex(state.peer);
     await saveContact({
-      key: bytesToHex(state.peer),
+      key,
       name: cleanName(name) ?? 'Someone',
       pairSecret: state.pairSecret,
       verified: true,
       added: Date.now(),
+      source: 'paired',
+      color: colorFor(key),
     });
     onDone(true);
   };

@@ -8,9 +8,12 @@ import {
   Pencil,
   ShieldCheck,
   Split,
+  UserCheck,
+  UserPlus,
 } from 'lucide-react';
 import { patch, useBloop } from '../../store.ts';
 import { merge, split, type Card } from '../../lib/people.ts';
+import { useSavedKeys } from './useSaved.ts';
 
 const CONTENT =
   'z-50 min-w-48 rounded-xl border border-edge bg-card p-1.5 text-text shadow-[var(--elev-lg)]';
@@ -62,6 +65,32 @@ export function MergeMenu({
   );
 }
 
+/** "Save to my people": every device on this desk, under the desk's name. Already saved: says so. */
+function SaveItem({ card }: { card: Card }) {
+  const saved = useSavedKeys();
+  const keyChanged = useBloop((s) => s.keyChanged);
+  // A device whose key changed since you checked it is held: nothing is saved until it is checked again.
+  const devices = card.devices.filter((d) => !keyChanged[d.key]);
+  if (!saved || !devices.length) return null;
+  if (devices.every((d) => saved.has(d.key)))
+    return (
+      <DropdownMenu.Item disabled className={`${ITEM} text-muted`}>
+        <UserCheck size={14} /> In my people
+      </DropdownMenu.Item>
+    );
+  // The saving code (key agreement included) loads on the first save.
+  const save = () =>
+    void import('../../room/remember.ts').then(async ({ remember }) => {
+      for (const d of devices)
+        if (!saved.has(d.key)) await remember(d, { name: card.name, color: card.color });
+    }).catch(() => patch({ warning: `Couldn’t save ${card.name} on this device. Try again.` }));
+  return (
+    <DropdownMenu.Item onSelect={save} className={ITEM}>
+      <UserPlus size={14} /> Save to my people
+    </DropdownMenu.Item>
+  );
+}
+
 /** The "…" menu on a person's desk. */
 export function OrbMenu({
   card,
@@ -97,6 +126,7 @@ export function OrbMenu({
           <DropdownMenu.Item onSelect={onDetails} className={ITEM}>
             <ShieldCheck size={14} /> Devices and safety…
           </DropdownMenu.Item>
+          <SaveItem card={card} />
           <DropdownMenu.Item onSelect={onAsk} className={ITEM}>
             <FileUp size={14} /> Request a file…
           </DropdownMenu.Item>

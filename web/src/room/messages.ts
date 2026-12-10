@@ -8,6 +8,12 @@ import type { Peer } from '../transport/peer.ts';
 import { alertMe } from './alert.ts';
 import { keepVerifiedName } from './keys.ts';
 
+/** Your own device is saved to my people when linking finishes (the saving code loads only then). */
+const rememberLinked = (d: Device) =>
+  void import('./remember.ts')
+    .then((m) => m.rememberLinked(d))
+    .catch(() => patch({ warning: `Linked, but ${d.name} couldn’t be saved to my people on this device.` }));
+
 export interface MessagesHost {
   /** This device's identity key. */
   myKey(): string;
@@ -153,6 +159,7 @@ export class Messages {
         if (this.linkNonce && m.nonce === this.linkNonce) {
           this.linkNonce = undefined;
           patch((s) => ({ groups: linkDevices(s.groups, this.host.myKey(), from) }));
+          if (p.device) rememberLinked(p.device);
           p.send({ t: 'linked' });
         }
         break;
@@ -160,6 +167,7 @@ export class Messages {
         if (this.linkingWith === from) {
           this.linkingWith = undefined;
           patch((s) => ({ groups: linkDevices(s.groups, this.host.myKey(), from) }));
+          if (p.device) rememberLinked(p.device);
         }
         break;
       case 'decor':

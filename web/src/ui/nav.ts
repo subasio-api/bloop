@@ -7,6 +7,8 @@ export type Route =
   | { page: 'room'; code: RoomCode; create: boolean }
   /** Add a person: pair once by code or QR code, then they are saved on this device. */
   | { page: 'pair' }
+  /** My people: everyone saved on this device. */
+  | { page: 'people' }
   /** Nearby (desktop app): a Wi-Fi link this device makes or joins, for two devices with no shared network. */
   | { page: 'nearby' }
   /** Offline pairing. The code lives only in history state: it never goes into a URL. */
@@ -31,6 +33,7 @@ export function readRoute(): Route {
   }
   if (pathname === '/join') return { page: 'join' };
   if (pathname === '/pair') return { page: 'pair' };
+  if (pathname === '/people') return { page: 'people' };
   if (pathname === '/nearby') return { page: 'nearby' };
   return { page: 'home' };
 }
