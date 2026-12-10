@@ -90,6 +90,8 @@ export function cspTests() {
     const file = join(info.outputDir, 'policy.txt');
     writeFileSync(file, 'sent under a strict policy\n'.repeat(1000));
     await a.getByTestId('file-input').setInputFiles(file);
+    // A new device asks before receiving from someone who isn't its own linked device.
+    await b.getByTestId('accept-file').click();
     const download = b.waitForEvent('download');
     await b.getByTestId('save').click();
     expect((await download).suggestedFilename()).toBe('policy.txt');

@@ -85,11 +85,11 @@ test('no update is offered while a file is on its way', async ({ browser }) => {
     ).__bloop.sendFiles([new File(['hello'], 'note.txt', { type: 'text/plain' })]),
   );
   // Waiting for Accept: both sides are in the middle of a transfer.
-  await expect(b.getByRole('button', { name: 'Accept' })).toBeVisible();
+  await expect(b.getByRole('button', { name: 'Accept', exact: true })).toBeVisible();
   await expect(toast(a)).toHaveCount(0);
   await expect(toast(b)).toHaveCount(0);
 
-  await b.getByRole('button', { name: 'Accept' }).click();
+  await b.getByRole('button', { name: 'Accept', exact: true }).click();
   await expect(toast(a)).toBeVisible();
   await expect(toast(b)).toContainText('Save your received files first');
 });
