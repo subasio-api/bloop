@@ -28,6 +28,8 @@
 - **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 
 ## In progress
+63. [hard] W: our own signaling over public Nostr relays (Trystero-style; PAKE still before SDP; topics hashed from the room code).
+   Done when: two pages connect through a local test relay and a capture shows only ciphertext.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -51,8 +53,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
    Done when: it builds and its unit tests pass.
 W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing and the app connecting)
 
-63. [hard] W: our own signaling over public Nostr relays (Trystero-style; PAKE still before SDP; topics hashed from the room code).
-   Done when: two pages connect through a local test relay and a capture shows only ciphertext.
 64. [hard] W: the same over BitTorrent WebSocket trackers.
    Done when: two pages connect through a local test tracker.
 65. [hard] W: move what the Worker enforced into the host: code-guess limit, room lock, room size, seat kept across reloads.
