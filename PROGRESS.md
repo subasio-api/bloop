@@ -33,6 +33,8 @@
 - **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 
 ## In progress
+67. W: replace `stun.cloudflare.com` and `/ice` with a fixed list of account-free public STUN servers.
+   Done when: a search for `stun.cloudflare` finds nothing in `web/` and `test:quick` passes.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -56,8 +58,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
    Done when: it builds and its unit tests pass.
 W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing and the app connecting)
 
-67. W: replace `stun.cloudflare.com` and `/ice` with a fixed list of account-free public STUN servers.
-   Done when: a search for `stun.cloudflare` finds nothing in `web/` and `test:quick` passes.
 68. [hard] W: the C6 file layer in the browser (the same Rust compiled to WebAssembly, lazy-loaded). Needs C6.
    Done when: shared test vectors pass in both and `budget` passes.
 69. W: spike: iroh in WebAssembly (relay only), its size and load time. Needs C1.
