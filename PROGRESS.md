@@ -63,6 +63,8 @@
 - 91. N3: the queue goes out when both are online. In the send bar, saved people who aren't in the room show as dashed "later" chips (`ui/room/LaterChips.tsx`); picking one and sending files keeps them in the outbox (`queueLater` in `ui/send.ts`) and a "Waiting for them to join" card (`ui/room/Waiting.tsx`) lists each parcel with Cancel. When that person's device is ready in the room, `Flusher` (`transfer/outboxFlush.ts`, wired in `mesh.ts`) hands each parcel to the `Sender` once; the parcel leaves the list only when the sender settles it (confirmed, refused, cancelled or failed), so a reload or a lost connection keeps it waiting. Not sent to a device whose key changed. Files only (text is not queued). `e2e/outbox.spec.ts`: Sam queues for Bea while she is away, reloads, Bea returns and the file arrives and verifies and the card empties; Cancel removes it and nothing arrives. `outboxIroh.test.ts`: picked path kept across a reload and sent app to app over iroh, and stays waiting when the connection drops. `test:quick` passes (fps 55 check dipped to 53 once under 4 workers, passed alone). Limit: the send bar only shows once someone else is in the room, so a person alone in a room can't queue yet; item 92 (a 1-on-1 without a room code) is the way in. Note for tests: a device that "leaves" by navigating its tab to about:blank keeps its tab's reload seat and does not rejoin a live room; close the tab and open a new one.
 
 ## In progress
+92. [hard] N3: open a 1-on-1 with a contact without a room code.
+   Done when: e2e covers it and what reaches relays holds no names, keys or filenames.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -101,8 +103,6 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
 
 N: the new features (details in OVERNIGHT.md, Tier 1)
 
-92. [hard] N3: open a 1-on-1 with a contact without a room code.
-   Done when: e2e covers it and what reaches relays holds no names, keys or filenames.
 93. N4: tray icon, close hides to tray, single instance.
    Done when: unit tests for close behaviour pass and the desktop build succeeds.
 94. N4: launch at login (on by default, explained on first run) and the tray menu.
