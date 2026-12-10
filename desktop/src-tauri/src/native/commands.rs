@@ -69,6 +69,12 @@ pub fn native_cancel(native: State<'_, Native>, id: String) -> bool {
     native.cancel(&id)
 }
 
+/// What a picked or dropped path is (a file's size, or a folder); see [`read::stat_picked`].
+#[tauri::command]
+pub async fn native_stat(native: State<'_, Native>, path: String) -> Result<read::PickedInfo, String> {
+    read::stat_picked(native.picked(), &path)
+}
+
 /// A picked file's BLAKE3 hash, for sending it the old way; see [`read::hash_file`].
 #[tauri::command]
 pub async fn native_hash(native: State<'_, Native>, path: String) -> Result<String, String> {

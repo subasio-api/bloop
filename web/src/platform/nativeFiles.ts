@@ -61,9 +61,10 @@ const tauriApi = (): NativeApi => ({
     return invoke<string[]>('native_pick', { directory: options.directory });
   },
   async stat(path) {
-    const { stat } = await import('@tauri-apps/plugin-fs');
-    const info = await stat(path);
-    return { size: info.size, isDirectory: info.isDirectory };
+    // Asked of Rust, which answers only for picked and dropped paths: the page itself has no
+    // file system access beyond the file a person chooses in the Save dialog.
+    const { invoke } = await import('@tauri-apps/api/core');
+    return invoke<{ size: number; isDirectory: boolean }>('native_stat', { path });
   },
   async onDragDrop(handler) {
     const { getCurrentWebview } = await import('@tauri-apps/api/webview');

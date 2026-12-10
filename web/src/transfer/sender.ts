@@ -30,6 +30,8 @@ export class Sender {
   private outbox = new SendQueue<Job>();
   /** Every file offered this session, by offer id, so a receiver's Retry can ask for it again. */
   private sent = new Map<string, Job>();
+  /** Who each of those files went to: only they may ask for it again. */
+  private sentTo = new Map<string, Set<string>>();
   /** Files being read and hashed before they can be queued. */
   private preparing = 0;
   /** App-to-app offers of the attempts going now, by device and file, so Cancel can stop them. */
@@ -76,6 +78,7 @@ export class Sender {
         hash,
       };
       this.sent.set(offer.id, { offer, file });
+      this.sentTo.set(offer.id, new Set(keys));
       for (const k of keys) this.enqueue(k, { offer, file });
     }
   }
@@ -97,10 +100,13 @@ export class Sender {
     this.setSending(key, undefined);
   }
 
-  /** The receiver asked for a file again. False if this device no longer has it. */
+  /**
+   * The receiver asked for a file again. False if this device no longer has it, or never sent it
+   * to that device (another device in the room may know the id: offers share it).
+   */
   resend(key: string, id: string): boolean {
     const job = this.sent.get(id);
-    if (!job) return false;
+    if (!job || !this.sentTo.get(id)?.has(key)) return false;
     clearTransferError(`${id}:${key}`, 'send');
     this.enqueue(key, job);
     return true;

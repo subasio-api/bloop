@@ -59,6 +59,7 @@ pub fn run() {
             commands::native_pause,
             commands::native_resume,
             commands::native_cancel,
+            commands::native_stat,
             commands::native_hash,
             commands::native_read,
             commands::home_relay_start,

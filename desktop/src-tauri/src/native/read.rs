@@ -24,6 +24,26 @@ pub fn picked_file(picked: &Picked, path: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// What a picked or dropped path is, for listing it before it is sent.
+#[derive(serde::Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PickedInfo {
+    /// A file's size in bytes; 0 for a folder.
+    pub size: u64,
+    pub is_directory: bool,
+}
+
+/// What the picked path `path` is. The webview has no file system access of its own, so this is
+/// how it learns a picked file's size; nothing that wasn't picked or dropped is answered.
+pub fn stat_picked(picked: &Picked, path: &str) -> Result<PickedInfo, String> {
+    let path = PathBuf::from(path);
+    if !picked.contains(&path) {
+        return Err(format!("not picked: {}", path.display()));
+    }
+    let info = std::fs::metadata(&path).map_err(|e| e.to_string())?;
+    Ok(PickedInfo { size: if info.is_dir() { 0 } else { info.len() }, is_directory: info.is_dir() })
+}
+
 /// The file's BLAKE3 hash in lowercase hex, as the webview's own hash of a `File` gives it.
 pub fn hash_file(picked: &Picked, path: &str) -> Result<String, String> {
     hash_path(&picked_file(picked, path)?)
@@ -105,6 +125,23 @@ mod tests {
         std::fs::write(dir.0.join("inside.txt"), b"secret").unwrap();
         let inside = dir.0.join("inside.txt").display().to_string();
         assert!(read_piece(&picked, &inside, 0, 6).is_err());
+    }
+
+    #[test]
+    fn describes_only_picked_paths() {
+        let dir = temp();
+        let file = dir.0.join("a.bin");
+        std::fs::write(&file, [7u8; 1234]).unwrap();
+        std::fs::write(dir.0.join("secret.txt"), b"secret").unwrap();
+        let picked = Picked::default();
+        let (path, folder) = (file.display().to_string(), dir.0.display().to_string());
+        assert!(stat_picked(&picked, &path).unwrap_err().starts_with("not picked"));
+
+        picked.allow([file.clone(), dir.0.clone()]);
+        assert_eq!(stat_picked(&picked, &path), Ok(PickedInfo { size: 1234, is_directory: false }));
+        assert_eq!(stat_picked(&picked, &folder), Ok(PickedInfo { size: 0, is_directory: true }));
+        let inside = dir.0.join("secret.txt").display().to_string();
+        assert!(stat_picked(&picked, &inside).unwrap_err().starts_with("not picked"), "nothing inside a picked folder");
     }
 
     #[test]
