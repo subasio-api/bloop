@@ -46,6 +46,8 @@
 - 77. W: Settings > About has a "Who can see what" list (`ui/settings/WhoSeesWhat.tsx`: Nostr relays and trackers, relays, DHT, STUN, Tor, the people you send to, the backup helper server; no Cloudflare) and a link to the full MIT licence (opensource.org; the repo has no public URL yet). `settings.spec.ts` now expects the list and the link and no "Cloudflare". `ci.yml` has a `dev-scripts` job on windows-latest running `npm run check:dev` (it needs a real Windows console for Ctrl+C); run here, all 3 checks ok. Lint (eslint on web, e2e, scripts; tsc), `npm test` (392) and `test:quick -- settings` (5) pass.
 
 ## In progress
+79. [hard] C and W: security review of pairing, records, relays, Tor, Nearby, file paths and what a peer can send.
+   Done when: findings are fixed, or listed under Known issues as NEEDS HUMAN.
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
@@ -78,8 +80,6 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
    Done when: a search for `cloudflare`, `wrangler` and `VITE_SIGNAL_HOST` finds only history and design docs, and `test:quick` passes.
 78. [blocked] C and W: two copies of the built app on one PC send a file over iroh (test-only way past the single-instance lock, left out of release builds); time it.
    Done when: a scripted run verifies the file at 500 MB/s or more, or the reason is under Known issues.
-79. [hard] C and W: security review of pairing, records, relays, Tor, Nearby, file paths and what a peer can send.
-   Done when: findings are fixed, or listed under Known issues as NEEDS HUMAN.
 80. C and W check: `test:full`, every stage once.
    Done when: all stages pass, or each failure is under Known issues.
 
