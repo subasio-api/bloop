@@ -2,6 +2,7 @@ import { Check } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
 import { buildCards, deviceName, effectiveExcluded, setSelected } from '../lib/people.ts';
 import { useDevices } from './hooks.ts';
+import { LaterChips } from './room/LaterChips.tsx';
 
 const chip =
   'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-3 text-sm font-bold outline-offset-2 transition-colors';
@@ -93,6 +94,7 @@ export function RecipientPicker() {
           All
         </button>
       )}
+      <LaterChips present={keys} />
     </div>
   );
 }

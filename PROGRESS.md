@@ -60,6 +60,8 @@
 
 - 90. N3: the offline send queue on the sender's device, surviving reloads. `transfer/outbox.ts` is the waiting list (a parcel per file: person's key, name, size, and either a copy held in the app's storage in the browser or only the picked path on desktop); `outboxStore.ts` binds it to its own IndexedDB (`bloop-outbox`) and the storage worker (`out-` names, which Clear history leaves alone). Cancel deletes the copy; a copy the browser lost is dropped without blocking the rest. `outbox.test.ts` (7 tests) covers queue, cancel, reload, path-only and a failed save. Not wired into the room yet (item 91). Lint noise comes only from the untracked `.tmp-relay/`.
 
+- 91. N3: the queue goes out when both are online. In the send bar, saved people who aren't in the room show as dashed "later" chips (`ui/room/LaterChips.tsx`); picking one and sending files keeps them in the outbox (`queueLater` in `ui/send.ts`) and a "Waiting for them to join" card (`ui/room/Waiting.tsx`) lists each parcel with Cancel. When that person's device is ready in the room, `Flusher` (`transfer/outboxFlush.ts`, wired in `mesh.ts`) hands each parcel to the `Sender` once; the parcel leaves the list only when the sender settles it (confirmed, refused, cancelled or failed), so a reload or a lost connection keeps it waiting. Not sent to a device whose key changed. Files only (text is not queued). `e2e/outbox.spec.ts`: Sam queues for Bea while she is away, reloads, Bea returns and the file arrives and verifies and the card empties; Cancel removes it and nothing arrives. `outboxIroh.test.ts`: picked path kept across a reload and sent app to app over iroh, and stays waiting when the connection drops. `test:quick` passes (fps 55 check dipped to 53 once under 4 workers, passed alone). Limit: the send bar only shows once someone else is in the room, so a person alone in a room can't queue yet; item 92 (a 1-on-1 without a room code) is the way in. Note for tests: a device that "leaves" by navigating its tab to about:blank keeps its tab's reload seat and does not rejoin a live room; close the tab and open a new one.
+
 ## In progress
 
 ## Next
@@ -99,8 +101,6 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
 
 N: the new features (details in OVERNIGHT.md, Tier 1)
 
-91. N3: send the queue when both are online; queued parcels and card in the room.
-   Done when: e2e queues while the other is closed, reloads the sender, and the files arrive and verify; a unit test covers it app to app over iroh too.
 92. [hard] N3: open a 1-on-1 with a contact without a room code.
    Done when: e2e covers it and what reaches relays holds no names, keys or filenames.
 93. N4: tray icon, close hides to tray, single instance.

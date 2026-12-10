@@ -106,6 +106,8 @@ interface State {
   renames: Renames;
   /** Devices unticked as send targets. Everyone else present is selected, including new arrivals. */
   excluded: string[];
+  /** Saved people who are not here but were picked to get files when they arrive (this visit only). */
+  later: string[];
   /** Where each person floats in the room scene, by their first device key. Saved on this device only. */
   layout: Layout;
   /** Device keys whose safety code this person confirmed matches. Saved on this device only. */
@@ -174,6 +176,7 @@ export const useBloop = create<State>(() => ({
   groups: [],
   renames: {},
   excluded: [],
+  later: [],
   layout: {},
   verified: [],
   verifiedNames: {},

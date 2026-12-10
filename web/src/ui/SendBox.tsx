@@ -5,7 +5,8 @@ import { Paperclip, Send } from 'lucide-react';
 import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
 import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
 import { current, useDevices, useTargets } from './hooks.ts';
-import { sendFilesTo } from './send.ts';
+import { queueLater, sendFilesTo } from './send.ts';
+import { useBloop } from '../store.ts';
 import { RecipientPicker } from './RecipientPicker.tsx';
 
 export function SendBox() {
@@ -18,15 +19,19 @@ export function SendBox() {
   // Why Send is greyed out, in plain words.
   const why = none ? (nobody ? 'Nobody to send to yet' : 'Pick someone first') : empty ? 'Add a file or message' : '';
 
+  // Saved people who aren't here but were picked: their files wait on this device.
+  const here = useDevices().map((d) => d.key);
+  const later = useBloop((s) => s.later).filter((k) => !here.includes(k));
   const sendFiles = (files: Outgoing[]) => {
-    if (none || !files.length) return;
-    if (
+    if ((none && !later.length) || !files.length) return;
+    const now =
+      !none &&
       sendFilesTo(
         files,
         targets.map((t) => t.key),
-      )
-    )
-      setWhoosh((n) => n + 1);
+      );
+    if (later.length) void queueLater(files, later);
+    if (now || later.length) setWhoosh((n) => n + 1);
   };
   const sendText = () => {
     if (none || !text.trim()) return;
@@ -88,8 +93,8 @@ export function SendBox() {
         </div>
         <button
           onClick={() => void pick()}
-          disabled={none}
-          title={none ? 'Pick someone first' : 'Choose files to send'}
+          disabled={none && !later.length}
+          title={none && !later.length ? 'Pick someone first' : 'Choose files to send'}
           className="btn btn-quiet ml-auto max-sm:ml-0 max-sm:flex-1"
         >
           <Paperclip size={18} /> Choose files

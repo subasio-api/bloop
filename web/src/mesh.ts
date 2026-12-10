@@ -13,6 +13,8 @@ import { patch, trustNewKey, useBloop, type RoomError } from './store.ts';
 import { onTransferMsg } from './transfer/control.ts';
 import type { Arriving } from './transfer/inbound.ts';
 import type { Outgoing } from './transfer/outgoing.ts';
+import { outbox, loadOutbox } from './transfer/outboxStore.ts';
+import { Flusher } from './transfer/outboxFlush.ts';
 import { Receiver } from './transfer/receiver.ts';
 import { Sender } from './transfer/sender.ts';
 import { ConnectionLog, formatReport } from './transport/connectionLog.ts';
@@ -54,6 +56,12 @@ export class Mesh implements PeerHost {
     fail: (error) => this.fail(error),
   });
   readonly sender: Sender = new Sender((key) => this.peers.peerFor(key));
+  /** Files waiting for a person who wasn't here go once their device arrives. */
+  private readonly waiting = new Flusher(
+    outbox,
+    (file, key, settled) => void this.sender.sendFiles([file], [key], settled),
+    (key) => !!useBloop.getState().keyChanged[key],
+  );
   readonly receiver: Receiver = new Receiver({
     myKey: () => this.id.key,
     peerFor: (key) => this.peers.peerFor(key),
@@ -264,6 +272,7 @@ export class Mesh implements PeerHost {
     }));
     this.door.announce(p);
     this.sender.pump(key);
+    void loadOutbox().then(() => this.waiting.flush(key));
     // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
     if (useBloop.getState().host && !useBloop.getState().keyChanged[key])
       p.send({ t: 'decor', d: useBloop.getState().decor });

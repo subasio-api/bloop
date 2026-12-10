@@ -19,6 +19,8 @@ import { SendQueue, type Queued } from './sendQueue.ts';
 interface Job {
   offer: FileOffer;
   file: Outgoing;
+  /** Called once the file has left the queue for this device (confirmed, refused, cancelled or failed). */
+  settled?: (key: string) => void;
 }
 
 /**
@@ -44,7 +46,7 @@ export class Sender {
     private readonly native = nativeTransfers(),
   ) {}
 
-  async sendFiles(files: Outgoing[], keys: string[]) {
+  async sendFiles(files: Outgoing[], keys: string[], settled?: (key: string) => void) {
     if (keys.length) patch({ sentOnce: true });
     for (const file of files) {
       let hash: string;
@@ -62,9 +64,10 @@ export class Sender {
           detail: detailOf(e, 'hash', file),
           retry: () => {
             clearTransferError(id, 'send');
-            void this.sendFiles([file], keys);
+            void this.sendFiles([file], keys, settled);
           },
         });
+        for (const k of keys) settled?.(k);
         continue;
       } finally {
         this.preparing--;
@@ -79,7 +82,7 @@ export class Sender {
       };
       this.sent.set(offer.id, { offer, file });
       this.sentTo.set(offer.id, new Set(keys));
-      for (const k of keys) this.enqueue(k, { offer, file });
+      for (const k of keys) this.enqueue(k, { offer, file, settled });
     }
   }
 
@@ -190,6 +193,7 @@ export class Sender {
         if (!p.waits.aborted.has(job.offer.id)) result = await p.waits.wait(job.offer.id, 'result');
       }
       this.outbox.finish(key, entry);
+      job.settled?.(key);
       if (p.waits.aborted.delete(job.offer.id)) {
         // The sender cancelled: not an error, so nothing is shown.
         this.setSending(key, this.outbox.fraction(key));
@@ -222,6 +226,7 @@ export class Sender {
       if (p.closed || why === 'closed' || why === 'peer gone' || why === REROUTED) return;
       // Anything else is a real failure (the file can't be read): say so instead of retrying forever.
       this.outbox.finish(key, entry);
+      job.settled?.(key);
       this.sendFailed(
         key,
         job,

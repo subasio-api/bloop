@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { useBloop } from '../store.ts';
 import { isIOS } from '../platform/device.ts';
 import type { Outgoing } from '../transfer/outgoing.ts';
+import { loadOutbox, outbox } from '../transfer/outboxStore.ts';
 import { current } from './hooks.ts';
 import { formatSize } from './bits.tsx';
 
@@ -84,4 +85,20 @@ export function queueSend(item: { files: Outgoing[] } | { text: string }) {
     },
     UNDO_MS + 200,
   );
+}
+
+/** Files for saved people who aren't here: kept on this device, sent as soon as they join. */
+export async function queueLater(files: Outgoing[], keys: string[]): Promise<void> {
+  try {
+    await loadOutbox();
+    for (const key of keys) for (const f of files) await outbox.queue(key, f);
+    show(
+      files.length === 1
+        ? `${files[0].name} will go when they join.`
+        : `${plural(files.length, 'file')} will go when they join.`,
+    );
+  } catch (e) {
+    console.warn('bloop: could not keep files for later', e);
+    show('Could not keep that to send later.');
+  }
 }

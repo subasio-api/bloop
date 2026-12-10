@@ -1,33 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { COPY_PREFIX, Outbox, type Parcel, type ParcelDb, type ParcelFiles } from './outbox.ts';
-
-/** The device: what survives a reload (the db and the copies), kept apart from the Outbox in memory. */
-function device() {
-  const rows = new Map<string, Parcel>();
-  const copies = new Map<string, Blob>();
-  let n = 0;
-  const db: ParcelDb = {
-    all: async () => [...rows.values()].map((p) => structuredClone(p)),
-    put: async (p) => void rows.set(p.id, structuredClone(p)),
-    del: async (id) => void rows.delete(id),
-  };
-  const files: ParcelFiles = {
-    keep: async (f) => {
-      const name = COPY_PREFIX + n++;
-      copies.set(name, new Blob([await f.arrayBuffer()]));
-      return name;
-    },
-    open: async (c, name, type) => (copies.has(c) ? new File([copies.get(c)!], name, { type }) : undefined),
-    drop: async (c) => void copies.delete(c),
-  };
-  let ids = 0;
-  const open = async (now = 1) => {
-    const o = new Outbox(db, files, () => `p${ids++}`, () => now);
-    await o.load();
-    return o;
-  };
-  return { rows, copies, open };
-}
+import { Flusher } from './outboxFlush.ts';
+import { Outbox, type ParcelDb, type ParcelFiles } from './outbox.ts';
+import { device } from './outboxRig.ts';
 
 const file = (name: string, text = 'hello') => new File([text], name, { type: 'text/plain' });
 
@@ -103,6 +77,39 @@ describe('Outbox', () => {
     await expect(o.queue('ann', file('a.txt'))).rejects.toThrow('full');
     expect(d.copies.size).toBe(0);
     expect(o.for('ann')).toEqual([]);
+  });
+
+  it('hands waiting files over once a person is here, and removes each when settled', async () => {
+    const d = device();
+    const o = await d.open();
+    await o.queue('ann', file('a.txt', 'one'));
+    await o.queue('ann', file('b.txt', 'two'));
+    await o.queue('bob', file('c.txt'));
+    const sent: { name: string; key: string; settle: () => void }[] = [];
+    const flusher = new Flusher(o, (f, key, settle) => sent.push({ name: f.name, key, settle }));
+    await flusher.flush('ann');
+    expect(sent.map((s) => s.name)).toEqual(['a.txt', 'b.txt']);
+    // Coming back while they are still with the sender: nothing goes twice.
+    await flusher.flush('ann');
+    expect(sent).toHaveLength(2);
+    sent[0].settle();
+    await new Promise((r) => setTimeout(r));
+    expect(o.for('ann').map((p) => p.name)).toEqual(['b.txt']);
+    expect(d.copies.size).toBe(2);
+    // A reload before the second settled: it is still waiting, and goes again.
+    const after = await d.open();
+    const again: string[] = [];
+    await new Flusher(after, (f) => again.push(f.name)).flush('ann');
+    expect(again).toEqual(['b.txt']);
+  });
+
+  it('sends nothing to a device whose key changed', async () => {
+    const o = await device().open();
+    await o.queue('ann', file('a.txt'));
+    const sent: string[] = [];
+    await new Flusher(o, (f) => sent.push(f.name), (k) => k === 'ann').flush('ann');
+    expect(sent).toEqual([]);
+    expect(o.for('ann')).toHaveLength(1);
   });
 
   it('tells listeners when the list changes', async () => {

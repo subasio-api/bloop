@@ -39,3 +39,7 @@ const files: ParcelFiles = {
 
 /** This device's waiting list. */
 export const outbox = new Outbox(db, files);
+
+let loaded: Promise<void> | undefined;
+/** Reads the waiting list once; every use waits for this. */
+export const loadOutbox = () => (loaded ??= outbox.load().catch((e) => console.warn('bloop: no waiting list', e)));

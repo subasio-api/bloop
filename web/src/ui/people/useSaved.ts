@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react';
-import { listContacts, onContactsChange } from '../../lib/contacts.ts';
+import { useEffect, useMemo, useState } from 'react';
+import { listContacts, onContactsChange, type Contact } from '../../lib/contacts.ts';
 
-/** The identity keys saved in "my people", kept current as contacts are saved or removed. */
-export function useSavedKeys(): Set<string> | undefined {
-  const [keys, setKeys] = useState<Set<string>>();
+/** My people, kept current as contacts are saved or removed. Undefined until first read. */
+export function useSavedPeople(): Contact[] | undefined {
+  const [people, setPeople] = useState<Contact[]>();
   useEffect(() => {
     let live = true;
     const load = () =>
       void listContacts()
-        .then((cs) => live && setKeys(new Set(cs.map((c) => c.key))))
-        .catch(() => live && setKeys(new Set()));
+        .then((cs) => live && setPeople(cs))
+        .catch(() => live && setPeople([]));
     load();
     const off = onContactsChange(load);
     return () => {
@@ -17,5 +17,11 @@ export function useSavedKeys(): Set<string> | undefined {
       off();
     };
   }, []);
-  return keys;
+  return people;
+}
+
+/** The identity keys saved in "my people", kept current as contacts are saved or removed. */
+export function useSavedKeys(): Set<string> | undefined {
+  const people = useSavedPeople();
+  return useMemo(() => people && new Set(people.map((c) => c.key)), [people]);
 }

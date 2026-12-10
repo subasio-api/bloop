@@ -17,6 +17,7 @@ import { EmptyRoom } from './room/EmptyRoom.tsx';
 import { pageOrigin } from '../platform/page.ts';
 import { FirstVisitHint } from './room/FirstVisitHint.tsx';
 import { Header } from './room/Header.tsx';
+import { Waiting } from './room/Waiting.tsx';
 import { Tabs, type Tab } from './room/Tabs.tsx';
 import { useMesh } from './room/useMesh.ts';
 
@@ -94,6 +95,7 @@ export function Room({
           {!empty && !atDoor && (
             <div className={`shrink-0 max-lg:order-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
               <SendBox />
+              <Waiting />
             </div>
           )}
         </div>
