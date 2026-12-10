@@ -3,7 +3,7 @@
 use std::{fmt, io};
 
 use crate::disk_error::DiskError;
-use crate::file_error::FileError;
+use bloop_file_layer::FileError;
 
 /// Why a Capsule couldn't be made or opened.
 #[derive(Debug)]

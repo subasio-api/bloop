@@ -13,12 +13,10 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
 use std::path::PathBuf;
 
+use bloop_file_layer::{EntryKind, FileError, FileKey, ManifestOpener};
+
 use crate::disk_error::DiskError;
-use crate::file_error::FileError;
-use crate::file_key::FileKey;
 use crate::file_sink::{create_partial, put_in_place, remove_partial};
-use crate::manifest::ManifestOpener;
-use crate::manifest_entry::EntryKind;
 use crate::part::{Part, part_count};
 use crate::part_sink::PartSink;
 use crate::placement::{Placement, Placer};

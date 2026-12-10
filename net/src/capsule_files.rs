@@ -15,8 +15,7 @@ use zeroize::Zeroizing;
 
 use crate::capsule::{CapsuleKey, CapsuleReader, CapsuleWriter};
 use crate::capsule_error::CapsuleError;
-use crate::chunks::MAX_FRAME_LEN;
-use crate::file_key::{FILE_KEY_LEN, FileKey};
+use bloop_file_layer::{FILE_KEY_LEN, FileKey, MAX_FRAME_LEN};
 use crate::incoming::IncomingFiles;
 use crate::outgoing::{Outgoing, OutgoingFiles};
 use crate::part::{PART_HEAD_LEN, Part};

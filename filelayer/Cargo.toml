@@ -1,0 +1,26 @@
+[package]
+name = "bloop-file-layer"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "Bloop's file layer: sealed 1 MiB chunks and an encrypted manifest, for the apps (net/) and the browser (wasm/)"
+
+# Pure Rust with no I/O, so the same code builds for the desktop app (through `net/`) and for
+# browsers as WebAssembly (`wasm/`, item 68).
+[dependencies]
+# Chunks are sealed with AES-256-GCM on CPUs with AES instructions and XChaCha20-Poly1305
+# elsewhere (browsers always: WebAssembly has no AES instructions); the same RustCrypto `aead`
+# 0.5 interface for both. HKDF-SHA256 derives each file's key; BLAKE3 hashes each chunk;
+# zeroize wipes derived key bytes; getrandom gives each frame its random nonce. All were in
+# `net/` already, and every one but chacha20poly1305 was in its tree through iroh.
+# Without default features: they only add OS-random nonce helpers (through getrandom 0.2, which
+# browsers would need set up separately); frames take their nonces from `getrandom` below.
+aes-gcm = { version = "0.10", default-features = false, features = ["aes", "alloc"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+hkdf = "0.13"
+sha2 = "0.11"
+blake3 = "1.8"
+zeroize = "1"
+getrandom = "0.4"

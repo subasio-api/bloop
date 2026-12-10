@@ -65,12 +65,10 @@ n0-future = "0.3"
 tokio = { version = "1", default-features = false, features = ["net", "rt", "sync", "time"] }
 # Reports a failed republish (already in the tree through iroh).
 tracing = "0.1"
-# File layer (C6): chunks are sealed with AES-256-GCM (aes-gcm, above) on CPUs with AES
-# instructions and XChaCha20-Poly1305 elsewhere (new to the tree: it and its chacha20 0.9 and
-# poly1305; the same RustCrypto `aead` 0.5 interface as aes-gcm), and each chunk is hashed with
-# BLAKE3 (already in the tree through iroh).
-chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
-blake3 = "1.8"
+# File layer (C6): its own crate since item 68, so browsers run the same code as WebAssembly
+# (`filelayer/wasm/`). Its dependencies (AES-256-GCM, XChaCha20-Poly1305, HKDF, BLAKE3) are listed
+# with their reasons in `filelayer/Cargo.toml`; Capsule (`capsule.rs`) seals with its ciphers.
+bloop-file-layer = { path = "../filelayer" }
 # The home relay (C9, `home_relay.rs`): n0's relay server, which turns on its own `tls-ring` (the
 # endpoint and the relay both get Bloop's provider by name, so the post-quantum exchange stays);
 # rcgen for its self-signed certificate (on ring, which the server brings: its aws-lc-rs
@@ -110,6 +108,8 @@ apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 zbus-secret-service-keyring-store = { version = "1.0", features = ["rt-async-io-crypto-rust"] }
 
 [dev-dependencies]
+# Tests check what arrived against a BLAKE3 hash (already in the tree through iroh).
+blake3 = "1.8"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 # The local Nostr relay in `tests/nostr.rs` (the server half is already in the tree).
 tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
@@ -118,16 +118,19 @@ tokio-websockets = { version = "0.13", default-features = false, features = ["se
 iroh = { version = "1.6", default-features = false, features = ["portmapper", "tls-aws-lc-rs", "unstable-custom-transports", "test-utils"] }
 iroh-relay = { version = "1.6", default-features = false, features = ["server", "test-utils", "tls-aws-lc-rs"] }
 # Tests send a gigabyte (`tests/transfer.rs`): unoptimised, it crawls at 3 to 4 MB/s (mostly the
-# generic cipher code, which is instantiated in this crate), so test builds are optimised too.
+# generic cipher code, which is instantiated in bloop-file-layer), so test builds are optimised too.
 # Debug assertions and overflow checks stay on.
 [profile.dev.package."*"]
 opt-level = 2
 [profile.dev.package.bloop-net]
 opt-level = 2
+[profile.dev.package.bloop-file-layer]
+opt-level = 2
 
 # The same release settings as the desktop app (`desktop/src-tauri/Cargo.toml`), so the seal
 # benchmark (`examples/seal_bench.rs`) measures what ships. Everything is built small, except the
-# file layer's crypto and this crate (where the generic cipher code is instantiated): at "s" one
+# file layer's crypto, bloop-file-layer (where the generic cipher code is instantiated) and this
+# crate: at "s" one
 # core sealed 304 MB/s with AES-256-GCM and 429 with XChaCha20-Poly1305; at 3, about 920 and 1000.
 [profile.release]
 opt-level = "s"
@@ -135,6 +138,8 @@ lto = true
 codegen-units = 1
 
 [profile.release.package.bloop-net]
+opt-level = 3
+[profile.release.package.bloop-file-layer]
 opt-level = 3
 [profile.release.package.aes]
 opt-level = 3

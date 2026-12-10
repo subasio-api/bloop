@@ -1,0 +1,17 @@
+{
+  "name": "bloop-file-layer-wasm",
+  "type": "module",
+  "description": "Bloop's file layer (../) for browsers, as WebAssembly",
+  "version": "0.1.0",
+  "license": "MIT",
+  "files": [
+    "bloop_file_layer_wasm_bg.wasm",
+    "bloop_file_layer_wasm.js",
+    "bloop_file_layer_wasm.d.ts"
+  ],
+  "main": "bloop_file_layer_wasm.js",
+  "types": "bloop_file_layer_wasm.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}

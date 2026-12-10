@@ -19,7 +19,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::disk_error::DiskError;
-use crate::file_key::FileKey;
+use bloop_file_layer::{FileError, FileKey};
 use crate::listing::list_paths;
 use crate::meter::Meter;
 use crate::nearby::NEARBY_ALPN;
@@ -134,7 +134,7 @@ impl Outbox {
     pub fn offer(&self, paths: &[PathBuf], lanes: usize) -> Result<Offered, DiskError> {
         let (items, totals) = list_paths(paths)?;
         let mut token = [0u8; TOKEN_LEN];
-        getrandom::fill(&mut token).map_err(|_| crate::file_error::FileError::Random)?;
+        getrandom::fill(&mut token).map_err(|_| FileError::Random)?;
         let lanes = lanes.clamp(1, MAX_LANES);
         let (status, watching) = watch::channel(SendStatus::Waiting);
         let meter = Meter::new();
@@ -276,7 +276,7 @@ async fn send(token: Token, waiting: Waiting, offers: Offers) {
     status.send_replace(SendStatus::Sending);
     let result = match FileKey::random() {
         Some(key) => send_resumed(&conns, &key, items.clone(), have, &meter).await,
-        None => Err(DiskError::from(crate::file_error::FileError::Random).into()),
+        None => Err(DiskError::from(FileError::Random).into()),
     };
     let cancelled_here = lock(&offers).sending.remove(&token).is_none();
     match result {

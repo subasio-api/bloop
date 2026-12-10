@@ -7,9 +7,9 @@ use iroh::endpoint::{Connection, ReadExactError, RecvStream, SendStream, VarInt}
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
 
+use bloop_file_layer::{FILE_KEY_LEN, FileError, FileKey};
+
 use crate::disk_error::DiskError;
-use crate::file_error::FileError;
-use crate::file_key::{FILE_KEY_LEN, FileKey};
 use crate::incoming::IncomingFiles;
 use crate::meter::Meter;
 use crate::part::{PART_HEAD_LEN, Part};

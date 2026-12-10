@@ -22,7 +22,7 @@ use sha2::Sha256;
 use zeroize::Zeroizing;
 
 use crate::capsule_error::CapsuleError;
-use crate::file_key::{Cipher, FileKey, Stream, Suite, TAG_LEN};
+use bloop_file_layer::{Cipher, FileKey, Stream, Suite, TAG_LEN};
 
 /// Length of the salt that starts every Capsule.
 pub const CAPSULE_SALT_LEN: usize = 32;

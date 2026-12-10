@@ -24,8 +24,10 @@ pub const MAX_FRAME_LEN: usize = 2 + 24 + CHUNK_LEN + TAG_LEN;
 /// Most chunks in one file (4 PiB): with random 96-bit nonces one key seals at most 2^32 frames.
 pub const MAX_CHUNKS: u64 = u32::MAX as u64;
 
-pub(crate) const KIND_CHUNK: u8 = 1;
-pub(crate) const KIND_END: u8 = 2;
+/// A frame's first byte for a chunk (a transport may read it to count bytes or spot the end).
+pub const KIND_CHUNK: u8 = 1;
+/// A frame's first byte for the end frame.
+pub const KIND_END: u8 = 2;
 const END_LEN: usize = 8 + 8 + 32;
 
 /// One opened chunk.
@@ -75,7 +77,7 @@ impl Sealer {
         Self::part(key, file, suite, 0, earlier)
     }
 
-    /// Seals the part of file number `file` that starts at chunk `first` ([`crate::Span`]),
+    /// Seals the part of file number `file` that starts at chunk `first` (a `Span` in `net/`),
     /// from chunk `first + earlier.len()` on (`earlier` as for [`Sealer::resume`], from `first`).
     /// Its end frame covers only the part's chunks.
     pub fn part(key: &FileKey, file: u64, suite: Suite, first: u64, earlier: &[[u8; 32]]) -> Result<Self, FileError> {

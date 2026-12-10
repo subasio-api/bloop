@@ -7,7 +7,7 @@ use iroh::endpoint::{Connection, SendStream, VarInt};
 use tokio::sync::mpsc;
 
 use crate::disk_error::DiskError;
-use crate::file_key::FileKey;
+use bloop_file_layer::FileKey;
 use crate::meter::Meter;
 use crate::outgoing::{Outgoing, OutgoingFiles};
 use crate::part::Part;

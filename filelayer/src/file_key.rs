@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 /// Length of a [`FileKey`] in bytes.
 pub const FILE_KEY_LEN: usize = 32;
 /// Length of the authentication tag on every sealed frame.
-pub(crate) const TAG_LEN: usize = 16;
+pub const TAG_LEN: usize = 16;
 /// Bound into every key and frame, so nothing from another protocol or version opens.
 pub(crate) const CONTEXT: &[u8] = b"bloop file layer v1";
 
@@ -45,7 +45,8 @@ impl Suite {
         }
     }
 
-    pub(crate) fn from_byte(byte: u8) -> Option<Self> {
+    /// The cipher a frame's second byte names, if any.
+    pub fn from_byte(byte: u8) -> Option<Self> {
         match byte {
             1 => Some(Self::Aes256Gcm),
             2 => Some(Self::XChaCha20Poly1305),
@@ -53,7 +54,8 @@ impl Suite {
         }
     }
 
-    pub(crate) fn nonce_len(self) -> usize {
+    /// Length of this cipher's random nonce in every frame.
+    pub fn nonce_len(self) -> usize {
         match self {
             Self::Aes256Gcm => 12,
             Self::XChaCha20Poly1305 => 24,
@@ -64,10 +66,12 @@ impl Suite {
 /// What a run of sealed chunks carries: one file of the transfer, or its manifest. Each gets
 /// its own key and associated data, so a frame of one never opens as part of another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Stream {
+pub enum Stream {
+    /// File number `n` of a transfer.
     File(u64),
+    /// The transfer's manifest.
     Manifest,
-    /// A Capsule's outer records (`capsule.rs`), under a key of their own.
+    /// A Capsule's outer records (`net/src/capsule.rs`), under a key of their own.
     Capsule,
 }
 
@@ -125,7 +129,7 @@ impl FileKey {
     }
 
     /// The cipher for one stream of this transfer (a file, or the manifest) under `suite`.
-    pub(crate) fn cipher(&self, suite: Suite, stream: Stream) -> Cipher {
+    pub fn cipher(&self, suite: Suite, stream: Stream) -> Cipher {
         let mut info = Vec::with_capacity(CONTEXT.len() + 20);
         info.extend_from_slice(CONTEXT);
         info.extend_from_slice(b" chunk key");
@@ -152,15 +156,17 @@ impl fmt::Debug for FileKey {
 
 /// One file's key, ready to seal and open. The derived key bytes are wiped once the cipher is
 /// built; the AES key schedule is not wiped on drop (`aes-gcm` is built without its `zeroize`
-/// feature).
-pub(crate) enum Cipher {
+/// feature). Public for records sealed outside the chunk format (a Capsule's).
+pub enum Cipher {
+    /// AES-256-GCM.
     Aes(Box<Aes256Gcm>),
+    /// XChaCha20-Poly1305.
     XChaCha(Box<XChaCha20Poly1305>),
 }
 
 impl Cipher {
     /// Seals `buffer` in place and returns its tag.
-    pub(crate) fn seal(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8]) -> [u8; TAG_LEN] {
+    pub fn seal(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8]) -> [u8; TAG_LEN] {
         let tag = match self {
             Self::Aes(c) => c.encrypt_in_place_detached(nonce.into(), aad, buffer),
             Self::XChaCha(c) => c.encrypt_in_place_detached(nonce.into(), aad, buffer),
@@ -170,7 +176,7 @@ impl Cipher {
     }
 
     /// Opens `buffer` in place; false if it, the tag, the nonce or `aad` was changed.
-    pub(crate) fn open(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8], tag: &[u8]) -> bool {
+    pub fn open(&self, nonce: &[u8], aad: &[u8], buffer: &mut [u8], tag: &[u8]) -> bool {
         match self {
             Self::Aes(c) => c.decrypt_in_place_detached(nonce.into(), aad, buffer, tag.into()),
             Self::XChaCha(c) => c.decrypt_in_place_detached(nonce.into(), aad, buffer, tag.into()),

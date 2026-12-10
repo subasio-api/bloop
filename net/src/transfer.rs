@@ -21,9 +21,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use iroh::endpoint::{ReadExactError, RecvStream};
 use tokio::sync::watch;
 
-use crate::chunks::{KIND_END, MAX_FRAME_LEN};
+use bloop_file_layer::{FILE_KEY_LEN, KIND_END, MAX_FRAME_LEN};
+
 use crate::disk_error::DiskError;
-use crate::file_key::FILE_KEY_LEN;
 use crate::transfer_error::TransferError;
 
 /// First byte of every lane.

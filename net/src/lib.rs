@@ -10,7 +10,8 @@
 //! Files get a second layer inside the connection: a random key per transfer, 1 MiB chunks
 //! sealed one by one and checked with BLAKE3 ([`Sealer`], [`Opener`]), resumable from any chunk,
 //! with names, sizes and folders in an encrypted manifest ([`ManifestSealer`], [`ManifestOpener`]).
-//! They stream from and to disk ([`FileSource`], [`FileSink`]): a received file keeps a hidden
+//! That layer is its own crate (`filelayer/`, re-exported here), so browsers run the same code as
+//! WebAssembly (`filelayer/wasm/`). They stream from and to disk ([`FileSource`], [`FileSink`]): a received file keeps a hidden
 //! partial name until it checks out, its name is cleaned, and nothing is written over. Over one or
 //! more iroh connections, [`send_files`] and [`receive_files`] carry a whole transfer of any
 //! size, its files cut into [`Part`]s that the connections share.
@@ -28,16 +29,12 @@ mod bridges;
 mod capsule;
 mod capsule_error;
 mod capsule_files;
-mod chunk_progress;
-mod chunks;
 mod contact_book;
 mod diagnose;
 mod disk_error;
 mod endpoint;
 mod fetch;
 mod home_relay;
-mod file_error;
-mod file_key;
 mod file_sink;
 mod file_source;
 mod identity;
@@ -46,8 +43,6 @@ mod keystore;
 mod listing;
 mod local;
 mod lookup;
-mod manifest;
-mod manifest_entry;
 mod meter;
 mod nearby;
 mod nearby_code;
@@ -92,15 +87,15 @@ pub use bridges::{BridgeLines, Bridges, Helpers};
 pub use capsule::{CAPSULE_RECORD_LEN, CAPSULE_SALT_LEN, CapsuleKey};
 pub use capsule_error::CapsuleError;
 pub use capsule_files::{Imported, export_capsule, import_capsule};
-pub use chunk_progress::{Summary, chunk_hash};
-pub use chunks::{CHUNK_LEN, Chunk, Frame, MAX_CHUNKS, MAX_FRAME_LEN, Opener, Sealer};
+pub use bloop_file_layer::{
+    CHUNK_LEN, Chunk, Entry, EntryKind, FILE_KEY_LEN, FileError, FileKey, Frame, MANIFEST_PAD, MAX_CHUNKS, MAX_DEPTH,
+    MAX_FRAME_LEN, MAX_NAME_LEN, ManifestOpener, ManifestSealer, Opener, Sealer, Suite, Summary, chunk_hash,
+};
 pub use diagnose::{Nat, PUBLIC_RELAY_HOSTS, PUBLIC_STUN, Report, TOR_AUTHORITIES, Targets, run as run_connection_test};
 pub use disk_error::DiskError;
 pub use endpoint::{ALPN, builder, nearby_builder, private_builder, with_tor};
 pub use fetch::{Fetch, FetchControl, Fetched, fetch};
 pub use home_relay::{Admitted, HomeRelay, RELAY_CERT_NAME, RelayCert};
-pub use file_error::FileError;
-pub use file_key::{FILE_KEY_LEN, FileKey, Suite};
 pub use file_sink::FileSink;
 pub use file_source::FileSource;
 pub use identity::{ENDPOINT_KEY_LIFETIME, EndpointKey, IdentityKey, KeyError, Origin};
@@ -109,8 +104,6 @@ pub use keystore::{FileStore, MemoryStore, OsKeyStore, Secret, SecretStore, Stor
 pub use listing::{Totals, list_paths};
 pub use local::{LocalNetwork, MAX_TAGS};
 pub use lookup::{LookupError, REPUBLISH, RendezvousLookup};
-pub use manifest::{MANIFEST_PAD, ManifestOpener, ManifestSealer};
-pub use manifest_entry::{Entry, EntryKind, MAX_DEPTH, MAX_NAME_LEN};
 pub use meter::Meter;
 pub use nearby::{NEARBY_ALPN, NearbyError, NearbyHost, NearbyJoin, NearbyLink};
 pub use nearby_code::{BadNearbyCode, MAX_NEARBY_ADDRS};

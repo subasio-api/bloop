@@ -12,10 +12,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
-use crate::chunks::CHUNK_LEN;
+use bloop_file_layer::{CHUNK_LEN, FileError, FileKey};
+
 use crate::disk_error::DiskError;
-use crate::file_error::FileError;
-use crate::file_key::FileKey;
 use crate::part::Span;
 use crate::part_sink::PartSink;
 use crate::placement::{MAX_TRIES, Placement};

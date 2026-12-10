@@ -4,8 +4,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::chunks::KIND_CHUNK;
-use crate::file_key::{Suite, TAG_LEN};
+use bloop_file_layer::{KIND_CHUNK, Suite, TAG_LEN};
 
 /// File bytes sent (by the sender) or saved (by the receiver) so far, shared with whoever shows
 /// the progress. Cloning shares the same count.
@@ -54,8 +53,7 @@ fn file_bytes(frame: &[u8]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::chunks::{CHUNK_LEN, Sealer};
-    use crate::file_key::FileKey;
+    use bloop_file_layer::{CHUNK_LEN, FileKey, Sealer};
 
     #[test]
     fn counts_the_plain_bytes_of_chunk_frames_only() {

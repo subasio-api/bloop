@@ -3,7 +3,7 @@
 use std::fmt;
 
 use crate::disk_error::DiskError;
-use crate::file_error::FileError;
+use bloop_file_layer::FileError;
 
 /// What stopped a transfer.
 #[derive(Debug)]

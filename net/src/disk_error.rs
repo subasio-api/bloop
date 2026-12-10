@@ -2,7 +2,7 @@
 
 use std::{fmt, io};
 
-use crate::file_error::FileError;
+use bloop_file_layer::FileError;
 
 /// Why a file couldn't be read for sending or saved on arrival.
 #[derive(Debug)]

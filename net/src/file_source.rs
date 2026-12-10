@@ -4,10 +4,9 @@ use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use crate::chunk_progress::chunk_hash;
-use crate::chunks::{CHUNK_LEN, Sealer};
+use bloop_file_layer::{CHUNK_LEN, FileKey, Sealer, Suite, chunk_hash};
+
 use crate::disk_error::DiskError;
-use crate::file_key::{FileKey, Suite};
 use crate::part::Span;
 
 /// Seals one file, or one part of it, from disk as frames.

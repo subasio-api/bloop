@@ -1,0 +1,49 @@
+[package]
+name = "bloop-file-layer-wasm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "MIT"
+publish = false
+description = "Bloop's file layer (../) for browsers, as WebAssembly"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bloop-file-layer = { path = ".." }
+# The same bindings generator as `pake/` (keep both on one version: wasm-pack fetches its matching
+# `wasm-bindgen` tool once and reuses it).
+wasm-bindgen = "=0.2.130"
+# Nonces come from the browser's `crypto.getRandomValues` (getrandom's `wasm_js` backend; in
+# getrandom 0.4 the feature alone picks it).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+getrandom = { version = "0.4", features = ["wasm_js"] }
+
+# The ciphers and BLAKE3 are built for speed (as in the apps), everything else for size.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+
+[profile.release.package.bloop-file-layer]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+[profile.release.package.ghash]
+opt-level = 3
+[profile.release.package.polyval]
+opt-level = 3
+[profile.release.package.chacha20]
+opt-level = 3
+[profile.release.package.poly1305]
+opt-level = 3
+[profile.release.package.chacha20poly1305]
+opt-level = 3
+[profile.release.package.blake3]
+opt-level = 3
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

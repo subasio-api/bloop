@@ -746,6 +746,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bloop-file-layer"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "blake3",
+ "chacha20poly1305",
+ "getrandom 0.4.4",
+ "hkdf 0.13.0",
+ "sha2 0.11.3",
+ "zeroize",
+]
+
+[[package]]
 name = "bloop-net"
 version = "0.1.0"
 dependencies = [
@@ -753,8 +766,8 @@ dependencies = [
  "apple-native-keyring-store",
  "arti-client",
  "blake3",
+ "bloop-file-layer",
  "bytes",
- "chacha20poly1305",
  "data-encoding",
  "futures-util",
  "getrandom 0.4.4",

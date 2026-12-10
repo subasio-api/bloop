@@ -10,12 +10,10 @@ use std::collections::VecDeque;
 use std::fs;
 use std::path::PathBuf;
 
-use crate::chunks::CHUNK_LEN;
+use bloop_file_layer::{CHUNK_LEN, Entry, EntryKind, FileKey, ManifestSealer};
+
 use crate::disk_error::DiskError;
-use crate::file_key::FileKey;
 use crate::file_source::FileSource;
-use crate::manifest::ManifestSealer;
-use crate::manifest_entry::{Entry, EntryKind};
 use crate::part::{Part, part_count};
 use crate::resume::{Have, Kept};
 

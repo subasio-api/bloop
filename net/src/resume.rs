@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::chunks::CHUNK_LEN;
+use bloop_file_layer::CHUNK_LEN;
 use crate::part::{Part, Span};
 
 /// Most parts one list may name (6 MiB on the wire): more than a million files' worth of

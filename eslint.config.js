@@ -14,6 +14,8 @@ export default tseslint.config(
       '**/.wrangler/**',
       'web/src/pake/pkg/**',
       'pake/**',
+      'web/src/filelayer/pkg/**',
+      'filelayer/**',
       'test-results/**',
       'playwright-report/**',
       'screenshots/**',

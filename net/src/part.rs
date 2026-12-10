@@ -8,7 +8,7 @@
 //! own, so a part only opens where it belongs, and a whole file sent as one part is exactly the
 //! file as [`crate::Sealer`] seals it.
 
-use crate::chunks::CHUNK_LEN;
+use bloop_file_layer::CHUNK_LEN;
 
 /// Chunks in every part but a file's last.
 pub const PART_CHUNKS: u64 = 16;

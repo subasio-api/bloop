@@ -4,6 +4,8 @@ target
 .wrangler
 web/src/pake/pkg
 pake
+web/src/filelayer/pkg
+filelayer
 screenshots
 test-results
 playwright-report

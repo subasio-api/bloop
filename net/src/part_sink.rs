@@ -6,10 +6,9 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 
-use crate::chunk_progress::chunk_hash;
-use crate::chunks::{CHUNK_LEN, Frame, Opener};
+use bloop_file_layer::{CHUNK_LEN, FileKey, Frame, Opener, chunk_hash};
+
 use crate::disk_error::DiskError;
-use crate::file_key::FileKey;
 use crate::part::Span;
 
 /// Saves one part of one file.
