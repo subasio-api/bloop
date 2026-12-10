@@ -1,5 +1,6 @@
 pub mod bluetooth;
 pub mod native;
+pub mod tray;
 
 use std::sync::Arc;
 
@@ -19,6 +20,8 @@ pub fn run() {
         "a TLS provider was already chosen"
     );
     tauri::Builder::default()
+        // Registered first (its docs say so): a second launch shows the first copy's window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_fs::init())
@@ -43,10 +46,12 @@ pub fn run() {
             let switch = Arc::new(NearbySwitch::new(nearby::system_access_point()));
             let station = Box::new(nearby::station::system_station);
             app.manage(Nearby::new(switch, station, identity, Listen::Network, emit));
+            tray::setup(app.handle())?;
             Ok(())
         })
         // Files dropped on the window may be offered, like picked ones.
         .on_window_event(|window, event| {
+            tray::on_window_event(window, event);
             if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
                 window.state::<Native>().picked().allow(paths.iter().cloned());
             }

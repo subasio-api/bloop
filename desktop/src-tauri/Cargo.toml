@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 bloop-net = { path = "../../net" }
 # The code `generate_context!` writes for the `plugins` section of tauri.conf.json uses it.
 serde_json = "1"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-fs = "2"
@@ -37,6 +37,7 @@ blake3 = "1.8"
 
 # Nearby link (`src/native/nearby/`): the access point's one-time name and password.
 getrandom = "0.4"
+tauri-plugin-single-instance = "2"
 
 # Windows Wi-Fi Direct legacy access point (item 53) and joining another device's Nearby network
 # with the Native Wifi API (item 54); other systems get "not supported here".

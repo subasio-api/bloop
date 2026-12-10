@@ -101,10 +101,10 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
 80. [blocked] C and W check: `test:full`, every stage once. Blocked: it checks C and W, whose items 36, 51, 55–57, 69, 73, 74, 76 and 78 are blocked, and `human` is known red (item 73); run it once they are done.
    Done when: all stages pass, or each failure is under Known issues.
 
+- 93. N4: tray icon, close hides to tray, single instance (`desktop/src-tauri/src/tray.rs`): the tray has Open bloop and Quit (left click opens the window); the window's close button hides it (`close_action`, 3 unit tests) unless Quit was chosen; `tauri-plugin-single-instance` makes a second launch show the first copy's window. Desktop tests (29) pass; `tauri build` (updater artifacts off) makes the exe, msi and a 6.1 MiB setup (the first run's makensis step failed once, then passed on a rerun of `--bundles nsis` with nothing changed).
+
 N: the new features (details in OVERNIGHT.md, Tier 1)
 
-93. N4: tray icon, close hides to tray, single instance.
-   Done when: unit tests for close behaviour pass and the desktop build succeeds.
 94. N4: launch at login (on by default, explained on first run) and the tray menu.
    Done when: the toggle persists and the desktop build succeeds.
 95. N4: tray states (unread, receiving, do not disturb); no room animation while hidden.
