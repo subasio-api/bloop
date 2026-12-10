@@ -1,4 +1,7 @@
+import { useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
+import { usePageVisible } from '../platform/visible.ts';
+import { Strand } from './room/Strand.tsx';
 import type { Kind } from '../platform/device.ts';
 import { WALL_ROWS, type Geo, type Placed } from '../lib/scene.ts';
 
@@ -44,22 +47,30 @@ export function Cables({
   desks: { id: string; at: Placed; color: string; busy: boolean }[];
 }) {
   const a = centre(you);
+  const visible = usePageVisible();
+  const svg = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    // The gradients' colour shift runs on the SVG clock; CSS pauses the tips (`data-paused`).
+    if (visible) svg.current?.unpauseAnimations();
+    else svg.current?.pauseAnimations();
+  }, [visible, desks.length]);
   return (
     <svg
+      ref={svg}
       data-testid="cables"
+      data-paused={!visible}
       width={geo.W}
       height={geo.H}
       className="pointer-events-none absolute inset-0 z-[1]"
       aria-hidden
     >
-      {desks.map((d) => {
+      {desks.map((d, i) => {
         const b = centre(d.at);
         const mx = (a.x + b.x) / 2;
         const path = `M ${a.x} ${a.y} Q ${mx} ${Math.max(a.y, b.y) + geo.cell * 0.4} ${b.x} ${b.y}`;
         return (
           <g key={d.id} data-testid={d.busy ? 'beam' : 'cable'}>
-            <path d={path} fill="none" stroke="var(--cable)" strokeWidth={3} strokeLinecap="round" opacity={0.5} />
-            <path d={path} fill="none" stroke={d.color} strokeWidth={1.5} strokeLinecap="round" opacity={0.9} />
+            <Strand path={path} from={a} to={b} seed={i} paused={!visible} />
             {d.busy && (
               <motion.path
                 d={path}

@@ -386,6 +386,23 @@ body {
   }
 }
 
+/* Fiber strand tips: a bright dot that travels along its strand (the path is normalised to length 100). */
+.strand-tip {
+  filter: drop-shadow(0 0 3px var(--strand-tip));
+  animation: strand-run 3.2s linear infinite;
+}
+.strand-tip[data-paused='true'] {
+  animation-play-state: paused;
+}
+@keyframes strand-run {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
 /* Reduce effects: the in-app setting (data-reduce on <html>) and the OS preference do the same thing. */
 :root[data-reduce='true'] *,
 :root[data-reduce='true'] *::before,
