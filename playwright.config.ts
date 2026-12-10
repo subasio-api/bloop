@@ -60,6 +60,7 @@ export default defineConfig({
     baseURL: `http://localhost:${WEB}`,
     // Most tests aren't about join approval: dev builds let their host say yes to everyone.
     // approval.spec.ts starts its contexts with an empty storageState to get the real behaviour.
+    // NB: a spec giving its own storageState replaces all of this.
     storageState: {
       cookies: [],
       origins: [
@@ -69,6 +70,9 @@ export default defineConfig({
             { name: 'bloop-test-autoallow', value: '1' },
             // The introduction was already seen; onboarding.spec.ts starts without this.
             { name: 'bloop-pref:onboarded', value: 'true' },
+            // Most tests aren't about accepting files: their receivers turned "Ask me before receiving files"
+            // off. accept.spec.ts (and the specs that start with an empty storageState) get the real default.
+            { name: 'bloop-pref:askFirst', value: 'false' },
           ],
         },
       ],

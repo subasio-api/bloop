@@ -11,6 +11,7 @@ import { askedAbout } from '../room/approval.ts';
 import { addTransferError, clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
 import type { Peer } from '../transport/peer.ts';
 import { nativeTransfers } from '../platform/nativeTransfer.ts';
+import { contactFor, takesAtOnce } from './acceptRule.ts';
 import type { Arriving } from './inbound.ts';
 import { canFetch } from './iroh.ts';
 import { takeViaIroh } from './irohReceive.ts';
@@ -58,14 +59,14 @@ export class Receiver {
   /** A device offers a file: take it now, or ask first. */
   async offer(p: Peer, m: FileOffer) {
     const from = p.device!.key;
-    const st = useBloop.getState();
-    const owner = this.owners.get(m.id) ?? st.inbox.find((i) => i.id === m.id)?.from;
+    const owner = this.owners.get(m.id) ?? useBloop.getState().inbox.find((i) => i.id === m.id)?.from;
     if (owner && owner !== from) return;
     this.owners.set(m.id, from);
+    const contact = await contactFor(from);
     const seen = itemOf(from, m.id)?.file;
     // Offered again after a route change: it was already accepted, so carry on.
     const accepted = seen?.status === 'receiving' || seen?.status === 'done';
-    if (accepted || !st.askFirst || (st.autoAcceptVerified && st.verified.includes(from))) {
+    if (accepted || takesAtOnce(useBloop.getState(), from, contact)) {
       await this.begin(p, m);
       return;
     }

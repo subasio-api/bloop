@@ -20,6 +20,7 @@ import { tint } from '../lib/people.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { current, usePersonOf } from './hooks.ts';
 import { FoldedText } from './ShowMore.tsx';
+import { OfferButtons } from './OfferButtons.tsx';
 
 export function Inbox() {
   const inbox = useBloop((s) => s.inbox);
@@ -202,22 +203,7 @@ function Item({ item }: { item: InboxItem }) {
         </div>
       )}
       {f?.status === 'offered' && (
-        <div className="flex gap-2 self-center">
-          <button
-            data-testid="accept-file"
-            onClick={() => current.mesh?.receiver.acceptOffer(item.id)}
-            className="btn tone-lime min-h-11 !py-1.5"
-          >
-            Accept
-          </button>
-          <button
-            data-testid="decline-file"
-            onClick={() => current.mesh?.receiver.declineOffer(item.id)}
-            className="btn-ghost min-h-11 !py-1.5"
-          >
-            Decline
-          </button>
-        </div>
+        <OfferButtons id={item.id} from={item.from} name={person.name} color={person.color} />
       )}
       {f?.status === 'receiving' && (
         <button

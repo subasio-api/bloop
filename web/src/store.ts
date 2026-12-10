@@ -124,7 +124,7 @@ interface State {
   roomDecor?: Decor;
   /** Show the room plain: no wallpaper animation and no stickers. Saved on this device only. */
   reduceDecor: boolean;
-  /** Show incoming files by name and size and wait for Accept (off by default; switch in Settings). Saved on this device only. */
+  /** Show incoming files by name and size and wait for Accept (on by default, except for linked devices and "Always accept from"; switch in Settings). Saved on this device only. */
   askFirst: boolean;
   /** With askFirst on, files from my verified devices still arrive without asking. */
   autoAcceptVerified: boolean;
@@ -185,7 +185,7 @@ export const useBloop = create<State>(() => ({
   keyChanged: {},
   decor: DEFAULT_DECOR,
   reduceDecor: false,
-  askFirst: false,
+  askFirst: true,
   autoAcceptVerified: true,
   userName: '',
   deviceName: '',

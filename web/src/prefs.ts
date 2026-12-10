@@ -104,7 +104,8 @@ export async function loadPrefs() {
     verifiedNames: verifiedNames ?? {},
     decor: cleanDecor(decor),
     reduceDecor: reduceDecor === true,
-    askFirst: askFirst === true,
+    // Owner decision: on unless the person turned it off (linked devices and "Always accept" skip it).
+    askFirst: askFirst !== false,
     autoAcceptVerified: autoAcceptVerified !== false,
     notifyLevel: notifyLevel === 'all' || notifyLevel === 'none' ? notifyLevel : 'limited',
     discreet: discreet !== false,

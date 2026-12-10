@@ -1,12 +1,13 @@
 import { useEffect, useReducer, useState } from 'react';
 import { isOpenNow, onPresenceChange } from '../../transport/presenceStatus.ts';
-import { MessagesSquare, ShieldCheck, Trash2 } from 'lucide-react';
+import { Check, MessagesSquare, ShieldCheck, Trash2 } from 'lucide-react';
 import { openOneOnOne } from '../nav.ts';
 import {
   dismissTrustSuggestion,
   listContacts,
   onContactsChange,
   removeContact,
+  setAlwaysAccept,
   setTrusted,
   sourceOf,
   type Contact,
@@ -90,6 +91,21 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
               >
                 {isTrusted(p) ? 'Trusted' : 'Trust'}
               </button>
+              {sourceOf(p) !== 'linked' && (
+                <button
+                  className="btn btn-quiet"
+                  aria-pressed={p.alwaysAccept === true}
+                  aria-label={`Always accept files from ${p.name}`}
+                  title={
+                    p.alwaysAccept
+                      ? 'Their files arrive without asking. Tap to be asked first again.'
+                      : 'You are asked before their files arrive. Tap to accept them automatically.'
+                  }
+                  onClick={() => act(setAlwaysAccept(p.key, !p.alwaysAccept))}
+                >
+                  {p.alwaysAccept && <Check size={16} aria-hidden />} Always accept
+                </button>
+              )}
               <button
                 className="btn btn-quiet !p-2"
                 aria-label={`Remove ${p.name}`}

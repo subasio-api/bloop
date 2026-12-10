@@ -66,6 +66,7 @@ async function pair(browser: Browser, persistent?: Persistent): Promise<Pair> {
     await ctx.addInitScript(() => {
       localStorage.setItem('bloop-test-autoallow', '1');
       localStorage.setItem('bloop-pref:onboarded', 'true');
+      localStorage.setItem('bloop-pref:askFirst', 'false');
     });
     const p = await ctx.newPage();
     p.on('console', (m) => {

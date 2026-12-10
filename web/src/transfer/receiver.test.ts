@@ -12,6 +12,9 @@ vi.mock('../lib/storage.ts', () => ({
 vi.mock('../lib/sound.ts', () => ({ bloop: () => {} }));
 vi.mock('../lib/confetti.ts', () => ({ celebrate: () => {} }));
 vi.mock('../room/alert.ts', () => ({ alertMe: () => {} }));
+// My people, as the accept rules read it: key -> saved contact.
+const saved = vi.hoisted(() => new Map<string, object>());
+vi.mock('../lib/contacts.ts', () => ({ getContact: async (key: string) => saved.get(key) }));
 
 const { Receiver } = await import('./receiver.ts');
 const { useBloop } = await import('../store.ts');
@@ -82,7 +85,41 @@ const item = () => useBloop.getState().inbox.find((i) => i.id === 'f1')?.file;
 
 beforeEach(() => {
   useBloop.setState({ inbox: [], transferErrors: [], askFirst: false });
+  saved.clear();
   vi.spyOn(console, 'info').mockImplementation(() => {});
+});
+
+describe('Receiver: accept rules', () => {
+  const fresh = () => {
+    // As a new device starts: "Ask me before receiving files" on, nobody verified.
+    const { askFirst, autoAcceptVerified, verified, keyChanged } = useBloop.getInitialState();
+    useBloop.setState({ askFirst, autoAcceptVerified, verified, keyChanged });
+  };
+
+  it('asks about a file from someone who is not your linked device, saved or not', async () => {
+    fresh();
+    saved.set('k-room', { source: 'room' });
+    for (const key of ['k-stranger', 'k-room']) {
+      useBloop.setState({ inbox: [] });
+      const p = peer(key);
+      await new Receiver(host(p), null).offer(p, offer());
+      expect(item()?.status).toBe('offered');
+      expect(p.sent).toEqual([]);
+    }
+  });
+
+  it('takes files from your own linked device and from someone you always accept from at once', async () => {
+    fresh();
+    saved.set('k-linked', { source: 'linked' });
+    saved.set('k-always', { source: 'room', alwaysAccept: true });
+    for (const key of ['k-linked', 'k-always']) {
+      useBloop.setState({ inbox: [] });
+      const p = peer(key);
+      await new Receiver(host(p), null).offer(p, offer());
+      expect(item()?.status).toBe('receiving');
+      expect(p.sent).toEqual([{ t: 'accept', id: 'f1', offset: 0, ks: offer().ks }]);
+    }
+  });
 });
 
 describe('Receiver: app to app', () => {

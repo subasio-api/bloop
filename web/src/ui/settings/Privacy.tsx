@@ -18,7 +18,7 @@ export function Privacy() {
       />
       <Toggle
         label="Ask me before receiving files"
-        about="You see names and sizes, then accept or decline."
+        about="You see names and sizes, then accept or decline. Your own linked devices, and people you always accept from, skip this."
         checked={askFirst}
         onChange={(on) => patch({ askFirst: on })}
       />

@@ -24,6 +24,8 @@ export interface Contact {
   exchanges?: number;
   /** You turned the trust suggestion down (or removed trust), so it is not offered again. */
   suggestionDismissed?: boolean;
+  /** "Always accept from <name>": their files arrive without asking. Linked devices always do. */
+  alwaysAccept?: boolean;
 }
 
 export const sourceOf = (c: Pick<Contact, 'source'>): ContactSource => c.source ?? 'paired';
@@ -92,4 +94,8 @@ export const setTrusted = (key: string, trusted: boolean) => change(key, (c) => 
 /** One more transfer or message with this contact. */
 export const noteExchange = (key: string) => change(key, withExchange);
 
-export const dismissTrustSuggestion = (key: string) => change(key, withSuggestionDismissed);
+/** "Always accept from <name>" on or off. */
+export const setAlwaysAccept = (key: string, on: boolean) =>
+  change(key, (c) => ({ ...c, alwaysAccept: on }));
+
+export const dismissTrustSuggestion =(key: string) => change(key, withSuggestionDismissed);
