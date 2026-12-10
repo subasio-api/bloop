@@ -1,12 +1,11 @@
-import PartySocket from 'partysocket';
 import type { ClientMsg, ServerMsg } from '@bloop/shared';
-import { SIGNAL_HOST, SIGNAL_HTTP, SIGNAL_WS_PROTOCOL } from '../lib/env.ts';
+import { SIGNAL_HTTP } from '../lib/env.ts';
 import { unwrap, wrap } from '../lib/relayChannel.ts';
 import { patch, useBloop } from '../store.ts';
 import type { ConnectionLog } from './connectionLog.ts';
+import { workerSocket, type SignalSocket } from './signalSocket.ts';
 
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
-const STATES = ['connecting', 'open', 'closing', 'closed'];
 
 export interface SignalingHooks {
   /** Sent with every (re)connect. */
@@ -21,7 +20,7 @@ export class Signaling {
   readonly iceServers: Promise<RTCIceServer[]>;
   private resolveIce!: (s: RTCIceServer[]) => void;
   private iceRequested = false;
-  private socket: PartySocket;
+  private socket: SignalSocket;
 
   constructor(
     room: string,
@@ -34,28 +33,20 @@ export class Signaling {
       this.resolveIce = resolve;
       setTimeout(() => resolve(FALLBACK_ICE), 15_000);
     });
-    this.socket = new PartySocket({
-      host: SIGNAL_HOST,
-      protocol: SIGNAL_WS_PROTOCOL,
-      party: 'room',
-      room,
-      id,
-      query: () => hooks.query(),
-    });
-    this.socket.binaryType = 'arraybuffer';
-    this.socket.addEventListener('open', () => log.add('signaling open'));
-    this.socket.addEventListener('error', () => log.add('signaling error'));
-    this.socket.addEventListener('message', (e) => {
-      if (typeof e.data === 'string') this.onMsg(JSON.parse(e.data));
+    this.socket = workerSocket(room, id, () => hooks.query());
+    this.socket.onOpen = () => log.add('signaling open');
+    this.socket.onError = () => log.add('signaling error');
+    this.socket.onMessage = (data) => {
+      if (typeof data === 'string') this.onMsg(JSON.parse(data));
       else {
-        const u = unwrap(new Uint8Array(e.data as ArrayBuffer));
+        const u = unwrap(new Uint8Array(data));
         if (u) hooks.onFrame(u.peerId, u.frame);
       }
-    });
-    this.socket.addEventListener('close', (e) => {
-      log.add(`signaling closed (${e.code})`);
+    };
+    this.socket.onClose = (code) => {
+      log.add(`signaling closed (${code})`);
       if (useBloop.getState().status === 'open') patch({ status: 'connecting' });
-    });
+    };
   }
 
   private onMsg(m: ServerMsg) {
@@ -83,11 +74,11 @@ export class Signaling {
 
   /** Bytes still waiting to leave. */
   get backlog() {
-    return this.socket.bufferedAmount;
+    return this.socket.backlog;
   }
 
   get state() {
-    return STATES[this.socket.readyState];
+    return this.socket.state;
   }
 
   /** The person pressed Retry while the server was unreachable. */

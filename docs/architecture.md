@@ -53,7 +53,7 @@ that feature is used. `npm run budget` holds the sizes.
 | `idb-keyval`                             | Small IndexedDB wrapper: preferences, device identity, chunk storage without OPFS            | first                  |
 | `lucide-react`                           | Icons, tree-shaken (the app has no emoji)                                                    | first, then per screen |
 | `@fontsource/inter`                      | The font, served by us: no font host, which the CSP would block                              | first (CSS)            |
-| `partysocket`                            | Reconnecting WebSocket to the Worker (leaves with the Worker)                                | room                   |
+| `partysocket`                            | Reconnecting WebSocket to the Worker, only in `transport/signalSocket.ts` (leaves with the Worker)                                | room                   |
 | `@noble/curves`                          | Ed25519 device identity, the same in every browser (WebCrypto only gained it recently)       | room, pairing          |
 | `@noble/hashes`                          | BLAKE3 and byte helpers for short, synchronous hashes (keys, safety codes, game commits); HKDF and SHA-512 for pairing and the safety number | room, pairing          |
 | `hash-wasm`                              | Fast streaming BLAKE3 for whole files, in the storage worker                                 | use (transfer)         |
