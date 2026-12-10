@@ -99,8 +99,11 @@ export class Mesh implements PeerHost {
     private readonly seat: Seat,
     /** Pair over QR codes with no server: the host shows the first code, the guest makes the offer. */
     readonly offline?: 'host' | 'guest',
+    /** A 1-on-1: the one saved person (identity key) who may come in. */
+    only?: string,
   ) {
     this.myId = seat.id;
+    this.door.only = only;
     this.mode = create ? 'create' : 'join';
     this.unwatch = this.watchSettings();
     perf.joinStart();
@@ -127,7 +130,8 @@ export class Mesh implements PeerHost {
     this.signaling = new Signaling(code, this.myId, this.log, {
       query: () => {
         const host = this.door.hostToken ?? this.seat.hostToken;
-        return { mode: this.mode, ...(host ? { host } : {}) };
+        // In a 1-on-1 the joiner waits for the other side to make the room, however long that takes.
+        return { mode: this.mode, ...(host ? { host } : {}), ...(only ? { wait: '1' } : {}) };
       },
       onMsg: (m) => onServerMsg(onServer, m),
       onFrame: (id, frame) => this.peers.get(id)?.onFrame(frame),

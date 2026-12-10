@@ -11,7 +11,11 @@ const chip =
  */
 export function LaterChips({ present }: { present: string[] }) {
   const later = useBloop((s) => s.later);
-  const away = (useSavedPeople() ?? []).filter((c) => !present.includes(c.key));
+  const only = useBloop((s) => s.oneOnOne);
+  // A 1-on-1 is for one person: nobody else is offered.
+  const away = (useSavedPeople() ?? []).filter(
+    (c) => !present.includes(c.key) && (only === undefined || c.key === only),
+  );
   if (!away.length) return null;
   const toggle = (key: string) =>
     patch({ later: later.includes(key) ? later.filter((k) => k !== key) : [...later, key] });

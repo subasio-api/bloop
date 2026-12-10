@@ -15,6 +15,7 @@ const Onboarding = lazyAnimated(() => import('./Onboarding.tsx').then((m) => m.O
 const Join = lazyAnimated(() => import('./Join.tsx').then((m) => m.Join));
 const Pair = lazyAnimated(() => import('./pair/Pair.tsx').then((m) => m.Pair));
 const MyPeople = lazyAnimated(() => import('./MyPeople.tsx').then((m) => m.MyPeople));
+const OneOnOne = lazyAnimated(() => import('./OneOnOne.tsx').then((m) => m.OneOnOne));
 const Nearby = lazyAnimated(() => import('./nearby/Nearby.tsx').then((m) => m.Nearby));
 const UpdateToast = lazyAnimated(() => import('./Update.tsx').then((m) => m.UpdateToast));
 
@@ -71,5 +72,6 @@ function Screens() {
   if (route.page === 'pair') return <Pair />;
   if (route.page === 'people') return <MyPeople />;
   if (route.page === 'nearby') return <Nearby />;
+  if (route.page === 'with') return <OneOnOne key={route.key} contactKey={route.key} />;
   return <Home />;
 }

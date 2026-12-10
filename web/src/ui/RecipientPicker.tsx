@@ -22,6 +22,16 @@ export function RecipientPicker() {
   const allOn = keys.length > 0 && keys.every(on);
   const lone = keys.length === 1;
 
+  const oneOnOne = useBloop((s) => s.oneOnOne !== undefined);
+
+  // Alone in a 1-on-1: the one person it is for, to leave files for.
+  if (!cards.length && oneOnOne)
+    return (
+      <div data-testid="recipients" role="group" aria-label="Send to" className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-bold text-muted">To:</span>
+        <LaterChips present={[]} />
+      </div>
+    );
   if (!cards.length) {
     return (
       <p data-testid="recipients" className="text-sm font-bold text-muted">

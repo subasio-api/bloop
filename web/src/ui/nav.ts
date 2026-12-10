@@ -11,6 +11,8 @@ export type Route =
   | { page: 'people' }
   /** Nearby (desktop app): a Wi-Fi link this device makes or joins, for two devices with no shared network. */
   | { page: 'nearby' }
+  /** A 1-on-1 with a saved person. Their key lives only in history state, never in the URL. */
+  | { page: 'with'; key?: string }
   /** Offline pairing. The code lives only in history state: it never goes into a URL. */
   | { page: 'offline'; code?: RoomCode; role?: 'host' | 'guest' };
 
@@ -35,6 +37,10 @@ export function readRoute(): Route {
   if (pathname === '/pair') return { page: 'pair' };
   if (pathname === '/people') return { page: 'people' };
   if (pathname === '/nearby') return { page: 'nearby' };
+  if (pathname === '/with') {
+    const key: unknown = history.state?.with;
+    return { page: 'with', ...(typeof key === 'string' ? { key } : {}) };
+  }
   return { page: 'home' };
 }
 
@@ -44,4 +50,7 @@ export function go(path: string, state: unknown = null, replace = false) {
   dispatchEvent(new PopStateEvent('popstate'));
 }
 
-export const roomPath = (c: RoomCode) => `/r/${c.nameplate}#${c.password}`;
+/** Opens the 1-on-1 with a saved person. */
+export const openOneOnOne = (key: string) => go('/with', { with: key });
+
+export const roomPath =(c: RoomCode) => `/r/${c.nameplate}#${c.password}`;

@@ -102,7 +102,8 @@ export class DeviceRoom {
       ...(this.keeper ? { pending: visible.filter(([, m]) => !m.approved).map(([id]) => id) } : {}),
     });
     if (!this.approved) this.out.toApp({ t: 'pending' });
-    if (!this.keeper && this.deadline === undefined && visible.length === 0)
+    // A 1-on-1 (`wait`): the other side makes the room when it opens it, so there is no "no such room".
+    if (!this.keeper && query.wait !== '1' && this.deadline === undefined && visible.length === 0)
       this.deadline = now + NO_ROOM_MS;
     this.say({ t: 'hello' }, now);
   }
@@ -170,13 +171,15 @@ export class DeviceRoom {
     };
     if (!canSee(this.me, them)) return;
     this.deadline = undefined;
-    // A device the host hasn't let in comes to the door with a hello before anything else.
-    if (!known && this.keeper && !them.approved && e.m.t !== 'hello') return;
+    // A device the host hasn't let in comes to the door with a hello before anything else, or with the "here"
+    // that answers the host's own hello (it was waiting before the host came), so it needn't wait a heartbeat.
+    const knock = e.m.t === 'hello' || (!!this.keeper && !them.approved && e.m.t === 'here');
+    if (!known && this.keeper && !them.approved && !knock) return;
     if (!known) {
       const refusal = this.keeper?.arrival(e.f, pubkey, this.members.size, now);
       if (refusal) return this.say({ t: 'refuse', code: refusal }, undefined, e.f);
       this.members.set(e.f, { ...them, seen: now, pubkey });
-      if (e.m.t === 'hello') this.arrived(e.f, them.approved, e.a === 1);
+      if (knock) this.arrived(e.f, them.approved, e.a === 1);
       // A reloaded host meets its members by their answers: they are in, as the Worker's "peers" said.
       else if (this.keeper) this.out.toApp({ t: 'join', id: e.f });
     } else {

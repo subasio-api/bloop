@@ -114,6 +114,18 @@ describe('DeviceRoom', () => {
     expect(c.last('error')).toBeUndefined();
   });
 
+  it('a joiner told to wait (a 1-on-1) is never told there is no room, and meets a host that comes later at once', () => {
+    const n = net();
+    const b = n.join('B', { mode: 'join', wait: '1' });
+    n.advance(NO_ROOM_MS * 3);
+    expect(b.last('error')).toBeUndefined();
+    // The host arrives: its hello reaches B, whose answer is a knock at the host's door (no heartbeat wait).
+    const host = n.join('A', { mode: 'create' });
+    expect(host.last('join')).toEqual({ t: 'join', id: 'B', pending: true });
+    host.room.client({ t: 'approve', token: host.token(), id: 'B' });
+    expect(b.last('approved')).toEqual({ t: 'approved', ids: [] });
+  });
+
   it('the same device in a new session leaves and arrives again', () => {
     const n = net();
     const host = n.join('A', { mode: 'create' });

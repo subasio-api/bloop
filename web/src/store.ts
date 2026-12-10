@@ -108,6 +108,8 @@ interface State {
   excluded: string[];
   /** Saved people who are not here but were picked to get files when they arrive (this visit only). */
   later: string[];
+  /** In a 1-on-1: the saved person's identity key (the room is only for the two of you). */
+  oneOnOne?: string;
   /** Where each person floats in the room scene, by their first device key. Saved on this device only. */
   layout: Layout;
   /** Device keys whose safety code this person confirmed matches. Saved on this device only. */

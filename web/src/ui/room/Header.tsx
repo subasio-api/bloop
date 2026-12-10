@@ -22,6 +22,7 @@ export function Header({
   empty,
   atDoor,
   offline,
+  withName,
   hiddenOnPhone,
 }: {
   code: RoomCode;
@@ -31,6 +32,8 @@ export function Header({
   empty: boolean;
   atDoor: boolean;
   offline: boolean;
+  /** A 1-on-1 with this saved person: its code is never shown, and nobody else can be invited. */
+  withName?: string;
   hiddenOnPhone: boolean;
 }) {
   const { host, locked, joinRequests } = useBloop();
@@ -52,8 +55,14 @@ export function Header({
       </div>
       <div className="order-3 w-full sm:order-2 sm:w-auto">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="text-[13px] font-medium text-muted">Room</span>
-          {!empty && (
+          {withName !== undefined ? (
+            <span data-testid="one-on-one-title" className="font-bold">
+              1-on-1 with {withName}
+            </span>
+          ) : (
+            <span className="text-[13px] font-medium text-muted">Room</span>
+          )}
+          {!empty && withName === undefined && (
             <span className="flex items-center gap-1.5" aria-hidden>
               <CodeTile text={w1} />
               <CodeTile text={num} />
@@ -70,12 +79,14 @@ export function Header({
             {joinRequests.length > 0 && ` · ${joinRequests.length} waiting at the door`}
           </p>
         </div>
-        <span data-testid="room-code" className="sr-only">
-          {formatCode(code)}
-        </span>
+        {withName === undefined && (
+          <span data-testid="room-code" className="sr-only">
+            {formatCode(code)}
+          </span>
+        )}
       </div>
       <div className="order-4 flex flex-wrap gap-2 sm:order-3 sm:ml-auto">
-        {!offline && !empty && !atDoor && (
+        {!offline && !empty && !atDoor && withName === undefined && (
           <>
             <CopyButton
               text={link}
@@ -91,7 +102,7 @@ export function Header({
             <LinkDevice labelClass={COMPACT} />
           </>
         )}
-        {host && !offline && (
+        {host && !offline && withName === undefined && (
           <button
             onClick={() => mesh?.door.setLocked(!locked)}
             aria-pressed={locked}

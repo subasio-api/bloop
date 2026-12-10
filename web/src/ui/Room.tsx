@@ -18,6 +18,7 @@ import { pageOrigin } from '../platform/page.ts';
 import { FirstVisitHint } from './room/FirstVisitHint.tsx';
 import { Header } from './room/Header.tsx';
 import { Waiting } from './room/Waiting.tsx';
+import { OneOnOneWaiting } from './room/OneOnOneWaiting.tsx';
 import { Tabs, type Tab } from './room/Tabs.tsx';
 import { useMesh } from './room/useMesh.ts';
 
@@ -25,15 +26,18 @@ export function Room({
   code,
   create,
   offline,
+  oneOnOne,
 }: {
   code: RoomCode;
   create: boolean;
   /** Pairing over QR codes with no server; the value says which side of the exchange this device is. */
   offline?: 'host' | 'guest';
+  /** A 1-on-1 with a saved person: no code to show, and only they can come in. */
+  oneOnOne?: { key: string; name: string };
 }) {
   const { status, peers, waiting, joinRequests } = useBloop();
   const hostName = useBloop((s) => s.hostName);
-  const mesh = useMesh(code, create, offline);
+  const mesh = useMesh(code, create, offline, oneOnOne?.key);
   // Phones show one section at a time; desktop shows them all and ignores this.
   const [tab, setTab] = useState<Tab>('room');
   const link = roomLink(pageOrigin(), code);
@@ -64,6 +68,7 @@ export function Room({
               empty={empty}
               atDoor={atDoor}
               offline={!!offline}
+              withName={oneOnOne?.name}
               hiddenOnPhone={tab === 'chat'}
             />
             <Alerts />
@@ -77,7 +82,10 @@ export function Room({
             <div
               className={`flex shrink-0 flex-col gap-3 lg:flex-1 lg:shrink ${tab === 'room' ? '' : 'max-lg:hidden'}`}
             >
-              {atDoor ? (
+              {oneOnOne && (empty || atDoor) ? (
+                // The joining side of a 1-on-1 is let in by itself: no door to show.
+                <OneOnOneWaiting name={oneOnOne.name} />
+              ) : atDoor ? (
                 <WaitingToBeLetIn
                   hostName={hostName}
                   hostHere={Object.keys(peers).length > 0}
@@ -92,7 +100,8 @@ export function Room({
               )}
             </div>
           </div>
-          {!empty && !atDoor && (
+          {/* Alone in a 1-on-1 the send bar stays, so files can wait for them. */}
+          {(oneOnOne || (!empty && !atDoor)) && (
             <div className={`shrink-0 max-lg:order-3 ${tab === 'chat' ? 'max-lg:hidden' : ''}`}>
               <SendBox />
               <Waiting />

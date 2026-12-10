@@ -48,8 +48,9 @@ const status = async (page: Page) => {
 test('a saved person shows Offline, then Open now while their bloop is open, then Offline', async ({ browser }) => {
   const relay = await startNostrRelay();
   open.push(relay);
-  const a = await device(browser, 'Sam', relay.url);
-  const b = await device(browser, 'Alex', relay.url);
+  // Long, unusual names: "Sam" turns up in base64 ciphertext by chance now and then.
+  const a = await device(browser, 'Samwiseton', relay.url);
+  const b = await device(browser, 'Alexandrite', relay.url);
   await saveEachOther(a.page, b.page);
 
   // Sam looks at My people while Alex has already left: Offline.
@@ -77,7 +78,7 @@ test('a saved person shows Offline, then Open now while their bloop is open, the
   const sizes = new Set(events.map((e) => e.content.length));
   expect(sizes.size).toBe(1);
   const seen = relay.captured.join('\n');
-  for (const secret of ['Alex', 'Sam', 'pairSecret']) expect(seen).not.toContain(secret);
+  for (const secret of ['Alexandrite', 'Samwiseton', 'pairSecret']) expect(seen).not.toContain(secret);
 });
 
 test('a person you remove no longer shows a status', async ({ browser }) => {

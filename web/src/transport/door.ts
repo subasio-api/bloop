@@ -40,6 +40,11 @@ export class Door {
   private blocked = new Set<string>();
   /** Wrong codes from newcomers. */
   private fails = 0;
+  /**
+   * A 1-on-1: the identity key of the one contact this room is for. Both devices make the room, so each lets
+   * the other in by itself (the handshake proved the key) and turns any other device away.
+   */
+  only?: string;
 
   constructor(private readonly host: DoorHost) {}
 
@@ -106,6 +111,7 @@ export class Door {
     patchPeer(p.id, { held: true });
     const d = p.device!;
     if (this.waitingIn) return patch({ hostName: d.owner ?? d.name });
+    if (this.only !== undefined) return d.key === this.only ? this.allow(p.id) : this.deny(p.id);
     this.knock(p);
     patch((s) => ({
       joinRequests: [

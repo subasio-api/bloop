@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { isOpenNow, onPresenceChange } from '../../transport/presenceStatus.ts';
-import { ShieldCheck, Trash2 } from 'lucide-react';
+import { MessagesSquare, ShieldCheck, Trash2 } from 'lucide-react';
+import { openOneOnOne } from '../nav.ts';
 import {
   dismissTrustSuggestion,
   listContacts,
@@ -42,7 +43,7 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
       <ul className="flex flex-col gap-3">
         {people.map((p) => (
           <li key={p.key} className="flex flex-col gap-2">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-3">
               <span
                 aria-hidden
                 className="size-3 shrink-0 rounded-full"
@@ -68,6 +69,14 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
                   <ShieldCheck size={16} aria-hidden /> Checked
                 </span>
               )}
+              <button
+                className="btn btn-quiet"
+                aria-label={`1-on-1 with ${p.name}`}
+                title={`Open a private room with ${p.name}. No code needed; only the two of you can be in it.`}
+                onClick={() => openOneOnOne(p.key)}
+              >
+                <MessagesSquare size={16} aria-hidden /> 1-on-1
+              </button>
               <button
                 className="btn btn-quiet"
                 aria-pressed={isTrusted(p)}

@@ -10,7 +10,13 @@ import { current } from '../hooks.ts';
 import { go, roomPath } from '../nav.ts';
 
 /** The room's session, for as long as this screen shows this code. */
-export function useMesh(code: RoomCode, create: boolean, offline?: 'host' | 'guest') {
+export function useMesh(
+  code: RoomCode,
+  create: boolean,
+  offline?: 'host' | 'guest',
+  /** A 1-on-1: the one saved person (identity key) who may come in. */
+  only?: string,
+) {
   const status = useBloop((s) => s.status);
   const error = useBloop((s) => s.error);
   const [mesh, setMesh] = useState<Mesh>();
@@ -26,7 +32,9 @@ export function useMesh(code: RoomCode, create: boolean, offline?: 'host' | 'gue
         seat = taken;
         const kind = deviceKind();
         const me = { name: KIND_NAMES[kind], kind };
-        mesh = current.mesh = new Mesh(code, create, id, me, seat, offline);
+        mesh = current.mesh = new Mesh(code, create, id, me, seat, offline, only);
+        // Files picked in a 1-on-1 wait for that person if they aren't here yet.
+        patch(only ? { oneOnOne: only, later: [only] } : { oneOnOne: undefined });
         (window as unknown as { __bloop: Mesh }).__bloop = mesh;
         setMesh(mesh);
         perf.roomShown();
@@ -37,16 +45,16 @@ export function useMesh(code: RoomCode, create: boolean, offline?: 'host' | 'gue
       seat?.release();
       current.mesh = undefined;
       setMesh(undefined);
-      patch({ status: 'idle', error: undefined });
+      patch({ status: 'idle', error: undefined, oneOnOne: undefined });
     };
-  }, [code, create, offline]);
+  }, [code, create, offline, only]);
 
   useEffect(() => {
-    // Two creators drew the same number: quietly draw a new code.
-    if (create && error === 'taken') go(roomPath(newCode()), { create: true }, true);
+    // Two creators drew the same number: quietly draw a new code. A 1-on-1's room is fixed; both make it.
+    if (create && !only && error === 'taken') go(roomPath(newCode()), { create: true }, true);
     // Reloading this page should rejoin, not try to create the room again.
     if (status === 'open' && history.state?.create) history.replaceState({ create: false }, '');
-  }, [create, error, status]);
+  }, [create, error, status, only]);
 
   return mesh;
 }
