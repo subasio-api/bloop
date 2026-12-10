@@ -13,6 +13,8 @@ initSound();
 initNotify();
 initInstall();
 void initUpdates();
+// Who of your people has bloop open: loads after the first screen, and does nothing until someone is saved.
+void import('./transport/presence.ts').then((m) => m.startPresence());
 
 // No StrictMode: its double mount would open two signaling connections for one room.
 createRoot(document.getElementById('root')!).render(<App />);

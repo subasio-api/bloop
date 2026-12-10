@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useReducer, useState } from 'react';
+import { isOpenNow, onPresenceChange } from '../../transport/presenceStatus.ts';
 import { ShieldCheck, Trash2 } from 'lucide-react';
 import {
   dismissTrustSuggestion,
@@ -22,6 +23,8 @@ const SOURCE: Record<ContactSource, string> = {
 /** The people saved on this device: paired, saved from a room, or your own linked devices. */
 export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
   const [people, setPeople] = useState<Contact[]>();
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => onPresenceChange(redraw), []);
   useEffect(() => {
     const load = () => void listContacts().then(setPeople);
     load();
@@ -48,6 +51,17 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate font-bold">{p.name}</span>
                 <span className="text-xs text-muted">{SOURCE[sourceOf(p)]}</span>
+              </span>
+              <span
+                data-testid="presence"
+                data-open={isOpenNow(p.key)}
+                className={`flex items-center gap-1 text-sm ${isOpenNow(p.key) ? 'font-bold text-violet' : 'text-muted'}`}
+              >
+                <span
+                  aria-hidden
+                  className={`size-2 rounded-full ${isOpenNow(p.key) ? 'bg-violet' : 'bg-edge'}`}
+                />
+                {isOpenNow(p.key) ? 'Open now' : 'Offline'}
               </span>
               {p.verified && (
                 <span className="flex items-center gap-1 text-sm text-muted">

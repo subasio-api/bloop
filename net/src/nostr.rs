@@ -147,6 +147,22 @@ mod tests {
     }
 
     #[test]
+    fn the_browser_derives_the_same_author() {
+        // `tests/fixtures/rendezvous_web.txt` is written by `web/src/lib/rendezvous.test.ts`.
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rendezvous_web.txt"))
+            .expect("fixture file");
+        let get = |name: &str| {
+            text.lines().find_map(|l| l.strip_prefix(&format!("{name}="))).expect("field").to_owned()
+        };
+        let key = |hex: String| {
+            iroh::PublicKey::from_bytes(&HEXLOWER.decode(hex.as_bytes()).expect("hex").try_into().expect("32")).expect("key")
+        };
+        let secret: [u8; 32] = HEXLOWER.decode(get("pair_secret").as_bytes()).expect("hex").try_into().expect("32");
+        let slot = Slot::outgoing(&secret, &key(get("sender")), &key(get("reader")), get("day").parse().expect("day"));
+        assert_eq!(author(&slot), get("author"));
+    }
+
+    #[test]
     fn forged_altered_and_expired_events_are_refused() {
         let slot = slot();
         let good = event(&slot, b"sealed record", NOW).expect("event");

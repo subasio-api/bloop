@@ -3,8 +3,9 @@ import { isValidEvent, type NostrEvent } from './event.ts';
 /** NIP-01 subscription filter (only the fields used here). */
 export interface Filter {
   kinds: number[];
-  '#x': string[];
-  since: number;
+  '#x'?: string[];
+  authors?: string[];
+  since?: number;
 }
 
 export interface PoolHooks {
@@ -59,6 +60,12 @@ export class RelayPool {
       sent = true;
     }
     if (!sent && this.queue.push(frame) > QUEUE) this.queue.shift();
+  }
+
+  /** Ask every connected relay again, with the filter as it is now (the list of authors changed). */
+  resubscribe() {
+    for (const s of this.sockets.values())
+      if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify(['REQ', this.sub, this.filter()]));
   }
 
   /** Try every disconnected relay now. */
