@@ -2,6 +2,7 @@
 // Everything is local: nothing about a notification leaves this device.
 import { isTauri } from '../platform/desktop.ts';
 import { setBadge } from '../platform/notifications.ts';
+import { setTrayUnread } from '../platform/tray.ts';
 
 export type NoteEvent = 'file' | 'text' | 'request' | 'chat' | 'mention' | 'door';
 export type NotifyLevel = 'all' | 'limited' | 'none';
@@ -48,6 +49,7 @@ let unread = 0;
 function showUnread() {
   document.title = unread ? `(${unread}) bloop` : 'bloop';
   setBadge(unread);
+  setTrayUnread(unread > 0);
 }
 
 /** Counts something that arrived while you were away, in the tab title and the app badge. */

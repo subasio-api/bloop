@@ -3,18 +3,36 @@
 //! Closing the window hides it; the app keeps running (presence, receiving) until "Quit" in the
 //! tray menu. A second launch shows the first copy's window instead of starting another.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window, WindowEvent, Wry};
 
 use crate::autostart;
+use crate::tray_state::{TrayState, with_mark};
 
 const MAIN: &str = "main";
 const OPEN: &str = "open";
 const LOGIN: &str = "login";
+const DND: &str = "dnd";
 const QUIT: &str = "quit";
+const TRAY: &str = "main";
+
+/// Events the window hears: whether it is on screen (so decoration can stop while hidden), and
+/// Do not disturb changing in the tray menu.
+pub const WINDOW_VISIBLE: &str = "window-visible";
+pub const DND_CHANGED: &str = "tray-dnd";
+
+/// What the tray shows now, and the plain icon the marks are drawn on.
+struct Shown {
+    state: Mutex<TrayState>,
+    base: Image<'static>,
+}
+
+struct DndItem(CheckMenuItem<Wry>);
 
 /// What closing the window does.
 #[derive(Debug, PartialEq, Eq)]
@@ -54,6 +72,55 @@ fn reveal(window: &WebviewWindow) {
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();
+    let _ = window.emit(WINDOW_VISIBLE, true);
+}
+
+/// Draws the current state on the tray: the icon's dot and the tooltip.
+fn apply(app: &AppHandle) {
+    let (Some(shown), Some(tray)) = (app.try_state::<Shown>(), app.tray_by_id(TRAY)) else { return };
+    let state = *shown.state.lock().unwrap_or_else(|e| e.into_inner());
+    let (w, h) = (shown.base.width(), shown.base.height());
+    let rgba = with_mark(shown.base.rgba(), w, h, state.mark());
+    let _ = tray.set_icon(Some(Image::new_owned(rgba, w, h)));
+    let _ = tray.set_tooltip(Some(state.tooltip()));
+}
+
+fn change(app: &AppHandle, f: impl FnOnce(&mut TrayState)) {
+    if let Some(shown) = app.try_state::<Shown>() {
+        f(&mut shown.state.lock().unwrap_or_else(|e| e.into_inner()));
+    }
+    apply(app);
+}
+
+/// The window says what it sees: something unread, and how far the files coming in are.
+pub fn report(app: &AppHandle, unread: bool, receiving: Option<u8>) {
+    change(app, |s| {
+        s.unread = unread;
+        s.receiving = receiving;
+    });
+}
+
+#[tauri::command]
+pub fn tray_report(app: AppHandle, unread: bool, receiving: Option<u8>) {
+    report(&app, unread, receiving);
+}
+
+/// Whether Do not disturb is on.
+#[tauri::command]
+pub fn tray_dnd(app: AppHandle) -> bool {
+    app.try_state::<Shown>().map(|s| s.state.lock().unwrap_or_else(|e| e.into_inner()).dnd).unwrap_or(false)
+}
+
+fn toggle_dnd(app: &AppHandle) {
+    let mut now = false;
+    change(app, |s| {
+        s.dnd = !s.dnd;
+        now = s.dnd;
+    });
+    if let Some(item) = app.try_state::<DndItem>() {
+        let _ = item.0.set_checked(now);
+    }
+    let _ = app.emit(DND_CHANGED, now);
 }
 
 /// The window's close button: hide instead of quitting.
@@ -66,6 +133,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         if close_action(quitting) == CloseAction::Hide {
             api.prevent_close();
             let _ = window.hide();
+            let _ = window.emit(WINDOW_VISIBLE, false);
         }
     }
 }
@@ -86,15 +154,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, OPEN, "Open bloop", true, None::<&str>)?;
     let enabled = autostart::status(app).map(|s| s.enabled).unwrap_or(false);
     let login = CheckMenuItem::with_id(app, LOGIN, "Launch at login", true, enabled, None::<&str>)?;
+    let dnd = CheckMenuItem::with_id(app, DND, "Do not disturb", true, false, None::<&str>)?;
     let quit = MenuItem::with_id(app, QUIT, "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &login, &quit])?;
+    let menu = Menu::with_items(app, &[&open, &dnd, &login, &quit])?;
     app.manage(LoginItem(login));
-    let mut tray = TrayIconBuilder::with_id("main")
+    app.manage(DndItem(dnd));
+    let mut tray = TrayIconBuilder::with_id(TRAY)
         .tooltip("bloop")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             OPEN => show_main(app),
+            DND => toggle_dnd(app),
             LOGIN => {
                 // The check flips itself first; set the system to match, and re-read it after.
                 let on = autostart::status(app).map(|s| !s.enabled).unwrap_or(true);
@@ -114,6 +185,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         });
     if let Some(icon) = app.default_window_icon() {
         tray = tray.icon(icon.clone());
+        app.manage(Shown { state: Mutex::default(), base: icon.clone().to_owned() });
     }
     tray.build(app)?;
     Ok(())

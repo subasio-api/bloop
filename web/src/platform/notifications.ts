@@ -1,5 +1,6 @@
 /** Operating-system notifications and the app badge, on the desktop app and in browsers. */
 import { isTauri } from './desktop.ts';
+import { isDoNotDisturb } from './tray.ts';
 
 export type Permission = 'granted' | 'denied' | 'default' | 'unsupported';
 
@@ -31,6 +32,8 @@ export async function askPermission(): Promise<Permission> {
 /** Shows an operating-system notification, if it was allowed. Never asks. */
 export async function showSystem({ title, body }: { title: string; body?: string }) {
   try {
+    // The tray's Do not disturb: nothing from the system (the dot and the list still fill in).
+    if (isDoNotDisturb()) return;
     if ((await permission()) !== 'granted') return;
     if (isTauri()) {
       const n = await import('@tauri-apps/plugin-notification');

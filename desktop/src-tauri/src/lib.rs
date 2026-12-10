@@ -2,6 +2,7 @@ pub mod autostart;
 pub mod bluetooth;
 pub mod native;
 pub mod tray;
+pub mod tray_state;
 
 use std::sync::Arc;
 
@@ -67,6 +68,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            tray::tray_report,
+            tray::tray_dnd,
             autostart::autostart_status,
             autostart::autostart_set,
             autostart::autostart_explained,

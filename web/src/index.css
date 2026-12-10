@@ -488,6 +488,12 @@ body {
   animation-iteration-count: 1 !important;
   transition-duration: 0.01ms !important;
 }
+/* The desktop window hidden to the tray (data-hidden, set from the tray's events): nothing moves. */
+:root[data-hidden='true'] *,
+:root[data-hidden='true'] *::before,
+:root[data-hidden='true'] *::after {
+  animation-play-state: paused !important;
+}
 @media (prefers-reduced-motion: reduce) {
   :root {
     --strand-glow: 0;
