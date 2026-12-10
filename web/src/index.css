@@ -49,6 +49,9 @@
   --strand-tip: #ffffff;
   /* How strongly strands glow (0 to 1); "Reduce effects" sets it to 0. */
   --strand-glow: 0.35;
+  /* The soft glowing edge of primary buttons. */
+  --btn-glow: 0 0 0 1px color-mix(in srgb, var(--strand-1) 35%, transparent),
+    0 0 14px color-mix(in srgb, var(--strand-1) 35%, transparent);
   --strand: linear-gradient(90deg, var(--strand-1), var(--strand-2), var(--strand-3), var(--strand-4), var(--strand-5));
   --radius: 12px;
   --elev: 0 1px 2px rgb(17 18 26 / 0.06), 0 6px 18px -8px rgb(17 18 26 / 0.18);
@@ -107,6 +110,8 @@
   --strand-4: #4be37a;
   --strand-5: #3ad0f5;
   --strand-glow: 0.8;
+  --btn-glow: 0 0 0 1px color-mix(in srgb, var(--strand-1) 55%, transparent),
+    0 0 18px color-mix(in srgb, var(--strand-2) 50%, transparent);
   --outline: #07071a;
   --elev: 0 0 0 1px rgb(255 255 255 / 0.05), 0 8px 24px -10px rgb(0 0 0 / 0.7);
   --elev-lg: 0 0 0 1px rgb(255 255 255 / 0.07), 0 20px 48px -16px rgb(0 0 0 / 0.8);
@@ -252,11 +257,44 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* The wordmark: the word "bloop" set in type, in solid brand violet (the gradient is for actions). */
+/* The wordmark: the word "bloop" set in type, filled with the five strand colours (no logo art).
+   The colours drift slowly; Reduce effects holds them still. Solid violet where text clipping is missing. */
 .wordmark {
   font-weight: 700;
   letter-spacing: -0.04em;
   color: var(--word-from);
+}
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  .wordmark {
+    background: linear-gradient(
+        90deg,
+        var(--strand-1),
+        var(--strand-2),
+        var(--strand-3),
+        var(--strand-4),
+        var(--strand-5),
+        var(--strand-1)
+      )
+      0 0 / 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    animation: wordmark-shift 14s linear infinite;
+  }
+}
+@keyframes wordmark-shift {
+  to {
+    background-position: -200% 0;
+  }
+}
+@media (forced-colors: active) {
+  .wordmark {
+    background: none;
+    -webkit-text-fill-color: currentcolor;
+    color: LinkText;
+    animation: none;
+  }
 }
 
 /* Buttons: flat, 12-px radius, 44-px touch target. Violet-toned buttons are the primary action
@@ -275,6 +313,7 @@ body {
   --tone: var(--brand-from);
   --on: var(--on-brand);
   --fill: var(--brand);
+  --glow: var(--btn-glow);
 }
 .tone-pink {
   --tone: var(--c-pink);
@@ -311,7 +350,7 @@ body {
   background: var(--fill, var(--tone, var(--brand-from)));
   color: var(--on, var(--on-brand));
   border: 1px solid transparent;
-  box-shadow: var(--elev);
+  box-shadow: var(--glow, 0 0 0 transparent), var(--elev);
   font-weight: 500;
   padding: 8px 16px;
   cursor: pointer;
@@ -403,7 +442,45 @@ body {
   }
 }
 
-/* Reduce effects: the in-app setting (data-reduce on <html>) and the OS preference do the same thing. */
+/* The bloom: a spray of thin light strands that bursts from your desk when a file arrives (`room/Bloom.tsx`). */
+.bloom {
+  pointer-events: none;
+}
+.bloom line {
+  stroke-linecap: round;
+  stroke-width: 2;
+  transform-origin: 0 0;
+  transform-box: view-box;
+  animation: bloom-out 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  filter: drop-shadow(0 0 3px currentcolor);
+}
+@keyframes bloom-out {
+  0% {
+    opacity: 1;
+    transform: scale(0.15);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1);
+  }
+}
+
+/* Reduce effects: the in-app setting (data-reduce on <html>) and the OS preference do the same thing.
+   Animation stops, glows go to nothing, the bloom and the tips are not drawn: only static colour is left. */
+:root[data-reduce='true'] {
+  --strand-glow: 0;
+  --btn-glow: 0 0 0 transparent;
+}
+:root[data-reduce='true'] .wordmark {
+  animation: none;
+}
+:root[data-reduce='true'] .bloom,
+:root[data-reduce='true'] .strand-tip {
+  display: none;
+}
 :root[data-reduce='true'] *,
 :root[data-reduce='true'] *::before,
 :root[data-reduce='true'] *::after {
@@ -412,6 +489,17 @@ body {
   transition-duration: 0.01ms !important;
 }
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --strand-glow: 0;
+    --btn-glow: 0 0 0 transparent;
+  }
+  .wordmark {
+    animation: none;
+  }
+  .bloom,
+  .strand-tip {
+    display: none;
+  }
   *,
   *::before,
   *::after {

@@ -49,6 +49,7 @@
 
 ## In progress- 81. N1: colour tokens for the "fiber-optic" themes (`web/src/index.css`): dark background `#07071a` with ink-navy cards, light theme tinted lavender (`#f5f3ff`) instead of grey; five strand colours per theme (`--strand-1..5`: violet, pink, amber, green, cyan; the light ones darkened to hold 3:1), `--strand-tip`, `--strand-glow` (0.35 light, 0.8 dark; item 83 sets it to 0 for Reduce effects) and a `--strand` gradient; the theme-colour meta tags, `theme.ts` and `theme.js` follow. `scripts/contrast.mjs` now checks every strand against the page and cards (and the tip on dark): 66 and 67 pairs pass. `npm run contrast`, `npm test`, eslint (apart from the untracked `.tmp-relay/`), tsc and `test:quick` pass (one `room`/`scene` merge-test flake per run, passed on the automatic rerun).
 - 82. N1: the cables between desks are glowing fiber strands (`ui/room/Strand.tsx`): a gradient line of the five strand colours that slides slowly along it (SVG clock, 14 s), a blurred glow under it (`--strand-glow`) and a bright tip that travels the strand (CSS `.strand-tip`, `stroke-dashoffset` on a path normalised to 100, each strand offset so they don't pulse together). A busy strand keeps its dashed beam. `Cables` stops everything while the page is hidden (`platform/visible.ts` `usePageVisible`; `data-paused`, `animation-play-state`, `pauseAnimations()`). `e2e/strands.spec.ts`: the tip runs, hidden stops both the tip and the colour shift, shown again resumes them. Lint (eslint, tsc), `budget` (initial JS 82.5 kB, room chunk 79.5 kB, CSS 11.3 kB, first visit 401 ms) and `test:quick` pass (`learning`'s empty-room test failed once and passed on the automatic rerun; `scene`'s merge test flakes as before).
+- 83. N1: the fiber bloom: when a file finishes arriving, 14 thin strands in the five strand colours burst from your desk and fade in 0.9 s (`ui/room/Bloom.tsx`, CSS `.bloom`; only files that finish while the room is open, so a reload doesn't replay). The wordmark is filled with the strand gradient that drifts slowly (14 s; solid violet where text clipping is missing, plain link colour in forced-colors mode). Primary buttons have a glowing edge (`--btn-glow`). Reduce effects (the setting or the OS preference) sets the glows to 0, stops the wordmark drift, draws no bloom and no strand tips, and pauses the strand colour shift. `e2e/bloom.spec.ts` (3): a bloom appears once and goes away, Reduce effects draws none and holds the wordmark still, wordmark and button glow styles. Lint (eslint apart from the untracked `.tmp-relay/`, tsc), `npm test`, `contrast` (67 pairs), `test:quick -- bloom strands settings` (9 passed) and `budget` (initial JS 82.5 kB, room chunk 79.8 kB, CSS 11.6 kB, first visit 405 ms) pass.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -87,8 +88,6 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
 
 N: the new features (details in OVERNIGHT.md, Tier 1)
 
-83. N1: the "bloom" burst on file arrival, gradient wordmark, glowing primary buttons, and "Reduce effects" turning them static.
-   Done when: `test:quick` passes with Reduce effects covered.
 84. N1: screenshots (desktop and phone, both themes) reviewed, and a frame-rate trace of the room.
    Done when: 55 fps or more is recorded and `budget` passes.
 85. N2: scale desks, avatars and furniture so rooms of 1–8 look full.
@@ -269,4 +268,3 @@ FINISH
   Budget means per page. Accept.
 - NEEDS HUMAN: releasing needs a GitHub repository, the updater public key and `OWNER/REPO` in `tauri.conf.json` (`RELEASING.md`). No Cloudflare deploy any more.
   Do it manually later; runs should not attempt it.
-

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
+import { useBloop } from '../store.ts';
+import { Bloom } from './room/Bloom.tsx';
 import { usePageVisible } from '../platform/visible.ts';
 import { Strand } from './room/Strand.tsx';
 import type { Kind } from '../platform/device.ts';
@@ -48,12 +50,16 @@ export function Cables({
 }) {
   const a = centre(you);
   const visible = usePageVisible();
+  // Reduce effects (or the OS setting) leaves the strands as still colour.
+  const reduce = useBloop((s) => s.reduceDecor);
+  const osCalm = useReducedMotion();
+  const calm = reduce || !!osCalm;
   const svg = useRef<SVGSVGElement>(null);
   useEffect(() => {
     // The gradients' colour shift runs on the SVG clock; CSS pauses the tips (`data-paused`).
-    if (visible) svg.current?.unpauseAnimations();
+    if (visible && !calm) svg.current?.unpauseAnimations();
     else svg.current?.pauseAnimations();
-  }, [visible, desks.length]);
+  }, [visible, calm, desks.length]);
   return (
     <svg
       ref={svg}
@@ -86,6 +92,7 @@ export function Cables({
           </g>
         );
       })}
+      <Bloom at={a} paused={!visible || calm} />
     </svg>
   );
 }
