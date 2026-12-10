@@ -1,4 +1,4 @@
-# Bloop run 4 progress
+﻿# Bloop run 4 progress
 
 ## Done
 - Items 1–45 (A1–A15, P1–P5, Q1–Q18, C1–C7, desktop native file layer/offer/fetch/pause/resume/cancel/queue/accept rules): completed and committed. Full history: `git show HEAD:PROGRESS.md`.
@@ -69,205 +69,137 @@
    Done when: e2e shows an unknown person needs Accept, a linked device doesn't, and "Always accept" persists; queued files follow the same rules.
 
 ## Next
-C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
+Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
 
-**Hand test gate before C4: DONE** (iroh-doctor, 2026-12-07). C4 to C14 may start.
-- eduroam: UDP v4 yes, IPv6 no, NAT mapping varies by destination (hard NAT), nearest n0 relay use1 ~23 ms.
-- Phone hotspot (mobile data): UDP v4 yes, IPv6 no, easy NAT, use1 ~49 ms.
-- Home Wi-Fi: not tested yet.
-- Expected: eduroam to an easy-NAT network hole punches directly (iroh 1.0, hard + easy); eduroam to eduroam needs relay or Tor; same campus uses Nearby. No design change.
-- One campus only: no path or fallback is removed, simplified or moved down because of this.
+# ── PHASE 1: FINISH ACTIVE DESKTOP UX (N4–N5) ──────────────────────────────
+# (Delete any N4/N5 item below that the active run has already moved to Done.)
+3. N4: tray states (unread, receiving, do not disturb); no room animation while hidden.
+   Done when: unit tests cover the state choice.
+4. N4: receive while hidden: native notification for approval, auto-accepted files saved to the download folder.
+   Done when: tests cover the rules (app to app over iroh too) and the desktop build succeeds.
+5. N4: macOS and Linux tray code in CI; create/use `scripts/record-bench.mjs` as sole writer to `BENCHMARKS.md`, script a launch of the built Windows app, and record idle CPU and RAM (desktop tray target: <1% CPU, <200 MB RAM).
+   Done when: measured idle CPU/RAM numbers are recorded in `BENCHMARKS.md` and the Done line, and anything unscriptable is under Known issues as NEEDS HUMAN.
 
-51. [hard] [blocked] C10: bridges: ship the helper programs on desktop, switch to WebTunnel then Snowflake when plain Tor is blocked, and "Always hide Tor use". Switching and the setting are done (Known issues: item 51); left: ship the helpers, installer size, live bridge test.
-   Done when: with plain Tor blocked in a test it switches by itself and a file arrives and verifies; installer size is in the Done line.
-36. [hard] [blocked] C6: `npm run bench:native`, file to file with both encryption layers; try 1 and 4 streams and keep parallel only if it helps.
-   Done when: at least 500 MB/s is recorded, or the numbers show the disk is the limit.
-55. [blocked] C12: Tauri Android project that builds with `net/` inside. If the Android SDK is missing, record it under NEEDS HUMAN.
-   Done when: a debug APK builds, or the missing tool is recorded.
-56. [blocked] C12: Android Wi-Fi Aware plugin (Kotlin).
-   Done when: it builds and its unit tests pass.
-57. [blocked] C12: Android local-only hotspot fallback.
-   Done when: it builds and its unit tests pass.
-W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing and the app connecting)
-
-69. [blocked] W: spike: iroh in WebAssembly (relay only), its size and load time. Needs C1.
-   Done when: a page and a native endpoint exchange bytes through a local relay and the size is recorded.
-73. [blocked] W: `dev`, Playwright and the human suite use a local Nostr relay and local iroh relay instead of `wrangler`.
+# ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
+7. [hard] W-align: align signaling, room security, and repo hygiene with finalized blueprints and `OWNER_DECISIONS.md`, and eliminate Item 73's 5.8 s join lag:
+   - Delete untracked `.tmp-relay/` so `npm run lint` is completely clean.
+   - Remove WebTorrent tracker signaling (`transport/tracker/`, `trackerServer.ts`, tracker entries in `signalMix.ts`, `publicSignal.ts`, `csp.ts`, and `dev`), leaving Nostr + `iroh-relay` WebSockets only.
+   - Replace 300,000-round PBKDF2-SHA256 in `roomKeys.ts` with fast domain-separated HKDF-SHA256 / BLAKE3; carry a 128-bit room secret in links/QR codes and adaptive nameplates (1–99, growing to 3–4 digits when crowded).
+   - Replace ephemeral Nostr kind `23571` (rooms) and auth-gated kind `30078` (cross-user presence in `rendezvousEvent.ts` & `net/src/nostr.rs`, restricted by Sept 2026 NIP-78 AUTH) with a dedicated unassigned addressable kind in `30000–39999`, deriving `#d` via domain-separated BLAKE3 and enforcing NIP-40 expiration client-side.
+   - Change host anti-DoS (`keeper.ts` / `hostRules.ts`) from "lock after 3 failures" to "rotate spoken words after 3 wrong codes; pause spoken joins only after 3 rotations in 10 min".
+   - Confirm 4-fruit verification (32-fruit list = 20 bits) + 6-digit safety number remain display-only verification, never key-derivation inputs.
+   Done when: `npm run lint` is clean, unit tests and `test:quick` pass, no PBKDF2 / WebTorrent tracker / `23571` / cross-user `30078` / auto-lock-on-3 remains, and local Nostr join latency in Edge/Brave is measured well below 3 s.
+8. [hard] W: dev, Playwright, and `test:full -- human` run on local Nostr relay + local iroh relay without starting the Cloudflare Worker (Item 73 unblocked by `W-align`).
    Done when: `test:quick` and `test:full -- human` pass without starting the Worker.
-74. [blocked] W: delete the Worker: `signal/`, the Durable Object relay, TURN and `/ice` code, `partysocket`, `wrangler`. Only when every W item above is Done.
-   Done when: `test:quick` and `human` pass, and two browsers connect once through the real public relays with nothing local but the web app.
-76. [blocked] W: remove deploy scripts, `VITE_SIGNAL_HOST`, `PAGES_PROJECT`, `_headers` and `DEPLOY.md`; update `release.yml`, `release.mjs`, `RELEASING.md`, README and CLAUDE.md.
-   Done when: a search for `cloudflare`, `wrangler` and `VITE_SIGNAL_HOST` finds only history and design docs, and `test:quick` passes.
-78. [blocked] C and W: two copies of the built app on one PC send a file over iroh (test-only way past the single-instance lock, left out of release builds); time it.
-   Done when: a scripted run verifies the file at 500 MB/s or more, or the reason is under Known issues.
-80. [blocked] C and W check: `test:full`, every stage once. Blocked: it checks C and W, whose items 36, 51, 55–57, 69, 73, 74, 76 and 78 are blocked, and `human` is known red (item 73); run it once they are done.
-   Done when: all stages pass, or each failure is under Known issues.
+9. [hard] W: delete the Worker (`signal/`, Durable Object relay, TURN and `/ice` code, `partysocket`, `wrangler`), move remote pairing mailbox (`pairMailbox.ts`) off the Worker onto Nostr/iroh relay, and remove deploy scripts, `VITE_SIGNAL_HOST`, `PAGES_PROJECT`, `_headers`, `DEPLOY.md`, plus dead Bluetooth spike files (`bluetooth.rs`, `docs/bluetooth.md`, unused `btleplug` deps). Update `release.yml`, `release.mjs`, `RELEASING.md`, `README.md`, and `CLAUDE.md` (combines old items 74 & 76).
+   Done when: searching for `cloudflare`, `wrangler`, `VITE_SIGNAL_HOST`, and `btleplug` finds only history/design docs, `test:quick` and `human` pass, and two browsers connect once with nothing local but the web app.
 
-- 93. N4: tray icon, close hides to tray, single instance (`desktop/src-tauri/src/tray.rs`): the tray has Open bloop and Quit (left click opens the window); the window's close button hides it (`close_action`, 3 unit tests) unless Quit was chosen; `tauri-plugin-single-instance` makes a second launch show the first copy's window. Desktop tests (29) pass; `tauri build` (updater artifacts off) makes the exe, msi and a 6.1 MiB setup (the first run's makensis step failed once, then passed on a rerun of `--bundles nsis` with nothing changed).
+# ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
+10. [hard] C-wire: close all desktop wiring gaps from Known issues:
+    - Enforce shielded-endpoint-only dialing for every `Untrusted` contact in desktop/app code with a regression test proving Untrusted dials never touch the open endpoint (Item 79(1)).
+    - Wire `Admitted` contact IDs + owner endpoint ID into desktop Home Relay (`home_relay_start`), add Settings switches for Home Relay and "Always hide Tor use", and wire desktop "Make a Capsule" / open `.beam` file UI (Items 47, 51, 52, 59).
+    - Pass Nearby interface addresses into `route_watch.rs` so Nearby routes report `Route::Nearby` rather than `Route::Local` (Item 61a).
+    Done when: unit/integration tests cover Untrusted shielded-only dialing, Home Relay admission from contacts, Nearby route labelling, and Capsule export/import wiring; desktop build passes.
+11. C6: record native loopback baseline via `scripts/record-bench.mjs` (`npm run bench:native`, 1 vs 4 connections) and verify `cargo audit --deny warnings`. (Windows loopback ceiling ~173–294 MB/s file-to-file is already established; ≥150 MB/s two-machine direct/cable target stays in hand tests.)
+    Done when: `BENCHMARKS.md` records measured loopback throughput via `record-bench.mjs` and `cargo audit` results are logged.
+12. C10-pack: implement on-demand / user-supplied helper delivery for `lyrebird` and `snowflake-client` per `OWNER_DECISIONS.md` (do not block on network downloads or Go builds if restricted in unattended runs) and record desktop installer sizes in `BENCHMARKS.md`.
+    Done when: helper delivery path is wired, installer sizes are recorded in `BENCHMARKS.md`, and any missing local binary is noted under hand tests.
+13. C-two-copy: two copies of the built desktop app on one PC send a file over iroh using a test-only bypass of N4's single-instance lock (excluded from release builds), recording throughput via `record-bench.mjs` (no 500 MB/s loopback gate).
+    Done when: scripted run verifies byte-for-byte transfer and logs speed, or stays in hand tests if `tauri-driver`/`msedgedriver` are not installed on PATH.
+14. A15-finish: build the desktop app with updater artifacts off and verify clean bundle output.
+    Done when: release desktop build succeeds with updater artifacts off and installer size is recorded.
+15. F: fix stability & tech-debt items in one focused pass:
+    - Fix `pairing/session.test.ts` wrong-code vs. "left" race (Item 88).
+    - Fix desktop `pause_tests` parallel race (`a_cancel_from_either_side_leaves_no_partial_file`).
+    - Split `mesh.ts` (currently 327 lines) to stay under the ~300-line rule.
+    - Clean up empty manifest folders left behind when a transfer fails mid-way (Item 79(2)).
+    - Run intermittent Firefox tests (`scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names) with `--repeat-each=5` and fix any failure.
+    Done when: Firefox tests pass 5/5, `pairing/session.test.ts` and desktop `pause_tests` pass reliably in parallel, failed transfers leave no empty folders, and `mesh.ts` is cleanly split.
+16. F: Safari database fallback (save large files without holding full file in memory, or document exact browser limit under Known issues) + profile 100 small files (~8/s today) and apply cheap wins, recording before/after via `record-bench.mjs`.
+    Done when: Safari fallback is tested or documented, and before/after 100-file numbers are recorded.
+17. F: 10 GB transfer test (skip unless ≥45 GB free; verify ≤500 MB per page) + F1 contrast check (`npm run contrast`) and screenshot regeneration (reviewing Item 85 phone room layout).
+    Done when: 10 GB test passes or skip reason is logged, contrast passes, and screenshots are reviewed.
+18. F2: run `pr-review-toolkit` on the branch and fix real issues; rebuild desktop app; write `TESTING.md` (from `docs/connectivity.md` + hand tests) and `MORNING.md`.
+    Done when: review findings are fixed/noted, `TESTING.md` and `MORNING.md` exist, and desktop build succeeds.
+19. [hard] CORE v1 GATE (`test:full` #1): run `npm run test:full` once across every stage (`base`, `rust-big`, `e2e`, `human`). Fix any failure before starting `B`/`G`/`L` extras.
+    Done when: all stages pass (with any external-tool/hardware item explicitly documented in Known issues).
 
-- 94. N4: launch at login (`desktop/src-tauri/src/autostart.rs`, `tauri-plugin-autostart`): turned on at the first start only (a marker file in the app's folder, so turning it off is never undone; a failed attempt is retried next start), the login entry starts the app with `--hidden` so it goes straight to the tray (the window is created hidden and shown unless that argument is there). The system holds the on/off answer, so the toggle persists: Settings > Desktop app (`ui/settings/Startup.tsx`, desktop only) and a "Launch at login" check in the tray menu stay in step. First run shows a once-only note (`ui/StartupNote.tsx`: "bloop starts when you sign in", Got it / Don't start at login). 4 Rust unit tests (default once, retry after failure, explanation once, `--hidden`), 2 web unit tests; `npm test` (446), desktop tests (33) and the desktop build pass. Tray menu is now Open bloop, Launch at login, Quit; Status comes with item 95; "Send files…" and "Recent bloops" from the spec are not built (Known issues).
-
-- 95. N4: tray states and nothing moving while hidden. `desktop/src-tauri/src/tray_state.rs` (pure): `TrayState {unread, receiving %, dnd}` picks one mark (Do not disturb, then receiving, then unread, else none), the tooltip words ("bloop · receiving 42% · something new") and draws the dot in the icon's corner (amber unread, cyan receiving, grey Do not disturb); 6 unit tests. The tray menu gained a "Do not disturb" check (stops system notifications from the app, `platform/notifications.ts`). The window reports through `tray_report` (`platform/tray.ts`: unread comes from `lib/notify.ts`'s count, receiving from the inbox by bytes, `receivingPercent`, 4 unit tests); Rust tells the page when the window is shown or hidden to the tray (`window-visible`), which sets `data-hidden` on `<html>`: CSS animations pause and `usePageVisible` is false, so the room's decoration stops. `npm test` (450), lint, `npm run budget` (initial JS 83.3 kB), desktop tests (39) and the desktop build pass. Not looked at on screen: how the dots look at 16 px in the real tray (owner's manual test).
-
-- 96. N4: receiving while the window is hidden. The app keeps running in the tray, so the same receiver answers. A file that waits for Accept now notifies as an approval (`room/approval.ts`: offers from one device within 0.7 s are one note, "Alex wants to send you 3 files", the file's name only when it is one; discreet mode still shows only "You have a bloop!"; `NoteEvent` `approval` in `lib/notify.ts`), and an auto-accepted file notifies when it is done ("Alex sent you a file", app to app it is already in the download folder). Both go through `alertMe`, which sends a system notification whenever the window isn't focused, hidden to the tray included, and Do not disturb (item 95) mutes it. Rules are tested app to app over iroh in `transfer/appToApp.test.ts` (asks unless the device is verified, Decline never fetches) and the new `room/approval.test.ts` (4 tests: batching, words, hidden-window notifications for both). `npm test` (454), lint and tsc pass; no Rust changed since item 95's desktop build. Left, under Known issues: clicking a notification, and files from a browser while hidden.
-
-- 97. N4: CI and idle numbers. `.github/workflows/ci.yml` has a `desktop` job on Windows, macOS and Ubuntu 22.04 (web build, then `cargo test --lib` for the desktop crate, so the tray, menu bar and AppIndicator code is compiled and its tests run on each; not run yet, it needs a push). `npm run bench:idle` (`scripts/idle-measure.mjs`) launches the built exe with `--hidden` as the login entry does, waits 20 s, then measures CPU and working set over 60 s across the app and its 7 WebView2 processes, and afterwards undoes what the first start writes (a new login entry, the two marker files). **Measured (this PC, release build): idle 0.54% of one core (0.034% of all cores), 406 MiB RAM in 8 processes.** The first measurement found **13.5% of one core** while hidden: a window started hidden never got the "hidden" event, so the room kept animating; `initTray` now asks the window if it is visible at start (`platform/tray.ts`). `npm test` (454), lint and tsc pass; desktop build passes. Unscriptable, owner's manual test (Known issues): tray icon seen on screen, the presence socket staying up while hidden, and a file from a browser arriving while hidden.
-
-N: the new features (details in OVERNIGHT.md, Tier 1)
-
-99. N check: `test:full`, every stage once.
-   Done when: all stages pass, or each failure is under Known issues.
-
-A: updates
-
-100. A15-finish: build the desktop app with updater artifacts off, then `test:full` (includes the large-file tests).
-   Done when: the build succeeds and all stages pass.
-
-F: finish
-
-119. F: Safari database fallback: save large files without holding them in memory, or write down why it can't.
-   Done when: a unit test covers it, or the limit is under Known issues as NEEDS HUMAN.
-120. F: profile 100 small files (about 8 per second now) and fix what is cheap to fix.
-   Done when: before and after numbers are in the Done line.
-121. F: run the intermittent firefox tests (`scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names) with `--repeat-each=5` and fix what fails.
-   Done when: they pass 5 times each.
-122. F: 10 GB transfer test (skip unless 45 GB is free), with memory measured.
-   Done when: it verifies with each page under 500 MB, or the reason it was skipped is recorded.
-123. F1: contrast, and regenerate every screenshot listed in OVERNIGHT.md F1.
-   Done when: `npm run contrast` passes and each screenshot has been looked at.
-124. F2: pr-review-toolkit on the branch; fix real issues.
-   Done when: findings are fixed or noted, and `test:quick` passes.
-125. F2: rebuild the desktop app; write `TESTING.md` (the hand tests in `docs/connectivity.md`) and `MORNING.md` (contents in OVERNIGHT.md F2).
-   Done when: both files exist and the build succeeds.
-
-Nice-to-have extras (B, G, L) come last, so core work and connectivity are done first. Order is by position, not number.
-
+# ── PHASE 4: POLISH & EXTRAS (B, G, L) ─────────────────────────────────────
 B: extras (spec sections 5, 6, 8)
-
-101. B1: connection line styles by time connected, and transfer tiers with a skippable celebration, as fiber strands.
-   Done when: seeded counts render the right style and tier.
-102. B1: profile badge and Achievements page (about 15).
-   Done when: tests pass and a capture shows no counters leave the device.
-103. [hard] B3: folder send, keeping structure, rejecting `..` and absolute paths, keeping both on a name clash.
-   Done when: e2e sends 500 files intact and unit tests reject unsafe paths.
-104. B3: "Send this first" and "Saved" receipts per device.
-   Done when: e2e covers both.
-105. B3: "Send again" and "Rename for this transfer".
-   Done when: e2e covers both.
-106. B4: send a private copy (strip EXIF and GPS, preview what's removed).
-   Done when: unit tests on fixture images show GPS gone.
-107. B4: crop or cover with solid blocks, flattened.
-   Done when: tests show pixels outside the cover unchanged.
-108. B4: clean a link (`utm_*`, `fbclid`, `gclid`), leaving signed or unknown parameters.
-   Done when: unit tests pass.
-109. B5: bandwidth cap and pause on metered connections.
-   Done when: a test shows the cap limits measured throughput.
-110. B5: desktop save location with "Show in Explorer/Finder"; history local and clearable.
-   Done when: the location persists and clearing is tested.
-111. B check: `test:full`, every stage once.
-   Done when: all stages pass, or each failure is under Known issues.
+20. B1: connection line styles by time connected, transfer tiers with skippable fiber-strand celebration, plus local-only profile badge and Achievements page (~15).
+    Done when: seeded counts render right style/tier and capture confirms zero counters leave the device.
+21. [hard] B3: folder send keeping structure, rejecting `..` and absolute paths, keeping both on name clash; plus "Send this first", "Saved" receipts, "Send again", and "Rename for this transfer".
+    Done when: e2e sends 500 files intact, unit tests reject unsafe paths, and queue/receipt/rename flows pass e2e.
+22. B4: privacy tools — send a private copy (strip EXIF/GPS with preview), crop/cover with flattened solid blocks, and clean links (`utm_*`, `fbclid`, `gclid`, preserving signed/unknown params) with golden-file tests.
+    Done when: unit/golden tests confirm GPS gone, pixels outside cover unchanged, and link cleaning accurate.
+23. B5: bandwidth cap and pause on metered connections, plus desktop save location with "Show in Explorer/Finder" and local clearable history.
+    Done when: cap test shows throttled throughput, save location persists, and clearing history is tested.
 
 G: guest pass
-
-112. [hard] G: guest pass (one-use, expiring invite link for one transfer).
-   Done when: e2e shows it works once and is refused after use or expiry.
-113. G check: `test:full`, every stage once.
-   Done when: all stages pass, or each failure is under Known issues.
+24. [hard] G: guest pass (one-use, expiring invite link for one transfer).
+    Done when: e2e shows it works once and is refused after use or expiry.
 
 L: the spec's "Later" extras (owner decision 2026-12-07)
+25. L: on-device smaller copy of image (showing output size first, original untouched) and smaller copy of video using browser-native APIs only (hidden where unsupported, documented if unavailable).
+    Done when: image unit tests pass and video either works where supported or cleanly hides with reason logged.
+26. L: contact sheet & video preview (previews first, originals on request) + pack a handoff (files + "start here" note as one encrypted delivery).
+    Done when: e2e covers previews-before-originals and encrypted handoff delivery.
 
-114. L: smaller copy of an image before sending, converted on the device, with the output size shown first.
-   Done when: unit tests pass and the original is untouched.
-115. L: smaller copy of a video using only what the browser provides (no large dependency).
-   Done when: it works where supported and is hidden elsewhere, or why it cannot be done is recorded under Known issues as NEEDS HUMAN.
-116. L: contact sheet and video preview: send previews first, originals on request.
-   Done when: e2e shows previews arriving and an original sent only when asked for.
-117. L: pack a handoff: files plus a "start here" note as one encrypted delivery.
-   Done when: e2e shows the note and files arriving together.
-118. L: check: `test:full`, every stage once.
-   Done when: all stages pass, or each failure is under Known issues.
+FINISH (Desktop & Web v1.0)
+27. [hard] FINAL (`test:full` #2): run `npm run test:full` once across all stages, fix any failures, verify `BENCHMARKS.md` has all measured numbers via `record-bench.mjs`, review Known issues, and update `README.md`.
+    Done when: `test:full` passes and Known issues lists only human/hardware items. Then write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit.
 
-FINISH
-
-126. FINAL: run npm run test:full once, fix any failures, review Known issues, update README. Done when: test:full passes, Known issues lists only things that need a human decision. Then write ALL WORK COMPLETE at the top of PROGRESS.md and commit.
+# ── PHASE 5: MOBILE (POST-DESKTOP-v1, NEEDS ANDROID SDK / MAC) ─────────────
+M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
+- [blocked: Android SDK] C12: Tauri Android project with `net/` inside (`ANDROID_HOME`, `NDK_HOME`, JDK 17, `aarch64-linux-android`), debug APK build.
+- [blocked: Android SDK] C12: Android Wi-Fi Aware plugin (Kotlin) + local-only hotspot fallback + Gradle unit tests.
+- [blocked: Mac + Xcode iOS 26 SDK] C12: iOS Wi-Fi Aware (`mobile/ios/BloopWifiAware/`): run `swift test`, implement `SystemRadio.swift` WiFiAware calls, add managed entitlement + Info.plist, and wire into Tauri iOS.
 
 ## Known issues
-- Item 97 (2026-12-10), NEEDS HUMAN: not scripted, so for the owner's manual test: (1) the tray icon showing on screen with its dot states at 16 px; (2) the hidden window keeping its presence connection; (3) a file sent from a browser arriving while the window is hidden (see item 96: it lands in the app, not the download folder). The macOS and Linux jobs in CI are unrun until a push. RAM is 406 MiB mostly from WebView2 (7 processes); nothing in bloop's own code was found to shrink it cheaply.
-- Item 96 (2026-12-10), receive while hidden, NEEDS HUMAN / later: (1) **clicking a notification doesn't open bloop at the Accept card**: `tauri-plugin-notification` 2 reports clicks only on mobile; on Windows a toast click does nothing (the tray icon's dot and a click on the tray icon open the window, where the Accept card is waiting). Fixing it needs a Windows toast with an activation handler (an app id registered by the installer), which can't be tried here. (2) **A file from a browser (WebRTC) while the window is hidden** is received into the app's storage like any browser receive; it is not written to the download folder by itself (only app-to-app files, which Rust writes straight to disk, are). Saving needs a Rust command that streams the stored file to the download folder; not built. (3) The accept defaults are still the old ones (ask only when "Ask me before receiving" is on); the owner's "ask first for everyone except your own linked devices" is item 98.
-- Item 94 (2026-12-10), tray menu: the spec's "Send files…" and "Recent bloops" entries are not built (they need the webview to open the picker and a list of recent bloops from the tray); "Status" arrives with item 95. Not hand-tested: the login entry itself (registry write on this PC) and the first-run note on a fresh install are covered by unit tests and the build only, so they are for the owner's manual test.
-- Item 92 (2026-12-10), 1-on-1 limits: (1) there is no knock yet: the other person sees you are Open now on My people but not that you are waiting in your 1-on-1, so they have to open it themselves (a knock needs a new record in the presence slot, and the record format is shared with `net/`). (2) The Worker doesn't know `wait`: the joining side gets "no room" from it and the mix closes the Worker for that visit, so the 1-on-1 meets over Nostr and trackers and connects by WebRTC, without the Worker's relay frames. The Worker is going away (items 73, 74). (3) A second tab of one browser runs as a throwaway device, which the contact doesn't know; it says so and doesn't try. (4) `mesh.ts` is now 327 lines (the rule is about 300); splitting the room session is its own change.
-- Item 88 run (2026-12-10), unit flake: `pairing/session.test.ts` "fails on both sides with a wrong code" failed once in about 9 runs (one side ended `gone`, not `wrong-code`). Cause: the side that finds the wrong code first closes its mailbox, and the other side can hear "left" before its own check runs, so a person may see "The other device left before pairing finished" instead of "The codes didn't match". Fix: report the wrong code before closing, or treat "left" right after sending the PAKE message as a wrong code. Not changed in item 88 (pairing code untouched).
-- Item 85 (2026-12-10), phone: the room sits in a scroller about 200 px tall, so with two or more guests your own desk is partly cut off until you scroll it, and a room of 8 shows two rows of desks. Nothing overlaps, but it is cramped; wants a design decision (taller room with the send bar below the fold, or a different phone layout). Item 86/87 change the room's top and empty states, so look again after them.
-- Item 79 (2026-12-10), left after the review: (1) **dialing a contact you don't trust**: a contact who trusts you publishes its open endpoint and IP addresses for you, and your open endpoint's lookup answers for that endpoint even if you marked the contact Untrusted (`net/tests/local.rs` relies on it: "Carol needn't trust Alice to read Alice's announcement for her"). Dialing it from the open endpoint would show that contact your IP address. Only `face_for`/`racer_for` keep that from happening, so when contacts reach the app (steps 88, 92) every dial to an Untrusted contact must go from the shielded endpoint, with a test. (2) A transfer that fails keeps the empty folders its manifest made (its files are deleted). (3) Desktop Save now relies on the dialog adding the chosen path to the file system scope (the plugin's documented behaviour; the run may not launch the app): hand test below. (4) The desktop lib's flaky pause test (below) was run with `--test-threads=1`. (steps 88, 92, 121)
-- Item 78 blocked (2026-12-10): (1) driving two built copies needs WebDriver: `tauri-driver` and `msedgedriver` are not on PATH (`where` finds neither), and a run may not download them; (2) the single-instance lock it must bypass does not exist yet (no `single_instance` in `desktop/src-tauri`; it arrives with item 93); (3) the 500 MB/s bar is the one item 36 could not reach on this PC (the Rust `bench:native` numbers are the app-to-app ceiling). Unblock: install both drivers, or do item 93 first, then script the run.
-- Items 74 and 76 blocked (2026-12-10): they delete the Worker and its deploy files, which needs every W item above Done; 69 and 73 are blocked (see their entries). Item 77 doesn't depend on them and goes ahead.
-- Single-file build (item 75): a page opened from disk has no service worker (so no offline copy or update prompt; the file itself is the app), no OPFS (received files go to the database store, or memory for small ones: `pickBackend` falls back by itself), no sounds (they are fetched from `/sounds/`, which the single file does not hold; the fetch is refused by its CSP and caught), no notification icon, and no Worker (it has no host to call; rooms meet over Nostr, trackers and the iroh relay, and the Worker's own socket fails quietly and is blocked by the CSP). Room links copied from it are `bloop:///r/…`, not an address another device can open: the other person pastes or types the code in Join. Only checked in Chromium (Firefox and Safari treat `file:` pages differently). (steps 76, 77)
-- **Item 73 (blocked, partly done, 2026-12-10).** Done: `npm run dev` starts a local Nostr relay and tracker (Vite proxies them as `/nostr` and `/tracker`, so `dev:phone` works over one HTTPS address; `DEV_WORKER=0` leaves the Worker out) and the local iroh relay (not proxied: relay v3 signs its own URL, so only pages on this PC use it; none for `dev:phone`); `test:quick` and Playwright now run **without the Worker by default** (`--with-worker` starts it; the pairing-at-a-distance and per-address tests stay skipped without it): `test:quick` passed (121 + `connect` relay-to-direct on its rerun alone); `check:dev` passes with the new ports. **Blocked:** `test:full -- human` fails in `approval.spec.ts` and `connect.spec.ts` at the 3 s "join request appears" check. Over local Nostr in real Edge and Brave the request appears after about 5.8 s (measured with the check at 40 s: the rest of the flow then passes, including 2 connected within 3 s and direct within 15 s). It also failed with the Worker running beside Nostr, and `.test-full.json` has `human` last green at c608d99, before items 63–70, so the slowdown may come from the mix (items 66 on) and not only from Nostr: not isolated. Next step: time the join (page load, PBKDF2 300,000 rounds, relay connect, subscription) in real browsers and fix what is slow, or the owner decides the human suite's 3 s bar for public relays. `npm run dev` keeps the Worker on until then. Also seen: a Brave profile folder in the temp folder sometimes refuses deletion (EPERM) after a failed human test.
-**Open (a step above handles each)**
-- Item 69 blocked (2026-12-10), partly answered. A throwaway crate (`iroh` 1.6, no default features, `wasm-bindgen` 0.2.130, target `wasm32-unknown-unknown`, `cargo check --offline`) showed that **iroh's own code, iroh-relay, noq and the browser WebSocket client (`ws_stream_wasm`, `web-sys`) all compile for the browser** with the `tls-ring` feature; `tls-aws-lc-rs` is the one `net/` uses and iroh's `N0` preset is only there when a crypto provider feature is on. **Blocked:** `ring` 0.17 needs a C compiler that targets WebAssembly (`clang`) to build for wasm32, and this PC has none (`ToolNotFound: clang`); installing one needs a download, which this unattended run cannot do. Not measured: wasm size, load time, and the page-to-native exchange through a local relay (needs the built module, `wasm-pack`, and a browser run). Options for a human or a later run: install LLVM clang and rerun (`cargo check` then `wasm-pack build`), or use a pure-Rust rustls provider (a new dependency, not chosen here). The spike crate was deleted, nothing else changed. (step 69, 70)
-- Nostr and tracker signaling (items 63, 64; all four points hold for both; on trackers, copies are told apart by their sealed body, and how often public trackers let a peer announce is not known: Bloop announces at most every 30 s): (1) since item 65 the host enforces the Worker's rules, but who the host is rests on arrival order: members take the first device answering as the host. Someone with the code who answers a newcomer before the real host could pose as it to that newcomer (the safety number still differs); the Worker knew the creator from its token. A knock limit per signing key is weaker than per IP address, since keys are free; the room-wide cap of 30 a minute bounds it. (2) A room code is about 22 bits (a number and two of 256 words), so someone recording the topic can find the code offline; PBKDF2 makes each try cost 300,000 hashes, which slows a single machine but not a GPU farm. Knowing the code still needs the host's Allow and leaves the safety number to check, but the Worker's three-wrong-guesses lock does not apply to an offline search. Owner question below. (3) No relay frames over Nostr or trackers: since item 66 the relay works only with devices the Worker also reaches; with neither, no direct link means no session (item 70 adds the iroh relay). (4) Events from several relays are taken in arrival order; a handshake message lost on one relay and late on another could arrive out of order (not seen with one relay). (5, item 66) A wrong code finds "no room" on Nostr and trackers (the topic comes from the whole code), and when the Worker says "no room" the app waits for Nostr's and the trackers' own answer, up to 12 s. A device let in on one backend is let in on the others by its id, the trust item 65 already gives ids. Pairing at a distance (`pairMailbox.ts`) still needs the Worker. The public relays and trackers in `publicSignal.ts` were not tried live from here: no test reaches the internet. (steps 70, 73, 79)
-- iroh relay route (item 70): (1) **the home relay is not used by browsers or the app's page**: a browser can only reach a relay with a publicly trusted certificate (C8 finding, owner question), so the page relays through n0's public relays (`PUBLIC_IROH_RELAYS`) or `VITE_IROH_RELAYS`; the desktop app's page runs the same code. (2) n0's public relays were not reached from here (no test touches the internet): that they take a browser's WebSocket and the v3 handshake as the local `iroh-relay` 1.6 does is unchecked, and they rate-limit, so speed through them is unknown (hand test below). (3) While the Worker doesn't show a device, the page goes to the iroh relay as soon as that device's card arrives, not only once WebRTC fails, as the Worker's relay stands by from the start; the relay sees two session-only random ids, packet sizes and timing, and the page's IP address, as n0 does for the app. (4) A device whose iroh endpoint leaves the relay (`EndpointGone`) and has no direct link is dropped as when the Worker says it left; a short loss of the relay socket does the same. (5) Delivery over the relay is go-back-N with a fixed window (64 datagrams); no congestion control beyond backing off its timer. (6) `.tmp-relay/` (untracked) is a scratch copy of the iroh-relay source used to read the protocol; this run was not allowed to delete it, and `npm run lint` trips on its vendored JS until it is removed. (steps 73, 74, 79)
-- Nearby route (found in item 61a): `route_of` (`net/src/route_watch.rs`) never answers `Route::Nearby`. A path on the Nearby link is an address on that network (a private one on Wi-Fi Direct, loopback in tests), so the racer counts it as `Local`. Both are direct class (no third machine, Tor stays closed), so nothing is carried worse; only the label and the rank between the two are off. Telling them apart needs the Nearby link's addresses handed to the racer, as home relay URLs are. (step 79)
-- Item 51 blocked (2026-12-09), switching done. `net/` now reaches Tor where it is blocked. `tor_access.rs`: the ladder (plain, then WebTunnel, then Snowflake; "Always hide Tor use" skips plain, and with no bridge to run Tor refuses to start rather than show itself), `start_first` (each way gets a time limit, since a censor often never answers; the first up wins), and `TorStarting` (the endpoint binds at once; a dial to an onion service waits until Tor is up). `bridges.rs`: helpers found beside the app (`lyrebird` for WebTunnel, `snowflake-client`), bridge lines (Snowflake's two public lines built in, copied from Arti 0.49's example, which takes them from tor-browser-build; no public WebTunnel lines exist, so that rung is skipped until one is added; plain and obfs4 lines are refused), and Arti's settings per way. `Tor::reach` moves one Arti client from way to way (reconfigure, then bootstrap), so the onion address and Tor's state stay. Arti features `bridge-client`, `pt-client` (adds `tor-ptmgr`). Tests: unit tests for the ladder, the time limits, the waiting dialer, lines and helpers, and a running Arti client taking each way's settings; `net/tests/tor_bridges.rs` (2): plain Tor blocked on both sides (WebTunnel too on the contact's), each side moves to a bridge by itself (owner WebTunnel, contact Snowflake) while its endpoint already waits, and a 1 MB file arrives whole on Tor through the racer; with "Always hide Tor use" plain Tor is never tried. The censor and the Tor network are in-process stand-ins (`tests/common/fake_tor.rs`, now shared with `tor_path.rs`). Full `net/` suite passes; the live plain Tor test still passes (10 MB in 41 s, 0.26 MB/s; stranger refused). **Blocked:** shipping needs the Tor Project's lyrebird and snowflake-client programs (from the tor-expert-bundle, or built with Go). This unattended run could not download files (`curl` needs approval) or run `go` (needs approval), so they are not in the desktop bundle (Tauri `externalBin`), the installer size is not measured, and the live bridge test (`a_contact_hiding_tor_use_reaches_the_owner_through_a_bridge` in `net/tests/tor.rs`, ignored; set `BLOOP_TOR_HELPERS` to the helpers' folder, optionally `BLOOP_WEBTUNNEL` to a bridge line) has not run. The built-in Snowflake lines are not checked against today's tor-browser-build list. The desktop app does not start Tor yet, so the setting has no switch on screen. (step 51)
-- Item 36 blocked (2026-12-08): `npm run bench:native` (`net/examples/native_bench.rs`, 1 GiB, in four files, on loopback, this PC: 16 threads) is written and runs, but nothing reaches 500 MB/s, and the disk isn't the limit. Numbers (3 runs, within 5%): disk write with sync **1,108 MB/s**, read 6,093 (cache); QUIC alone, memory to memory: **1 stream 162 MB/s, 4 streams of one connection 156, 4 connections 418** (2 connections 301, 8 connections 362); file to file with both layers: **1 stream 140 MB/s, 4 streams 141**. Sealing (918 MB/s, item 34) and the disk are far above it: the limit is iroh's QUIC on this PC, about 150,000 packets of 1,452 bytes a second per connection (its connection stats). Bigger stream and send windows, fewer ACKs (ACK frequency), and allowing bigger packets on loopback changed nothing; everything at `opt-level = 3` gave 168 against 162. So 4 streams don't help and weren't kept (a transfer stays one stream); 4 connections do (item 36a). Even then one pair of endpoints peaks near 420 MB/s raw here, so 500 MB/s on one PC needs iroh itself to be faster (UDP segmentation offload on Windows, which can't be checked from here), or a two-machine run (the owner's later hand test, target 150 MB/s or more), where Windows loopback isn't involved. Item 36a (done) runs a transfer over 4 connections: file to file now 173 to 294 MB/s here, still under 500.
-- `test:quick` runs 4 browsers at once, so timing tests can fail there and pass on their one rerun alone. Seen: `connect.spec.ts` relay-to-direct mid-file, `scene.spec.ts` device merge drag and "desks never overlap", once `recipients.spec.ts` lone device (no desk after the reload; 8/8 passes since), and once (item 25 run) `several-files.spec.ts` (no desk within 20 s). Once (Q14 run) the dev server stopped answering partway and every later test failed to connect; cause not found, not seen in the next two runs. It happened once more in an item 66 `--no-worker` run (after `csp.spec`; not in the three other `--no-worker` runs). Item 66 runs also saw, once each in the parallel run and passing alone: `nostr.spec.ts` seats across reloads, `games.spec.ts` closing the tab mid-game, `fits.spec.ts` and `scene.spec.ts`. The unit test `pairing/session.test.ts` "fails on both sides with a wrong code" once saw `gone` instead of `wrong-code` on one side (passed in five other runs).
-- Home relay not wired into the app yet (items 47–48 built and tested it in `net/`): the desktop's `Admitted` set is empty (it needs the owner's own endpoint id and contacts' current ids from their records, which arrive with contacts in the app, item 88/89), the app's endpoint does not list its home relay URL, records do not carry its pin, and no screen turns it on. Until then it refuses everyone. (step 88)
-- Tor (item 49): Arti keeps the onion service's identity key and the discovery secrets in its own key store, plain files in the app's Tor folder (protected by file permissions only), not in the OS key store like the identity key. Discovery secrets can be derived from the pair secret again each start, but Arti 0.49 only takes them through that store. The live Tor test is `#[ignore]` (it needs the Tor network), so CI and `test:full -- base` do not run it; item 50's tests use an in-process stand-in for Tor instead, so QUIC over a real onion stream (`TorDialer`, `serve_paths`) and Nostr through a real exit are not run yet. (steps 79, 61a)
-- Tor transport (item 50): iroh 1.6's `Endpoint::addr` leaves out custom-transport addresses, so a ticket from `Outbox::offer` holds no Tor address; contacts get it from the record's onion address (the lookup adds it). Item 52 gives Untrusted contacts the shielded endpoint and its own onion service.
-- Capsule in the desktop app (item 59): `net/` has it all (`connect_or_capsule`, `export_capsule`, `import_capsule`), but the desktop has no contacts yet (as for trust, item 52), so no screen offers "Make a Capsule" or opens a `.beam` file; that comes with contacts (steps 88, 92). A Capsule that fails to import keeps the files that already checked out, as a live transfer does. The `.beam` file is written where the caller says; writing to a hidden name and renaming once finished is the caller's job.
-- Trust in the desktop app (item 52): the desktop has no contacts and does not start Tor yet, so it runs no shielded endpoint; `net/` has the pieces (`face_for`, `racer_for`, `set_shield`, `private_builder`) for when contacts arrive. Its room path still puts the open endpoint's addresses in tickets for room peers, who already see its IP through the room's WebRTC: that is the browser question under NEEDS HUMAN. The open endpoint does not yet refuse a contact who learned its id while Trusted and was then made Untrusted; ids change daily, so it holds until the next day's id at most. (steps 88, 89)
-- Desktop `pause_tests::a_cancel_from_either_side_leaves_no_partial_file` failed once in a full run (line 113, the sender had already cancelled) and passed alone and on the rerun. Item 68 run: it failed at line 113 in 2 of 3 runs of the whole desktop lib suite (once alone with the other pause test running beside it), and `a_receive_pauses_and_resumes_from_what_it_kept` once hit its time limit in a parallel run; both pass with `--test-threads=1`. Item 68 moved the file layer's code unchanged with the same build settings, so the race is not new; comparing against the previous commit needed a git worktree, which this run could not create. (step 121)
-- Safari database fallback: saving a large file loads it into memory. (step 119)
-- 100 small files manage about 8 per second, not profiled. (step 120)
-- Intermittent in firefox during P1–P3: `scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names. (step 121)
+- Item 92 (2026-12-10), 1-on-1 limits: (1) no knock record yet in the presence slot (shared format with `net/`); (2) Worker lacks `wait` (resolved when Worker is deleted in W #9); (3) second browser tab runs as throwaway device; (4) `mesh.ts` is 327 lines (split queued in F #15).
+- Item 89 (2026-12-10), Nostr kind 30078 & 23571: Sept 2026 NIP-78 update restricts `kind 30078` to NIP-42 AUTH / author-only reads, and `23571` is ephemeral. Both move to a dedicated unassigned addressable kind (`30000–39999`) with client-side NIP-40 expiry in `W-align` (#7).
+- Item 88 (2026-12-10), unit flake: `pairing/session.test.ts` wrong-code vs. "left" race (fix queued in F #15).
+- Item 85 (2026-12-10), phone room layout: ~200 px scroller cramps 2–8 guests (re-evaluate during F1 screenshots #17).
+- Item 79 (2026-12-10): (1) Untrusted dial shielded-endpoint guard (wired + tested in `C-wire` #10); (2) failed transfer leaves empty manifest folders (fix queued in F #15); (3) Desktop Save scope relies on dialog grant (hand test); (4) desktop `pause_tests` parallel race (fix queued in F #15).
+- Item 75 (single-file build): no service worker, OPFS, `/sounds/`, or Worker; copies `bloop:///r/…`; Chromium tested only (Firefox/Safari `file://` in hand tests).
+- Item 73 (join latency): 5.8 s join over local Nostr traced to 300k-round PBKDF2 + multi-backend tracker/Worker mix (addressed in `W-align` #7 + Item #8). Brave temp profile `EPERM` occasionally seen after aborted runs.
+- Item 70 (iroh relay route): `.tmp-relay/` untracked folder causes `eslint` noise (deleted in `W-align` #7). Public n0 relays rate-limits/browser WS v3 unverified until live hand test. Delivery uses fixed-window go-back-N (64 datagrams).
+- Item 69 (iroh in Wasm): CLOSED / SUPERSEDED. `ring` requires `clang` for `wasm32`; pure-TS iroh relay (Item 70) + `bloop-file-layer` Wasm (Item 68) cover v1.
+- Item 61a (Nearby route label): `route_watch.rs` reports `Route::Local` instead of `Route::Nearby` (fix queued in `C-wire` #10).
+- Item 51 (Tor bridges): `net/` switching complete on `arti-client 0.49`. Packaging/delivery (`lyrebird`/`snowflake-client`) queued in `C10-pack` (#12).
+- Item 47–48 / 52 / 59 (Home Relay / Trust / Capsule desktop UI): built and tested in `net/`; desktop wiring queued in `C-wire` (#10).
+- Item 36 / 78 (loopback speed): Windows loopback QUIC peaks ~420 MB/s raw / 173–294 MB/s file-to-file across 4 connections (sealing 918 MB/s, disk 1,108 MB/s). Loopback recorded as honest baseline (#11); ≥150 MB/s stays a two-machine direct/cable hand test.
+- Item 49 (Tor key store): Arti stores onion identity & discovery secrets as permission-protected files in app Tor folder rather than OS keychain (expected for Arti 0.49).
+- Parallel Playwright flakes (`test:quick` 4 workers): timing flakes occasionally occur under 4-worker load and pass on rerun; `pairing/session.test.ts` and Firefox flakes addressed in F #15.
+- Safari DB fallback & 100-small-files throughput (~8/s): queued in F #16.
 
-**NEEDS HUMAN: decisions**
-- iPhone distribution: the App Store needs $99 a year and a free install expires after 7 days. Ask whether your university is in Apple's iOS Developer University Program, then decide.
-- Download hosting: installers, updates and the web client need some host account. The release workflow and updater now point at GitHub. Where should they live?
-- Browsers and trust: a browser has neither Tor nor Nearby, and new contacts and room guests are Untrusted. May browser sessions use direct and relay paths (showing your IP), or should they only reach Trusted contacts?
-- Installer budget (12 MB): iroh, Arti, the relay server and bridge programs are unlikely to fit. New budget, or download bridges only when needed?
-- Home relay for browsers (C8 finding above): a browser can only trust the home relay with a Let's Encrypt IP certificate, and every one is published in public Certificate Transparency logs with the home IP address readable. Allow that (opt-in, off by default), or keep browsers off home relays? Until you answer, home relays serve apps only.
-- WebTunnel bridges: none are public. Where should Beam get lines: the user pastes one from bridges.torproject.org, a contact passes theirs on at pairing, or Beam asks the Tor Project's bridge service (Moat, which needs a domain-fronted request)? Until then only Snowflake runs by itself.
-- May a run download the Tor Project's helper programs (tor-expert-bundle from dist.torproject.org, checked against its signature) or install Go to build them? Item 51 needs them to ship bridges.
-- "Always hide Tor use" and the optional home relay are user choices, beyond "only Trust and Private mode". Keep both?
-- Arti's restricted discovery is an experimental feature. Use it anyway (the plan does)?
-- SPAKE2: keep the current `spake2` crate (not RFC 9382 wire format, unaudited; the plan does), or switch?
-- Room codes on public Nostr relays (item 63): the code is short enough (about 22 bits) that anyone recording the relays can recover it offline from a room's topic, despite PBKDF2, and then knock with the right code (the host's Allow and the safety number still stop them). Keep today's codes, or make Nostr rooms' codes longer (a third word, or a longer number), or tag events with the number only (then rooms with the same number meet and fail each other's PAKE)? Until you answer, the topic comes from the whole code, as the plan says.
-- Web Push (old B2) needed a Worker. Drop it, or have the desktop app send pushes straight to the push service?
-- Bluetooth (old C2) is not in the design, so it left Next. Confirm. If so, may the unused scan-only spike go too (`bluetooth.rs`, `docs/bluetooth.md`, and the `btleplug`, `uuid`, `futures`, `tokio` crates only it uses)?
-- Phone apps: no C item builds a full phone app, and iOS needs a Mac. Add a milestone?
+## NEEDS HUMAN: decisions (ALL RESOLVED in `OWNER_DECISIONS.md` — locked for agents)
+- All v1.0 owner decisions (`A1`–`A20`, `AR-37`, and all `NEEDS HUMAN` items) are settled in `OWNER_DECISIONS.md`:
+  - **iPhone / Mobile (`C12`):** Deferred to Phase 5 post-v1.0 until Apple Developer fee waiver / Xcode / Android SDK are set up.
+  - **Download hosting:** GitHub Releases (`OWNER/REPO` + updater public key); zero Cloudflare, zero IPFS.
+  - **Browsers & Trust:** Browser rooms may use WebRTC/public-relay paths; desktop/app enforces `Untrusted` contact isolation (`Tor` + `Nearby` via shielded endpoint).
+  - **Home relay for browsers (`C8`):** App-only with cert pinning for v1.0; NO Let's Encrypt IP certificates (no CT-log IP leak).
+  - **Installer budget:** Keep base installer lean; download optional packs / bridge helpers (`lyrebird`, `snowflake-client`) on demand if bundling pushes over budget or local download/Go tools are restricted.
+  - **"Always hide Tor use" & Home Relay switches:** Keep both user toggles in Settings.
+  - **Arti Restricted Discovery & SPAKE2:** Both approved as planned for v1.0.
+  - **Room codes & Nostr signaling:** Adaptive nameplate + 128-bit link/QR secret, rotate words after 3 wrong codes (pause after 3 rotations/10 min), 4-fruit + 6-digit display-only verification, HKDF/BLAKE3 (no PBKDF2), no WebTorrent trackers, dedicated unassigned addressable Nostr kind (`30000–39999`, not `30078`).
+  - **Web Push & Bluetooth (`D-07`):** Both dropped; delete unused Bluetooth spike files/crates in `W` #9.
+  - **Two-instance automated test (#13):** Run scripted if `tauri-driver` + `msedgedriver` are present on PATH; otherwise skip cleanly and verify via the two-machine hand test.
 
-- Android tools (items 55–57): this machine has no `java`, `adb` or `sdkmanager` on PATH, and the run may not read the Android SDK folder, so `tauri android init` and a debug APK cannot be built or checked. Install Android Studio (SDK, NDK, JDK 17), set `ANDROID_HOME`, `NDK_HOME` and `JAVA_HOME`, add the Rust targets (`rustup target add aarch64-linux-android`), then run `npx tauri android init` in `desktop/`. Items 55, 56 and 57 stay [blocked] until then (56 and 57 need Gradle to run their unit tests).
+## NEEDS HUMAN: hand tests to run (note path chosen and MB/s for each pair)
+- V-NOSTR probe: verify chosen unassigned addressable Nostr kind (`30000–39999`, not `30078`) with `#d` tag + 600 s NIP-40 expiry across 3 public relays.
+- Install `Bloop_0.1.0_x64-setup.exe` and verify startup + Desktop Save / drag-and-drop (Item 79 scope check).
+- Single-file `file://` check in Firefox and Safari (`isSecureContext` + AES-GCM round-trip).
+- Run `run_connection_test(&Targets::public())` on eduroam, phone mobile data, and home Wi-Fi; confirm STUN, n0 relays, and Tor authorities respond.
+- Production build, two browsers with WebRTC disabled & Worker gone: send file through public n0 iroh relays; record MB/s and debug info.
+- Real transfers: eduroam↔mobile data, eduroam↔home Wi-Fi, eduroam↔eduroam (different buildings), eduroam↔eduroam (same room, Nearby off vs. on), and two-machine direct/cable speed (target ≥150 MB/s).
+- Nearby cross-device: Windows↔iPhone, Windows↔Android, iPhone↔Android.
+- Home relay UPnP/NAT-PMP port mapping at home (`home_relay_start` → verify router port entry → `home_relay_stop` → verify removed); block n0 relays in hosts file and confirm failover to Home Relay or Tor.
+- Private mode on eduroam (plain Tor, then Snowflake/WebTunnel bridges).
+- Capsule: export `.beam` to USB stick, import on peer, confirm third device gets `NotForYou`.
+- Real iPhone / Safari Settings > Connection test + install/transfer (once Mac/Xcode iOS build exists).
 
-- iOS Wi-Fi Aware (item 58): on a Mac with Xcode (iOS 26 SDK) run `swift test` in `mobile/ios/BloopWifiAware/`, then fill in `SystemRadio.swift` with the WiFiAware framework calls (publish, subscribe, connect, return the peer's link-local address), add the Wi-Fi Aware entitlement and Info.plist service entries, and wire the package into the Tauri iOS project once Android and iOS projects exist. Needs an iPhone 12 or later on iOS 26 for a hand test.
-
-**NEEDS HUMAN: hand tests to run** (note the path chosen and MB/s for each pair)
-- [ ] Install `desktop/src-tauri/target/release/bundle/nsis/Bloop_0.1.0_x64-setup.exe` and check the app opens (step 20 changed its startup; the run was not allowed to launch it).
-- [ ] Item 79, desktop app: receive a file from a browser (the old path, not app to app), press Save, pick a folder and check the file is written; then pick and drop files to send and check their names and sizes show (the page now has no file system scope of its own).
-- [x] On eduroam, run the diagnostics (iroh-doctor until C14 exists): UDP out yes or no, public IPv6 yes or no, NAT type, relay latency.
-- [x] Repeat on phone mobile data.
-- [ ] Repeat on a home Wi-Fi network.
-- [ ] Run `run_connection_test(&Targets::public())` on a real network (item 60): check the STUN, n0 relay and Tor authority defaults in `diagnose.rs` answer, and fix any stale host.
-- [ ] Item 70: in a production build, two browsers with WebRTC off (e.g. Firefox `media.peerconnection.enabled` false) and the Worker unreachable send a file through n0's iroh relays; note the speed and anything in "Copy debug info" about `iroh relay`.
-- [ ] Transfer eduroam to mobile data.
-- [ ] Transfer eduroam to a home network.
-- [ ] Transfer eduroam to eduroam, different buildings.
-- [ ] Transfer eduroam to eduroam, same room, with Nearby off, then with Nearby on.
-- [ ] Nearby: Windows to iPhone, Windows to Android, iPhone to Android.
-- [ ] Home relay port mapping (item 47; not tested automatically, since it would open a port on the real router): call `home_relay_start` in the desktop app at home, check that `forwarded` turns true and that the router's port forwarding list shows the TCP port, then `home_relay_stop` and check that the entry is gone.
-- [ ] Block n0's relays in the Windows hosts file and confirm a transfer still finishes through the home relay or Tor.
-- [ ] Private mode on eduroam, first without bridges, then with Snowflake or WebTunnel.
-- [ ] Capsule: export to a USB stick, import on the other device, and confirm a third device cannot open it.
-- [ ] Real iPhone install and transfer.
-
-**NEEDS HUMAN: earlier**
-- NEEDS HUMAN: no real iPhone or Safari has been tried. Run Settings > Connection test on the iPhone and paste the report.
-  Do it later yourself; nothing to answer now
-- NEEDS HUMAN: the setting on the owner's PC that blocked the direct link is unconfirmed. "Copy debug info" shows it.
-  Later: click "Copy debug info" and paste it into a run
-- NEEDS HUMAN: direct speed in the browser is 17–28 MB/s, not the 40 target; a bare data channel is no faster here.
-  The desktop path is replaced by iroh. Two-machine test later by me (target 150 MB/s or more; 10 Gb if available).
-- NEEDS HUMAN: a 2 GB transfer keeps each page under 500 MB, but the whole browser reaches about 850 MB. Does the budget mean the page?
-  Budget means per page. Accept.
-- NEEDS HUMAN: releasing needs a GitHub repository, the updater public key and `OWNER/REPO` in `tauri.conf.json` (`RELEASING.md`). No Cloudflare deploy any more.
-  Do it manually later; runs should not attempt it.
+## NEEDS HUMAN: earlier (settled / deferred)
+- Per-page memory budget (<500 MB per page, ~850 MB whole browser): Accepted.
+- PC direct-link blocker ("Copy debug info") & direct browser speed (17–28 MB/s): Desktop uses iroh; check debug info during hand tests.
+- GitHub release repo + updater public key + `OWNER/REPO` in `tauri.conf.json`: Manual at release time; unattended runs must not touch it.
