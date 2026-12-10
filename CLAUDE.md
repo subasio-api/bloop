@@ -9,7 +9,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `web/src/mesh.ts`: the room session; ties the parts below together (`mesh.door`, `.sender`, `.receiver`, `.messages`, `.games`)
 - `web/src/room/`: texts, chat, linking, decor messages; alerts; changed-key check
 - `web/src/store.ts`: app state (zustand); `prefs.ts`: what is saved on the device; `web/src/main.tsx`: entry
-- `web/src/transport/`: signaling, peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
+- `web/src/transport/`: signaling (`signalSocket.ts`: the Worker, or Nostr relays in `nostr/`), peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
 - `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker; app-to-app iroh route with fallback (`iroh.ts`, `irohReceive.ts`, `outgoing.ts`)
 - `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games (`gameCtl.ts`, rules in `game/`), notifications, sound, updates; `pairing/` (port of `net/` pairing, checked by `net/tests/fixtures/`) and `contacts.ts`
 - `web/src/platform/`: device and browser checks, desktop (Tauri) helpers, notifications, saving, audio, WebRTC detection, storage backends (OPFS, database, memory)

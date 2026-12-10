@@ -74,9 +74,9 @@ export class Routes {
     return this.link.route === 'direct';
   }
 
-  /** Is a relayed connection possible? Not offline, where there is no server to relay through. */
+  /** Is a relayed connection possible? Not offline, nor when signaling has no relay (Nostr). */
   canRelay() {
-    return !this.host.offline;
+    return !this.host.offline && this.host.relayFrames;
   }
 
   async makeDirect() {

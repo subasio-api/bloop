@@ -1,9 +1,9 @@
-import type { ClientMsg, ServerMsg } from '@bloop/shared';
-import { SIGNAL_HTTP } from '../lib/env.ts';
+import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
+import { SIGNAL_HTTP, nostrRelays } from '../lib/env.ts';
 import { unwrap, wrap } from '../lib/relayChannel.ts';
 import { patch, useBloop } from '../store.ts';
 import type { ConnectionLog } from './connectionLog.ts';
-import { workerSocket, type SignalSocket } from './signalSocket.ts';
+import { nostrSocket, workerSocket, type SignalSocket } from './signalSocket.ts';
 
 const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
@@ -23,7 +23,7 @@ export class Signaling {
   private socket: SignalSocket;
 
   constructor(
-    room: string,
+    code: RoomCode,
     id: string,
     private readonly log: ConnectionLog,
     private readonly hooks: SignalingHooks,
@@ -33,7 +33,12 @@ export class Signaling {
       this.resolveIce = resolve;
       setTimeout(() => resolve(FALLBACK_ICE), 15_000);
     });
-    this.socket = workerSocket(room, id, () => hooks.query());
+    const relays = nostrRelays();
+    this.socket = relays.length
+      ? nostrSocket(code, id, () => hooks.query(), relays)
+      : workerSocket(code.nameplate, id, () => hooks.query());
+    // Without a server there are no relay credentials to fetch: public STUN it is.
+    if (!this.socket.frames) this.resolveIce(FALLBACK_ICE);
     this.socket.onOpen = () => log.add('signaling open');
     this.socket.onError = () => log.add('signaling error');
     this.socket.onMessage = (data) => {
@@ -79,6 +84,11 @@ export class Signaling {
 
   get state() {
     return this.socket.state;
+  }
+
+  /** Does the signaling route carry the encrypted relay? */
+  get frames() {
+    return this.socket.frames;
   }
 
   /** The person pressed Retry while the server was unreachable. */

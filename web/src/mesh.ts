@@ -112,7 +112,7 @@ export class Mesh implements PeerHost {
       joined: () => (this.mode = 'rejoin'),
       fail: (error) => this.fail(error),
     };
-    this.signaling = new Signaling(code.nameplate, this.myId, this.log, {
+    this.signaling = new Signaling(code, this.myId, this.log, {
       query: () => {
         const host = this.door.hostToken ?? this.seat.hostToken;
         return { mode: this.mode, ...(host ? { host } : {}) };
@@ -155,6 +155,10 @@ export class Mesh implements PeerHost {
   /** Bytes still waiting to leave on the signaling socket. */
   get socketBacklog() {
     return this.signaling?.backlog ?? 0;
+  }
+  /** Can sessions run over the encrypted relay? Not offline, nor over Nostr signaling. */
+  get relayFrames() {
+    return this.signaling?.frames ?? false;
   }
   /** One encrypted relay frame for a peer (ciphertext only). */
   signalFrame(to: string, frame: Uint8Array) {
