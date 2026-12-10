@@ -21,6 +21,8 @@
 - **Browsers: only a publicly trusted certificate.** A browser WebSocket cannot be given a pin, and a self-signed one would need the person to click through a warning. The only browser API that takes certificate hashes is WebTransport (`serverCertificateHashes`, short-lived certificates only), and iroh-relay speaks WebSocket, not WebTransport. So browsers need the Let's Encrypt IP certificate, which has three problems: (1) iroh-relay's own Let's Encrypt mode (`tokio-rustls-acme` 0.11) only asks for DNS names, so Beam would need its own ACME client (a new dependency, not chosen here); (2) Let's Encrypt must reach the home PC on TCP 80 or 443 at a public IPv4 address (port mapping; impossible behind carrier-grade NAT), and the certificate must be renewed every few days and again whenever the address changes; (3) **every certificate is published in the public Certificate Transparency logs with the home IP address in readable form**, which breaks "never publish IP addresses in readable form". Owner question below.
 - **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 ## In progress
+59. [hard] C13: Capsule: export a transfer as one encrypted `.beam` file for a paired contact, and import it.
+   Done when: a round trip works and any other key fails; with every live path blocked, the app offers a Capsule by itself and the imported file verifies.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -42,8 +44,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
    Done when: it builds and its unit tests pass.
 57. [blocked] C12: Android local-only hotspot fallback.
    Done when: it builds and its unit tests pass.
-59. [hard] C13: Capsule: export a transfer as one encrypted `.beam` file for a paired contact, and import it.
-   Done when: a round trip works and any other key fails; with every live path blocked, the app offers a Capsule by itself and the imported file verifies.
 60. C14: connection test in Rust: UDP, IPv6, NAT type, relay and Tor reachability.
    Done when: it runs on loopback and results are stored only on the device.
 61. C14: diagnostics screen with a shareable text report, joined with the existing self-test.
