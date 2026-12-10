@@ -3,8 +3,10 @@
 
 #![allow(dead_code)]
 
+pub mod censor;
 pub mod fake_tor;
 pub mod nostr_relay;
+pub mod relay_net;
 pub mod wire;
 
 use std::fs;

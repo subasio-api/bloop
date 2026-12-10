@@ -10,48 +10,16 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloop_net::{
-    Outbox, RacerConfig, Route, TorAccess, TorPaths, TorReady, connect_racing, ladder, start_first, tor_starting,
-    watch_routes,
-};
-use common::fake_tor::{Dialer, FakeTor, addr_of, cut_off, send_one, used};
+use bloop_net::{Outbox, RacerConfig, Route, TorAccess, TorPaths, TorReady, connect_racing, tor_starting, watch_routes};
+use common::censor::{Censor, reach_tor};
+use common::fake_tor::{FakeTor, addr_of, cut_off, send_one, used};
 use iroh::Endpoint;
 
 use TorAccess::{Plain, Snowflake, WebTunnel};
 
 const LIMIT: Duration = Duration::from_secs(60);
-/// How long one way may take to come up before the next is tried.
-const PER_WAY: Duration = Duration::from_secs(1);
-/// What this install can run: both helpers shipped, a line for each bridge.
-const USABLE: [TorAccess; 2] = [WebTunnel, Snowflake];
 
-/// One side's network: the ways to Tor it blocks (silently, as most censors do), and the ways
-/// Tor tried on it.
-struct Censor {
-    blocked: Vec<TorAccess>,
-    asked: Mutex<Vec<TorAccess>>,
-}
-
-impl Censor {
-    fn blocking(blocked: &[TorAccess]) -> Arc<Self> {
-        Arc::new(Self { blocked: blocked.to_vec(), asked: Mutex::default() })
-    }
-
-    async fn reach(self: Arc<Self>, access: TorAccess) -> Result<(), String> {
-        self.asked.lock().unwrap().push(access);
-        if self.blocked.contains(&access) {
-            std::future::pending::<()>().await;
-        }
-        Ok(())
-    }
-
-    fn asked(&self) -> Vec<TorAccess> {
-        self.asked.lock().unwrap().clone()
-    }
-}
-
-/// Brings one side's Tor up through `censor`, then publishes its onion service (if it has one)
-/// and hands its waiting dialer the real one. Returns the way that worked.
+/// Brings one side's Tor up through `censor` (see [`reach_tor`]). Returns the way that worked.
 async fn come_up(
     censor: Arc<Censor>,
     net: Arc<FakeTor>,
@@ -59,13 +27,7 @@ async fn come_up(
     ready: TorReady,
     service: Option<([u8; 32], TorPaths)>,
 ) -> TorAccess {
-    let rungs = ladder(hide_tor_use, &USABLE);
-    let ((), access) = start_first(&rungs, PER_WAY, |access| Arc::clone(&censor).reach(access)).await.expect("Tor comes up some way");
-    if let Some((id, paths)) = service {
-        net.publish(id, paths);
-    }
-    ready.up(Arc::new(Dialer(net)));
-    access
+    reach_tor(censor, net, hide_tor_use, ready, service).await.expect("Tor comes up some way")
 }
 
 /// The owner's endpoint (onion id `id`) and a contact's, both cut off from UDP and relays, each
