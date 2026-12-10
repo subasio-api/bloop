@@ -1,5 +1,4 @@
 // Two devices that can't use WebRTC at all (as Playwright's WebKit can't) still trade files, whole,
-import { NO_WORKER } from './fixtures.ts';
 // over the encrypted relay. This is the path through the encryption and storage workers.
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -37,8 +36,8 @@ async function send(from: Page, to: Page, name: string, bytes: Buffer) {
   expect(sha256(readFileSync(await (await download).path()))).toBe(sha256(bytes));
 }
 
-// Without WebRTC only the encrypted relay carries a session: the Worker until item 70.
-test.skip(NO_WORKER, 'relay frames need the Worker (item 70)');
+// Without WebRTC only the encrypted relay carries a session: the Worker's, or with it stopped the
+// local iroh relay (item 70).
 
 test('files arrive whole in both directions over the relay', async ({ browser }) => {
   const a = await device(browser);

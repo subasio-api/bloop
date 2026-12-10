@@ -91,7 +91,7 @@ async function stopServers() {
 
 /** The browser tests reuse whatever answers on these ports, so it must not be something else. */
 async function portsAreFree() {
-  for (const port of [8787, 5173, 7447, 7448])
+  for (const port of [8787, 5173, 7447, 7448, 7449])
     if (await isBusy(port)) {
       console.log(`FAIL port ${port} is taken by something that isn't bloop. Free it and retry.`);
       return false;

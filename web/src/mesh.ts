@@ -17,6 +17,7 @@ import { Sender } from './transfer/sender.ts';
 import { ConnectionLog, formatReport } from './transport/connectionLog.ts';
 import type { Ctrl } from './transport/ctrl.ts';
 import { Door } from './transport/door.ts';
+import { FrameRoutes } from './transport/frameRoutes.ts';
 import { OFFLINE_PEER, offlineAccept, offlineNext } from './transport/offlinePair.ts';
 import type { Peer } from './transport/peer.ts';
 import type { PeerHost } from './transport/peerHost.ts';
@@ -34,6 +35,8 @@ export class Mesh implements PeerHost {
   readonly log = new ConnectionLog();
   readonly iceServers: Promise<RTCIceServer[]>;
   private signaling?: Signaling;
+  /** Where relay frames go: the Worker, or an iroh relay. */
+  frames?: FrameRoutes;
   private peers: Roster = new Roster(this, (key) => {
     if (!this.peers.peerFor(key)) this.games.peerGone(key);
     this.sender.clear(key);
@@ -122,6 +125,16 @@ export class Mesh implements PeerHost {
       // The relay route is judged when it opens: look again now the Worker reaches this device.
       onFramesTo: (id) => this.peers.get(id)?.link.update(),
     });
+    this.frames = new FrameRoutes(this.signaling, {
+      onFrame: (id, frame) => this.peers.get(id)?.onFrame(frame),
+      onReach: (id) => this.peers.get(id)?.link.update(),
+      // As the Worker's "left": without a direct link the session can't go on.
+      onLost: (id) => {
+        const p = this.peers.get(id);
+        if (p && !p.direct) this.peers.gone(p);
+      },
+      note: (line) => this.log.add(line),
+    });
     this.iceServers = this.signaling.iceServers;
   }
 
@@ -154,17 +167,17 @@ export class Mesh implements PeerHost {
   signal(m: ClientMsg) {
     this.signaling?.send(m);
   }
-  /** Bytes still waiting to leave on the signaling socket. */
-  get socketBacklog() {
-    return this.signaling?.backlog ?? 0;
+  /** Bytes for `to` still waiting to leave on its relay route. */
+  frameBacklog(to: string) {
+    return this.frames?.backlog(to) ?? 0;
   }
-  /** Can a session with `id` run over the encrypted relay? Not offline, nor where only Nostr or trackers reach it. */
+  /** Can a session with `id` run over the encrypted relay (the Worker's, or an iroh relay)? Not offline. */
   relayFramesTo(id: string) {
-    return this.signaling?.framesTo(id) ?? false;
+    return this.frames?.reaches(id) ?? false;
   }
   /** One encrypted relay frame for a peer (ciphertext only). */
   signalFrame(to: string, frame: Uint8Array) {
-    this.signaling?.frame(to, frame);
+    this.frames?.send(to, frame);
   }
 
   /** Plain text for "Copy debug info": how each connection is going, without anything secret. */
@@ -205,6 +218,7 @@ export class Mesh implements PeerHost {
     this.messages.stop();
     this.signaling?.close();
     this.peers.closeAll();
+    this.frames?.close();
   }
 
   holds(p: Peer): boolean {

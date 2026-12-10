@@ -62,6 +62,18 @@ describe('finding bloop’s dev servers', () => {
     ).toEqual([20, 21]);
   });
 
+  it('finds the tests’ local iroh relay, and not another project’s', () => {
+    expect(
+      found([
+        p(40, 2, 'cargo run --quiet --example test_relay --manifest-path net/Cargo.toml -- 7449'),
+        p(41, 40, 'C:\\Dev\\Beam\\net\\target\\debug\\examples\\test_relay.exe 7449'),
+        p(42, 2, '"C:\\Dev\\Beam\\net\\target\\debug\\examples\\test_relay.exe" 7449'),
+        p(43, 2, 'C:\\Dev\\Other\\net\\target\\debug\\examples\\test_relay.exe 7449'),
+        p(44, 2, 'cargo run --example test_relay --manifest-path other/Cargo.toml'),
+      ]),
+    ).toEqual([40, 41, 42]);
+  });
+
   it('leaves other projects, other tools and itself alone', () => {
     expect(
       found(

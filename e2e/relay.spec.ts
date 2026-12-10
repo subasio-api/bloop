@@ -1,5 +1,4 @@
 import { expect, test, type Browser } from '@playwright/test';
-import { NO_WORKER } from './fixtures.ts';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -28,8 +27,7 @@ async function device(browser: Browser) {
   return { page, binary, text };
 }
 
-// The encrypted relay runs through the Worker until item 70.
-test.skip(NO_WORKER, 'relay frames need the Worker (item 70)');
+// The encrypted relay runs through the Worker, or with it stopped through the local iroh relay (item 70).
 
 test('with no way to go direct, users have no "Direct only" switch and the relay just works', async ({
   browser,

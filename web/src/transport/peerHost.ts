@@ -4,6 +4,7 @@ import type { Identity } from '../lib/identity.ts';
 import type { Arriving } from '../transfer/inbound.ts';
 import type { ConnectionLog } from './connectionLog.ts';
 import type { Ctrl } from './ctrl.ts';
+import type { FrameRoutes } from './frameRoutes.ts';
 import type { Peer } from './peer.ts';
 
 /** What a peer needs from the room session it belongs to (implemented by `Mesh`). */
@@ -17,8 +18,10 @@ export interface PeerHost {
   readonly iceServers: Promise<RTCIceServer[]>;
   /** How this device introduces itself. */
   readonly me: { name: string; owner?: string; kind: Kind };
-  /** Bytes still waiting to leave on the signaling socket. */
-  readonly socketBacklog: number;
+  /** Bytes for `to` still waiting to leave on its relay route. */
+  frameBacklog(to: string): number;
+  /** The iroh relay cards: ours to send, theirs to meet (none offline). */
+  readonly frames?: Pick<FrameRoutes, 'card' | 'meet' | 'forget'>;
   signal(m: ClientMsg): void;
   /** Can relay frames reach this device? (Not offline, and not where only Nostr or trackers reach it.) */
   relayFramesTo(id: string): boolean;

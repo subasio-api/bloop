@@ -105,7 +105,7 @@ export class Routes {
   /** The same two channels through the room server, every frame sealed before it leaves. */
   openRelay() {
     const put = (f: Uint8Array) => this.host.signalFrame(this.peerId, f);
-    const backlog = () => this.host.socketBacklog;
+    const backlog = () => this.host.frameBacklog(this.peerId);
     const key = () => this.keys.room!;
     const ctrl = new RelayChannel(0, put, key, backlog, cipher.sealRelay);
     const data = new RelayChannel(1, put, key, backlog, cipher.sealRelay);
@@ -223,5 +223,6 @@ export class Routes {
     this.timers.forEach(clearTimeout);
     this.relayCh.forEach((c) => c.close());
     this.webrtc?.close();
+    this.host.frames?.forget(this.peerId);
   }
 }

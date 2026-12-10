@@ -1,9 +1,20 @@
 // The public Nostr relays and WebSocket trackers a production build signals through beside the
-// Worker (item 66). The CSP names exactly these hosts (`csp.ts`), so a build can reach no others.
-// VITE_NOSTR_RELAYS and VITE_TRACKERS replace a list (wss:// URLs separated by commas); "none" empties it.
+// Worker (item 66), and the iroh relays it relays through. The CSP names exactly these hosts (`csp.ts`),
+// so a build can reach no others. VITE_NOSTR_RELAYS, VITE_TRACKERS and VITE_IROH_RELAYS replace a list
+// (wss:// URLs separated by commas); "none" empties it.
 
 export const PUBLIC_NOSTR_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'];
 export const PUBLIC_TRACKERS = ['wss://tracker.openwebtorrent.com', 'wss://tracker.webtorrent.dev'];
+/**
+ * n0's public iroh relays (iroh 1.6 `defaults.rs`), for sessions the Worker can't relay (item 70):
+ * free, no account, rate-limited. The first is where this device listens. VITE_IROH_RELAYS replaces it.
+ */
+export const PUBLIC_IROH_RELAYS = [
+  'wss://use1-1.relay.n0.iroh.link',
+  'wss://euc1-1.relay.n0.iroh.link',
+  'wss://aps1-1.relay.n0.iroh.link',
+  'wss://usw1-1.relay.n0.iroh.link',
+];
 
 /** Splits a list of WebSocket URLs, keeping only well-formed ones. */
 export function wsUrls(list: string): string[] {

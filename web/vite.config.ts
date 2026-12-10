@@ -6,7 +6,12 @@ import tailwind from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { contentSecurityPolicy, headersFile, securityHeaders } from './src/lib/csp.ts';
-import { PUBLIC_NOSTR_RELAYS, PUBLIC_TRACKERS, signalList } from './src/lib/publicSignal.ts';
+import {
+  PUBLIC_IROH_RELAYS,
+  PUBLIC_NOSTR_RELAYS,
+  PUBLIC_TRACKERS,
+  signalList,
+} from './src/lib/publicSignal.ts';
 
 // Port of the local signaling server (`wrangler dev`). Override with SIGNAL_PORT if 8787 is taken.
 const SIGNAL_PORT = process.env.SIGNAL_PORT ?? '8787';
@@ -46,10 +51,11 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
   const signalHost = env.VITE_SIGNAL_HOST || undefined;
   const desktop = process.env.VITE_TAURI === '1';
-  // The Nostr relays and trackers a build signals through, as `lib/env.ts` picks them.
+  // The Nostr relays, trackers and iroh relays a build reaches, as `lib/env.ts` picks them.
   const publicSignal = [
     ...signalList(env.VITE_NOSTR_RELAYS, PUBLIC_NOSTR_RELAYS),
     ...signalList(env.VITE_TRACKERS, PUBLIC_TRACKERS),
+    ...signalList(env.VITE_IROH_RELAYS, PUBLIC_IROH_RELAYS),
   ];
   return {
     define: { __APP_VERSION__: JSON.stringify(version) },

@@ -13,7 +13,7 @@ const isLocalHost = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h
 export const signalTls = (configured: string | undefined, pageProtocol: string) =>
   (!!configured && !isLocalHost(configured)) || pageProtocol === 'https:';
 
-/** The Nostr relays and trackers a build signals through (`publicSignal.ts`), by origin. */
+/** The Nostr relays and trackers a build signals through, and its iroh relays (`publicSignal.ts`), by origin. */
 export function signalOrigins(urls: string[]): string[] {
   const origins = [...new Set(urls.map(wsOrigin))];
   for (const o of origins)

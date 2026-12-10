@@ -9,7 +9,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `web/src/mesh.ts`: the room session; ties the parts below together (`mesh.door`, `.sender`, `.receiver`, `.messages`, `.games`)
 - `web/src/room/`: texts, chat, linking, decor messages; alerts; changed-key check
 - `web/src/store.ts`: app state (zustand); `prefs.ts`: what is saved on the device; `web/src/main.tsx`: entry
-- `web/src/transport/`: signaling (`signalSocket.ts`: the Worker, Nostr relays in `nostr/`, and WebSocket trackers in `tracker/`, run together by `mixSocket.ts`/`signalMix.ts`; the room Nostr and trackers share is `nostr/room.ts`; public hosts in `lib/publicSignal.ts`), peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`), reload seat, connection log
+- `web/src/transport/`: signaling (`signalSocket.ts`: the Worker, Nostr relays in `nostr/`, and WebSocket trackers in `tracker/`, run together by `mixSocket.ts`/`signalMix.ts`; the room Nostr and trackers share is `nostr/room.ts`; public hosts in `lib/publicSignal.ts`), peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`; relay frames through the Worker or an iroh relay: `frameRoutes.ts`, iroh relay client in `iroh/`), reload seat, connection log
 - `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker; app-to-app iroh route with fallback (`iroh.ts`, `irohReceive.ts`, `outgoing.ts`)
 - `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games (`gameCtl.ts`, rules in `game/`), notifications, sound, updates; `pairing/` (port of `net/` pairing, checked by `net/tests/fixtures/`) and `contacts.ts`
 - `web/src/platform/`: device and browser checks, desktop (Tauri) helpers, notifications, saving, audio, WebRTC detection, storage backends (OPFS, database, memory)
@@ -41,7 +41,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - Desktop build: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` from `desktop/`
 
 ## Ports and cleanup
-- Signaling Worker: 8787. Web app: 5173. Test Nostr relay and tracker: 7447, 7448. `dev` takes the next free port if one is busy.
+- Signaling Worker: 8787. Web app: 5173. Test Nostr relay and tracker: 7447, 7448. Test iroh relay (`net/examples/test_relay.rs`): 7449. `dev` takes the next free port if one is busy.
 - `npm run stop`: ends this project's leftover dev servers and frees the ports
 - `npm run clean:temp`: deletes `bloop-*` test folders in the OS temp folder
 

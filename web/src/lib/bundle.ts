@@ -6,7 +6,7 @@ import { fromUrl, toUrl, type Relay } from './offline.ts';
  * only when offline pairing is used.
  */
 
-const KINDS = ['pake', 'hello', 'sdp', 'ice'] as const;
+const KINDS = ['pake', 'hello', 'sdp', 'ice', 'card'] as const;
 const PREFIX = 'bloop1:';
 const Z = 0x80;
 

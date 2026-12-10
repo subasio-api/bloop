@@ -4,6 +4,7 @@ import { startPake } from '../lib/pake.ts';
 import { hasWebRtc } from '../platform/webrtc.ts';
 import { candidateKind } from './connectionLog.ts';
 import type { Direct } from './direct.ts';
+import type { RelayCard } from './iroh/irohRelays.ts';
 import type { PeerHost } from './peerHost.ts';
 import type { PeerKeys } from './peerKeys.ts';
 
@@ -90,6 +91,9 @@ export class Handshake {
       this.hooks.note('key exchange done');
       const key = await this.keys.fromPake(pakeKey);
       this.relay({ k: 'hello', box: await seal(key, 'bloop') });
+      // Where we listen on the iroh relay, should the Worker not relay between us (item 70).
+      const card = this.host.frames?.card;
+      if (card && !this.host.offline) this.relay({ k: 'card', box: await seal(key, card) });
       // No round trip to wait for offline: the offer travels in the same code as our PAKE message.
       if (this.host.offline && this.initiator) await (await this.hooks.makeDirect()).offer();
       return;
@@ -106,6 +110,12 @@ export class Handshake {
       )
         return this.hooks.wrongCode();
       return this.hooks.onHello();
+    }
+    if (d.k === 'card') {
+      const card = await open<RelayCard>(key, d.box).catch(() => null);
+      if (card && typeof card.id === 'string' && typeof card.url === 'string')
+        this.host.frames?.meet(this.peerId, card);
+      return;
     }
     const value = await (
       d.k === 'sdp' && d.z

@@ -99,6 +99,7 @@ export const deflate = (b: Uint8Array) => pipe(b, new CompressionStream('deflate
 export const inflate = (b: Uint8Array) => pipe(b, new DecompressionStream('deflate-raw'));
 
 /** A message of the normal handshake, as relayed through the server online or carried by QR codes here. */
-export type Relay = { k: 'pake'; m: string } | { k: 'hello' | 'sdp' | 'ice'; box: Box; z?: 1 };
+// `card`: where the device listens on the iroh relay (sealed; online only, item 70).
+export type Relay = { k: 'pake'; m: string } | { k: 'hello' | 'sdp' | 'ice' | 'card'; box: Box; z?: 1 };
 
 // Packing those messages into one pairing string is in `bundle.ts`, loaded only when pairing offline.

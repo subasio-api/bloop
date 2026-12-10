@@ -44,11 +44,12 @@ export function devProcesses(list, root = ROOT, self = process.pid) {
   const server = new RegExp(`${escaped}/node_modules/${SERVER}`);
   // The tests' local Nostr relay and tracker, started from the project folder with a relative path.
   const signal = /node(\.exe)?"? e2e\/signalservers\.ts\b/;
-  const found = new Set(
-    list
-      .filter((p) => !mine.has(p.pid) && (server.test(normal(p.command)) || signal.test(normal(p.command))))
-      .map((p) => p.pid),
+  // The tests' local iroh relay (`net/examples/test_relay.rs`): cargo, and the program it built here.
+  const relay = new RegExp(
+    `cargo(\\.exe)?"? run [^"]*--example test_relay --manifest-path net/cargo\\.toml|${escaped}/net/target/[^ "]*/examples/test_relay\\b`,
   );
+  const ours = (c) => server.test(c) || signal.test(c) || relay.test(c);
+  const found = new Set(list.filter((p) => !mine.has(p.pid) && ours(normal(p.command))).map((p) => p.pid));
   for (let grew = true; grew; ) {
     grew = false;
     for (const p of list)

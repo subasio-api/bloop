@@ -46,7 +46,8 @@ const WEB = process.env.E2E_WEB_PORT ?? '5173';
 const SIGNAL = process.env.SIGNAL_PORT ?? '8787';
 const NOSTR = process.env.E2E_NOSTR_PORT ?? '7447';
 const TRACKER = process.env.E2E_TRACKER_PORT ?? '7448';
-const NO_WORKER = process.env.E2E_NO_WORKER === '1';
+const IROH = process.env.E2E_IROH_PORT ?? '7449';
+const NO_WORKER =process.env.E2E_NO_WORKER === '1';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -105,6 +106,14 @@ export default defineConfig({
       port: Number(NOSTR),
       reuseExistingServer: true,
     },
+    // …and relays through a local iroh relay where the Worker doesn't (item 70), as built apps do through n0's.
+    {
+      command: `cargo run --quiet --example test_relay --manifest-path net/Cargo.toml -- ${IROH}`,
+      port: Number(IROH),
+      reuseExistingServer: true,
+      // The first run builds it.
+      timeout: 600_000,
+    },
     {
       command: `npm run dev -w web -- --port ${WEB} --strictPort${WEB === '5173' ? '' : ' --bypass-lock'}`,
       port: Number(WEB),
@@ -112,6 +121,7 @@ export default defineConfig({
       env: {
         VITE_NOSTR_RELAYS: `ws://127.0.0.1:${NOSTR}`,
         VITE_TRACKERS: `ws://127.0.0.1:${TRACKER}`,
+        VITE_IROH_RELAYS: `ws://127.0.0.1:${IROH}`,
       },
     },
   ],
