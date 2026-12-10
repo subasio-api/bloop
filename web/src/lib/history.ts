@@ -1,5 +1,6 @@
 import { patch, useBloop } from '../store.ts';
 import { storage } from './storage.ts';
+import { COPY_PREFIX } from '../transfer/outbox.ts';
 
 /**
  * Settings > Clear history: the Files feed, the chat, and every received file still held by the app.
@@ -11,8 +12,9 @@ export async function clearHistory() {
   patch({ inbox: keep, chat: [], transferErrors: [], toast: undefined });
   const stores = new Set(keep.map((i) => i.file!.store));
   try {
-    // Includes leftovers of earlier visits, which no list shows any more.
-    for (const name of await storage.names()) if (!stores.has(name)) await storage.remove(name);
+    // Includes leftovers of earlier visits, which no list shows any more. Files waiting to be sent stay.
+    for (const name of await storage.names())
+      if (!stores.has(name) && !name.startsWith(COPY_PREFIX)) await storage.remove(name);
   } catch (e) {
     console.warn('bloop: could not remove stored files', e);
   }

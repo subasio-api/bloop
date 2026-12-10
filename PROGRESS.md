@@ -58,6 +58,8 @@
 
 - 89. N3: presence on My people: each contact shows Open now or Offline, from sealed records on the public Nostr relays with no server of ours. `lib/rendezvous.ts` is the web port of `net/src/rendezvous.rs`/`record.rs` (HKDF slot, seal and Nostr keys per day and direction, AES-GCM at the fixed 888 bytes, the same record format); `transport/nostr/rendezvousEvent.ts` makes it the kind 30078 event of `net/src/nostr.rs`; `transport/presence.ts` (loaded after the first screen, does nothing until someone is saved, not run by a second tab's throwaway identity) publishes a hello every 20 s and watches yesterday's, today's and tomorrow's slot of each contact; a goodbye (made ahead, sent on `pagehide`) ends it at once, and a record older than 150 s counts as closed (a crash). A second hello 3 s after start comes after the previous page's goodbye, which could otherwise win on a reload. `RelayPool` can re-subscribe and filter by author; the test relay (`e2e/nostrRelay.ts`) keeps addressable events like a real one. Only **Open now** and **Offline** exist so far: **Available** (tray app running) comes with the tray items (93 to 95), and a desk in a room is by definition open, so only My people shows the status for now. Tests: `rendezvous.test.ts` (same slot both sides, unlinkable per day, direction, pair and secret; seal and open; wrong slot refused), `rendezvousEvent.test.ts`, `presenceStatus.test.ts`, `net/tests/rendezvous_web.rs` and a test in `net/src/nostr.rs` (a record sealed in the browser opens in Rust, same slot key and Nostr author), `e2e/presence.spec.ts` (Offline, then Open now, then Offline by the goodbye, then Open now again; the relay saw only equal-sized sealed events with no names; a removed person shows no status). `npm test` (426), eslint and tsc on `web/src` and `e2e`, `budget` (initial JS 82.8 kB, room chunk 80.9 kB, CSS 11.7 kB, first visit 401 ms) and the whole `test:quick` pass (137 passed; one connect failure in the four-worker run passed on the rerun, as before). The unit run shows the known pairing wrong-code unhandled rejection once in a while.
 
+- 90. N3: the offline send queue on the sender's device, surviving reloads. `transfer/outbox.ts` is the waiting list (a parcel per file: person's key, name, size, and either a copy held in the app's storage in the browser or only the picked path on desktop); `outboxStore.ts` binds it to its own IndexedDB (`bloop-outbox`) and the storage worker (`out-` names, which Clear history leaves alone). Cancel deletes the copy; a copy the browser lost is dropped without blocking the rest. `outbox.test.ts` (7 tests) covers queue, cancel, reload, path-only and a failed save. Not wired into the room yet (item 91). Lint noise comes only from the untracked `.tmp-relay/`.
+
 ## In progress
 
 ## Next
@@ -97,8 +99,6 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
 
 N: the new features (details in OVERNIGHT.md, Tier 1)
 
-90. N3: the offline send queue on the sender's device, surviving reloads.
-   Done when: unit tests cover queue, cancel and reload (copy on web, reference on desktop).
 91. N3: send the queue when both are online; queued parcels and card in the room.
    Done when: e2e queues while the other is closed, reloads the sender, and the files arrive and verify; a unit test covers it app to app over iroh too.
 92. [hard] N3: open a 1-on-1 with a contact without a room code.
