@@ -14,6 +14,7 @@ import { OfflinePair } from './Offline.tsx';
 import { JoinBanner, WaitingToBeLetIn } from './Door.tsx';
 import { Alerts } from './room/Alerts.tsx';
 import { EmptyRoom } from './room/EmptyRoom.tsx';
+import { pageOrigin } from '../platform/page.ts';
 import { FirstVisitHint } from './room/FirstVisitHint.tsx';
 import { Header } from './room/Header.tsx';
 import { Tabs, type Tab } from './room/Tabs.tsx';
@@ -34,7 +35,7 @@ export function Room({
   const mesh = useMesh(code, create, offline);
   // Phones show one section at a time; desktop shows them all and ignores this.
   const [tab, setTab] = useState<Tab>('room');
-  const link = roomLink(location.origin, code);
+  const link = roomLink(pageOrigin(), code);
 
   const others = Object.values(peers).filter((p) => !p.held);
   const connected = others.filter((p) => p.state === 'connected').length + 1;

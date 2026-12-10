@@ -17,7 +17,10 @@ export const signalTls = (configured: string | undefined, pageProtocol: string) 
 export function signalOrigins(urls: string[]): string[] {
   const origins = [...new Set(urls.map(wsOrigin))];
   for (const o of origins)
-    if (!/^wss:\/\/[a-z0-9.-]+(:\d+)?$/.test(o) && !/^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o))
+    if (
+      !/^wss:\/\/[a-z0-9.-]+(:\d+)?$/.test(o) &&
+      !/^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)
+    )
       throw new Error(`Nostr relays and trackers must be wss:// hosts, got "${o}"`);
   return origins;
 }
@@ -26,11 +29,14 @@ export function contentSecurityPolicy({
   signalHost,
   desktop = false,
   publicSignal = [],
+  inlineScripts,
 }: {
   signalHost?: string;
   desktop?: boolean;
   /** Nostr relays and trackers (URLs); the policy names exactly their hosts. */
   publicSignal?: string[];
+  /** The single-file build: the hashes ('sha256-…') of its inline scripts. It has no files to load. */
+  inlineScripts?: string[];
 }) {
   if (signalHost && !/^[a-z0-9.-]+(:\d+)?$/i.test(signalHost)) {
     throw new Error(
@@ -46,21 +52,27 @@ export function contentSecurityPolicy({
   const rules: Record<string, string[]> = {
     'default-src': ["'none'"],
     // 'wasm-unsafe-eval' lets the key exchange and file hashing run. It does not allow eval().
-    'script-src': ["'self'", "'wasm-unsafe-eval'"],
+    'script-src': [...(inlineScripts ?? ["'self'"]), "'wasm-unsafe-eval'"],
     // The QR scanner and the confetti start their workers from blob: URLs.
     'worker-src': ["'self'", 'blob:'],
     // The dialog and animation libraries add <style> tags while running.
     'style-src': ["'self'", "'unsafe-inline'"],
     'img-src': ["'self'", 'data:', 'blob:'],
-    'font-src': ["'self'"],
+    'font-src': [inlineScripts ? 'data:' : "'self'"],
     'media-src': ["'self'", 'blob:'],
     // `ipc:` and ipc.localhost are how the desktop app's page talks to the app itself.
-    'connect-src': ["'self'", ...signal, ...relays, ...(desktop ? ['ipc:', 'http://ipc.localhost'] : [])],
+    // The single file reads its own wasm from a data: URL.
+    'connect-src': [
+      inlineScripts ? 'data:' : "'self'",
+      ...signal,
+      ...relays,
+      ...(desktop ? ['ipc:', 'http://ipc.localhost'] : []),
+    ],
     'manifest-src': ["'self'"],
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
     // Browsers ignore this one in a <meta> tag, and nothing can frame the desktop app.
-    ...(desktop ? {} : { 'frame-ancestors': ["'none'"] }),
+    ...(desktop || inlineScripts ? {} : { 'frame-ancestors': ["'none'"] }),
   };
   return Object.entries(rules)
     .map(([name, values]) => `${name} ${values.join(' ')}`)

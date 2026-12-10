@@ -1,4 +1,5 @@
 import { codeFromLocation, type RoomCode } from '@bloop/shared';
+import { pageLocation, pageUrl } from '../platform/page.ts';
 
 export type Route =
   | { page: 'home' }
@@ -12,7 +13,7 @@ export type Route =
   | { page: 'offline'; code?: RoomCode; role?: 'host' | 'guest' };
 
 export function readRoute(): Route {
-  const { pathname, hash } = location;
+  const { pathname, hash } = pageLocation();
   if (pathname === '/offline') {
     const s = history.state?.offline as
       { role: 'host' | 'guest'; nameplate: string; password: string } | undefined;
@@ -35,8 +36,8 @@ export function readRoute(): Route {
 }
 
 export function go(path: string, state: unknown = null, replace = false) {
-  if (replace) history.replaceState(state, '', path);
-  else history.pushState(state, '', path);
+  if (replace) history.replaceState(state, '', pageUrl(path));
+  else history.pushState(state, '', pageUrl(path));
   dispatchEvent(new PopStateEvent('popstate'));
 }
 

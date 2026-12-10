@@ -6,7 +6,8 @@
     "dev": "vite --host",
     "build": "vite build && node ../scripts/size-report.mjs",
     "build:tauri": "node ../scripts/with-env.mjs VITE_TAURI=1 -- vite build",
-    "preview": "vite preview --host"
+    "preview": "vite preview --host",
+    "build:single": "node ../scripts/with-env.mjs VITE_SINGLE=1 -- vite build --outDir dist-single --emptyOutDir"
   },
   "dependencies": {
     "@bloop/shared": "*",

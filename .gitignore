@@ -18,3 +18,4 @@ playwright-report/
 overnight-logs/
 *.tmp
 *.log
+dist-single/

@@ -15,6 +15,7 @@
     "clean:temp": "node scripts/clean-temp.mjs",
     "check:dev": "node scripts/check-dev.mjs",
     "build": "npm run build -w web",
+    "build:single": "npm run build:single -w web",
     "budget": "npm run build && node scripts/first-screen.mjs",
     "test": "vitest run",
     "test:quick": "node scripts/test.mjs quick",

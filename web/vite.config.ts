@@ -5,6 +5,7 @@ import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import basicSsl from '@vitejs/plugin-basic-ssl';
+import { inlineWorkers, singleFile } from './vite/single.ts';
 import { contentSecurityPolicy, headersFile, securityHeaders } from './src/lib/csp.ts';
 import {
   PUBLIC_IROH_RELAYS,
@@ -64,6 +65,8 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
   const signalHost = env.VITE_SIGNAL_HOST || undefined;
   const desktop = process.env.VITE_TAURI === '1';
+  // `npm run build:single`: one html file with everything inside (vite/single.ts).
+  const single = process.env.VITE_SINGLE === '1';
   // The Nostr relays, trackers and iroh relays a build reaches, as `lib/env.ts` picks them.
   const publicSignal = [
     ...signalList(env.VITE_NOSTR_RELAYS, PUBLIC_NOSTR_RELAYS),
@@ -75,13 +78,20 @@ export default defineConfig(({ mode }) => {
     // `vite preview` sends the same headers as the deployed site (e2e/csp.ts relies on it).
     preview: { headers: securityHeaders(signalHost, publicSignal) },
     plugins: [
-      csp(signalHost, desktop, publicSignal),
+      ...(single
+        ? [
+            inlineWorkers(),
+            singleFile(new URL('./public/', import.meta.url), (inlineScripts) =>
+              contentSecurityPolicy({ signalHost, publicSignal, inlineScripts }),
+            ),
+          ]
+        : [csp(signalHost, desktop, publicSignal)]),
       ...(mode === 'phone' ? [basicSsl()] : []),
       react(),
       tailwind(),
       VitePWA({
         // Tauri serves the app itself from disk, so no service worker there (`build:tauri` sets this).
-        disable: process.env.VITE_TAURI === '1',
+        disable: process.env.VITE_TAURI === '1' || single,
         // A new version waits until the person taps Update (see lib/updates.ts, which registers it).
         registerType: 'prompt',
         injectRegister: false,
@@ -117,10 +127,22 @@ export default defineConfig(({ mode }) => {
         ...local('tracker', process.env.TRACKER_PORT),
       },
     },
-    worker: { format: 'es' },
+    // A page opened from disk can start only classic workers: module ones are refused there.
+    worker: single
+      ? { format: 'iife', rollupOptions: { output: { codeSplitting: false } } }
+      : { format: 'es' },
     // Workers are scanned too. Otherwise a dependency used only in a worker (hash-wasm) is found mid-session,
     // the dev server swaps its prebuilt dependencies, and a module fetched at that moment fails to load.
     optimizeDeps: { entries: ['index.html', 'src/**/*.worker.ts'] },
-    build: { target: 'es2022' },
+    // The single file holds every asset as a data: URL, in one chunk.
+    ...(single && { publicDir: false }),
+    build: {
+      target: 'es2022',
+      ...(single && {
+        assetsInlineLimit: Number.MAX_SAFE_INTEGER,
+        cssCodeSplit: false,
+        rollupOptions: { output: { codeSplitting: false } },
+      }),
+    },
   };
 });

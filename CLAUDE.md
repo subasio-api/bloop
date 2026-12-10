@@ -26,6 +26,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 
 ## Commands
 - Build: `npm run build` (also prints the size report)
+- One-file web build: `npm run build:single` (`web/dist-single/index.html`, `web/vite/single.ts`; opens from disk)
 - Budgets: `npm run budget` (builds; fails if initial JS, the room chunk or CSS is over, or the first screen takes 1 s or more)
 - Lint and typecheck: `npm run lint`
 - Unit tests: `npm test`; one file: `npx vitest run <name>`

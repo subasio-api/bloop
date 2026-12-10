@@ -1,5 +1,6 @@
 import type { ClientMsg, RoomCode } from '@bloop/shared';
 import { browserInfo, type Kind } from './platform/device.ts';
+import { pageOrigin } from './platform/page.ts';
 import { hasPeerConnection } from './platform/webrtc.ts';
 import { GameCtl } from './lib/gameCtl.ts';
 import type { Identity } from './lib/identity.ts';
@@ -184,7 +185,7 @@ export class Mesh implements PeerHost {
   report(): string {
     return formatReport({
       browser: browserInfo().ua,
-      page: location.origin,
+      page: pageOrigin(),
       signaling: this.offline ? 'offline pairing' : (this.signaling?.state ?? 'closed'),
       role: this.door.hostToken ? 'host' : 'guest',
       waiting: this.door.waiting,
