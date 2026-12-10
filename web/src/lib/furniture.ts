@@ -126,7 +126,7 @@ export function starterItems(g: Geo): Furn[] {
   const rugW = FURNITURE['rug-rect'].w;
   const mid = Math.floor((g.cols - rugW) / 2);
   return [
-    { id: 'starter-rug', k: 'rug-rect', c: mid, r: Math.max(WALL_ROWS, g.you.r - 3), t: 0 },
+    { id: 'starter-rug', k: 'rug-rect', c: mid, r: Math.max(WALL_ROWS, g.you.r - 2), t: 0 },
     { id: 'starter-plant', k: 'plant', c: 0, r: WALL_ROWS, t: 0 },
     { id: 'starter-lamp', k: 'lamp', c: g.cols - 1, r: WALL_ROWS, t: 0 },
   ].map((f) => clampItem(g, f as Furn));

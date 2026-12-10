@@ -120,6 +120,24 @@ describe('top-down room geometry', () => {
     expect(Math.abs(p.c - g.you.c)).toBeLessThanOrEqual(DESK_COLS);
   });
 
+  it('the first guests sit beside you in your row, and eight guests need only two rows', () => {
+    const g2 = geometry(1086, 2, 450);
+    const two = place(g2, [{ id: 'a' }, { id: 'b' }]);
+    expect(two.a.r).toBe(g2.you.r);
+    expect(two.b.r).toBe(g2.you.r);
+    const g8 = geometry(1086, 8, 450);
+    const ids = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}` }));
+    const rows = new Set(Object.values(place(g8, ids)).map((p) => p.r));
+    expect(rows.size).toBe(2);
+  });
+
+  it('a narrow phone room still seats two desks across', () => {
+    const g = geometry(366, 4, 450);
+    const placed = place(g, [{ id: 'a' }, { id: 'b' }]);
+    expect(placed.a.r).toBe(placed.b.r);
+    expect(placed.a.c).not.toBe(placed.b.c);
+  });
+
   it('cleanLayout drops old ring spots and junk', () => {
     expect(
       cleanLayout({ a: { ring: 1, t: 0.5 }, b: { c: 2.4, r: 3 }, c: null, d: { c: 'x', r: 1 } }),

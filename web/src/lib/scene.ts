@@ -120,11 +120,16 @@ export function snap(g: Geo, x: number, y: number): Spot {
 /** Default seats: rows of desks around you, nearest to you first, centred on your column. */
 function defaultSeats(g: Geo): Spot[] {
   const seats: Spot[] = [];
-  const perRow = Math.floor(g.cols / DESK_COLS);
-  const startC = Math.floor((g.cols - perRow * DESK_COLS) / 2);
+  // Columns line up with your desk, so the desks beside you touch yours. A narrow phone room can't
+  // spare that (one desk per row), so there the pair of columns is centred instead.
+  const across = (from: number) => Math.floor((g.cols - from) / DESK_COLS);
+  const aligned = g.you.c % DESK_COLS;
+  const startC = across(aligned) >= 2 ? aligned : Math.floor((g.cols - across(0) * DESK_COLS) / 2);
   for (let r = g.you.r; r >= WALL_ROWS; r -= DESK_ROWS)
-    for (let k = 0; k < perRow; k++) seats.push({ c: startC + k * DESK_COLS, r });
-  const dist = (s: Spot) => Math.hypot((s.c - g.you.c) * 0.8, s.r - g.you.r);
+    for (let c = startC; c + DESK_COLS <= g.cols; c += DESK_COLS) seats.push({ c, r });
+  // The room is wide and short, and a desk's name tag hangs below it: fill your row sideways before a
+  // second row (a row above costs more than a column), so small rooms look spread out, not stacked.
+  const dist = (s: Spot) => Math.hypot((s.c - g.you.c) * 0.8, (s.r - g.you.r) * 2);
   return seats.sort((a, b) => dist(a) - dist(b) || a.r - b.r || a.c - b.c);
 }
 

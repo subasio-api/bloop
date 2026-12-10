@@ -33,8 +33,16 @@ async function room(browser: Browser) {
 const orbs = (p: Page) => p.getByTestId('person-card');
 const button = (card: Locator) => card.getByRole('button', { name: /Tap to/ });
 
+/** The middle of an element once it has stopped moving (desks slide and walk in for a moment). */
 async function centre(l: Locator) {
-  const box = (await l.boundingBox())!;
+  let box = (await l.boundingBox())!;
+  for (let i = 0; i < 20; i++) {
+    await l.page().waitForTimeout(150);
+    const next = (await l.boundingBox())!;
+    const still = Math.abs(next.x - box.x) < 0.5 && Math.abs(next.y - box.y) < 0.5;
+    box = next;
+    if (still) break;
+  }
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
