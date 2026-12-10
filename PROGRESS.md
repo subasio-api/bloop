@@ -34,6 +34,8 @@
 - **For C9 (items 47–48):** build the home relay with the pinned certificate for apps. Browsers keep using n0's relays and the old relay. Add the Let's Encrypt certificate only if the owner accepts (3).
 
 ## In progress
+68. [hard] W: the C6 file layer in the browser (the same Rust compiled to WebAssembly, lazy-loaded). Needs C6.
+   Done when: shared test vectors pass in both and `budget` passes.
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
 
@@ -56,8 +58,6 @@ C: account-free connectivity (`docs/connectivity.md`; read its Verification note
    Done when: it builds and its unit tests pass.
 W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing and the app connecting)
 
-68. [hard] W: the C6 file layer in the browser (the same Rust compiled to WebAssembly, lazy-loaded). Needs C6.
-   Done when: shared test vectors pass in both and `budget` passes.
 69. W: spike: iroh in WebAssembly (relay only), its size and load time. Needs C1.
    Done when: a page and a native endpoint exchange bytes through a local relay and the size is recorded.
 70. [hard] W: browser and app use the iroh relay over WebSockets when WebRTC fails (home relay if present, else n0), alongside the old relay.
