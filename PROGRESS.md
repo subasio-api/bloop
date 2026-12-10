@@ -65,6 +65,8 @@
 - 92. [hard] N3: a 1-on-1 with a saved person, no room code. My people has a "1-on-1" button per person; it opens `/with` (`ui/OneOnOne.tsx`; the person's key lives only in history state, so nothing about them is in the URL, and a reload stays in it). Both devices make the same room code from the secret they share and both identity keys (`lib/oneOnOne.ts`: HKDF-SHA256, a 4-digit number for the Worker and a 256-bit password, so its Nostr topic and key can't be guessed like a two-word code's). The lower key makes the room and the other joins, so the two never make it at once (two makers met only at the 15 s heartbeat and their handshakes stalled). The joiner sends `wait` in its room query, so it is never told "no such room" (`nostr/room.ts`). A host now takes a `here` from a device it doesn't know as a knock, so a device that was waiting before the host came gets in at once instead of after a heartbeat. The door lets in only that contact by itself and turns anyone else away (`Door.only`; no Allow step, no join request). The header says "1-on-1 with Bea" with no code, link, QR, Link my device or Lock; alone, a "Waiting for Bea" card shows with the send bar, whose one later chip (Bea, already picked) queues files with item 91's outbox. Tests: `oneOnOne.test.ts` (4: same on both sides, differs per secret and pair, format, refuses yourself), `door.test.ts` (2: the contact gets in, anyone else is denied and blocked; an ordinary room still asks), `room.test.ts` (+1: a waiting joiner gets no "no room", and a host that comes later hears its knock at once), `e2e/one-on-one.spec.ts` (3: with the maker first and with the joiner first, by key, the sender opens the 1-on-1 alone, queues a file, reloads, waits past the "no room" time, the other opens it from My people, they meet with no Allow, the file arrives and verifies, the queue empties, both made the same room; every WebSocket frame either page sent in the 1-on-1 holds neither name, the filename, either identity key nor the room's password; a person not saved here gets a plain message). `presence.spec.ts` now uses long names: "Sam" turned up by chance in base64 ciphertext once. `npm test` (444), eslint and tsc on `web/src` and `e2e` (the `.tmp-relay/` lint noise as before), `budget` (initial JS 82.9 kB, room chunk 82.1 kB, CSS 11.7 kB, first visit 408 ms), and the whole `test:quick` pass (141 passed; `fps` at 52.8 and the presence false match failed in the four-worker run and passed on the rerun). Limits under Known issues.
 
 ## In progress
+98. [hard] N5: accept rules per OVERNIGHT.md "Owner decisions": ask first for everyone except your own linked devices; "Always accept from <name>".
+   Done when: e2e shows an unknown person needs Accept, a linked device doesn't, and "Always accept" persists; queued files follow the same rules.
 
 ## Next
 C: account-free connectivity (`docs/connectivity.md`; read its Verification notes first). The old path stays until its replacement works.
@@ -113,8 +115,6 @@ W: leave Cloudflare, one step at a time (every step keeps `test:quick` passing a
 
 N: the new features (details in OVERNIGHT.md, Tier 1)
 
-98. [hard] N5: accept rules per OVERNIGHT.md "Owner decisions": ask first for everyone except your own linked devices; "Always accept from <name>".
-   Done when: e2e shows an unknown person needs Accept, a linked device doesn't, and "Always accept" persists; queued files follow the same rules.
 99. N check: `test:full`, every stage once.
    Done when: all stages pass, or each failure is under Known issues.
 
