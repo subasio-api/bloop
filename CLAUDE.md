@@ -34,7 +34,7 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - Desktop Rust tests (offer and accept commands): `cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib`
 - Seal speed (one core, release settings): `cargo run --release --manifest-path net/Cargo.toml --example seal_bench`
 - Native transfer speed (disk, QUIC alone, file to file on loopback): `npm run bench:native` (optional MiB, default 1024)
-- Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`; with the Worker stopped: add `--no-worker`
+- Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`; the Worker stays stopped (rooms meet over the local Nostr relay and tracker); to start it too: add `--with-worker`
 - Everything: `npm run test:full -- <stage>`, one stage per command, 10-minute command timeout. Stages: `base rust-big chromium-1 chromium-2 chromium-3 firefox-1 firefox-2 firefox-3 webkit real-msedge real-brave human bench`
 - `npm run test:full` with no stage runs them all (about 45 min, too long for one command in a session)
 - Run the app: `npm run dev` (phone on Wi-Fi: `npm run dev:phone`)

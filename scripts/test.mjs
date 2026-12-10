@@ -1,5 +1,5 @@
-// `npm run test:quick [-- <spec filter>]`  unit tests and the chromium browser tests (add --no-worker
-//                                          to run them with the Worker stopped).
+// `npm run test:quick [-- <spec filter>]`  unit tests and the chromium browser tests (the Worker is
+//                                          stopped; add --with-worker to start it).
 // `npm run test:full [-- <stage>]`         everything. One stage fits in a 10-minute command.
 // Output is failures and a summary. Dev servers are stopped before and after.
 import { execFileSync, spawn } from 'node:child_process';
@@ -138,9 +138,10 @@ function record(name, ok) {
 }
 
 const [mode, ...rest] = process.argv.slice(2);
-// `--no-worker`: the browser tests run with the Worker stopped (rooms meet over Nostr and trackers).
-const args = rest.filter((a) => a !== '--no-worker');
-if (rest.includes('--no-worker')) process.env.E2E_NO_WORKER = '1';
+// The browser tests run with the Worker stopped (rooms meet over Nostr and trackers); `--with-worker`
+// starts it too, for what only it does. (`--no-worker` is the default now and still accepted.)
+const args = rest.filter((a) => a !== '--no-worker' && a !== '--with-worker');
+if (rest.includes('--with-worker')) process.env.E2E_WITH_WORKER = '1';
 if (mode === 'quick') {
   // Four browsers at once is quick but can starve a timing test, so what fails gets one run alone.
   const chromium = playwright('--project=chromium', '--workers=4', ...args);

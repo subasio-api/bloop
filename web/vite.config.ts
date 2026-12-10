@@ -15,6 +15,19 @@ import {
 
 // Port of the local signaling server (`wrangler dev`). Override with SIGNAL_PORT if 8787 is taken.
 const SIGNAL_PORT = process.env.SIGNAL_PORT ?? '8787';
+// The local Nostr relay and tracker `npm run dev` starts (scripts/dev.mjs); the page reaches them as
+// /nostr and /tracker on its own origin, so a phone needs only the one HTTPS address. (The iroh relay
+// is not proxied: its handshake signs the relay's own URL, so pages on this PC use it directly.)
+const local = (name: string, port: string | undefined) =>
+  port
+    ? {
+        [`/${name}`]: {
+          target: `http://127.0.0.1:${port}`,
+          ws: true,
+          rewrite: (p: string) => p.slice(name.length + 1) || '/',
+        },
+      }
+    : {};
 
 // One version number for the web and desktop apps, shown in Settings > About.
 const { version } = JSON.parse(
@@ -100,6 +113,8 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/parties': { target: `http://127.0.0.1:${SIGNAL_PORT}`, ws: true },
+        ...local('nostr', process.env.NOSTR_PORT),
+        ...local('tracker', process.env.TRACKER_PORT),
       },
     },
     worker: { format: 'es' },

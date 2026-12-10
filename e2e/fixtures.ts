@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 
 /**
- * `npm run test:quick -- --no-worker`: the Worker is stopped and rooms meet over the local Nostr
- * relay and tracker. What only the Worker does (relay frames, the self-test echo, the pairing
- * mailbox, its per-address limits) is skipped then, until a W item replaces it.
+ * The Worker is stopped unless `npm run test:quick -- --with-worker`: rooms meet over the local Nostr
+ * relay and tracker. What only the Worker does (the pairing mailbox, its per-address limits) is
+ * skipped then, until a W item replaces it.
  */
-export const NO_WORKER = process.env.E2E_NO_WORKER === '1';
+export const NO_WORKER = process.env.E2E_WITH_WORKER !== '1';
 
 /** A fresh OS-temp folder, so tests read real files from disk (path-based), never in-memory buffers. */
 export const makeTempDir = () => mkdtempSync(join(tmpdir(), 'bloop-e2e-'));

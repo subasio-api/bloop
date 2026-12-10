@@ -47,7 +47,8 @@ const SIGNAL = process.env.SIGNAL_PORT ?? '8787';
 const NOSTR = process.env.E2E_NOSTR_PORT ?? '7447';
 const TRACKER = process.env.E2E_TRACKER_PORT ?? '7448';
 const IROH = process.env.E2E_IROH_PORT ?? '7449';
-const NO_WORKER =process.env.E2E_NO_WORKER === '1';
+// The Worker is off unless asked for (`--with-worker`): rooms meet over the local Nostr relay and tracker.
+const NO_WORKER = process.env.E2E_WITH_WORKER !== '1';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -89,7 +90,7 @@ export default defineConfig({
     ...realProjects.map((p) => ({ ...p, testMatch: /real-.*.spec.ts/ })),
   ],
   webServer: [
-    // E2E_NO_WORKER=1 runs the suite with the Worker stopped: rooms meet over Nostr and trackers.
+    // Without E2E_WITH_WORKER=1 the Worker stays stopped.
     ...(NO_WORKER
       ? []
       : [

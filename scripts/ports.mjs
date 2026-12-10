@@ -12,8 +12,10 @@ export function isBusy(port) {
   return Promise.all([tryHost('127.0.0.1'), tryHost('::1')]).then((r) => r.some(Boolean));
 }
 
-export async function freePort(start, tries = 20) {
-  for (let p = start; p < start + tries; p++) if (!(await isBusy(p))) return p;
+/** The first free port from `start`, none of `avoid` (ports chosen but not listening yet). */
+export async function freePort(start, tries = 20, avoid = []) {
+  for (let p = start; p < start + tries; p++)
+    if (!avoid.includes(p) && !(await isBusy(p))) return p;
   throw new Error(
     `No free port between ${start} and ${start + tries - 1}. Run "npm run stop" and retry.`,
   );

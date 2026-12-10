@@ -24,7 +24,9 @@ async function until(what, ready, seconds) {
   throw new Error(`${what} did not happen in ${seconds} s.${left.join('')}`);
 }
 
-const gone = async () => !running().length && !(await isBusy(8787)) && !(await isBusy(5173));
+const PORTS = [5173, 7447, 7448, 7449];
+const anyBusy = async () => (await Promise.all(PORTS.map(isBusy))).some(Boolean);
+const gone = async () => !running().length && !(await anyBusy());
 
 async function check(script, how, end) {
   const dir = mkdtempSync(join(tmpdir(), 'bloop-checkdev-'));
@@ -35,7 +37,7 @@ async function check(script, how, end) {
     await until(`${script} starting`, async () => (await isBusy(5173)) && up(), 90);
     end(terminal);
     await until(`Everything stopping after ${how}`, gone, 20);
-    console.log(`ok: ${script}, ${how}: no processes left, ports 8787 and 5173 free`);
+    console.log(`ok: ${script}, ${how}: no processes left, ports 5173 and 7447 to 7449 free`);
   } finally {
     terminal.close();
     for (const p of running()) killTree(p.pid);
@@ -44,7 +46,7 @@ async function check(script, how, end) {
   }
 }
 
-if (running().length || (await isBusy(8787)) || (await isBusy(5173))) {
+if (running().length || (await anyBusy())) {
   console.error('A server is already on these ports. Run "npm run stop", then try again.');
   process.exit(1);
 }

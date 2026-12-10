@@ -32,5 +32,17 @@ export const irohRelays = (): string[] =>
 
 function wsList(testKey: string, configured: string | undefined, defaults: string[]): string[] {
   if (!import.meta.env.DEV) return signalList(configured, defaults);
-  return wsUrls(localStorage.getItem(testKey) ?? configured ?? '');
+  return wsUrls(onThisHost(localStorage.getItem(testKey) ?? configured ?? ''));
+}
+
+/**
+ * Dev only: a path like `/nostr` means this page's own host, which Vite proxies to the local relay
+ * (`scripts/dev.mjs`), so a phone on `dev:phone` reaches it over the same HTTPS address.
+ */
+function onThisHost(list: string): string {
+  const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+  return list
+    .split(',')
+    .map((u) => (u.trim().startsWith('/') ? `${scheme}://${location.host}${u.trim()}` : u))
+    .join(',');
 }
