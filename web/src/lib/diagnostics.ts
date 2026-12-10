@@ -1,5 +1,6 @@
 /** The connection test: which kinds of network path this device can open. Nothing is reported anywhere. */
 import { hasPeerConnection } from '../platform/webrtc.ts';
+import { PUBLIC_STUN } from './publicStun.ts';
 
 export type RelayKind = 'udp' | 'tcp' | 'tls';
 
@@ -20,8 +21,6 @@ export interface Row {
   status: 'works' | 'blocked' | 'not tested';
   note: string;
 }
-
-export const STUN_ONLY: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
 const urlsOf = (s: RTCIceServer) => [s.urls].flat();
 
@@ -75,7 +74,7 @@ export async function runTest(servers: RTCIceServer[]): Promise<Findings> {
   const findings: Findings = { webrtc, online, local: false, udp: false, relay: {} };
   if (!webrtc) return findings;
   const direct = await gather({
-    iceServers: online ? (servers.length ? servers : STUN_ONLY) : [],
+    iceServers: online ? (servers.length ? servers : PUBLIC_STUN) : [],
   });
   findings.local = direct.has('host');
   findings.udp = direct.has('srflx');

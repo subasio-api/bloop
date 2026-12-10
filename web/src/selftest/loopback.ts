@@ -3,7 +3,6 @@
  * server and do what two devices do: key exchange, an encrypted file over the relay, then a direct
  * link and the file again. The server sees a random room name and ciphertext.
  */
-import { SIGNAL_HTTP } from '../lib/env.ts';
 import { b64, open, seal, signalKey, unb64 } from '../lib/crypto.ts';
 import { startPake } from '../lib/pake.ts';
 import { DATA_OVERHEAD } from '../lib/appCrypto.ts';
@@ -14,7 +13,7 @@ import {
   openFrame,
   sealFrame,
 } from '../lib/relayChannel.ts';
-import { STUN_ONLY } from '../lib/diagnostics.ts';
+import { PUBLIC_STUN } from '../lib/publicStun.ts';
 import { storage } from '../lib/storage.ts';
 import { audioState, soundSettings } from '../lib/sound.ts';
 import { chunkSize } from '../lib/transfer.ts';
@@ -113,12 +112,7 @@ export function selfTest() {
   async function directLink() {
     if (!hasWebRtc())
       throw new Error('This browser can’t connect devices directly. bloop uses the relay instead.');
-    const token = (await a!.next('ice-token')).token;
-    const iceServers: RTCIceServer[] = await fetch(`${SIGNAL_HTTP}/ice`, {
-      headers: { authorization: `Bearer ${token}` },
-    })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .catch(() => STUN_ONLY);
+    const iceServers = PUBLIC_STUN;
 
     const ends = [a!, b!];
     const up = [0, 1].map((i) => {

@@ -94,7 +94,6 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         '/parties': { target: `http://127.0.0.1:${SIGNAL_PORT}`, ws: true },
-        '/ice': `http://127.0.0.1:${SIGNAL_PORT}`,
       },
     },
     worker: { format: 'es' },

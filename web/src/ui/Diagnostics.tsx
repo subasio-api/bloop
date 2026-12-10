@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Check, Minus, RefreshCw, X } from 'lucide-react';
 import { useBloop } from '../store.ts';
-import { STUN_ONLY, rows, runTest, type Row } from '../lib/diagnostics.ts';
+import { rows, runTest, type Row } from '../lib/diagnostics.ts';
+import { PUBLIC_STUN } from '../lib/publicStun.ts';
 import { ROUTE_LABEL } from '../lib/route.ts';
 import { personName } from '../lib/people.ts';
 import { current } from './hooks.ts';
@@ -13,11 +14,7 @@ const ICONS = { works: Check, blocked: X, 'not tested': Minus };
 /** In a room, test the same servers the room uses (relays included); otherwise just the public helper. */
 function servers(): Promise<RTCIceServer[]> {
   const mesh = current.mesh;
-  if (!mesh) return Promise.resolve(STUN_ONLY);
-  return Promise.race([
-    mesh.iceServers,
-    new Promise<RTCIceServer[]>((resolve) => setTimeout(() => resolve(STUN_ONLY), 3000)),
-  ]);
+  return mesh ? mesh.iceServers : Promise.resolve(PUBLIC_STUN);
 }
 
 export function Diagnostics() {

@@ -1,12 +1,11 @@
 import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
-import { SIGNAL_HTTP, nostrRelays, trackers } from '../lib/env.ts';
+import { nostrRelays, trackers } from '../lib/env.ts';
+import { PUBLIC_STUN } from '../lib/publicStun.ts';
 import { unwrap, wrap } from '../lib/relayChannel.ts';
 import { patch, useBloop } from '../store.ts';
 import type { ConnectionLog } from './connectionLog.ts';
 import { mixSocket, type MixPart } from './mixSocket.ts';
 import { nostrSocket, trackerSocket, workerSocket, type SignalSocket } from './signalSocket.ts';
-
-const FALLBACK_ICE: RTCIceServer[] = [{ urls: 'stun:stun.cloudflare.com:3478' }];
 
 export interface SignalingHooks {
   /** Sent with every (re)connect. */
@@ -38,14 +37,9 @@ function pickSocket(code: RoomCode, id: string, query: () => Record<string, stri
   return parts.length === 1 ? workerSocket(code.nameplate, id, query) : mixSocket(parts, query);
 }
 
-/** With no relay credentials this soon after the room opens, the Worker isn't carrying it: public STUN. */
-const ICE_AFTER_OPEN_MS = 3_000;
-
-/** The room's connection to the signaling server: its messages, relay frames, and the ICE servers it hands out. */
+/** The room's connection to the signaling server: its messages and relay frames; WebRTC uses fixed public STUN. */
 export class Signaling {
-  readonly iceServers: Promise<RTCIceServer[]>;
-  private resolveIce!: (s: RTCIceServer[]) => void;
-  private iceRequested = false;
+  readonly iceServers: Promise<RTCIceServer[]> = Promise.resolve(PUBLIC_STUN);
   private socket: SignalSocket;
 
   constructor(
@@ -54,14 +48,7 @@ export class Signaling {
     private readonly log: ConnectionLog,
     private readonly hooks: SignalingHooks,
   ) {
-    // Relay credentials need the token the room hands to its members; without one, fall back to public STUN.
-    this.iceServers = new Promise((resolve) => {
-      this.resolveIce = resolve;
-      setTimeout(() => resolve(FALLBACK_ICE), 15_000);
-    });
     this.socket = pickSocket(code, id, () => hooks.query());
-    // Without a server there are no relay credentials to fetch: public STUN it is.
-    if (!this.socket.frames) this.resolveIce(FALLBACK_ICE);
     this.socket.onFramesTo = (peerId) => hooks.onFramesTo(peerId);
     this.socket.onOpen = () => log.add('signaling open');
     this.socket.onError = () => log.add('signaling error');
@@ -84,17 +71,8 @@ export class Signaling {
       const about = m.t === 'error' ? m.code : 'id' in m ? m.id.slice(0, 8) : '';
       this.log.add(`server: ${m.t} ${about}`.trimEnd());
     }
-    // In the room with no relay credentials: none come if the Worker isn't connected; else give it a moment.
-    if (m.t === 'peers' && !this.iceRequested) {
-      if (this.socket.framesOpen === false) this.resolveIce(FALLBACK_ICE);
-      else setTimeout(() => !this.iceRequested && this.resolveIce(FALLBACK_ICE), ICE_AFTER_OPEN_MS);
-    }
-    if (m.t !== 'ice-token') return this.hooks.onMsg(m);
-    if (this.iceRequested) return;
-    this.iceRequested = true;
-    fetch(`${SIGNAL_HTTP}/ice`, { headers: { authorization: `Bearer ${m.token}` } })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then(this.resolveIce, () => this.resolveIce(FALLBACK_ICE));
+    // The Worker's relay credentials (`ice-token`) are not used: WebRTC asks public STUN only.
+    if (m.t !== 'ice-token') this.hooks.onMsg(m);
   }
 
   send(m: ClientMsg) {
