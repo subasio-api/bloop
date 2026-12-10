@@ -15,6 +15,10 @@ const RESULTS = join(ROOT, '.test-full.json');
 const unit = 'npx vitest run --reporter=dot --silent';
 /** The Rust connectivity crate (`net/`). It includes two endpoints connecting over loopback. */
 const rust = 'cargo test --quiet --manifest-path net/Cargo.toml';
+/** The two big transfers (1 GiB, 10,000 files) take about 6 minutes, so they get their own stage. */
+const BIG = ['one_gibibyte_arrives_with_flat_memory', 'ten_thousand_small_files_arrive_in_their_folders'];
+const rustBig = `${rust} --test transfer -- --exact ${BIG.join(' ')}`;
+const rustRest = `${rust} -- ${BIG.map((name) => `--skip ${name}`).join(' ')}`;
 const playwright = (...args) => ({ playwright: args });
 const shards = (project, n) =>
   Object.fromEntries(
@@ -25,7 +29,8 @@ const shards = (project, n) =>
   );
 
 const FULL = {
-  base: ['npm run -s lint', unit, rust, 'npm run -s build', 'npm run -s check:dev'],
+  base: ['npm run -s lint', unit, rustRest, 'npm run -s build', 'npm run -s check:dev'],
+  'rust-big': [rustBig],
   ...shards('chromium', 3),
   ...shards('firefox', 3),
   webkit: [playwright('--project=webkit')],
