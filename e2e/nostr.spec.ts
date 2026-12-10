@@ -81,3 +81,28 @@ test('two pages connect through a Nostr relay that sees only ciphertext', async 
   if (name.length >= 4) plain.push(name.toLowerCase());
   for (const p of plain) expect(seen, `relay saw "${p}"`).not.toContain(p);
 });
+
+test('with no server the host keeps the seats: a reloaded guest or host is back without asking', async ({
+  browser,
+}) => {
+  const relay = await startNostrRelay();
+  open.push(relay);
+  const a = await device(browser, relay.url);
+  await a.goto('/');
+  await a.getByRole('button', { name: 'Create Room' }).click();
+  const b = await device(browser, relay.url);
+  await b.goto(a.url());
+  await a.getByTestId('join-request').getByRole('button', { name: 'Allow' }).click();
+  await expect(b.getByTestId('person-card')).toHaveCount(1);
+
+  await b.reload();
+  await expect(b.getByTestId('person-card')).toHaveCount(1);
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+  await expect(a.getByTestId('join-request')).toHaveCount(0);
+
+  await a.reload();
+  await expect(a.getByTestId('person-card')).toHaveCount(1);
+  await expect(b.getByTestId('person-card')).toHaveCount(1);
+  await expect(a.getByTestId('join-request')).toHaveCount(0);
+  await expect(b.getByTestId('waiting')).toHaveCount(0);
+});

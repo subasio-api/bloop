@@ -2,6 +2,7 @@ import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
 import type { SignalSocket } from '../signalSocket.ts';
 import { NostrKey, ROOM_KIND, type NostrEvent } from './event.ts';
 import { RelayPool } from './relays.ts';
+import { storedHostMemory } from './hostMemory.ts';
 import { DeviceRoom, type Envelope } from './room.ts';
 import { openBody, roomKeys, sealBody, type RoomKeys } from './roomKeys.ts';
 
@@ -35,18 +36,23 @@ export function openNostrSocket(
   let outTail: Promise<unknown> = Promise.resolve();
   let inTail: Promise<unknown> = Promise.resolve();
 
-  const room = new DeviceRoom(id, {
-    toApp: (m: ServerMsg) => s.onMessage(JSON.stringify(m)),
-    publish: (e: Envelope) => {
-      outTail = outTail
-        .then(async () => {
-          if (!keys || !pool) return;
-          const content = await sealBody(keys, me.pubkey, e);
-          pool.publish(me.sign(ROOM_KIND, [['x', keys.topic]], content));
-        })
-        .catch((err) => console.warn('bloop nostr send', String(err)));
+  const room = new DeviceRoom(
+    id,
+    {
+      toApp: (m: ServerMsg) => s.onMessage(JSON.stringify(m)),
+      publish: (e: Envelope) => {
+        outTail = outTail
+          .then(async () => {
+            if (!keys || !pool) return;
+            const content = await sealBody(keys, me.pubkey, e);
+            pool.publish(me.sign(ROOM_KIND, [['x', keys.topic]], content));
+          })
+          .catch((err) => console.warn('bloop nostr send', String(err)));
+      },
     },
-  });
+    // The room opens only once the keys exist.
+    () => storedHostMemory(keys!.topic),
+  );
 
   const onEvent = (ev: NostrEvent) => {
     if (!keys || ev.pubkey === me.pubkey || ev.kind !== ROOM_KIND) return;

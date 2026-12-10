@@ -1,5 +1,6 @@
 import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
 import { MAX_PEERS } from '@bloop/shared';
+import { storedHostMemory } from '../nostr/hostMemory.ts';
 import { DeviceRoom, type Envelope } from '../nostr/room.ts';
 import { infoHash, openBody, roomKeys, sealBody, type RoomKeys } from '../nostr/roomKeys.ts';
 import type { SignalSocket } from '../signalSocket.ts';
@@ -54,17 +55,22 @@ export function openTrackerSocket(
       else p.answer(peer, body);
   };
 
-  const room = new DeviceRoom(id, {
-    toApp: (m: ServerMsg) => s.onMessage(JSON.stringify(m)),
-    publish: (e: Envelope) => {
-      outTail = outTail
-        .then(async () => {
-          if (!keys || !pool) return;
-          deliver(e, await sealBody(keys, pool.peerId, e));
-        })
-        .catch((err) => console.warn('bloop tracker send', String(err)));
+  const room = new DeviceRoom(
+    id,
+    {
+      toApp: (m: ServerMsg) => s.onMessage(JSON.stringify(m)),
+      publish: (e: Envelope) => {
+        outTail = outTail
+          .then(async () => {
+            if (!keys || !pool) return;
+            deliver(e, await sealBody(keys, pool.peerId, e));
+          })
+          .catch((err) => console.warn('bloop tracker send', String(err)));
+      },
     },
-  });
+    // The room opens only once the keys exist.
+    () => storedHostMemory(keys!.topic),
+  );
 
   const onMessage = ({ from, body }: Forwarded) => {
     const k = keys;

@@ -1,66 +1,6 @@
-import type { ServerMsg } from '@bloop/shared';
 import { describe, expect, it } from 'vitest';
-import { EXPIRE_MS, HEARTBEAT_MS, NO_ROOM_MS, DeviceRoom, type Envelope } from './room.ts';
-
-/** Devices on one shared relay: every published envelope reaches everyone else, in order. */
-function net() {
-  const devices: Dev[] = [];
-  const queue: { e: Envelope; pubkey: string }[] = [];
-  let busy = false;
-  let now = 1_000_000;
-  const flush = () => {
-    if (busy) return;
-    busy = true;
-    while (queue.length) {
-      const { e, pubkey } = queue.shift()!;
-      for (const d of devices) if (d.online && d.pubkey !== pubkey) d.room.receive(e, pubkey, now);
-    }
-    busy = false;
-  };
-  interface Dev {
-    id: string;
-    pubkey: string;
-    online: boolean;
-    room: DeviceRoom;
-    got: ServerMsg[];
-    sent: Envelope[];
-    token(): string;
-    last<T extends ServerMsg['t']>(t: T): Extract<ServerMsg, { t: T }> | undefined;
-  }
-  const join = (id: string, query: Record<string, string>, pubkey = `pk-${id}`): Dev => {
-    const d: Dev = {
-      id,
-      pubkey,
-      online: true,
-      got: [],
-      sent: [],
-      room: undefined as unknown as DeviceRoom,
-      token: () => d.last('host')!.token,
-      last: (t) => d.got.filter((m) => m.t === t).at(-1) as never,
-    };
-    d.room = new DeviceRoom(id, {
-      toApp: (m) => d.got.push(m),
-      publish: (e) => {
-        d.sent.push(e);
-        if (d.online) queue.push({ e, pubkey: d.pubkey });
-        flush();
-      },
-    });
-    devices.push(d);
-    d.room.start(query, now);
-    return d;
-  };
-  return {
-    join,
-    devices,
-    advance(ms: number) {
-      now += ms;
-      for (const d of devices) if (d.online) d.room.tick(now);
-    },
-  };
-}
-
-const types = (msgs: ServerMsg[]) => msgs.map((m) => m.t);
+import { EXPIRE_MS, HEARTBEAT_MS, NO_ROOM_MS } from './room.ts';
+import { net, types } from './roomTestNet.ts';
 
 describe('DeviceRoom', () => {
   it('a newcomer waits for the host, who lets it in', () => {
@@ -180,12 +120,14 @@ describe('DeviceRoom', () => {
     const b = n.join('B', { mode: 'join' });
     host.room.client({ t: 'approve', token: host.token(), id: 'B' });
     b.online = false; // its goodbye is lost
-    n.join('B', { mode: 'rejoin' }, 'pk-B2');
+    const b2 = n.join('B', { mode: 'rejoin' }, 'pk-B2');
     const tail = host.got.slice(-2);
     expect(tail).toEqual([
       { t: 'leave', id: 'B' },
       { t: 'join', id: 'B' },
     ]);
+    // Let in before: back in without asking again (the seat is kept, as with the Worker).
+    expect(b2.last('approved')).toEqual({ t: 'approved', ids: [] });
   });
 
   it('the host keeps its token across a reconnect', () => {

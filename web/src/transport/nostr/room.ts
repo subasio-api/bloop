@@ -1,7 +1,6 @@
 import type { ClientMsg, ServerMsg } from '@bloop/shared';
-
-/** Turned away by the host. */
-type Refusal = 'denied' | 'kicked' | 'room-locked';
+import { canSee } from './hostRules.ts';
+import { Keeper, type HostMemory, type Refusal } from './keeper.ts';
 
 /** What travels, sealed, inside one Nostr event or tracker message. Without `to` it is for everyone. */
 export type Wire =
@@ -12,6 +11,8 @@ export type Wire =
   | { t: 'bye' }
   /** A handshake message for one device (PAKE, or a sealed description or candidate). */
   | { t: 'relay'; data: unknown }
+  /** Member to host: this device failed the code check. */
+  | { t: 'bad'; id: string }
   /** Host to a newcomer: you are in; these are the others. */
   | { t: 'approved'; ids: string[] }
   /** Host to everyone: this device is in. */
@@ -49,29 +50,24 @@ interface Member {
   pubkey: string;
 }
 
-const canSee = (a: { host: boolean; approved: boolean }, b: { host: boolean; approved: boolean }) =>
-  (a.approved && b.approved) || a.host || b.host;
-
-const newToken = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
-    b.toString(16).padStart(2, '0'),
-  ).join('');
-
 /**
  * The room as the Worker ran it, kept by the devices themselves over Nostr relays or WebSocket
- * trackers (both sockets use it): who is here (hellos and heartbeats), who may see whom (the host lets
- * newcomers in), the lock, and handshake messages. The app gets the same `ServerMsg`s as from the
- * Worker. Pure logic: the socket feeds it sealed bodies and the clock. The host's word is trusted as
- * said here; item 65 makes the host enforce it.
+ * trackers (both sockets use it): who is here (hellos and heartbeats), who may see whom, and
+ * handshake messages. The app gets the same `ServerMsg`s as from the Worker. Pure logic: the socket
+ * feeds it opened bodies and the clock.
+ *
+ * The host enforces the Worker's rules (`Keeper`). The others believe only the host: the first device
+ * that answers as one, until it leaves, and only the devices it let in.
  */
 export class DeviceRoom {
-  private host = false;
+  private keeper?: Keeper;
   private approved = false;
-  private token?: string;
   private locked = false;
   private members = new Map<string, Member>();
-  /** Host: devices it let in. Others: devices the host said are in. */
+  /** Not the host: devices the host said are in. */
   private admitted = new Set<string>();
+  /** Not the host: whom we take as the host. */
+  private hostId?: string;
   private lastHello = 0;
   /** Joiners: when to give up waiting for anyone to answer. */
   private deadline?: number;
@@ -80,29 +76,33 @@ export class DeviceRoom {
   constructor(
     private readonly myId: string,
     private readonly out: RoomOut,
+    /** Where a host keeps its room across reloads (asked for only once the room's keys exist). */
+    private readonly memory: () => HostMemory,
   ) {}
 
   private get me() {
-    return { host: this.host, approved: this.approved };
+    return { host: !!this.keeper, approved: this.approved };
   }
 
   /** Connected to the relays (again): say who we are and who is here. */
   start(query: Record<string, string>, now: number) {
     if (this.stopped) return;
-    if (query.mode === 'create' || query.host) {
-      this.host = this.approved = true;
-      this.token ??= query.host ?? newToken();
-      this.out.toApp({ t: 'host', token: this.token });
+    if (!this.keeper && query.mode === 'create') this.keeper = Keeper.create(this.memory(), now);
+    else if (!this.keeper && query.host) this.keeper = Keeper.resume(query.host, this.memory());
+    if (this.keeper) {
+      this.approved = true;
+      this.locked = this.keeper.isLocked;
+      this.out.toApp({ t: 'host', token: this.keeper.token });
     }
     this.out.toApp({ t: 'lock', on: this.locked });
     const visible = [...this.members].filter(([, m]) => canSee(this.me, m));
     this.out.toApp({
       t: 'peers',
       ids: visible.map(([id]) => id),
-      ...(this.host ? { pending: visible.filter(([, m]) => !m.approved).map(([id]) => id) } : {}),
+      ...(this.keeper ? { pending: visible.filter(([, m]) => !m.approved).map(([id]) => id) } : {}),
     });
     if (!this.approved) this.out.toApp({ t: 'pending' });
-    if (!this.host && this.deadline === undefined && visible.length === 0)
+    if (!this.keeper && this.deadline === undefined && visible.length === 0)
       this.deadline = now + NO_ROOM_MS;
     this.say({ t: 'hello' }, now);
   }
@@ -119,6 +119,7 @@ export class DeviceRoom {
     if (this.stopped) return;
     if (now - this.lastHello >= HEARTBEAT_MS) this.say({ t: 'hello' }, now);
     for (const [id, m] of this.members) if (now - m.seen > EXPIRE_MS) this.drop(id);
+    this.keeper?.tick(now);
     if (this.deadline !== undefined && now >= this.deadline) {
       this.deadline = undefined;
       this.out.toApp({ t: 'error', code: 'no-room' });
@@ -128,69 +129,56 @@ export class DeviceRoom {
   /** A message from the app, as it would have gone to the Worker. */
   client(m: ClientMsg) {
     if (this.stopped) return;
-    const isHost = this.host && 'token' in m && m.token === this.token;
+    const k = this.keeper;
+    const owner = !!k && 'token' in m && k.owns(m.token);
     switch (m.t) {
       case 'relay':
         return this.say({ t: 'relay', data: m.data }, undefined, m.to);
-      case 'approve': {
-        if (!isHost || this.admitted.has(m.id)) return;
-        this.admitted.add(m.id);
-        const who = this.members.get(m.id);
-        if (who) who.approved = true;
-        const others = [...this.members]
-          .filter(([id, x]) => id !== m.id && x.approved && !x.host)
-          .map(([id]) => id);
-        this.say({ t: 'approved', ids: others }, undefined, m.id);
-        return this.say({ t: 'admit', id: m.id });
-      }
+      case 'approve':
+        if (owner && this.members.has(m.id) && k!.approve(m.id)) this.letIn(m.id);
+        return;
       case 'deny':
-        if (!isHost || this.admitted.has(m.id)) return;
-        this.members.delete(m.id);
-        return this.say({ t: 'refuse', code: 'denied' }, undefined, m.id);
+        if (!owner || k!.isApproved(m.id)) return;
+        return this.refuse(m.id, 'denied');
       case 'lock':
-        if (!isHost) return;
+        if (!owner) return;
         this.locked = m.on === true;
+        k!.setLocked(this.locked);
         this.out.toApp({ t: 'lock', on: this.locked });
         return this.say({ t: 'lock', on: this.locked });
       case 'bad':
-        if (!this.approved || !this.members.has(m.id)) return;
-        this.members.delete(m.id);
-        return this.say({ t: 'refuse', code: 'kicked' }, undefined, m.id);
+        if (k) return this.kick(m.id);
+        if (this.approved && this.hostId) this.say({ t: 'bad', id: m.id }, undefined, this.hostId);
     }
   }
 
-  /** An opened envelope from the event signed by `pubkey`. */
+  /** An opened envelope from the event signed by `pubkey` (or sent from that tracker id). */
   receive(e: Envelope, pubkey: string, now: number) {
     if (this.stopped || e.f === this.myId || (e.to !== undefined && e.to !== this.myId)) return;
-    const fromHost = e.h === 1;
-    const them = {
-      host: fromHost,
-      approved: this.host
-        ? fromHost || this.admitted.has(e.f)
-        : e.a === 1 || this.admitted.has(e.f),
-    };
-    if (!canSee(this.me, them)) return;
-    this.deadline = undefined;
     let known = this.members.get(e.f);
     // The same device in a new session (a reload whose goodbye got lost): it left and came back.
     if (known?.pubkey && known.pubkey !== pubkey) {
       this.drop(e.f);
       known = undefined;
     }
+    // Others take as the host the first device that answers as one, until it leaves.
+    if (!this.keeper && e.h === 1 && this.hostId === undefined) this.hostId = e.f;
+    const fromHost = !this.keeper && e.f === this.hostId;
+    const them = {
+      host: fromHost,
+      approved: this.keeper ? this.keeper.isApproved(e.f) : fromHost || this.admitted.has(e.f),
+    };
+    if (!canSee(this.me, them)) return;
+    this.deadline = undefined;
+    // A device the host hasn't let in comes to the door with a hello before anything else.
+    if (!known && this.keeper && !them.approved && e.m.t !== 'hello') return;
     if (!known) {
-      if (this.host && !them.approved && this.locked) {
-        return this.say({ t: 'refuse', code: 'room-locked' }, undefined, e.f);
-      }
+      const refusal = this.keeper?.arrival(e.f, pubkey, this.members.size, now);
+      if (refusal) return this.say({ t: 'refuse', code: refusal }, undefined, e.f);
       this.members.set(e.f, { ...them, seen: now, pubkey });
-      // Whoever was here first starts the handshake, as with the Worker's "join".
-      if (e.m.t === 'hello') {
-        this.out.toApp({
-          t: 'join',
-          id: e.f,
-          ...(this.host && !them.approved ? { pending: true } : {}),
-        });
-        this.say({ t: 'here' }, undefined, e.f);
-      }
+      if (e.m.t === 'hello') this.arrived(e.f, them.approved, e.a === 1);
+      // A reloaded host meets its members by their answers: they are in, as the Worker's "peers" said.
+      else if (this.keeper) this.out.toApp({ t: 'join', id: e.f });
     } else {
       known.seen = now;
       known.approved = them.approved;
@@ -200,12 +188,25 @@ export class DeviceRoom {
     this.onWire(e.f, e.m, fromHost, now);
   }
 
+  /** Someone new said hello: whoever was here first starts the handshake, as with the Worker's "join". */
+  private arrived(id: string, approved: boolean, saysApproved: boolean) {
+    this.out.toApp({ t: 'join', id, ...(this.keeper && !approved ? { pending: true } : {}) });
+    this.say({ t: 'here' }, undefined, id);
+    // Let in before and back after a reload: it doesn't know yet, so tell it again.
+    if (this.keeper && approved && !saysApproved)
+      this.say({ t: 'approved', ids: this.othersThan(id) }, undefined, id);
+  }
+
   private onWire(from: string, m: Wire, fromHost: boolean, now: number) {
     switch (m.t) {
       case 'bye':
         return this.drop(from);
       case 'relay':
         return this.out.toApp({ t: 'relay', from, data: m.data });
+      case 'bad':
+        // A member's report counts only at the host, and only from someone it let in.
+        if (this.keeper?.isApproved(from)) this.kick(m.id);
+        return;
     }
     if (!fromHost) return;
     switch (m.t) {
@@ -230,8 +231,34 @@ export class DeviceRoom {
     }
   }
 
+  /** Host: the newcomer meets the others, and they meet it. */
+  private letIn(id: string) {
+    const who = this.members.get(id);
+    if (who) who.approved = true;
+    this.say({ t: 'approved', ids: this.othersThan(id) }, undefined, id);
+    this.say({ t: 'admit', id });
+  }
+
+  /** Host: everyone let in, besides the host and `id`. */
+  private othersThan(id: string) {
+    return [...this.members].filter(([x, m]) => x !== id && m.approved).map(([x]) => x);
+  }
+
+  /** Host: a wrong code from `id` counts toward the lock, and it is sent away. */
+  private kick(id: string) {
+    if (!this.members.has(id)) return;
+    this.keeper!.wrongCode();
+    this.refuse(id, 'kicked');
+  }
+
+  private refuse(id: string, code: Refusal) {
+    this.members.delete(id);
+    this.say({ t: 'refuse', code }, undefined, id);
+  }
+
   private drop(id: string) {
     if (!this.members.delete(id)) return;
+    if (id === this.hostId) this.hostId = undefined;
     this.out.toApp({ t: 'leave', id });
   }
 
@@ -241,7 +268,7 @@ export class DeviceRoom {
     this.out.publish({
       f: this.myId,
       ...(to !== undefined ? { to } : {}),
-      ...(this.host ? { h: 1 as const } : {}),
+      ...(this.keeper ? { h: 1 as const } : {}),
       ...(this.approved ? { a: 1 as const } : {}),
       m,
     });
