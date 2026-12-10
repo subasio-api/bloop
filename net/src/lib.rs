@@ -18,10 +18,16 @@
 //! Between the desktop apps a transfer is offered and fetched: [`Outbox::offer`] lists the files
 //! and gives a [`Ticket`] for the receiver; nothing is sent until the receiver, once its person
 //! has accepted, comes for it with [`fetch`]. A [`Meter`] counts the bytes for progress.
+//!
+//! When no live path gets through ([`connect_or_capsule`]), a transfer can go as a Capsule: one
+//! encrypted file only the paired contact can open ([`export_capsule`], [`import_capsule`]).
 
 mod auth;
 mod board;
 mod bridges;
+mod capsule;
+mod capsule_error;
+mod capsule_files;
 mod chunk_progress;
 mod chunks;
 mod contact_book;
@@ -56,6 +62,7 @@ mod part_sink;
 mod path_rank;
 mod placement;
 mod racer;
+mod reach;
 mod receive;
 mod record;
 mod relay_trust;
@@ -81,6 +88,9 @@ pub use auth::{
 };
 pub use board::Board;
 pub use bridges::{BridgeLines, Bridges, Helpers};
+pub use capsule::{CAPSULE_RECORD_LEN, CAPSULE_SALT_LEN, CapsuleKey};
+pub use capsule_error::CapsuleError;
+pub use capsule_files::{Imported, export_capsule, import_capsule};
 pub use chunk_progress::{Summary, chunk_hash};
 pub use chunks::{CHUNK_LEN, Chunk, Frame, MAX_CHUNKS, MAX_FRAME_LEN, Opener, Sealer};
 pub use disk_error::DiskError;
@@ -112,6 +122,7 @@ pub use part::{PART_CHUNKS, PART_HEAD_LEN, Part, Span, part_count};
 pub use part_sink::PartSink;
 pub use placement::{Placement, Placer};
 pub use racer::{Action, Racer, RacerConfig, Route};
+pub use reach::{Reached, connect_or_capsule};
 pub use receive::{receive_files, receive_files_metered};
 pub use record::{Record, RecordError, Trust};
 pub use relay_trust::{RelayPin, pin_of, relay_trust};

@@ -43,18 +43,22 @@ pub async fn connect_racing(
     let addr = allowed_only(addr, &config, &homes);
     let onion = onion_in(&addr);
     // While the connection is being made: Tor's turn comes after `tor_after`.
-    let early = onion.map(|onion| {
+    let mut early = onion.map(|onion| {
         let (tor, wait) = (tor.clone(), config.tor_after);
-        tokio::spawn(async move {
-            tokio::time::sleep(wait).await;
-            tor.open(onion);
-        })
+        let task = tokio::spawn({
+            let tor = tor.clone();
+            async move {
+                tokio::time::sleep(wait).await;
+                tor.open(onion);
+            }
+        });
+        EarlyTor { task, tor, onion, connected: false }
     });
-    let connected = endpoint.connect(addr, ALPN).await;
-    if let Some(early) = &early {
-        early.abort();
+    let connection = endpoint.connect(addr, ALPN).await?;
+    if let Some(early) = &mut early {
+        early.connected = true;
     }
-    let connection = connected?;
+    drop(early);
     if let Some(onion) = onion {
         let (watched, tor) = (connection.clone(), tor.clone());
         tokio::spawn(async move {
@@ -69,6 +73,25 @@ pub async fn connect_racing(
         });
     }
     Ok(connection)
+}
+
+/// Tor's turn while a connection is being made. Ends with the attempt, also when it fails or is
+/// given up (a Capsule offered instead): Tor is then closed again, so no stream to the contact's
+/// onion service stays open for nothing. Once connected, the route watcher takes Tor over.
+struct EarlyTor {
+    task: tokio::task::JoinHandle<()>,
+    tor: TorPaths,
+    onion: [u8; 32],
+    connected: bool,
+}
+
+impl Drop for EarlyTor {
+    fn drop(&mut self) {
+        self.task.abort();
+        if !self.connected {
+            self.tor.close(self.onion);
+        }
+    }
 }
 
 #[cfg(test)]

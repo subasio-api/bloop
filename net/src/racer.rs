@@ -9,6 +9,10 @@
 //! one in use fails it moves down to the next, without starting over (the file layer checks each
 //! chunk on its own, so the receiver just carries on from its next chunk). A route that fails is
 //! started again after a backoff that doubles up to [`RacerConfig::retry_max`].
+//!
+//! When no route at all has been up for [`RacerConfig::capsule_after`] (Tor included, whose turn
+//! comes first), the racer says to offer a Capsule ([`Action::OfferCapsule`]): an encrypted file
+//! the person can carry to the contact by hand. Routes keep being retried meanwhile.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -51,6 +55,9 @@ pub enum Action {
     Stop(Route),
     /// Nothing is up: the transfer waits (it is not over; routes are being started again).
     Stalled,
+    /// Nothing has been up for [`RacerConfig::capsule_after`]: offer to make a Capsule. Said once
+    /// for each time every route is down.
+    OfferCapsule,
 }
 
 /// Which routes may be raced, and how patient to be.
@@ -63,12 +70,22 @@ pub struct RacerConfig {
     pub retry_first: Duration,
     /// ...up to this.
     pub retry_max: Duration,
+    /// A Capsule is offered once no route has been up for this long. Longer than `tor_after` plus
+    /// the time Tor takes to reach an onion service (about 15 s), so Tor has had its turn.
+    pub capsule_after: Duration,
 }
 
 impl RacerConfig {
-    /// A Trusted contact: every route, Tor after 5 seconds without a direct path.
+    /// A Trusted contact: every route, Tor after 5 seconds without a direct path, a Capsule after
+    /// a minute with nothing up.
     pub fn trusted() -> Self {
-        Self { routes: Route::ALL.to_vec(), tor_after: Duration::from_secs(5), retry_first: Duration::from_secs(1), retry_max: Duration::from_secs(30) }
+        Self {
+            routes: Route::ALL.to_vec(),
+            tor_after: Duration::from_secs(5),
+            retry_first: Duration::from_secs(1),
+            retry_max: Duration::from_secs(30),
+            capsule_after: Duration::from_secs(60),
+        }
     }
 
     /// Private mode (and Untrusted contacts): Nearby and Tor only, Tor at once.
@@ -93,12 +110,15 @@ pub struct Racer {
     routes: BTreeMap<Route, State>,
     using: Option<Route>,
     started: Duration,
+    /// Since when nothing has been up, and whether a Capsule was offered for it.
+    down_since: Option<Duration>,
+    offered: bool,
 }
 
 impl Racer {
     pub fn new(config: RacerConfig) -> Self {
         let routes = config.routes.iter().map(|route| (*route, State::Idle)).collect();
-        Self { config, routes, using: None, started: Duration::ZERO }
+        Self { config, routes, using: None, started: Duration::ZERO, down_since: None, offered: false }
     }
 
     /// The route the transfer rides now, if any.
@@ -110,6 +130,7 @@ impl Racer {
     /// only goes forward, the same for every call.
     pub fn start(&mut self, now: Duration) -> Vec<Action> {
         self.started = now;
+        self.down_since = Some(now);
         let tor_waits = self.config.tor_after > Duration::ZERO;
         let mut out = Vec::new();
         for (route, state) in &mut self.routes {
@@ -161,13 +182,23 @@ impl Racer {
                 out.push(Action::Start(*route));
             }
         }
+        let capsule_due = self.down_since.is_some_and(|since| now >= since + self.config.capsule_after);
+        if capsule_due && !self.offered {
+            self.offered = true;
+            out.push(Action::OfferCapsule);
+        }
         out
     }
 
     /// Moves the transfer to the best route that is up, if that changed; stops Tor once a
     /// direct-class route carries it.
-    fn choose(&mut self, _now: Duration) -> Vec<Action> {
+    fn choose(&mut self, now: Duration) -> Vec<Action> {
         let best = self.routes.iter().find(|(_, state)| **state == State::Up).map(|(route, _)| *route);
+        if best.is_some() {
+            (self.down_since, self.offered) = (None, false);
+        } else if self.down_since.is_none() {
+            self.down_since = Some(now);
+        }
         let mut out = Vec::new();
         if best != self.using {
             self.using = best;
@@ -182,85 +213,5 @@ impl Racer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const S: Duration = Duration::from_secs(1);
-
-    #[test]
-    fn everything_starts_but_tor_which_waits_for_a_direct_path() {
-        let mut racer = Racer::new(RacerConfig::trusted());
-        let started = racer.start(Duration::ZERO);
-        assert_eq!(started, [Route::Nearby, Route::Local, Route::Direct, Route::HomeRelay, Route::PublicRelay].map(Action::Start));
-        assert_eq!(racer.up(Route::PublicRelay, S), [Action::Use(Route::PublicRelay)]);
-        assert!(racer.tick(4 * S).is_empty(), "not yet");
-        assert_eq!(racer.tick(5 * S), [Action::Start(Route::Tor)], "no direct path after 5 s");
-        assert!(racer.tick(6 * S).is_empty(), "once");
-        // A direct path opens: the transfer moves up, and Tor isn't needed any more.
-        assert_eq!(racer.up(Route::Direct, 7 * S), [Action::Use(Route::Direct), Action::Stop(Route::Tor)]);
-        assert_eq!(racer.up(Route::Tor, 8 * S), [Action::Stop(Route::Tor)], "Tor opening late is closed again");
-        assert_eq!(racer.up(Route::HomeRelay, 8 * S), [], "a worse route coming up changes nothing");
-        assert_eq!(racer.using(), Some(Route::Direct));
-    }
-
-    #[test]
-    fn with_a_direct_path_in_time_tor_never_starts() {
-        let mut racer = Racer::new(RacerConfig::trusted());
-        racer.start(Duration::ZERO);
-        assert_eq!(racer.up(Route::Local, S), [Action::Use(Route::Local)]);
-        assert!(racer.tick(60 * S).is_empty());
-    }
-
-    #[test]
-    fn moves_down_when_the_route_in_use_fails_and_up_when_it_is_back() {
-        let mut racer = Racer::new(RacerConfig { tor_after: 60 * S, ..RacerConfig::trusted() });
-        racer.start(Duration::ZERO);
-        racer.up(Route::PublicRelay, S);
-        racer.up(Route::HomeRelay, S);
-        assert_eq!(racer.using(), Some(Route::HomeRelay));
-        assert_eq!(racer.up(Route::Direct, 2 * S), [Action::Use(Route::Direct)]);
-        assert_eq!(racer.down(Route::Direct, 3 * S), [Action::Use(Route::HomeRelay)]);
-        assert_eq!(racer.down(Route::HomeRelay, 3 * S), [Action::Use(Route::PublicRelay)]);
-        // Retries come after 1 s, then 2, 4... up to 30.
-        assert_eq!(racer.tick(4 * S), [Action::Start(Route::Direct), Action::Start(Route::HomeRelay)]);
-        assert!(racer.tick(5 * S).is_empty(), "started once per retry");
-        assert_eq!(racer.down(Route::Direct, 5 * S), []);
-        assert!(racer.tick(6 * S).is_empty());
-        assert_eq!(racer.tick(7 * S), [Action::Start(Route::Direct)], "2 s later this time");
-        assert_eq!(racer.up(Route::Direct, 8 * S), [Action::Use(Route::Direct)]);
-        // Nothing left up: stalled, not over.
-        let mut racer = Racer::new(RacerConfig::trusted());
-        racer.start(Duration::ZERO);
-        racer.up(Route::Direct, S);
-        assert_eq!(racer.down(Route::Direct, 2 * S), [Action::Stalled]);
-        assert_eq!(racer.using(), None);
-    }
-
-    #[test]
-    fn the_backoff_stops_doubling_at_its_most() {
-        let config = RacerConfig::trusted();
-        let mut racer = Racer::new(config.clone());
-        racer.start(Duration::ZERO);
-        let mut now = Duration::ZERO;
-        let mut gaps = Vec::new();
-        for _ in 0..8 {
-            racer.down(Route::Direct, now);
-            let failed = now;
-            while !racer.tick(now).contains(&Action::Start(Route::Direct)) {
-                now += Duration::from_millis(500);
-            }
-            gaps.push((now - failed).as_secs());
-        }
-        assert_eq!(gaps, [1, 2, 4, 8, 16, 30, 30, 30]);
-    }
-
-    #[test]
-    fn private_mode_races_only_nearby_and_tor_from_the_start() {
-        let mut racer = Racer::new(RacerConfig::private());
-        assert_eq!(racer.start(Duration::ZERO), [Action::Start(Route::Nearby), Action::Start(Route::Tor)]);
-        assert_eq!(racer.up(Route::Direct, S), [Action::Stop(Route::Direct)], "a route not allowed is closed");
-        assert_eq!(racer.using(), None);
-        assert_eq!(racer.up(Route::Tor, S), [Action::Use(Route::Tor)]);
-        assert_eq!(racer.up(Route::Nearby, S), [Action::Use(Route::Nearby), Action::Stop(Route::Tor)]);
-    }
-}
+#[path = "racer_tests.rs"]
+mod tests;

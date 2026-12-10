@@ -67,6 +67,8 @@ impl Suite {
 pub(crate) enum Stream {
     File(u64),
     Manifest,
+    /// A Capsule's outer records (`capsule.rs`), under a key of their own.
+    Capsule,
 }
 
 impl Stream {
@@ -75,6 +77,7 @@ impl Stream {
         let (tag, number) = match self {
             Self::File(file) => (0, file),
             Self::Manifest => (1, 0),
+            Self::Capsule => (2, 0),
         };
         let mut label = [tag; 9];
         label[1..].copy_from_slice(&number.to_be_bytes());
