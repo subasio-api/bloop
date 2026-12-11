@@ -10,6 +10,11 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => server?.stop());
 test.afterEach(async () => {
+  const info = test.info();
+  if (info.status !== info.expectedStatus) {
+    for (const p of people) await ui.attachReport(p, info);
+    await info.attach('dev-server.log', { body: server.log(), contentType: 'text/plain' });
+  }
   await Promise.all(people.splice(0).map((p) => p.close()));
 });
 
