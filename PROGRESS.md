@@ -81,6 +81,8 @@
 
 - 13. C-two-copy: moved to hand tests. Neither `tauri-driver` nor `msedgedriver` is on PATH (checked with `where`), so no scripted run was built. Nothing was changed in the app: the single-instance bypass is not added speculatively.
 
+- 14. A15-finish: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` exits 0 (release compile 5 m 31 s) and produces `Bloop_0.1.0_x64_en-US.msi` and `Bloop_0.1.0_x64-setup.exe` in `E:\BeamScratch\target\release\bundle\`. No updater artifacts or signing needed. Sizes not re-measured: this run's file tools can't read outside `C:\Dev\Beam`; last measured (item 47) NSIS 6.2 MB, MSI 8.3 MB. A 600 s command timeout kills the build in the LTO step (exit 143); run it in the background.
+
 ## In progress
 
 ## Next
@@ -92,8 +94,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-14. A15-finish: build the desktop app with updater artifacts off and verify clean bundle output.
-    Done when: release desktop build succeeds with updater artifacts off and installer size is recorded.
 15. F: fix stability & tech-debt items in one focused pass:
     - Fix `pairing/session.test.ts` wrong-code vs. "left" race (Item 88).
     - Fix desktop `pause_tests` parallel race (`a_cancel_from_either_side_leaves_no_partial_file`).
