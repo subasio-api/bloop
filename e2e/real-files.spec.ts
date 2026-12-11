@@ -190,6 +190,51 @@ test('2 GB file (real chromium-family browsers, needs 10 GB free)', async ({
   await transfer(p, p.a, p.b, { name: 'two-gb.bin', path, size }, 25 * 60_000);
 });
 
+test('10 GB file stays under 500 MB per page (real chromium-family browsers, needs 45 GB free)', async ({
+  browser,
+  browserName,
+  channel,
+  launchOptions,
+}) => {
+  // Too long for the 10-minute command limit (the file alone takes about 2 minutes to write, and the transfer
+  // ran past 6 minutes with no failure): run it by hand with BLOOP_10GB=1 and `-g "stays under 500"`.
+  test.setTimeout(45 * 60_000);
+  test.skip(!process.env.BLOOP_10GB, 'set BLOOP_10GB=1 to run (over 10 minutes)');
+  test.skip(browserName !== 'chromium', 'chromium-family only');
+  test.skip(freeGB() < 45, 'under 45 GB free disk: the file, the receiver copy and the profiles need about 30 GB');
+  const p = await pair(browser, { type: chromium, options: { ...launchOptions, channel } });
+  // Highest JavaScript heap each page reaches while the file moves (the file itself goes through disk, not memory).
+  const peaks = [0, 0];
+  const sessions = await Promise.all(
+    [p.a, p.b].map(async (page) => {
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Performance.enable');
+      return cdp;
+    }),
+  );
+  const sample = setInterval(() => {
+    sessions.forEach((cdp, i) =>
+      cdp
+        .send('Performance.getMetrics')
+        .then(({ metrics }) => {
+          const used = metrics.find((m) => m.name === 'JSHeapUsedSize')?.value ?? 0;
+          peaks[i] = Math.max(peaks[i], used);
+        })
+        .catch(() => {}),
+    );
+  }, 1000);
+  try {
+    const path = join(dir, 'ten-gb.bin');
+    const size = 10 * 1024 ** 3;
+    await bigFile(path, size);
+    await transfer(p, p.a, p.b, { name: 'ten-gb.bin', path, size }, 40 * 60_000);
+  } finally {
+    clearInterval(sample);
+  }
+  console.log(`bloop e2e: 10 GB peak JS heap: sender ${(peaks[0] / 1048576).toFixed(0)} MB, receiver ${(peaks[1] / 1048576).toFixed(0)} MB`);
+  for (const peak of peaks) expect(peak).toBeLessThan(500 * 1048576);
+});
+
 // ---- Other send paths (A2): drop anywhere, drop on a person, paste. The File is a real path-backed file
 // from disk, handed to the page through a throwaway <input type=file>, then wrapped in a DataTransfer.
 
