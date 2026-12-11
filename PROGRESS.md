@@ -76,6 +76,8 @@
 - 11. C6: `scripts/record-bench.mjs` (`npm run bench:record -- [MiB] [label]`) runs the native bench and appends its rows to `BENCHMARKS.md`. Measured at 1024 MiB on loopback: QUIC alone, memory to memory, 146 MB/s on one connection, 156 on four streams, 409 on four connections; file to file 70 MB/s (4 files, 1 connection), 47 (4 connections), 76 (1 file, 1 connection), 61 (1 file, 4 connections). Disk write with sync was only 93–137 MB/s on this run, so file to file is disk bound, below the older 173–294 MB/s. `cargo audit --deny warnings` (installed cargo-audit 0.23.0): `filelayer/` clean; `net/` **fails** (3 vulnerabilities, 10 warnings), logged in `BENCHMARKS.md`; fixing them is a `[hard]` item added to Next (item 11b), not done here.
 
 ## In progress
+11b. [hard] C audit: make `cargo audit --deny warnings --file net/Cargo.lock` pass or record accepted exceptions in `net/audit.toml` with the reason. Findings are in `BENCHMARKS.md`: `curve25519-dalek` 4.1.3 via `spake2` 0.4.0 (RUSTSEC-2026-0620, AVX-512 only), `crypto-bigint` 0.5.5 via `k256`/`ecdsa`, `rsa` 0.9.10 via Arti's `ssh-key-fork-arti` (no RSA used by Bloop), plus unmaintained and yanked crates (`serde` 1.0.229 is yanked: update the lock).
+    Done when: the audit passes or each remaining finding has a written exception, and `cargo test --manifest-path net/Cargo.toml` passes.
 
 ## Next
 Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
@@ -86,8 +88,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-11b. [hard] C audit: make `cargo audit --deny warnings --file net/Cargo.lock` pass or record accepted exceptions in `net/audit.toml` with the reason. Findings are in `BENCHMARKS.md`: `curve25519-dalek` 4.1.3 via `spake2` 0.4.0 (RUSTSEC-2026-0620, AVX-512 only), `crypto-bigint` 0.5.5 via `k256`/`ecdsa`, `rsa` 0.9.10 via Arti's `ssh-key-fork-arti` (no RSA used by Bloop), plus unmaintained and yanked crates (`serde` 1.0.229 is yanked: update the lock).
-    Done when: the audit passes or each remaining finding has a written exception, and `cargo test --manifest-path net/Cargo.toml` passes.
 12. C10-pack: implement on-demand / user-supplied helper delivery for `lyrebird` and `snowflake-client` per `OWNER_DECISIONS.md` (do not block on network downloads or Go builds if restricted in unattended runs) and record desktop installer sizes in `BENCHMARKS.md`.
     Done when: helper delivery path is wired, installer sizes are recorded in `BENCHMARKS.md`, and any missing local binary is noted under hand tests.
 13. C-two-copy: two copies of the built desktop app on one PC send a file over iroh using a test-only bypass of N4's single-instance lock (excluded from release builds), recording throughput via `record-bench.mjs` (no 500 MB/s loopback gate).
