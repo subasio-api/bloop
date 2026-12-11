@@ -1,4 +1,4 @@
-﻿# Bloop run 4 progress
+# Bloop run 4 progress
 
 ## Done
 - Items 1–45 (A1–A15, P1–P5, Q1–Q18, C1–C7, desktop native file layer/offer/fetch/pause/resume/cancel/queue/accept rules): completed and committed. Full history: `git show HEAD:PROGRESS.md`.
@@ -120,27 +120,22 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 
 # ── PHASE 4: POLISH & EXTRAS (B, G, L) ─────────────────────────────────────
 B: extras (spec sections 5, 6, 8)
-20. B1: connection line styles by time connected, transfer tiers with skippable fiber-strand celebration, plus local-only profile badge and Achievements page (~15).
-    Done when: seeded counts render right style/tier and capture confirms zero counters leave the device.
-21. [hard] B3: folder send keeping structure, rejecting `..` and absolute paths, keeping both on name clash; plus "Send this first", "Saved" receipts, "Send again", and "Rename for this transfer".
+20. [hard] B3: folder send keeping structure, rejecting `..` and absolute paths, keeping both on name clash; plus "Send this first", "Saved" receipts, "Send again", and "Rename for this transfer".
     Done when: e2e sends 500 files intact, unit tests reject unsafe paths, and queue/receipt/rename flows pass e2e.
-22. B4: privacy tools — send a private copy (strip EXIF/GPS with preview), crop/cover with flattened solid blocks, and clean links (`utm_*`, `fbclid`, `gclid`, preserving signed/unknown params) with golden-file tests.
+21. B4: privacy tools — send a private copy (strip EXIF/GPS with preview), crop/cover with flattened solid blocks, and clean links (`utm_*`, `fbclid`, `gclid`, preserving signed/unknown params) with golden-file tests.
     Done when: unit/golden tests confirm GPS gone, pixels outside cover unchanged, and link cleaning accurate.
-23. B5: bandwidth cap and pause on metered connections, plus desktop save location with "Show in Explorer/Finder" and local clearable history.
+22. B5: bandwidth cap and pause on metered connections, plus desktop save location with "Show in Explorer/Finder" and local clearable history.
     Done when: cap test shows throttled throughput, save location persists, and clearing history is tested.
-
-G: guest pass
-24. [hard] G: guest pass (one-use, expiring invite link for one transfer).
-    Done when: e2e shows it works once and is refused after use or expiry.
+    
 
 L: the spec's "Later" extras (owner decision 2026-12-07)
-25. L: on-device smaller copy of image (showing output size first, original untouched) and smaller copy of video using browser-native APIs only (hidden where unsupported, documented if unavailable).
+23. L: on-device smaller copy of image (showing output size first, original untouched) and smaller copy of video using browser-native APIs only (hidden where unsupported, documented if unavailable).
     Done when: image unit tests pass and video either works where supported or cleanly hides with reason logged.
-26. L: contact sheet & video preview (previews first, originals on request) + pack a handoff (files + "start here" note as one encrypted delivery).
+24. L: contact sheet & video preview (previews first, originals on request) + pack a handoff (files + "start here" note as one encrypted delivery).
     Done when: e2e covers previews-before-originals and encrypted handoff delivery.
 
 FINISH (Desktop & Web v1.0)
-27. [hard] FINAL (`test:full` #2): run `npm run test:full` once across all stages, fix any failures, verify `BENCHMARKS.md` has all measured numbers via `record-bench.mjs`, review Known issues, and update `README.md`.
+25. [hard] FINAL (`test:full` #2): run `npm run test:full` once across all stages, fix any failures, verify `BENCHMARKS.md` has all measured numbers via `record-bench.mjs`, review Known issues, and update `README.md`.
     Done when: `test:full` passes and Known issues lists only human/hardware items. Then write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit.
 
 # ── PHASE 5: MOBILE (POST-DESKTOP-v1, NEEDS ANDROID SDK / MAC) ─────────────
