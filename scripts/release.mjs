@@ -82,7 +82,6 @@ export function problems(tag, root, env = process.env) {
   if (!updater.endpoints?.length || updater.endpoints.some((u) => u.includes('OWNER/REPO'))) {
     found.push(`Replace OWNER/REPO in ${CONF} with your GitHub repository.`);
   }
-  if (!env.VITE_SIGNAL_HOST) found.push('The VITE_SIGNAL_HOST repository variable is not set.');
   if (env.HAS_SIGNING_KEY !== 'true') {
     found.push('The TAURI_SIGNING_PRIVATE_KEY secret is not set.');
   }

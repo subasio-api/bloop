@@ -1,7 +1,6 @@
 node_modules
 dist
 target
-.wrangler
 web/src/pake/pkg
 pake
 web/src/filelayer/pkg

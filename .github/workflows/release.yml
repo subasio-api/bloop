@@ -18,7 +18,6 @@ jobs:
           node-version: 24
       - run: node scripts/release.mjs --check "$GITHUB_REF_NAME"
         env:
-          VITE_SIGNAL_HOST: ${{ vars.VITE_SIGNAL_HOST }}
           HAS_SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
 
   build:
@@ -63,7 +62,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          VITE_SIGNAL_HOST: ${{ vars.VITE_SIGNAL_HOST }}
         with:
           projectPath: desktop
           tauriScript: npm run tauri

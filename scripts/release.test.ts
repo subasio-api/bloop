@@ -91,12 +91,13 @@ describe('npm run release', () => {
   });
 
   it('stops the workflow while setup is unfinished', { timeout: 60_000 }, () => {
-    const ready = { VITE_SIGNAL_HOST: 'x.workers.dev', HAS_SIGNING_KEY: 'true' };
+    const ready = { HAS_SIGNING_KEY: 'true' };
     expect(problems('v0.1.0', repo().root, ready)).toEqual([]);
     const bare = repo(
       'REPLACE_WITH_UPDATER_PUBLIC_KEY',
       'https://github.com/OWNER/REPO/latest.json',
     );
-    expect(problems('v9.9.9', bare.root, { HAS_SIGNING_KEY: 'false' })).toHaveLength(5);
+    // Wrong tag, no public key, placeholder repository, no signing key.
+    expect(problems('v9.9.9', bare.root, { HAS_SIGNING_KEY: 'false' })).toHaveLength(4);
   });
 });

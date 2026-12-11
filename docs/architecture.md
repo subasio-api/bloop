@@ -13,7 +13,7 @@ web/src/main.tsx → ui/            screens; reads store.ts, calls the room sess
          └────────────┴─────┬──────┴─────────┘
                  store.ts, prefs.ts, lib/, platform/
 
-shared/  ← used by web/ and by signal/ (Cloudflare Worker)
+shared/  ← room codes and protocol types, used by web/
 desktop/ = the built web/ in a Tauri window
 ```
 
@@ -22,14 +22,13 @@ desktop/ = the built web/ in a Tauri window
 | `web/src/ui/`                  | Screens and dialogs. `room/` header, alerts, tabs; `people/` desks, drag, menus; `settings/`; `games/`; `decor/`; `pair/` the Add a person screen (`/pair`, lazy); `nearby/` the Nearby screen (`/nearby`, lazy, app only): make a network and show its QR code, or scan one and join, then send over the link                                     |
 | `web/src/lib/pairing/`         | Pairing, a byte-for-byte port of `net/` (`code.ts`, `exchange.ts`, `safety.ts`; fixtures in `net/tests/fixtures/` check both ways), the session over a mailbox (`session.ts`) and the sealed name (`hello.ts`). Contacts live in `lib/contacts.ts` (their own IndexedDB): paired, saved from a room's desk menu (`room/remember.ts`, with a pairwise secret from both identity keys, `lib/contactKey.ts`) or your own linked devices (saved when linking finishes); listed on the My people screen (`ui/MyPeople.tsx`), with Open now or Offline from presence: `lib/rendezvous.ts` (the web port of `net/src/rendezvous.rs`, checked by `net/tests/rendezvous_web.rs`) seals an "I am here" record under a daily key only the contact can derive, `transport/nostr/rendezvousEvent.ts` makes it a Nostr event, `transport/presence.ts` publishes and watches through the public Nostr relays (loaded after the first screen), `transport/presenceStatus.ts` holds what the screens read; a 1-on-1 with a contact (`ui/OneOnOne.tsx`, route `/with`, the key only in history state) is an ordinary room whose code both sides make from their shared secret (`lib/oneOnOne.ts`): the lower key makes it, the other joins and waits with no "no such room" (`wait` in the room query), and the door lets in only that contact (`Door.only`) |
 | `web/src/mesh.ts`              | The room session: `door`, `sender`, `receiver`, `messages`, `games`. The parts reach it only through typed interfaces (`PeerHost`, `ServerMsgHost`, the objects built in `Mesh`)                             |
-| `web/src/transport/`           | Signaling socket (the Worker and public Nostr relays in `nostr/`: topic (BLAKE3) and key (HKDF) from the room's 128-bit secret that links carry, the room kept by the devices in `nostr/room.ts`, its host enforcing the Worker's rules with `keeper.ts`, `hostRules.ts` and `hostMemory.ts` (three wrong codes change the spoken words, never lock); someone with only the spoken code asks the host for the secret in the lobby, `nostr/lobby.ts`; both run together, merged into one room by `signalMix.ts` and `mixSocket.ts`; production builds use the public hosts in `lib/publicSignal.ts`, which the CSP names), one `Peer` per device and the `Roster`, handshake (PAKE before SDP, then each device's sealed iroh relay card), keys, relay and direct routes (relay frames go through the Worker while it shows the device, else through an iroh relay: `frameRoutes.ts`; the iroh relay protocol spoken over a browser WebSocket without iroh, with ordered, acknowledged delivery over its datagrams, in `iroh/`), the door, reload seat, offline pairing, the pairing mailbox (`pairMailbox.ts`, a Worker room per pairing topic until Nostr signaling), connection log |
+| `web/src/transport/`           | Signaling over public Nostr relays (`signaling.ts`, `signalSocket.ts`, `nostr/`): topic (BLAKE3) and key (HKDF) from the room's 128-bit secret that links carry, the room kept by the devices in `nostr/room.ts`, its host enforcing the door's rules with `keeper.ts`, `hostRules.ts` and `hostMemory.ts` (three wrong codes change the spoken words, never lock); someone with only the spoken code asks the host for the secret in the lobby, `nostr/lobby.ts`; production builds use the public hosts in `lib/publicSignal.ts`, which the CSP names. One `Peer` per device and the `Roster`, handshake (PAKE before SDP, then each device's sealed iroh relay card), keys, relay and direct routes (relay frames go through an iroh relay: `frameRoutes.ts`; the iroh relay protocol spoken over a browser WebSocket without iroh, with ordered, acknowledged delivery over its datagrams, in `iroh/`), the door, reload seat, offline pairing, the pairing mailbox (`pairMailbox.ts`, a Nostr room per pairing topic that its shower makes, lets the first device into and locks), connection log |
 | `web/src/transfer/`            | Sending, send queue, the offline outbox (`outbox.ts`: files waiting for someone who isn't here, kept across reloads; `outboxFlush.ts` sends them when that person's device is ready), receiving (who is asked before a file comes in: `acceptRule.ts`), resume, the encryption worker. What is sent is a `File` or, in the desktop app, a picked path (`outgoing.ts`); app to app, the offer carries an iroh ticket the receiving app fetches with, falling back to the old way on any failure (`iroh.ts`, `irohReceive.ts`) |
 | `web/src/room/`                | Chat and texts, linking and decor messages, alerts, changed-key check                                                                                                                                        |
 | `web/src/lib/`                 | Everything smaller, mostly pure logic: crypto and identity; file chunking and the storage worker; people, desks, furniture and games; sound, notifications, updates, theme, CSP                              |
 | `web/src/platform/`            | The only place that asks which browser or system this is: device, WebRTC, audio, notifications, saving, desktop (Tauri: `desktop.ts`, picked paths `nativeFiles.ts`, the app's own transfers `nativeTransfer.ts`, the Nearby link's commands and events `nearby.ts`), storage backends (OPFS, database, memory), where the page lives (`page.ts`: a page opened from disk keeps its route in the hash). Imports nothing from the rest of the app |
 | `web/src/store.ts`, `prefs.ts` | App state (zustand); what is kept on the device                                                                                                                                                              |
 | `web/src/selftest/`, `pake/`   | Settings > Connection test; the built SPAKE2 WebAssembly                                                                                                                                                     |
-| `signal/src/`                  | The Worker: one Durable Object per room that admits, locks, passes signaling and relays ciphertext (`admit.ts`, `lock.ts`, `ice.ts`)                                                                         |
 | `shared/src/`                  | Room codes, word list, signaling message types                                                                                                                                                               |
 | `desktop/src-tauri/`           | Rust: starts Tauri and its plugins; links `net/`. `src/native/`: the commands that offer, withdraw and accept transfers between two apps (`commands.rs`), only for paths the person picked through Rust's picker or dropped (`picked.rs`), with progress events of counts and states only (`event.rs`), and reading a picked file piece by piece for the old path (`read.rs`); a receive can be paused, resumed and cancelled (`receiving.rs`); the Nearby network: a Windows Wi-Fi Direct access point with a one-time name and password, off until started (`nearby/`), and the Nearby session on top of it: host or join by code, pair over the link, offers over it, and the joining side's old Wi-Fi network rejoined afterwards (`nearby/session.rs`, `station.rs`, Windows WLAN profiles in `wlan.rs`); the endpoint starts on first use |
 | `pake/`                        | Rust source of SPAKE2                                                                                                                                                                                        |
@@ -54,7 +53,6 @@ that feature is used. `npm run budget` holds the sizes.
 | `idb-keyval`                             | Small IndexedDB wrapper: preferences, device identity, chunk storage without OPFS            | first                  |
 | `lucide-react`                           | Icons, tree-shaken (the app has no emoji)                                                    | first, then per screen |
 | `@fontsource/inter`                      | The font, served by us: no font host, which the CSP would block                              | first (CSS)            |
-| `partysocket`                            | Reconnecting WebSocket to the Worker, only in `transport/signalSocket.ts` (leaves with the Worker)                                | room                   |
 | `@noble/curves`                          | Ed25519 device identity, the same in every browser (WebCrypto only gained it recently); secp256k1 Schnorr signatures for Nostr signaling events (`transport/nostr/event.ts`, lazy); the iroh relay handshake signature (`transport/iroh/relayProto.ts`) | room, pairing, Nostr signaling, iroh relay |
 | `@noble/hashes`                          | BLAKE3 and byte helpers for short, synchronous hashes (keys, safety codes, game commits, the iroh relay challenge); HKDF and SHA-512 for pairing and the safety number | room, pairing          |
 | `hash-wasm`                              | Fast streaming BLAKE3 for whole files, in the storage worker                                 | use (transfer)         |
@@ -74,18 +72,10 @@ that feature is used. `npm run budget` holds the sizes.
 The plugins bring in `@tauri-apps/api`. Encryption itself is the browser's WebCrypto (AES-256-GCM, HKDF),
 and offline pairing compresses with the built-in `CompressionStream`.
 
-### Worker (`signal/package.json`)
-
-| Package         | Why it is here                           |
-| --------------- | ---------------------------------------- |
-| `@bloop/shared` | The same protocol types as the web app   |
-| `partyserver`   | Rooms and WebSockets on a Durable Object |
-
 `@bloop/shared` has no dependencies of its own.
 
-Test tooling at the root (`package.json` dev dependencies) includes `ws`: the local Nostr relay and
-WebSocket tracker the serverless signaling tests talk to (`e2e/nostrRelay.ts`, `e2e/trackerServer.ts`).
-It is never in the app.
+Test tooling at the root (`package.json` dev dependencies) includes `ws`: the local Nostr relay the
+signaling tests talk to (`e2e/nostrRelay.ts`). It is never in the app.
 
 ### SPAKE2 WebAssembly (`pake/Cargo.toml`)
 
@@ -158,13 +148,13 @@ The tests also use tokio's macros and networking, `blake3` to check what arrived
 | `serde` (`derive`)                                                    | The offers and events the webview gets (already in the tree through tauri)                                                                  |
 | `blake3`                                                              | A picked file's hash for the old path's offer (`src/native/read.rs`), the same hash the webview gives a `File` (already in the tree through `bloop-net`) |
 | `serde_json`                                                          | Used by the code Tauri generates for the `plugins` section of `tauri.conf.json`                                                             |
-| `tokio` (`sync`)                                                      | The endpoint starts once, on first use, and the picker answers on a channel (`src/native/`); `time` and `macros` for `bluetooth.rs`          |
+| `tokio` (`sync`)                                                      | The endpoint starts once, on first use, and the picker answers on a channel (`src/native/`); `time` and `macros` for its timers and tests |
 | `getrandom`                                                           | The Nearby network's one-time name and password (already in the tree)                 |
 | `windows` (Windows only; `Devices_WiFiDirect`, `Security_Credentials`, `Foundation`) | The Wi-Fi Direct legacy access point (`nearby/wifi_direct.rs`); already in the tree through tauri |
-| `btleplug`, `uuid`, `futures`                                         | Only for `bluetooth.rs`, a scan-only spike the app never calls (`bluetooth.md`). Waiting on the owner's Bluetooth decision in `PROGRESS.md` |
+| `futures`                                                             | `poll!`: a fetch checked without waiting (`src/native/event.rs`)                                                                            |
 
 ## Build and test tools (not shipped)
 
 Vite with the React, Tailwind, PWA and self-signed HTTPS (`dev:phone`) plugins; TypeScript; ESLint and
-Prettier; Vitest; Playwright; wrangler and the Workers types; the Tauri CLI and `tauri-build`;
+Prettier; Vitest; Playwright; the Tauri CLI and `tauri-build`;
 wasm-pack (installed with cargo, only to rebuild `pake/` and `filelayer/wasm/`); `cargo test` for `net/` and `filelayer/`.

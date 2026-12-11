@@ -1,6 +1,6 @@
 # bloop
 
-Free, end-to-end encrypted file and text sending between devices. React PWA, a Cloudflare Worker for signaling and relay, and a Tauri desktop app.
+Free, end-to-end encrypted file and text sending between devices. React PWA and a Tauri desktop app; no servers of our own (public Nostr relays signal, public iroh relays relay).
 Rules and goals: `OVERNIGHT.md`. What's next: `PROGRESS.md`. Spec: `docs/BLOOP_FINAL_PLAN.md` (OVERNIGHT.md wins).
 Connectivity: `docs/connectivity.md` is the source of truth; its new Rust crates (first: `net/`) get listed under Folders once added.
 
@@ -9,14 +9,13 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - `web/src/mesh.ts`: the room session; ties the parts below together (`mesh.door`, `.sender`, `.receiver`, `.messages`, `.games`)
 - `web/src/room/`: texts, chat, linking, decor messages; alerts; changed-key check
 - `web/src/store.ts`: app state (zustand); `prefs.ts`: what is saved on the device; `web/src/main.tsx`: entry
-- `web/src/transport/`: signaling (`signalSocket.ts`: the Worker, Nostr relays in `nostr/`, and WebSocket trackers in `tracker/`, run together by `mixSocket.ts`/`signalMix.ts`; the room Nostr and trackers share is `nostr/room.ts`; public hosts in `lib/publicSignal.ts`), peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`; relay frames through the Worker or an iroh relay: `frameRoutes.ts`, iroh relay client in `iroh/`), reload seat, connection log
+- `web/src/transport/`: signaling over Nostr relays (`signaling.ts`, `signalSocket.ts`; the room the devices keep is `nostr/room.ts`, the socket `nostr/socket.ts`; pairing meets there too: `pairMailbox.ts`; public hosts in `lib/publicSignal.ts`), peers (`peer.ts`, `roster.ts`), the door (`door.ts`), relay and WebRTC routes (`link.ts`, `direct.ts`; relay frames through an iroh relay: `frameRoutes.ts`, client in `iroh/`), reload seat, connection log
 - `web/src/transfer/`: sending (`sender.ts`), receiving (`receiver.ts`), send queue, encryption worker; app-to-app iroh route with fallback (`iroh.ts`, `irohReceive.ts`, `outgoing.ts`)
 - `web/src/lib/`: crypto, PAKE, storage worker, people, decor, games (`gameCtl.ts`, rules in `game/`), notifications, sound, updates; `pairing/` (port of `net/` pairing, checked by `net/tests/fixtures/`) and `contacts.ts`
 - `web/src/platform/`: device and browser checks, desktop (Tauri) helpers, notifications, saving, audio, WebRTC detection, storage backends (OPFS, database, memory)
 - `web/src/ui/`: screens (`Home`, `Room`, `People`, `Chat`, `Settings`), plus `room/` (header, alerts, tabs, empty room), `people/` (desks, menus, badges), `settings/`, `games/`, `decor/`, `pair/` (Add a person) and `nearby/` (Nearby, app only)
 - `web/src/selftest/`: the connection self-test; `web/src/pake/`: built SPAKE2 WebAssembly; `web/src/filelayer/`: built file layer WebAssembly
 - `web/public/`: icons, sounds, service worker extras
-- `signal/src/`: Worker and one Durable Object per room (`index.ts`, `admit.ts`, `lock.ts`, `ice.ts`)
 - `shared/src/`: room codes, word list, signaling protocol
 - `desktop/src-tauri/`: Tauri app (Rust); tray, close to tray, single instance (`src/tray.rs`, `tray_state.rs`), launch at login (`src/autostart.rs`); `src/native/`: offer, withdraw and accept commands with progress events, picked-file reads for the old path, and pause, resume and cancel (`commands.rs`, `event.rs`, `picked.rs`, `read.rs`, `receiving.rs`), the home relay switch (`home_relay.rs`), and the Nearby access point (`nearby/`); `pake/`: SPAKE2 Rust source
 - `net/`: Rust connectivity crate (iroh, post-quantum TLS: `endpoint.rs`, `tls.rs`; identity and endpoint keys: `identity.rs`, `vault.rs`, `keystore.rs`; pairing: `pairing.rs`, `pair_code.rs`, `safety.rs`; per-connection proof: `auth.rs`; rendezvous records: `rendezvous.rs`, `record.rs`, found by `lookup.rs`, `lookup/find.rs` (contacts: `contact_book.rs`; Untrusted contacts get the Tor-only shielded endpoint: `shield.rs`) on the DHT and Nostr: `board.rs`, `nostr.rs`, `nostr_relays.rs`, and on the local network: `local.rs`; Nearby join code and link: `nearby_code.rs`, `nearby.rs`; the file layer comes from `filelayer/` (re-exported); disk: `file_source.rs`, `file_sink.rs`, `placement.rs`, `safe_name.rs`, `disk_error.rs`; parts of a file: `part.rs`, `part_sink.rs`; a whole transfer: `outgoing.rs`, `incoming.rs`, over iroh connections (one lane each): `transfer.rs`, `send.rs`, `receive.rs`, `transfer_error.rs`; offers fetched once accepted: `listing.rs`, `outbox.rs`, `fetch.rs`, `ticket.rs`, `meter.rs`, paused and resumed: `resume.rs`; path racer (pure logic): `racer.rs`, connect or offer a Capsule: `reach.rs`; connection test (UDP, IPv6, NAT type, relays, Tor; keeps no address): `diagnose.rs`; Capsule (`.beam` file for a paired contact): `capsule.rs`, `capsule_error.rs`, `capsule_files.rs`; fed by a connection's paths with a Tor hook: `route_watch.rs`; Tor as an iroh transport: `tor_transport.rs`, path ladder as iroh's path selector: `path_rank.rs`, connecting with the racer (and Private mode): `tor_route.rs`; reaching Tor where it is blocked (plain, then WebTunnel, then Snowflake; "Always hide Tor use"): `tor_access.rs`, bridge helpers and lines: `bridges.rs`; home relay (off by default, pinned certificate): `home_relay.rs`, `relay_trust.rs`; Tor through Arti: `tor.rs`, onion service with restricted discovery: `onion.rs`; tests in `net/tests/`, seal and transfer benchmarks in `net/examples/`)
@@ -36,14 +35,14 @@ Module map and why each dependency is there: `docs/architecture.md` (update it w
 - Seal speed (one core, release settings): `cargo run --release --manifest-path net/Cargo.toml --example seal_bench`
 - Native transfer speed (disk, QUIC alone, file to file on loopback): `npm run bench:native` (optional MiB, default 1024)
 - Idle CPU and RAM of the built Windows app, hidden in the tray: `npm run bench:idle -- <path to bloop-desktop.exe> [seconds]` (about 80 s; needs no other copy running)
-- Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`; the Worker stays stopped (rooms meet over the local Nostr relay and tracker); to start it too: add `--with-worker`
-- Everything: `npm run test:full -- <stage>`, one stage per command, 10-minute command timeout. Stages: `base rust-big chromium-1 chromium-2 chromium-3 firefox-1 firefox-2 firefox-3 webkit real-msedge real-brave human bench`
+- Quick check: `npm run test:quick` (unit + chromium, about 5 min); one spec: `npm run test:quick -- <name>`; rooms meet over the local Nostr relay
+- Everything: `npm run test:full -- <stage>`, one stage per command, 10-minute command timeout. Stages: `base rust-big chromium-1 chromium-2 chromium-3 firefox-1 firefox-2 firefox-3 webkit real-msedge real-brave human human-2 bench`
 - `npm run test:full` with no stage runs them all (about 45 min, too long for one command in a session)
 - Run the app: `npm run dev` (phone on Wi-Fi: `npm run dev:phone`)
 - Desktop build: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` from `desktop/`
 
 ## Ports and cleanup
-- Signaling Worker: 8787. Web app: 5173. Test Nostr relay and tracker: 7447, 7448. Test iroh relay (`net/examples/test_relay.rs`): 7449. `dev` takes the next free port if one is busy.
+- Web app: 5173. Test Nostr relay and tracker: 7447, 7448. Test iroh relay (`net/examples/test_relay.rs`): 7449. `dev` takes the next free port if one is busy.
 - `npm run stop`: ends this project's leftover dev servers and frees the ports
 - `npm run clean:temp`: deletes `bloop-*` test folders in the OS temp folder
 

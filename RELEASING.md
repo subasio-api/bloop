@@ -1,6 +1,8 @@
 # Releasing bloop
 
-Steps 1 to 6 are done once. Step 7 is every release. Nothing here has been run yet: the workflows have never executed on GitHub.
+Steps 1 to 5 are done once. Step 6 is every release. Nothing here has been run yet: the workflows have never executed on GitHub.
+
+bloop runs no servers of its own: rooms signal through public Nostr relays and relay through public iroh relays (`web/src/lib/publicSignal.ts`), so there is nothing to deploy besides the files themselves.
 
 ## Once
 
@@ -25,25 +27,16 @@ Steps 1 to 6 are done once. Step 7 is every release. Nothing here has been run y
    git push -u origin main
    ```
 
-4. **Deploy the signaling Worker and set its secrets**, as in [DEPLOY.md](DEPLOY.md): `ICE_TOKEN_SECRET`, the TURN key (if you can get it free), and `RELAY_MODE`. VAPID keys are only needed once push notifications are built; they aren't yet.
-
-5. **Add the GitHub secrets**: repository > Settings > Secrets and variables > Actions.
+4. **Add the GitHub secrets**: repository > Settings > Secrets and variables > Actions.
    - Secret `TAURI_SIGNING_PRIVATE_KEY`: the whole contents of `updater.key`. To copy it without showing it:
      `Get-Content "$env:USERPROFILE\.bloop-keys\updater.key" -Raw | Set-Clipboard`
    - Secret `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`: the password from step 2.
-   - **Variable** (the Variables tab) `VITE_SIGNAL_HOST`: your Worker's host without `https://`.
 
-6. **Connect Cloudflare Pages so the web app deploys itself**: Cloudflare dashboard > Workers & Pages > Create > Pages > Connect to Git, and pick the repository.
-   - Production branch: `main`
-   - Build command: `npm run build`
-   - Build output directory: `web/dist`
-   - Environment variables: `VITE_SIGNAL_HOST` (as above) and `NODE_VERSION` = `24`
-
-   Every push to `main` now updates the web app. A Pages project made by `npm run deploy:web` can't be connected to Git afterwards, so make a new one here.
+5. **The web app** is the static files `npm run build` writes to `web/dist`. Its Content-Security-Policy is a `<meta>` tag inside `index.html`, so it holds on any static host. The host must answer unknown paths (room links such as `/r/42`) with `index.html`. Nothing else needs setting up: there is no server address to configure.
 
 ## Every release
 
-7. On `main`, with everything committed:
+6. On `main`, with everything committed:
    1. Write what changed under `## Unreleased` in `CHANGELOG.md` and commit. (If you leave it empty after the first release, the commit titles are used.)
    2. `npm run release -- 0.2.0` sets the version, dates the changelog entry, commits and makes the tag `v0.2.0`. It never pushes.
    3. `git push origin main v0.2.0`
