@@ -38,6 +38,6 @@ file to file, 1 file(s), 4 connection(s)          61 MB/s  (17.52 s)
 
 ## Desktop installer sizes (item 12, 2026-12-11)
 
-From the last desktop build (item 47, updater artifacts off): NSIS 6.2 MB, MSI 8.3 MB, under the 12 MB budget. These carry **no** Tor bridge helpers. Item 14 rebuilds and refreshes these numbers.
+From the last desktop build (item 47, updater artifacts off): NSIS 6.2 MB, MSI 8.3 MB, under the 12 MB budget. These carry **no** Tor bridge helpers. Item 14 rebuilt (2026-12-11, updater artifacts off, no helpers): **MSI 12.58 MiB, NSIS 9.33 MiB** (the MSI is just over the 12 MB budget, which the owner decided must not block v1.0).
 
 Bridge helpers (`lyrebird` for WebTunnel, `snowflake-client`) are not in the installer. The app looks for them beside the program and then in `<app data>/tor/helpers/` (`Helpers::in_dirs`); a missing one only skips its rung (plain Tor first, then whichever bridge has its helper). Size of the pair when added: not measured (no Go toolchain and no downloads in this run).

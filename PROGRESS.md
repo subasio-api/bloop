@@ -81,7 +81,7 @@
 
 - 13. C-two-copy: moved to hand tests. Neither `tauri-driver` nor `msedgedriver` is on PATH (checked with `where`), so no scripted run was built. Nothing was changed in the app: the single-instance bypass is not added speculatively.
 
-- 14. A15-finish: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` exits 0 (release compile 5 m 31 s) and produces `Bloop_0.1.0_x64_en-US.msi` and `Bloop_0.1.0_x64-setup.exe` in `E:\BeamScratch\target\release\bundle\`. No updater artifacts or signing needed. Sizes not re-measured: this run's file tools can't read outside `C:\Dev\Beam`; last measured (item 47) NSIS 6.2 MB, MSI 8.3 MB. A 600 s command timeout kills the build in the LTO step (exit 143); run it in the background.
+- 14. A15-finish: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` exits 0 (release compile 5 m 31 s) and produces `Bloop_0.1.0_x64_en-US.msi` and `Bloop_0.1.0_x64-setup.exe` in `E:\BeamScratch\target\release\bundle\`. No updater artifacts or signing needed. Sizes (from the build's own log): MSI 12.58 MiB, NSIS 9.33 MiB, up from 8.3 and 6.2 MB at item 47 (Tor/Arti and Nearby since then). The MSI is just over the old 12 MB budget; `OWNER_DECISIONS.md` says the cap must not block v1.0, so noted, not loosened. A 600 s command timeout kills the build in the LTO step (exit 143); run it in the background.
 
 ## In progress
 
