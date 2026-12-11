@@ -28,3 +28,10 @@ file to file, 1 file(s), 4 connection(s)          61 MB/s  (17.52 s)
   - `rsa` 0.9.10, RUSTSEC-2023-0071 (Marvin attack; fix >= 0.10.0). Comes in through `ssh-key-fork-arti`, from Arti (Tor). Bloop does no RSA operations of its own.
   - Unmaintained: `bincode`, `chrono`, `humantime`, `paste`, `zbus_names`, `zvariant`, `zvariant_derive` (no fix exists). Yanked: `serde`, `serde_core`, `serde_derive` 1.0.229.
 - Nothing was changed: these are crypto and Tor dependencies, not for a non-`[hard]` run.
+
+## cargo audit (item 11b, 2026-12-11)
+
+`npm run audit` (`scripts/audit.mjs`) runs `cargo audit --deny warnings` on both lockfiles: **passes**.
+
+- Fixed: `k256` 0.13 → 0.14 (Nostr Schnorr signing), so the crypto-bigint Bloop builds is 0.7.12 (patched); yanked `serde`/`serde_core`/`serde_derive` 1.0.229 → 1.0.230.
+- Written exceptions, each with its reason and when to drop it, in `net/audit.toml`: `curve25519-dalek` 4.1.3 (AVX-512 backend only, which 4.x builds only on nightly; Bloop builds on stable), `crypto-bigint` 0.5.5 and `bincode` (in the lockfile, never built), `rsa` 0.9.10 (private-key timing leak; Bloop holds no RSA private key, Arti 0.49 is latest), and the unmaintained `chrono`, `humantime`, `paste`, `zbus_names`, `zvariant`, `zvariant_derive` (no fixed version).

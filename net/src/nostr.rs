@@ -14,6 +14,7 @@
 //! Nothing in an event names Bloop, a person, a device or an address.
 
 use data_encoding::{BASE64, HEXLOWER};
+use k256::FieldBytes;
 use k256::schnorr::{Signature, SigningKey, VerifyingKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -39,7 +40,9 @@ pub const LIFETIME: u64 = 2 * 60 * 60;
 fn signing_key(slot: &Slot) -> SigningKey {
     let mut seed = Zeroizing::new(*slot.nostr_seed());
     loop {
-        if let Ok(key) = SigningKey::from_bytes(seed.as_slice()) {
+        // Borrowed in place, so no copy of the seed outlives the zeroizing buffer.
+        let bytes = <&FieldBytes>::try_from(seed.as_slice()).expect("the seed is 32 bytes");
+        if let Ok(key) = SigningKey::from_bytes(bytes) {
             return key;
         }
         // Not a valid secp256k1 secret (about 1 in 2^128): hash and try again, the same on
@@ -106,7 +109,7 @@ pub(crate) fn read_event(event: &Value, now: u64) -> Option<(String, Vec<u8>)> {
         return None;
     }
     let author_key = HEXLOWER.decode(pubkey.as_bytes()).ok()?;
-    let author = VerifyingKey::from_bytes(&author_key).ok()?;
+    let author = VerifyingKey::from_bytes(<&FieldBytes>::try_from(author_key.as_slice()).ok()?).ok()?;
     let sig = Signature::try_from(HEXLOWER.decode(event["sig"].as_str()?.as_bytes()).ok()?.as_slice()).ok()?;
     author.verify_raw(&id, &sig).ok()?;
     let tag = |want: &str| {

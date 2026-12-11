@@ -51,7 +51,7 @@ mainline = { version = "8", default-features = false, features = ["node", "async
 # already in the tree). The WebSocket client is the one iroh's relay client already uses,
 # over tokio-rustls with the post-quantum provider and the webpki roots (both in the tree);
 # `url` checks relay addresses.
-k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }
+k256 = { version = "0.14", default-features = false, features = ["schnorr", "std"] }
 serde_json = "1"
 tokio-websockets = { version = "0.13", default-features = false, features = ["client", "rustls-bring-your-own-connector", "getrandom", "sha1_smol", "aws_lc_rs"] }
 tokio-rustls = { version = "0.26", default-features = false }

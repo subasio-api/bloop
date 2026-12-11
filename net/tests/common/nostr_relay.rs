@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use bloop_net::{CodePairing, IdentityKey, MemoryStore, PairCode, Vault};
 use data_encoding::HEXLOWER;
 use futures_util::{SinkExt, StreamExt};
+use k256::FieldBytes;
 use k256::schnorr::{Signature, VerifyingKey};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -57,8 +58,11 @@ fn valid(event: &Value) -> bool {
     let canonical = json!([0, event["pubkey"], event["created_at"], event["kind"], event["tags"], event["content"]]);
     let id: [u8; 32] = Sha256::digest(canonical.to_string().as_bytes()).into();
     let hex = |field: &str| HEXLOWER.decode(event[field].as_str().unwrap_or("").as_bytes()).unwrap_or_default();
-    let (Ok(key), Ok(sig)) = (VerifyingKey::from_bytes(&hex("pubkey")), Signature::try_from(hex("sig").as_slice()))
-    else {
+    let pubkey = hex("pubkey");
+    let Ok(pubkey) = <&FieldBytes>::try_from(pubkey.as_slice()) else {
+        return false;
+    };
+    let (Ok(key), Ok(sig)) = (VerifyingKey::from_bytes(pubkey), Signature::try_from(hex("sig").as_slice())) else {
         return false;
     };
     hex("id") == id && key.verify_raw(&id, &sig).is_ok()
