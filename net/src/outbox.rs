@@ -37,6 +37,8 @@ const BAD_REQUEST: u32 = 3;
 const REQUEST_WAIT: Duration = Duration::from_secs(10);
 /// How long the sender waits, after the receiver's answer, for it to close the connections.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// How long a failed send waits for the receiver's reason for closing.
+const REASON_WAIT: Duration = Duration::from_secs(2);
 
 /// Where an offer is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -279,6 +281,11 @@ async fn send(token: Token, waiting: Waiting, offers: Offers) {
         None => Err(DiskError::from(FileError::Random).into()),
     };
     let cancelled_here = lock(&offers).sending.remove(&token).is_none();
+    if result.is_err() && !cancelled_here {
+        // The receiver stopping a stream can reach us before its close frame says why (paused,
+        // cancelled): give the reason a moment to arrive, or a pause would read as a failure.
+        let _ = tokio::time::timeout(REASON_WAIT, futures_util::future::join_all(conns.iter().map(Connection::closed))).await;
+    }
     match result {
         Ok(files) => {
             // The receiver closes once it has everything; closing first could cut off its end.

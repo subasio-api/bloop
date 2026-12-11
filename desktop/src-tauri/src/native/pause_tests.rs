@@ -20,13 +20,27 @@ fn big(src: &Path) -> String {
     path.display().to_string()
 }
 
+/// How long one wait may last before the test says which wait it was, and what it had seen.
+const STEP: Duration = Duration::from_secs(60);
+
+fn story(seen: &Mutex<Vec<TransferEvent>>, id: &str) -> String {
+    let events: Vec<_> = seen.lock().unwrap().iter().filter(|e| e.id == id).map(|e| format!("{:?}@{}", e.state, e.done)).collect();
+    format!("events for {id}: {events:?}")
+}
+
 /// Waits for an event from `id` in `state`; returns it.
 async fn until(seen: &Mutex<Vec<TransferEvent>>, id: &str, state: State) -> TransferEvent {
-    loop {
-        if let Some(event) = seen.lock().unwrap().iter().find(|e| e.id == id && e.state == state) {
-            return event.clone();
+    let wait = async {
+        loop {
+            if let Some(event) = seen.lock().unwrap().iter().find(|e| e.id == id && e.state == state) {
+                return event.clone();
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
         }
-        tokio::time::sleep(Duration::from_millis(2)).await;
+    };
+    match tokio::time::timeout(STEP, wait).await {
+        Ok(event) => event,
+        Err(_) => panic!("never saw {state:?}; {}", story(seen, id)),
     }
 }
 

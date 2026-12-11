@@ -175,6 +175,10 @@ impl IncomingFiles {
                 }
             }
         }
+        // Folders the manifest made are only wanted if the transfer got to finish.
+        if !self.is_complete() {
+            self.placer.prune_empty();
+        }
     }
 
     /// The files saved, in manifest order, once every part has arrived; [`FileError::Truncated`]

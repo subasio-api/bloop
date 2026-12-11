@@ -4,10 +4,12 @@ import { pageOrigin } from './platform/page.ts';
 import { hasPeerConnection } from './platform/webrtc.ts';
 import { GameCtl } from './lib/gameCtl.ts';
 import type { Identity } from './lib/identity.ts';
-import { cleanName, personName } from './lib/people.ts';
+import { cleanName } from './lib/people.ts';
 import { perf } from './lib/perf.ts';
 import { freshRoom } from './room/fresh.ts';
-import { checkKeyChange, keepVerifiedName } from './room/keys.ts';
+import { gameHost } from './room/gameHost.ts';
+import { takeNewWords } from './room/newWords.ts';
+import { noteArrival, shareLook } from './room/arrive.ts';
 import { Messages } from './room/messages.ts';
 import { patch, trustNewKey, useBloop, type RoomError } from './store.ts';
 import { onTransferMsg } from './transfer/control.ts';
@@ -20,7 +22,8 @@ import { Sender } from './transfer/sender.ts';
 import { ConnectionLog, formatReport } from './transport/connectionLog.ts';
 import type { Ctrl } from './transport/ctrl.ts';
 import { Door } from './transport/door.ts';
-import { FrameRoutes } from './transport/frameRoutes.ts';
+import type { FrameRoutes } from './transport/frameRoutes.ts';
+import { roomFrames } from './transport/meshFrames.ts';
 import { OFFLINE_PEER, offlineAccept, offlineNext } from './transport/offlinePair.ts';
 import type { Peer } from './transport/peer.ts';
 import type { PeerHost } from './transport/peerHost.ts';
@@ -72,20 +75,7 @@ export class Mesh implements PeerHost {
     connected: () => this.peers.connected(),
   });
   /** Minigames. Their messages only ever go over the encrypted data channel. */
-  readonly games: GameCtl = new GameCtl({
-    me: () => this.id.key,
-    send: (keys, g) => {
-      for (const p of this.peers.connected())
-        if (keys.includes(p.device!.key)) p.send({ t: 'game', g });
-    },
-    connected: () => this.peers.connected().map((p) => p.device!.key),
-    name: (key) => {
-      const s = useBloop.getState();
-      const d = s.known[key];
-      const group = s.groups.find((g) => g.members.includes(key));
-      return group?.name ?? (d ? personName(d, s.renames) : 'Someone');
-    },
-  });
+  readonly games: GameCtl = new GameCtl(gameHost(() => this.id.key, () => this.peers.connected()));
   private unwatch: () => void = () => {};
   private mode: 'create' | 'join' | 'rejoin';
 
@@ -126,16 +116,7 @@ export class Mesh implements PeerHost {
       seat,
       joined: () => (this.mode = 'rejoin'),
       fail: (error) => this.fail(error),
-      newWords: (password, pausedUntil) => {
-        // Links keep working (they carry the room's secret); the code to say out loud is new.
-        this.code.password = password;
-        patch({
-          code: { ...this.code },
-          warning: pausedUntil
-            ? 'Someone kept guessing this room’s code, so joining by the spoken code is paused for a few minutes. Links and QR codes still work.'
-            : 'Someone typed a wrong code three times, so this room has new words. Share the new code.',
-        });
-      },
+      newWords: (password, pausedUntil) => takeNewWords(this.code, password, pausedUntil),
     };
     this.signaling = new Signaling(code, this.myId, this.log, {
       query: () => {
@@ -145,16 +126,7 @@ export class Mesh implements PeerHost {
       },
       onMsg: (m) => onServerMsg(onServer, m),
     });
-    this.frames = new FrameRoutes({
-      onFrame: (id, frame) => this.peers.get(id)?.onFrame(frame),
-      onReach: (id) => this.peers.get(id)?.link.update(),
-      // As if it left: without a direct link the session can't go on.
-      onLost: (id) => {
-        const p = this.peers.get(id);
-        if (p && !p.direct) this.peers.gone(p);
-      },
-      note: (line) => this.log.add(line),
-    });
+    this.frames = roomFrames(this.peers, this.log);
     this.iceServers = this.signaling.iceServers;
   }
 
@@ -274,19 +246,12 @@ export class Mesh implements PeerHost {
 
   ready(p: Peer) {
     this.peers.dropGhosts(p);
-    checkKeyChange(p.device!, (k) => !!this.peers.peerFor(k));
-    keepVerifiedName(p.device!);
+    noteArrival(p, (k) => !!this.peers.peerFor(k));
     const key = p.device!.key;
-    patch((s) => ({
-      joined: [...s.joined.filter((k) => k !== key), key],
-      known: { ...s.known, [key]: p.device! },
-    }));
     this.door.announce(p);
     this.sender.pump(key);
     void loadOutbox().then(() => this.waiting.flush(key));
-    // The host's look reaches whoever just arrived (or came back) over the encrypted channel.
-    if (useBloop.getState().host && !useBloop.getState().keyChanged[key])
-      p.send({ t: 'decor', d: useBloop.getState().decor });
+    shareLook(p);
   }
 
   /** The devices a send goes to when nobody is picked. */

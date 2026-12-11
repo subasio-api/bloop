@@ -74,8 +74,11 @@ fn a_manifest_listing_more_than_was_accepted_is_refused_before_anything_is_saved
         let dst = TempDir::new("offer-dst");
         let mut incoming = IncomingFiles::within(dst.path(), &key, offered);
         let result = manifest.iter().try_for_each(|frame| incoming.open_manifest(frame));
+        let made = tree(dst.path());
         drop(incoming);
-        (result, tree(dst.path()))
+        // The transfer ends here without its files, so the folders it made go too.
+        assert!(tree(dst.path()).is_empty(), "left behind: {:?}", tree(dst.path()));
+        (result, made)
     };
     let (result, saved) = open(exact);
     assert!(result.is_ok(), "{result:?}");
@@ -88,6 +91,30 @@ fn a_manifest_listing_more_than_was_accepted_is_refused_before_anything_is_saved
     // Accepting more than comes is fine: the files just arrive.
     let (result, _) = open(Totals { files: 9, folders: 9, bytes: 1 << 40 });
     assert!(result.is_ok());
+}
+
+#[test]
+fn a_transfer_that_ends_early_leaves_no_empty_folders_but_keeps_what_was_saved() {
+    let src = TempDir::new("prune-src");
+    let key = FileKey::random().unwrap();
+    // `f` holds `a` (saved before the end); `g/h` is an empty folder, and `b` never arrives.
+    fs::write(src.path().join("a"), b"hello").unwrap();
+    fs::write(src.path().join("b"), b"bye").unwrap();
+    let items = vec![
+        Outgoing::folder(&["f"]),
+        Outgoing::folder(&["g", "h"]),
+        Outgoing::file(src.path().join("a"), &["f", "a"]),
+        Outgoing::file(src.path().join("b"), &["g", "b"]),
+    ];
+    let recs = records(&key, items);
+    let starts = part_starts(&recs);
+    let dst = TempDir::new("prune-dst");
+    let mut incoming = IncomingFiles::new(dst.path(), &key);
+    // The manifest and the first part (f/a) arrive; then the transfer stops.
+    deliver(&mut incoming, &recs[..starts[1]]).unwrap();
+    assert!(tree(dst.path()).contains(&"g/h".to_owned()), "{:?}", tree(dst.path()));
+    drop(incoming);
+    assert_eq!(tree(dst.path()), ["f", "f/a"], "the saved file and its folder stay");
 }
 
 #[test]

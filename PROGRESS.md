@@ -83,6 +83,8 @@
 
 - 14. A15-finish: `npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'` exits 0 (release compile 5 m 31 s) and produces `Bloop_0.1.0_x64_en-US.msi` and `Bloop_0.1.0_x64-setup.exe` in `E:\BeamScratch\target\release\bundle\`. No updater artifacts or signing needed. Sizes (from the build's own log): MSI 12.58 MiB, NSIS 9.33 MiB, up from 8.3 and 6.2 MB at item 47 (Tor/Arti and Nearby since then). The MSI is just over the old 12 MB budget; `OWNER_DECISIONS.md` says the cap must not block v1.0, so noted, not loosened. A 600 s command timeout kills the build in the LTO step (exit 143); run it in the background.
 
+- 15. F: stability pass. (1) `pairing/session.test.ts`: already ordered by the event chain in `session.ts`; 15 reruns alone and a full parallel run pass. (2) Desktop `pause_tests` race: root cause was in `net/src/outbox.rs`: a receiver that pauses stops its streams, which can reach the sender before the close frame carrying PAUSED, so the sender read `close_reason()` as none and reported Failed (seen as 1 in 4 full runs). A failed send now waits up to 2 s for the close reason (`REASON_WAIT`) before classifying; the test waits now say which state never came and what was seen. 8 full desktop runs pass, then 46 passed again after the next change. (3) `mesh.ts` 333 to 298 lines: `room/gameHost.ts`, `room/newWords.ts`, `room/arrive.ts`, `transport/meshFrames.ts`. (4) `IncomingFiles::stop` now removes the empty folders the transfer made (`Placer::prune_empty`, only when the transfer did not complete; folders holding a saved file stay); new test `a_transfer_that_ends_early_leaves_no_empty_folders_but_keeps_what_was_saved`, and `a_manifest_listing_more_than_was_accepted...` now also checks the folder is gone after the drop. (5) Firefox `--repeat-each=5` of scene drag, notify permission and Limited, settings names: 19/20 once (scene drag: a card count of 1, not 2, after the 20 s wait; not reproduced in 12/12 and 20/20 later runs; it looks like the known reload-rejoin flake, see Known issues item 98), then 20/20. Lint, `npm test` (468), all `net/` tests (incl. both big transfers) and desktop lib tests pass.
+
 ## In progress
 
 ## Next
@@ -94,13 +96,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-15. F: fix stability & tech-debt items in one focused pass:
-    - Fix `pairing/session.test.ts` wrong-code vs. "left" race (Item 88).
-    - Fix desktop `pause_tests` parallel race (`a_cancel_from_either_side_leaves_no_partial_file`).
-    - Split `mesh.ts` (currently 327 lines) to stay under the ~300-line rule.
-    - Clean up empty manifest folders left behind when a transfer fails mid-way (Item 79(2)).
-    - Run intermittent Firefox tests (`scene.spec.ts` drag, `notify.spec.ts`, `settings.spec.ts` names) with `--repeat-each=5` and fix any failure.
-    Done when: Firefox tests pass 5/5, `pairing/session.test.ts` and desktop `pause_tests` pass reliably in parallel, failed transfers leave no empty folders, and `mesh.ts` is cleanly split.
 16. F: Safari database fallback (save large files without holding full file in memory, or document exact browser limit under Known issues) + profile 100 small files (~8/s today) and apply cheap wins, recording before/after via `record-bench.mjs`.
     Done when: Safari fallback is tested or documented, and before/after 100-file numbers are recorded.
 17. F: 10 GB transfer test (skip unless ≥45 GB free; verify ≤500 MB per page) + F1 contrast check (`npm run contrast`) and screenshot regeneration (reviewing Item 85 phone room layout).
@@ -138,13 +133,13 @@ M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
 
 ## Known issues
 - Item 98 (2026-12-10), human suite: RESOLVED in item 8 (both human stages pass; the `EPERM` profiles were browsers left running). Still open: a guest that reloads its page with the Worker stopped sometimes never rejoins (`room.spec` rename-reload, `secure.spec` host reload flake the same way; a plain two-page probe failed 2 of 3 runs); `accept.spec` closes and reopens the tab instead.
-- Item 92 (2026-12-10), 1-on-1 limits: (1) no knock record yet in the presence slot (shared format with `net/`); (2) Worker lacks `wait`: RESOLVED in item 9 (no Worker); (3) second browser tab runs as throwaway device; (4) `mesh.ts` is 327 lines (split queued in F #15).
+- Item 92 (2026-12-10), 1-on-1 limits: (1) no knock record yet in the presence slot (shared format with `net/`); (2) Worker lacks `wait`: RESOLVED in item 9 (no Worker); (3) second browser tab runs as throwaway device; (4) `mesh.ts` split: RESOLVED in item 15.
 - Item 7 (2026-12-10), W-align leftovers: (1) human stage: RESOLVED in item 8. (2) The host is told of new words (`warning`), but no screen counts down a spoken-join pause yet. (3) `CLAUDE.md` named `tracker/`: RESOLVED in item 9. (4) An attacker who records a lobby `ask` can guess the spoken code offline (65,536 × 99 tries) and ask the host too: the host's Allow and the safety code stay the guard, as the owner decided.
 - Item 89 (2026-12-10), Nostr kind 30078 & 23571: RESOLVED in item 7 (own addressable kind 37571, BLAKE3 `d`, NIP-40 enforced by readers).
-- Item 88 (2026-12-10), unit flake: `pairing/session.test.ts` wrong-code vs. "left" race (fix queued in F #15).
+- Item 88: RESOLVED in item 15.
 - Item 85 (2026-12-10), phone room layout: ~200 px scroller cramps 2–8 guests (re-evaluate during F1 screenshots #17).
 - Item 10 (2026-12-11), C-wire limits: (1) the shielded onion service lists the Untrusted contacts known when it starts; one added later is listed after the app restarts. (2) Contacts' endpoints for the home relay are learned only from Trusted contacts' offers (no rendezvous lookup runs in the app yet), and the app's tickets don't name the home relay yet. (3) Opening a `.beam` file by double-click (file association) is not set up; Settings → "Open a Capsule" does it. (4) Untrusted transfers over real Tor in the app are a hand test (`face_tests.rs` uses a loopback stand-in for the shielded endpoint).
-- Item 79 (2026-12-10): (1) Untrusted dial shielded-endpoint guard: RESOLVED in item 10; (2) failed transfer leaves empty manifest folders (fix queued in F #15); (3) Desktop Save scope relies on dialog grant (hand test); (4) desktop `pause_tests` parallel race (fix queued in F #15).
+- Item 79 (2026-12-10): (1) Untrusted dial shielded-endpoint guard: RESOLVED in item 10; (2) failed transfer leaves empty manifest folders: RESOLVED in item 15; (3) Desktop Save scope relies on dialog grant (hand test); (4) desktop `pause_tests` parallel race: RESOLVED in item 15.
 - Item 75 (single-file build): no service worker, OPFS, `/sounds/`, or Worker; copies `bloop:///r/…`; Chromium tested only (Firefox/Safari `file://` in hand tests).
 - Item 73 (join latency): PBKDF2 and the trackers are gone (item 7) and an invite link loads the room screen during onboarding; what remains on a cold `dev` server is in item 7's entry. Brave temp profile `EPERM` occasionally seen after aborted runs.
 - Item 70 (iroh relay route): `.tmp-relay/` is gone (lint clean). Public n0 relays rate-limits/browser WS v3 unverified until live hand test. Delivery uses fixed-window go-back-N (64 datagrams).

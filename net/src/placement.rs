@@ -84,6 +84,28 @@ impl Placer {
     }
 }
 
+impl Placer {
+    /// Removes the folders this transfer made that are still empty (innermost first), for a
+    /// transfer that ended before it finished. A folder holding anything stays untouched.
+    pub fn prune_empty(&self) {
+        for top in self.tops.values() {
+            prune(&self.root.join(top));
+        }
+    }
+}
+
+/// Removes `dir` and the empty folders inside it, if nothing else is in them.
+fn prune(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for entry in entries.flatten() {
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            prune(&entry.path());
+        }
+    }
+    // Fails, as wanted, if a file is still inside.
+    let _ = fs::remove_dir(dir);
+}
+
 /// `name` if it is exactly one ordinary path component here.
 fn plain(name: String) -> Result<String, DiskError> {
     let mut parts = Path::new(&name).components();
