@@ -27,11 +27,15 @@ export interface NativeEvent {
 }
 
 export interface NativeTransfers {
-  offer(paths: string[]): Promise<NativeOffer>;
+  /**
+   * `contact`: the receiver's identity key if they are one of your people; the app then offers
+   * from the endpoint their trust allows (Tor only unless Trusted).
+   */
+  offer(paths: string[], contact?: string): Promise<NativeOffer>;
   /** False if the other side already came for it (or it never existed). */
   withdraw(id: string): Promise<boolean>;
-  /** Starts fetching into Downloads; returns the id its events carry. */
-  accept(ticket: string): Promise<string>;
+  /** Starts fetching into Downloads; returns the id its events carry. `contact` as for `offer`. */
+  accept(ticket: string, contact?: string): Promise<string>;
   /** Pauses a receive, keeping every full chunk that arrived; false if there is no such receive. */
   pause(id: string): Promise<boolean>;
   /** Resumes a paused receive from what it kept. */
@@ -52,9 +56,9 @@ const invoke = async <T>(cmd: string, args: Record<string, unknown>): Promise<T>
 };
 
 const tauri: NativeTransfers = {
-  offer: (paths) => invoke('native_offer', { paths }),
+  offer: (paths, contact) => invoke('native_offer', { paths, contact: contact ?? null }),
   withdraw: (id) => invoke('native_withdraw', { id }),
-  accept: (ticket) => invoke('native_accept', { ticket }),
+  accept: (ticket, contact) => invoke('native_accept', { ticket, contact: contact ?? null }),
   pause: (id) => invoke('native_pause', { id }),
   resume: (id) => invoke('native_resume', { id }),
   cancel: (id) => invoke('native_cancel', { id }),

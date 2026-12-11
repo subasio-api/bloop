@@ -33,6 +33,9 @@ serde = { version = "1", features = ["derive"] }
 # A picked file's hash for the old path's offer (`src/native/read.rs`), the same BLAKE3 the
 # webview uses; already in the tree through `bloop-net`.
 blake3 = "1.8"
+# Pair secrets held for Capsules and Tor discovery are wiped when dropped (`src/native/contacts.rs`);
+# already in the tree through `bloop-net`.
+zeroize = "1"
 
 # Nearby link (`src/native/nearby/`): the access point's one-time name and password.
 getrandom = "0.4"

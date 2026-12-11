@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bloop_net::{
-    ALPN, Action, Admitted, HomeRelay, Meter, Outbox, RacerConfig, RelayCert, Route, SendStatus, builder, fetch, relay_trust,
+    ALPN, Action, Admitted, KnownPaths, HomeRelay, Meter, Outbox, RacerConfig, RelayCert, Route, SendStatus, builder, fetch, relay_trust,
     watch_routes,
 };
 use common::TempDir;
@@ -107,7 +107,7 @@ async fn a_file_goes_through_the_home_relay_and_the_racer_picks_it() {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let probe = contact.connect(offered.ticket.addr.clone(), ALPN).await.expect("connects through the home relay");
         let watch = tokio::spawn({
-            let (probe, seen, homes) = (probe.clone(), seen.clone(), [relays.home_url.clone()]);
+            let (probe, seen, homes) = (probe.clone(), seen.clone(), KnownPaths::homes(vec![relays.home_url.clone()]));
             async move { watch_routes(&probe, RacerConfig::trusted(), &homes, |action| seen.lock().unwrap().push(action)).await }
         });
         let saved = fetch(&contact, &offered.ticket, dst.path(), &Meter::new()).await.expect("fetched");

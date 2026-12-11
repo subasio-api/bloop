@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bloop_net::{
-    CapsuleKey, CodePairing, IdentityKey, MemoryStore, Meter, NearbyHost, NearbyJoin, Outbox, Outgoing, PairCode,
+    CapsuleKey, CodePairing, IdentityKey, KnownPaths, MemoryStore, Meter, NearbyHost, NearbyJoin, Outbox, Outgoing, PairCode,
     RacerConfig, Reached, Route, SendStatus, TorAccess, TorPaths, Vault, connect_or_capsule, export_capsule,
     fetch, import_capsule, nearby_builder, tor_starting, watch_routes,
 };
@@ -29,7 +29,7 @@ use common::TempDir;
 use common::censor::{Censor, reach_tor};
 use common::fake_tor::{FakeTor, addr_of, cut_off, dead_relay, send_one, used};
 use common::relay_net::{BlackHole, Relay};
-use iroh::{Endpoint, EndpointAddr, RelayUrl, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, TransportAddr};
 use tokio::sync::mpsc;
 
 use TorAccess::{Plain, Snowflake, WebTunnel};
@@ -51,14 +51,14 @@ fn with(mut addr: EndpointAddr, more: impl IntoIterator<Item = TransportAddr>) -
 /// Reaches the owner at `addr` with the racer, sends a file from `outbox` and checks it; returns
 /// the routes the racer put the connection on, in order.
 async fn reach_and_send(outbox: &Outbox, contact: &Endpoint, addr: &EndpointAddr, tor: &TorPaths, name: &str) -> Vec<Route> {
-    let probe = match connect_or_capsule(contact, addr.clone(), tor, racer(), Vec::new()).await {
+    let probe = match connect_or_capsule(contact, addr.clone(), tor, racer(), KnownPaths::default()).await {
         Reached::Connected(connection) => connection,
         Reached::Capsule { error } => panic!("a live path should get through: {error:?}"),
     };
     let seen = Arc::new(Mutex::new(Vec::new()));
     let watch = tokio::spawn({
         let (probe, seen) = (probe.clone(), seen.clone());
-        async move { watch_routes(&probe, racer(), &[], |action| seen.lock().unwrap().push(action)).await }
+        async move { watch_routes(&probe, racer(), &KnownPaths::default(), |action| seen.lock().unwrap().push(action)).await }
     });
     send_one(outbox, contact, addr, name, 1_500_000).await;
     while used(&seen).is_empty() {
@@ -188,14 +188,14 @@ async fn with_no_internet_the_nearby_link_carries_the_file() {
         let net = Arc::new(FakeTor::default());
         let tor = net.paths(None);
         let addr = with(ticket.addr.clone(), [TransportAddr::Relay(dead_relay()), TransportAddr::Custom(bloop_net::tor_addr([4; 32]))]);
-        let probe = match connect_or_capsule(&bob_ep, addr, &tor, racer(), Vec::<RelayUrl>::new()).await {
+        let probe = match connect_or_capsule(&bob_ep, addr, &tor, racer(), KnownPaths::default()).await {
             Reached::Connected(connection) => connection,
             Reached::Capsule { error } => panic!("the Nearby link should get through: {error:?}"),
         };
         let seen = Arc::new(Mutex::new(Vec::new()));
         let watch = tokio::spawn({
             let (probe, seen) = (probe.clone(), seen.clone());
-            async move { watch_routes(&probe, racer(), &[], |action| seen.lock().unwrap().push(action)).await }
+            async move { watch_routes(&probe, racer(), &KnownPaths::default(), |action| seen.lock().unwrap().push(action)).await }
         });
         fetch(&bob_ep, &ticket, dst.path(), &Meter::new()).await.expect("fetched");
         assert_eq!(fs::read(dst.path().join("no internet.bin")).unwrap(), want, "the file arrives whole");
@@ -244,7 +244,7 @@ async fn with_no_live_path_at_all_a_capsule_is_offered_and_its_file_arrives() {
         let addr = with(addr_of(&owner, [5; 32]), [TransportAddr::Relay(dead_relay())]);
         let config = RacerConfig { capsule_after: Duration::from_secs(2), ..racer() };
 
-        match connect_or_capsule(&contact, addr, &contact_tor, config, Vec::new()).await {
+        match connect_or_capsule(&contact, addr, &contact_tor, config, KnownPaths::default()).await {
             Reached::Capsule { error } => assert!(error.is_none(), "the racer offered it by itself: {error:?}"),
             Reached::Connected(_) => panic!("nothing should get through"),
         }

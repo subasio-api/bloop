@@ -75,7 +75,7 @@ describe('queued sends over iroh', () => {
     r.receiver.acceptOffer(inbox()[0].id);
     await until(() => item('plan.pdf')?.status === 'done');
     expect(b.accept).toHaveBeenCalledOnce();
-    expect(b.accept).toHaveBeenCalledWith(second.toReceiver.offers[0].ticket);
+    expect(b.accept).toHaveBeenCalledWith(second.toReceiver.offers[0].ticket, undefined);
     await until(() => !r.sender.transferring());
     noErrors();
   });

@@ -1,4 +1,5 @@
 import { celebrate } from '../lib/confetti.ts';
+import { contactFor } from '../lib/contactSync.ts';
 import { bloop } from '../lib/sound.ts';
 import { displayName, type FileOffer } from '../lib/transfer.ts';
 import type { NativeTransfers } from '../platform/nativeTransfer.ts';
@@ -41,6 +42,7 @@ export async function takeViaIroh(
       updateInbox(m.id, (i) => (i.file ? { ...i, file: { ...i.file, received: bytes } } : i));
     },
     started,
+    contact: contactFor(from),
   });
   if ('fallback' in result) {
     console.info(`bloop: ${m.name} goes the old way: ${result.fallback}`);

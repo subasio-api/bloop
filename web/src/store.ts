@@ -138,6 +138,8 @@ interface State {
   discreet: boolean;
   /** Private mode: even trusted contacts never see your internet address. Saved on this device only. */
   privateMode: boolean;
+  /** Desktop app: reach Tor only through a bridge that hides it, never plainly. Saved on this device only. */
+  hideTorUse: boolean;
   /** The in-app "someone sent you something" popup. `tab` is where to find it on a phone. */
   toast?: { id: number; text: string; tab: 'files' | 'chat' };
   /** The decorate panel is open. */
@@ -193,6 +195,7 @@ export const useBloop = create<State>(() => ({
   notifyLevel: 'limited',
   discreet: true,
   privateMode: false,
+  hideTorUse: false,
   decorating: false,
   gaming: false,
   host: false,

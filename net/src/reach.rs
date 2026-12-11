@@ -10,10 +10,11 @@ use std::pin::pin;
 use std::time::Duration;
 
 use iroh::endpoint::{ConnectError, Connection};
-use iroh::{Endpoint, EndpointAddr, RelayUrl};
+use iroh::{Endpoint, EndpointAddr};
 use tokio::time::Instant;
 
 use crate::racer::{Action, Racer, RacerConfig};
+use crate::route_watch::KnownPaths;
 use crate::tor_route::connect_racing;
 use crate::tor_transport::TorPaths;
 
@@ -37,13 +38,13 @@ pub async fn connect_or_capsule(
     addr: EndpointAddr,
     tor: &TorPaths,
     config: RacerConfig,
-    homes: Vec<RelayUrl>,
+    known: KnownPaths,
 ) -> Reached {
     let mut racer = Racer::new(config.clone());
     // iroh and `connect_racing` start the routes themselves; the racer only keeps the time here.
     racer.start(Duration::ZERO);
     let start = Instant::now();
-    let mut connecting = pin!(connect_racing(endpoint, addr, tor, config, homes));
+    let mut connecting = pin!(connect_racing(endpoint, addr, tor, config, known));
     loop {
         match tokio::time::timeout(TICK, connecting.as_mut()).await {
             Ok(Ok(connection)) => return Reached::Connected(connection),

@@ -8,29 +8,39 @@
 //! ([`Native::accept`]); until then nothing connects and nothing is read.
 //!
 //! The endpoint starts on first use, so an app that never sends this way does no network work.
+//!
+//! There are two endpoints (`docs/connectivity.md`, "Trust levels decide the mode"): the open
+//! one, for Trusted contacts and for people in a room who are not contacts, and the shielded one
+//! (`shield.rs`, Tor only) for every other contact. Which one deals with a contact is decided
+//! here from the contacts list (`contacts.rs`), never by the webview.
 
+pub mod capsule;
 pub mod commands;
+pub mod contacts;
 pub mod event;
 pub mod home_relay;
 pub mod nearby;
 pub mod picked;
 pub mod read;
 pub mod receiving;
+pub mod shield;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bloop_net::{Outbox, Ticket, Token, builder};
+use bloop_net::{Admitted, Face, Outbox, Ticket, Token, builder};
 use iroh::RelayMode;
 use iroh::endpoint::PortmapperConfig;
 use serde::Serialize;
 use tokio::sync::OnceCell;
 
+use contacts::Contacts;
 use event::{Emit, report_send};
 use picked::Picked;
 use receiving::Receiving;
+use shield::{BindShielded, Shielded};
 
 /// Connections one transfer uses (item 36a: four share QUIC's per-connection work).
 const LANES: usize = 4;
@@ -62,7 +72,12 @@ pub struct OfferView {
 
 pub struct Native {
     listen: Listen,
+    /// The open endpoint's.
     outbox: OnceCell<Arc<Outbox>>,
+    /// The shielded endpoint, started by `bind_shielded` on first use.
+    shielded: OnceCell<Shielded>,
+    bind_shielded: BindShielded,
+    contacts: Arc<Contacts>,
     picked: Picked,
     /// Each offer's outbox (this endpoint's, or a Nearby link's) and token.
     offers: Mutex<HashMap<String, (Arc<Outbox>, Token)>>,
@@ -72,10 +87,19 @@ pub struct Native {
 }
 
 impl Native {
+    /// With no contacts yet. On loopback the shielded endpoint is a second loopback endpoint
+    /// (tests); on the network there is none until [`Native::with_shield`].
     pub fn new(listen: Listen, emit: Emit) -> Self {
+        let bind_shielded: BindShielded = match listen {
+            Listen::Loopback => Box::new(|_| Box::pin(async { Ok(Shielded::bare(Arc::new(Outbox::new(loopback().await?)))) })),
+            Listen::Network => Box::new(|_| Box::pin(async { Err("no shielded endpoint in this build".to_owned()) })),
+        };
         Self {
             listen,
             outbox: OnceCell::new(),
+            shielded: OnceCell::new(),
+            bind_shielded,
+            contacts: Arc::new(Contacts::new(Admitted::default())),
             picked: Picked::default(),
             offers: Mutex::default(),
             receiving: Mutex::default(),
@@ -84,17 +108,37 @@ impl Native {
         }
     }
 
+    /// The contacts to decide faces from, and how the shielded endpoint starts.
+    pub fn with_shield(self, contacts: Arc<Contacts>, bind_shielded: BindShielded) -> Self {
+        Self { contacts, bind_shielded, ..self }
+    }
+
+    /// The person's contacts, as the webview last handed them over.
+    pub fn contacts(&self) -> &Arc<Contacts> {
+        &self.contacts
+    }
+
     /// The paths the person picked or dropped.
     pub fn picked(&self) -> &Picked {
         &self.picked
     }
 
-    /// Offers the picked `paths` (files or folders). Fails, reading nothing, if any of them
-    /// wasn't picked by the person or can't be listed. Nothing is sent until the other side
-    /// comes for it with the ticket.
+    /// Offers the picked `paths` (files or folders) to someone in a room who is not a contact.
+    /// Fails, reading nothing, if any of them wasn't picked by the person or can't be listed.
+    /// Nothing is sent until the other side comes for it with the ticket.
     pub async fn offer(&self, paths: Vec<String>) -> Result<OfferView, String> {
+        self.offer_to(paths, None).await
+    }
+
+    /// The same, to `contact` (an identity key, hex) if they are one: from the endpoint their
+    /// trust allows, so a contact who is not Trusted gets a ticket with no address but Tor.
+    pub async fn offer_to(&self, paths: Vec<String>, contact: Option<&str>) -> Result<OfferView, String> {
+        let face = self.contacts.face(contact)?;
         let paths = self.checked(paths)?;
-        let outbox = self.outbox().await?.clone();
+        let outbox = match face {
+            Face::Open => self.outbox().await?.clone(),
+            Face::Shielded => self.shielded().await?.outbox.clone(),
+        };
         Ok(self.offer_on(&outbox, &paths)?.0)
     }
 
@@ -136,7 +180,29 @@ impl Native {
     /// Fetches the offer in `ticket` into `folder` (made if missing); call only once the person
     /// has accepted it. Returns the id its events carry; the files arrive in the background.
     pub async fn accept(&self, ticket: &str, folder: PathBuf) -> Result<String, String> {
-        let endpoint = self.outbox().await?.endpoint().clone();
+        self.accept_from(ticket, folder, None).await
+    }
+
+    /// The same, from `contact` if they are one: fetched by the endpoint their trust allows, so
+    /// a contact who is not Trusted is reached over Tor only, and never sees this device's
+    /// address. A Trusted contact's endpoint is remembered for the home relay.
+    pub async fn accept_from(&self, ticket: &str, folder: PathBuf, contact: Option<&str>) -> Result<String, String> {
+        let face = self.contacts.face(contact)?;
+        let decoded = Ticket::decode(ticket).map_err(|e| e.to_string())?;
+        let endpoint = match face {
+            Face::Shielded => {
+                let contact = contact.ok_or("only a contact is shielded")?;
+                let shielded = self.shielded().await?;
+                shielded.open_for(&decoded, contact, &self.contacts)?;
+                shielded.outbox.endpoint().clone()
+            }
+            Face::Open => {
+                if let Some(contact) = contact {
+                    self.contacts.learn(contact, decoded.addr.id);
+                }
+                self.outbox().await?.endpoint().clone()
+            }
+        };
         self.accept_on(endpoint, ticket, folder)
     }
 
@@ -181,8 +247,9 @@ impl Native {
     /// The endpoint's outbox, binding the endpoint the first time. On the network it uses n0's
     /// public relays first (item 42): it waits up to [`RELAY_WAIT`] to reach its home relay so
     /// the first ticket carries it, and if none answers, tickets carry only its IP addresses.
+    /// The home relay serves this endpoint (the owner's own).
     async fn outbox(&self) -> Result<&Arc<Outbox>, String> {
-        let listen = self.listen;
+        let (listen, contacts) = (self.listen, self.contacts.clone());
         self.outbox
             .get_or_try_init(|| async move {
                 let endpoint = match listen {
@@ -191,18 +258,17 @@ impl Native {
                         let _ = tokio::time::timeout(RELAY_WAIT, endpoint.online()).await;
                         endpoint
                     }
-                    Listen::Loopback => builder(RelayMode::Disabled)
-                        .portmapper_config(PortmapperConfig::Disabled)
-                        .clear_ip_transports()
-                        .bind_addr("127.0.0.1:0")
-                        .map_err(|e| e.to_string())?
-                        .bind()
-                        .await
-                        .map_err(|e| e.to_string())?,
+                    Listen::Loopback => loopback().await?,
                 };
+                contacts.own(endpoint.id());
                 Ok(Arc::new(Outbox::new(endpoint)))
             })
             .await
+    }
+
+    /// The shielded endpoint, started the first time (see `shield.rs`).
+    async fn shielded(&self) -> Result<&Shielded, String> {
+        self.shielded.get_or_try_init(|| (self.bind_shielded)(self.contacts.clone())).await
     }
 
     fn new_id(&self, kind: &str) -> String {
@@ -210,10 +276,18 @@ impl Native {
     }
 }
 
+/// An endpoint on 127.0.0.1 only, with nothing else: two apps on one computer.
+async fn loopback() -> Result<iroh::Endpoint, String> {
+    let builder = builder(RelayMode::Disabled).portmapper_config(PortmapperConfig::Disabled).clear_ip_transports();
+    builder.bind_addr("127.0.0.1:0").map_err(|e| e.to_string())?.bind().await.map_err(|e| e.to_string())
+}
+
 fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(test)]
+mod face_tests;
 #[cfg(test)]
 mod pause_tests;
 #[cfg(test)]

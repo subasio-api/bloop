@@ -10,11 +10,11 @@
 use std::collections::BTreeSet;
 
 use iroh::endpoint::{ConnectError, Connection};
-use iroh::{Endpoint, EndpointAddr, RelayUrl, TransportAddr};
+use iroh::{Endpoint, EndpointAddr, TransportAddr};
 
 use crate::endpoint::ALPN;
 use crate::racer::{Action, RacerConfig, Route};
-use crate::route_watch::{route_of, watch_routes};
+use crate::route_watch::{KnownPaths, route_of, watch_routes};
 use crate::tor_transport::{TOR_TRANSPORT_ID, TorPaths};
 
 /// The contact's onion id in `addr`, if it has one.
@@ -26,9 +26,9 @@ pub(crate) fn onion_in(addr: &EndpointAddr) -> Option<[u8; 32]> {
 }
 
 /// `addr` with only the routes `config` allows (a path not on the racer's list is never tried).
-pub(crate) fn allowed_only(addr: EndpointAddr, config: &RacerConfig, homes: &[RelayUrl]) -> EndpointAddr {
+pub(crate) fn allowed_only(addr: EndpointAddr, config: &RacerConfig, known: &KnownPaths) -> EndpointAddr {
     let allowed: BTreeSet<Route> = config.routes.iter().copied().collect();
-    let keep = |a: &TransportAddr| route_of(a, homes).is_some_and(|route| allowed.contains(&route));
+    let keep = |a: &TransportAddr| route_of(a, known).is_some_and(|route| allowed.contains(&route));
     EndpointAddr::from_parts(addr.id, addr.addrs.into_iter().filter(keep))
 }
 
@@ -38,9 +38,9 @@ pub async fn connect_racing(
     addr: EndpointAddr,
     tor: &TorPaths,
     config: RacerConfig,
-    homes: Vec<RelayUrl>,
+    known: KnownPaths,
 ) -> Result<Connection, ConnectError> {
-    let addr = allowed_only(addr, &config, &homes);
+    let addr = allowed_only(addr, &config, &known);
     let onion = onion_in(&addr);
     // While the connection is being made: Tor's turn comes after `tor_after`.
     let mut early = onion.map(|onion| {
@@ -62,7 +62,7 @@ pub async fn connect_racing(
     if let Some(onion) = onion {
         let (watched, tor) = (connection.clone(), tor.clone());
         tokio::spawn(async move {
-            watch_routes(&watched, config, &homes, |action| match action {
+            watch_routes(&watched, config, &known, |action| match action {
                 Action::Start(Route::Tor) => tor.open(onion),
                 Action::Stop(Route::Tor) => tor.close(onion),
                 Action::Use(route) if route.is_direct() => tor.close(onion),
@@ -102,7 +102,8 @@ mod tests {
     #[test]
     fn private_mode_dials_only_the_onion_service() {
         let id = iroh::SecretKey::from_bytes(&[1; 32]).public();
-        let relay: RelayUrl = "https://relay.example".parse().unwrap();
+        let relay: iroh::RelayUrl = "https://relay.example".parse().unwrap();
+        let none = KnownPaths::default();
         let addr = EndpointAddr::from_parts(
             id,
             [
@@ -112,12 +113,12 @@ mod tests {
                 TransportAddr::Custom(tor_addr([5; 32])),
             ],
         );
-        let private = allowed_only(addr.clone(), &RacerConfig::private(), &[]);
+        let private = allowed_only(addr.clone(), &RacerConfig::private(), &none);
         assert_eq!(private.addrs.iter().cloned().collect::<Vec<_>>(), [TransportAddr::Custom(tor_addr([5; 32]))]);
         assert_eq!(onion_in(&private), Some([5; 32]));
-        let trusted = allowed_only(addr.clone(), &RacerConfig::trusted(), &[]);
+        let trusted = allowed_only(addr.clone(), &RacerConfig::trusted(), &none);
         assert_eq!(trusted.addrs.len(), 4, "a Trusted contact keeps every route");
         let no_tor = RacerConfig { routes: vec![Route::Direct, Route::PublicRelay], ..RacerConfig::trusted() };
-        assert_eq!(onion_in(&allowed_only(addr, &no_tor, &[])), None);
+        assert_eq!(onion_in(&allowed_only(addr, &no_tor, &none)), None);
     }
 }

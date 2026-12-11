@@ -128,7 +128,7 @@ describe('Receiver: app to app', () => {
     const native = app('saves');
     await new Receiver(host(p), native).offer(p, offer({ ticket: 'T' }));
     await until(() => item()?.status === 'done');
-    expect(native.accept).toHaveBeenCalledWith('T');
+    expect(native.accept).toHaveBeenCalledWith('T', undefined);
     expect(item()).toMatchObject({ native: true, saved: 'C:/Users/me/Downloads/a.txt', received: 5 });
     expect(p.sent).toEqual([
       { t: 'prog', id: 'f1', bytes: 2 },

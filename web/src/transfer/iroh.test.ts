@@ -21,14 +21,14 @@ function network(opts: { blocked?: boolean; silent?: boolean; offerFails?: boole
     const api = {
       saved,
       emit,
-      offer: vi.fn(async (paths: string[]) => {
+      offer: vi.fn(async (...[paths]: [paths: string[], contact?: string]) => {
         if (opts.offerFails) throw new Error('could not bind a UDP socket');
         const id = `send-${++next}`;
         offers.set(`ticket-${id}`, paths[0]);
         return { id, ticket: `ticket-${id}`, files: 1, folders: 0, bytes: disk.get(paths[0])!.length };
       }),
       withdraw: vi.fn(async (id: string) => offers.delete(`ticket-${id}`)),
-      accept: vi.fn(async (ticket: string) => {
+      accept: vi.fn(async (...[ticket]: [ticket: string, contact?: string]) => {
         const id = `receive-${++next}`;
         const path = offers.get(ticket);
         const total = path ? disk.get(path)!.length : 0;
@@ -109,7 +109,7 @@ describe('which way a file goes', () => {
     expect(r.how).toBe('iroh');
     expect(b.saved.get('Downloads/report.pdf')).toEqual(disk.get('report.pdf'));
     expect(a.read).not.toHaveBeenCalled();
-    expect(a.offer).toHaveBeenCalledWith(['report.pdf']);
+    expect(a.offer).toHaveBeenCalledWith(['report.pdf'], undefined);
     expect(net.offers.size).toBe(0);
   });
 
@@ -248,6 +248,32 @@ describe('receiveIroh', () => {
     await receiveIroh(b, 'ticket-none', quiet, 1000);
     // `listen` was replaced, so nothing reports; the timer gives the answer and listening stops.
     expect(stop).toHaveBeenCalled();
+  });
+});
+
+describe('your people (item 10)', () => {
+  it('the contact goes to the app with the offer and the accept, so it applies their trust', async () => {
+    const net = network();
+    const [a, b] = [net.app(), net.app()];
+    const offer = (await offerIroh(a, picked('c.txt', 10), true, 'bob-key'))!;
+    expect(a.offer).toHaveBeenCalledWith(['c.txt'], 'bob-key');
+    await receiveIroh(b, offer.ticket, { ...quiet, contact: 'alice-key' });
+    expect(b.accept).toHaveBeenCalledWith(offer.ticket, 'alice-key');
+  });
+
+  it('an offer slow to come (Tor starting) goes the old way, and is taken back when it comes', async () => {
+    vi.useFakeTimers();
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const a = network().app();
+    let ready: (o: { id: string; ticket: string; files: number; folders: number; bytes: number }) => void = () => {};
+    a.offer.mockImplementationOnce(() => new Promise((r) => (ready = r)));
+    const via = offerIroh(a, picked('t.txt', 10), true, 'carol-key', 1000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await via).toBeUndefined();
+    ready({ id: 'send-late', ticket: 't', files: 1, folders: 0, bytes: 10 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(a.withdraw).toHaveBeenCalledWith('send-late');
+    info.mockRestore();
   });
 });
 

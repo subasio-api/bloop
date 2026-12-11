@@ -6,11 +6,12 @@
 //! The session ends when either person ends it, when the link drops, or when the app quits; on
 //! the joining side the Nearby network is forgotten and the old one rejoined.
 
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use bloop_net::{BadNearbyCode, IdentityKey, NearbyError, NearbyHost, NearbyJoin, NearbyLink, Outbox, nearby_builder};
-use iroh::Endpoint;
+use bloop_net::{BadNearbyCode, IdentityKey, KnownPaths, NearbyError, NearbyHost, NearbyJoin, NearbyLink, Outbox, nearby_builder};
+use iroh::{Endpoint, TransportAddr};
 use serde::Serialize;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -98,6 +99,15 @@ impl Nearby {
         let session = session.as_ref()?;
         let link = lock(&session.link).clone()?;
         Some((session.outbox.clone(), link))
+    }
+
+    /// The linked device's addresses on the Nearby network, for watching a connection's routes
+    /// (`bloop_net::watch_routes`): a path to one is Nearby, not just Local (item 61a). None
+    /// while not linked.
+    pub fn known_paths(&self) -> KnownPaths {
+        let link = lock(&self.session).as_ref().and_then(|session| lock(&session.link).clone());
+        let nearby = link.map(|link| addresses_of(link.connection())).unwrap_or_default();
+        KnownPaths { homes: Vec::new(), nearby }
     }
 
     /// The endpoint to fetch offers from the linked device with.
@@ -267,6 +277,21 @@ async fn dial(join: &NearbyJoin, endpoint: &Endpoint, identity: &IdentityKey) ->
             Err(_) => return Err("the Nearby device did not answer".into()),
         }
     }
+}
+
+/// The other side's IP addresses among `connection`'s paths (on the Nearby endpoint: its
+/// addresses on the Nearby network).
+fn addresses_of(connection: &iroh::endpoint::Connection) -> Vec<IpAddr> {
+    let paths = connection.paths();
+    let mut found: Vec<IpAddr> = paths
+        .iter()
+        .filter_map(|path| match path.remote_addr() {
+            TransportAddr::Ip(socket) => Some(socket.ip()),
+            _ => None,
+        })
+        .collect();
+    found.dedup();
+    found
 }
 
 /// Goes back to the old network after a failed join; the error to show.

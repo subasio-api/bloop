@@ -9,9 +9,11 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
+use super::contacts::ContactEntry;
 use super::home_relay::{HomeRelaySwitch, HomeRelayView};
 use super::nearby::session::{LinkView, Nearby};
-use super::{Native, OfferView, read};
+use super::shield::HideTor;
+use super::{Native, OfferView, capsule, read};
 
 /// Opens the system picker for files (or folders) and returns the chosen paths, remembering them
 /// as offerable; an empty list if the person cancels.
@@ -32,10 +34,61 @@ pub async fn native_pick<R: Runtime>(app: AppHandle<R>, native: State<'_, Native
     Ok(chosen.iter().map(|path| path.display().to_string()).collect())
 }
 
-/// Offers picked paths; see [`Native::offer`].
+/// Offers picked paths to `contact` (their identity key, hex) or to someone in the room who is
+/// not a contact; see [`Native::offer_to`].
 #[tauri::command]
-pub async fn native_offer(native: State<'_, Native>, paths: Vec<String>) -> Result<OfferView, String> {
-    native.offer(paths).await
+pub async fn native_offer(native: State<'_, Native>, paths: Vec<String>, contact: Option<String>) -> Result<OfferView, String> {
+    native.offer_to(paths, contact.as_deref()).await
+}
+
+/// Hands over the person's contacts (on start and after every change); see
+/// [`super::contacts::Contacts::sync`].
+#[tauri::command]
+pub fn contacts_sync(native: State<'_, Native>, me: String, contacts: Vec<ContactEntry>) -> Result<(), String> {
+    native.contacts().sync(&me, contacts)
+}
+
+/// "Always hide Tor use": read when Tor next starts.
+#[tauri::command]
+pub fn tor_hide_set(hide: State<'_, Arc<HideTor>>, on: bool) {
+    hide.set(on);
+}
+
+/// Asks where to save a Capsule of the picked `paths` for `contact`, and makes it there; `None`
+/// if the person cancels. See [`capsule::make`].
+#[tauri::command]
+pub async fn capsule_make<R: Runtime>(
+    app: AppHandle<R>,
+    native: State<'_, Native>,
+    paths: Vec<String>,
+    contact: String,
+    name: String,
+) -> Result<Option<capsule::MadeView>, String> {
+    let paths = capsule::checked(native.picked(), paths)?;
+    let (tx, rx) = oneshot::channel();
+    let suggested = format!("{name}.{}", capsule::EXTENSION);
+    app.dialog().file().add_filter("Bloop Capsule", &[capsule::EXTENSION]).set_file_name(suggested).save_file(move |path| {
+        let _ = tx.send(path);
+    });
+    let Some(out) = rx.await.ok().flatten().and_then(|path| path.into_path().ok()) else { return Ok(None) };
+    let contacts = native.contacts().clone();
+    let made = tauri::async_runtime::spawn_blocking(move || capsule::make(&contacts, &paths, &contact, &out));
+    made.await.map_err(|e| e.to_string())?.map(Some)
+}
+
+/// Asks for a `.beam` file and opens it into the download folder; `None` if the person cancels.
+/// See [`capsule::open`].
+#[tauri::command]
+pub async fn capsule_open<R: Runtime>(app: AppHandle<R>, native: State<'_, Native>) -> Result<Option<capsule::OpenedView>, String> {
+    let folder = app.path().download_dir().map_err(|e| format!("no download folder: {e}"))?;
+    let (tx, rx) = oneshot::channel();
+    app.dialog().file().add_filter("Bloop Capsule", &[capsule::EXTENSION]).pick_file(move |path| {
+        let _ = tx.send(path);
+    });
+    let Some(path) = rx.await.ok().flatten().and_then(|path| path.into_path().ok()) else { return Ok(None) };
+    let contacts = native.contacts().clone();
+    let opened = tauri::async_runtime::spawn_blocking(move || capsule::open(&contacts, &path, &folder));
+    opened.await.map_err(|e| e.to_string())?.map(Some)
 }
 
 /// Takes back an offer nobody has come for; see [`Native::withdraw`].
@@ -44,11 +97,17 @@ pub async fn native_withdraw(native: State<'_, Native>, id: String) -> Result<bo
     Ok(native.withdraw(&id).await)
 }
 
-/// Fetches an accepted offer into the download folder; see [`Native::accept`].
+/// Fetches an accepted offer from `contact` (or someone in the room who is not a contact) into
+/// the download folder; see [`Native::accept_from`].
 #[tauri::command]
-pub async fn native_accept<R: Runtime>(app: AppHandle<R>, native: State<'_, Native>, ticket: String) -> Result<String, String> {
+pub async fn native_accept<R: Runtime>(
+    app: AppHandle<R>,
+    native: State<'_, Native>,
+    ticket: String,
+    contact: Option<String>,
+) -> Result<String, String> {
     let folder = app.path().download_dir().map_err(|e| format!("no download folder: {e}"))?;
-    native.accept(&ticket, folder).await
+    native.accept_from(&ticket, folder, contact.as_deref()).await
 }
 
 /// Pauses a receive, keeping what arrived; see [`Native::pause`].

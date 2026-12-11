@@ -9,7 +9,7 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloop_net::{ALPN, Action, Meter, Outbox, RacerConfig, Route, SendStatus, builder, fetch, watch_routes};
+use bloop_net::{ALPN, Action, KnownPaths, Meter, Outbox, RacerConfig, Route, SendStatus, builder, fetch, watch_routes};
 use common::TempDir;
 use iroh::endpoint::PortmapperConfig;
 use iroh::tls::CaTlsConfig;
@@ -57,7 +57,7 @@ async fn a_relayed_connection_becomes_direct() {
         let (seen, hook) = recorder();
         let watch = tokio::spawn({
             let conn = conn.clone();
-            async move { watch_routes(&conn, RacerConfig::trusted(), &[], hook).await }
+            async move { watch_routes(&conn, RacerConfig::trusted(), &KnownPaths::default(), hook).await }
         });
         while !used(&seen).last().is_some_and(|route| route.is_direct()) {
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -95,7 +95,7 @@ async fn with_udp_off_a_file_arrives_over_the_relay_and_tor_is_asked_for() {
         let probe = receiver.connect(offered.ticket.addr.clone(), ALPN).await.expect("connects over the relay");
         let watch = tokio::spawn({
             let probe = probe.clone();
-            async move { watch_routes(&probe, config, &[], hook).await }
+            async move { watch_routes(&probe, config, &KnownPaths::default(), hook).await }
         });
         let saved = fetch(&receiver, &offered.ticket, dst.path(), &Meter::new()).await.expect("fetched");
         assert_eq!(saved.len(), 1);

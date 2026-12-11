@@ -1,5 +1,6 @@
 //! The home relay switch (C9, items 47 and 48): off when the app starts, and on only while the
-//! person wants it, serving only the endpoints in [`HomeRelaySwitch::admitted`]. Starting reads the relay's certificate from the app's vault (made the first time),
+//! person wants it (Settings), serving only the endpoints in [`HomeRelaySwitch::admitted`]: the
+//! owner's and Trusted contacts'. Starting reads the relay's certificate from the app's vault (made the first time),
 //! so its pin stays the same for contacts across restarts; stopping releases the router's port.
 //!
 //! The webview gets whether it runs, its port, its pin and whether the router forwards it, never
@@ -46,10 +47,10 @@ pub struct HomeRelaySwitch {
 }
 
 impl HomeRelaySwitch {
-    /// Off until [`HomeRelaySwitch::start`], and serving nobody until [`HomeRelaySwitch::admitted`]
-    /// is given the owner's and the contacts' endpoint ids.
-    pub fn new(vault: Vault, bind: SocketAddr, port_map: bool) -> Self {
-        Self { vault, bind, port_map, admitted: Admitted::default(), running: Mutex::new(None) }
+    /// Off until [`HomeRelaySwitch::start`], and serving only who `admitted` lists: in the app,
+    /// the owner's endpoints and Trusted contacts' (kept up to date by `contacts.rs`).
+    pub fn new(vault: Vault, bind: SocketAddr, port_map: bool, admitted: Admitted) -> Self {
+        Self { vault, bind, port_map, admitted, running: Mutex::new(None) }
     }
 
     /// Who the relay serves; changes apply to connections made after them, running or not.
@@ -94,7 +95,7 @@ mod tests {
 
     fn switch() -> HomeRelaySwitch {
         let vault = Vault::new(MemoryStore::default(), MemoryStore::default());
-        HomeRelaySwitch::new(vault, "127.0.0.1:0".parse().unwrap(), false)
+        HomeRelaySwitch::new(vault, "127.0.0.1:0".parse().unwrap(), false, Admitted::default())
     }
 
     #[tokio::test(flavor = "multi_thread")]

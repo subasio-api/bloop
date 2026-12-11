@@ -7,8 +7,10 @@ use std::sync::Arc;
 
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 
-use bloop_net::{IdentityKey, Vault};
+use bloop_net::{Admitted, IdentityKey, Vault};
+use native::contacts::Contacts;
 use native::home_relay::HomeRelaySwitch;
+use native::shield::{self, HideTor};
 use native::nearby::session::{self, Nearby, NearbyEmit};
 use native::nearby::{self, NearbySwitch};
 use native::{Listen, Native, commands, event};
@@ -37,10 +39,16 @@ pub fn run() {
             let emit: event::Emit = Arc::new(move |update| {
                 let _ = handle.emit(event::EVENT, update);
             });
-            app.manage(Native::new(Listen::Network, emit));
-            // Off until the person turns it on; on any free port, forwarded by the router.
             let data = app.path().app_data_dir()?;
-            app.manage(HomeRelaySwitch::new(Vault::open(&data), ([0, 0, 0, 0], 0).into(), true));
+            // Contacts decide which endpoint deals with whom, and whom the home relay serves.
+            let contacts = Arc::new(Contacts::new(Admitted::default()));
+            let hide = Arc::new(HideTor::default());
+            let shield = shield::over_tor(data.clone(), hide.clone());
+            app.manage(Native::new(Listen::Network, emit).with_shield(contacts.clone(), shield));
+            app.manage(hide);
+            // Off until the person turns it on; on any free port, forwarded by the router.
+            let admitted = contacts.admitted().clone();
+            app.manage(HomeRelaySwitch::new(Vault::open(&data), ([0, 0, 0, 0], 0).into(), true, admitted));
             // Off until the person starts or joins one; dropped (so the access point goes down,
             // or the old network comes back) when the app quits.
             let handle = app.handle().clone();
@@ -82,6 +90,10 @@ pub fn run() {
             commands::native_stat,
             commands::native_hash,
             commands::native_read,
+            commands::contacts_sync,
+            commands::tor_hide_set,
+            commands::capsule_make,
+            commands::capsule_open,
             commands::home_relay_start,
             commands::home_relay_stop,
             commands::home_relay_status,

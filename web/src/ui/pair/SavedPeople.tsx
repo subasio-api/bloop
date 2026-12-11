@@ -15,6 +15,7 @@ import {
 } from '../../lib/contacts.ts';
 import { colorFor } from '../../lib/people.ts';
 import { isTrusted, shouldSuggestTrust } from '../../lib/trust.ts';
+import { CapsuleButton } from './CapsuleButton.tsx';
 
 const SOURCE: Record<ContactSource, string> = {
   paired: 'Paired',
@@ -106,6 +107,7 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
                   {p.alwaysAccept && <Check size={16} aria-hidden />} Always accept
                 </button>
               )}
+              <CapsuleButton person={p} />
               <button
                 className="btn btn-quiet !p-2"
                 aria-label={`Remove ${p.name}`}

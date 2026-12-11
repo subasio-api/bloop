@@ -11,20 +11,35 @@ import { isNative, type Outgoing } from './outgoing.ts';
 /** How long a receiver waits for the app-to-app transfer to start before taking the file the old way. */
 const IROH_START_MS = 20_000;
 
+/** How long the sender waits for the app to make an offer (Tor may be starting) before sending the old way. */
+const OFFER_MS = 15_000;
+
 /**
  * Sender: a native offer for this file if the receiver is the app too and the file is a picked
- * path. Undefined means "go the old way"; it never throws.
+ * path. `contact`: the receiver's key if they are one of your people (the app offers from the
+ * endpoint their trust allows). Undefined means "go the old way"; it never throws.
  */
 export async function offerIroh(
   api: NativeTransfers | null,
   file: Outgoing,
   peerHasIroh: boolean,
+  contact?: string,
+  waitMs = OFFER_MS,
 ): Promise<NativeOffer | undefined> {
   if (!api || !peerHasIroh || !isNative(file)) return;
+  const offering = api.offer([file.path], contact);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<'late'>((resolve) => (timer = setTimeout(() => resolve('late'), waitMs)));
   try {
-    return await api.offer([file.path]);
+    const offered = await Promise.race([offering, late]);
+    if (offered !== 'late') return offered;
+    // Too slow: the file goes the old way, and the offer, if it still comes, is taken back.
+    void offering.then((o) => api.withdraw(o.id)).catch(() => {});
+    console.info('bloop: the app-to-app offer took too long, sending the old way');
   } catch (e) {
     console.info('bloop: no app-to-app offer, sending the old way:', String(e));
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -44,6 +59,8 @@ export interface IrohHooks {
   progress(bytes: number): void;
   /** The app's id for this receive, for pausing and cancelling it. */
   started?(id: string): void;
+  /** The sender's key if they are one of your people (the app fetches as their trust allows). */
+  contact?: string;
 }
 
 /**
@@ -90,7 +107,7 @@ export function receiveIroh(
       .then(async (unlisten) => {
         stop = unlisten;
         if (settled) return unlisten();
-        id = await api.accept(ticket);
+        id = await api.accept(ticket, hooks.contact);
         hooks.started?.(id);
         for (const e of early.splice(0)) on(e);
       })

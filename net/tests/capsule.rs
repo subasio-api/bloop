@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bloop_net::{
-    CapsuleError, CapsuleKey, CodePairing, IdentityKey, MemoryStore, Outbox, Outgoing, PairCode, RacerConfig, Reached,
+    KnownPaths, CapsuleError, CapsuleKey, CodePairing, IdentityKey, MemoryStore, Outbox, Outgoing, PairCode, RacerConfig, Reached,
     Vault, connect_or_capsule, export_capsule, import_capsule,
 };
 use common::fake_tor::{FakeTor, addr_of, cut_off};
@@ -156,7 +156,7 @@ async fn with_every_live_path_blocked_a_capsule_is_offered_and_its_files_arrive(
 
         // No route is chosen here: the racer tries every one, Tor's turn comes, then the Capsule.
         let started = tokio::time::Instant::now();
-        let reached = connect_or_capsule(&contact, addr, &contact_tor, config.clone(), Vec::new()).await;
+        let reached = connect_or_capsule(&contact, addr, &contact_tor, config.clone(), KnownPaths::default()).await;
         let error = match reached {
             Reached::Capsule { error } => error,
             Reached::Connected(_) => panic!("nothing should get through"),
@@ -195,7 +195,7 @@ async fn with_tor_reachable_no_capsule_is_offered() {
             capsule_after: Duration::from_secs(20),
             ..RacerConfig::trusted()
         };
-        match connect_or_capsule(&contact, addr_of(&owner, [5; 32]), &contact_tor, config, Vec::new()).await {
+        match connect_or_capsule(&contact, addr_of(&owner, [5; 32]), &contact_tor, config, KnownPaths::default()).await {
             Reached::Connected(connection) => connection.close(0u32.into(), b"done"),
             Reached::Capsule { error } => panic!("Tor works, so no Capsule: {error:?}"),
         }

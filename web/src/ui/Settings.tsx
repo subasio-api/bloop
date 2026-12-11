@@ -9,6 +9,7 @@ import { SoundSettings } from './SoundSettings.tsx';
 import { Diagnostics } from './Diagnostics.tsx';
 import { Onboarding } from './Onboarding.tsx';
 import { About } from './settings/About.tsx';
+import { Connections } from './settings/Connections.tsx';
 import { Section, Toggle } from './settings/parts.tsx';
 import { Privacy } from './settings/Privacy.tsx';
 import { Startup } from './settings/Startup.tsx';
@@ -74,6 +75,7 @@ export function Settings({
                 <Look />
                 <Privacy />
                 <Startup />
+                <Connections />
                 <Section title="Connection test">
                   <p className="text-[13px] text-muted">
                     See what your network allows, if devices have trouble connecting.

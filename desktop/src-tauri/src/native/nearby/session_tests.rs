@@ -6,7 +6,7 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloop_net::{MemoryStore, Vault};
+use bloop_net::{MemoryStore, Route, Vault, route_of};
 
 use super::super::{AccessPoint, Credentials, NearbySwitch};
 use super::*;
@@ -100,6 +100,14 @@ async fn a_file_over_the_nearby_link_then_back_on_the_old_network() {
         let file = src.0.join("photo.jpg");
         fs::write(&file, vec![7u8; 2_000_000]).unwrap();
         let (outbox, link) = host.offer_parts().expect("linked");
+        // Item 61a: the link's paths are Nearby to a route watcher, not just Local.
+        let known = host.known_paths();
+        assert!(!known.nearby.is_empty(), "the joiner's address on the link");
+        let paths = link.connection().paths();
+        for path in paths.iter() {
+            assert_eq!(route_of(path.remote_addr(), &known), Some(Route::Nearby));
+            assert_eq!(route_of(path.remote_addr(), &KnownPaths::default()), Some(Route::Local), "unknown, only Local");
+        }
         assert!(native_host.offer_from(&outbox, vec![file.display().to_string()]).is_err(), "only picked files go");
         native_host.picked().allow([file.clone()]);
         let (offer, ticket) = native_host.offer_from(&outbox, vec![file.display().to_string()]).unwrap();

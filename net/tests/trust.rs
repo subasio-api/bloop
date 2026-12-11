@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bloop_net::{
-    Board, Face, Meter, NostrRelays, Outbox, RendezvousLookup, SendStatus, Shield, TOR_TRANSPORT_ID, Trust, builder,
+    Board, Face, KnownPaths, Meter, NostrRelays, Outbox, RendezvousLookup, SendStatus, Shield, TOR_TRANSPORT_ID, Trust, builder,
     connect_racing, face_for, fetch, onion_id, private_builder, racer_for, tor_addr,
 };
 use common::TempDir;
@@ -90,7 +90,7 @@ async fn an_untrusted_contact_gets_only_tor_and_never_an_ip_address() {
         let mut handed = tor_only.clone();
         handed.addrs.insert(TransportAddr::Ip(udp_trap.local_addr().unwrap()));
         handed.addrs.insert(TransportAddr::Relay(trap_relay.clone()));
-        let probe = connect_racing(&bob_shielded, handed, &bob_tor, racer_for(Trust::Untrusted, false), Vec::new())
+        let probe = connect_racing(&bob_shielded, handed, &bob_tor, racer_for(Trust::Untrusted, false), KnownPaths::default())
             .await
             .expect("connects over Tor");
 

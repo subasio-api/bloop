@@ -1,4 +1,5 @@
 import { celebrate } from '../lib/confetti.ts';
+import { contactFor } from '../lib/contactSync.ts';
 import { detailOf, type FailDetail } from '../lib/debugInfo.ts';
 import { perf } from '../lib/perf.ts';
 import { bloop } from '../lib/sound.ts';
@@ -162,7 +163,7 @@ export class Sender {
       const attempt = await p.startSend(job.offer);
       ks = attempt.ks;
       // App to app: the receiving app may fetch it itself over iroh, or still accept the old way.
-      viaIroh = await offerIroh(this.native, job.file, p.iroh);
+      viaIroh = await offerIroh(this.native, job.file, p.iroh, contactFor(p.device?.key));
       if (viaIroh) this.viaIroh.set(`${key}:${job.offer.id}`, viaIroh);
       p.offer(viaIroh ? { ...attempt, ticket: viaIroh.ticket } : attempt);
       let accepted = await p.waits.wait(job.offer.id, 'accept');

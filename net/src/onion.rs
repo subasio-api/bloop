@@ -27,6 +27,9 @@ use crate::tor::{ONION_PORT, TorError};
 /// near 50 kB; Arti suggests at most 160.
 pub const MAX_DISCOVERY_KEYS: usize = 160;
 
+/// What a discovery secret derived from a pair secret is for ([`DiscoverySecret::for_pair`]).
+const DISCOVERY_CONTEXT: &[u8] = b"bloop onion discovery v1";
+
 /// A contact's secret for finding one owner's onion service (Tor's `KS_hsc_desc_enc`, X25519).
 pub struct DiscoverySecret(Zeroizing<[u8; 32]>);
 
@@ -45,6 +48,18 @@ impl DiscoverySecret {
     /// A secret from 32 bytes (for example derived from a pair secret).
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Self(Zeroizing::new(bytes))
+    }
+
+    /// The secret for finding `owner`'s onion service, derived from the pair secret `owner` and
+    /// the finder share: the owner lists its public half, the finder holds it, and nobody else
+    /// can work out either. Each side of a pair gets its own (the owner's identity is in it).
+    pub fn for_pair(pair_secret: &[u8; 32], owner: &iroh::PublicKey) -> Self {
+        let mut bytes = Zeroizing::new([0u8; 32]);
+        let mut info = Vec::with_capacity(DISCOVERY_CONTEXT.len() + 32);
+        info.extend_from_slice(DISCOVERY_CONTEXT);
+        info.extend_from_slice(owner.as_bytes());
+        hkdf::Hkdf::<sha2::Sha256>::new(None, pair_secret).expand(&info, bytes.as_mut()).expect("32 bytes");
+        Self(bytes)
     }
 
     /// Its public half, for the owner's service.
@@ -181,9 +196,32 @@ pub fn onion_id(address: &str) -> Option<[u8; 32]> {
     address.parse::<HsId>().ok().map(|id| *id.as_ref())
 }
 
+/// The `.onion` address of the service with this id ([`onion_id`] the other way).
+pub fn onion_address(id: [u8; 32]) -> String {
+    onion_name(&HsId::from(id))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_sides_of_a_pair_derive_the_same_discovery_key_and_nobody_else_does() {
+        let (alice, bob) = (iroh::SecretKey::from_bytes(&[1; 32]).public(), iroh::SecretKey::from_bytes(&[2; 32]).public());
+        let pair = [9; 32];
+        // Bob finds Alice's service with this secret; Alice lists its public half.
+        let bob_holds = DiscoverySecret::for_pair(&pair, &alice);
+        assert_eq!(bob_holds.public(), DiscoverySecret::for_pair(&pair, &alice).public());
+        assert_ne!(bob_holds.public(), DiscoverySecret::for_pair(&pair, &bob).public(), "each owner's service has its own key");
+        assert_ne!(bob_holds.public(), DiscoverySecret::for_pair(&[8; 32], &alice).public(), "another pair, another key");
+    }
+
+    #[test]
+    fn an_onion_address_and_its_id_go_both_ways() {
+        let address = "duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion";
+        let id = onion_id(address).expect("a v3 address");
+        assert_eq!(onion_address(id), address);
+    }
 
     #[test]
     fn a_secret_gives_the_same_public_key_each_time() {

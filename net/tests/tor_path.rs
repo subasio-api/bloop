@@ -7,7 +7,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloop_net::{Action, Outbox, RacerConfig, Route, TOR_TRANSPORT_ID, connect_racing, private_builder, watch_routes};
+use bloop_net::{Action, KnownPaths, Outbox, RacerConfig, Route, TOR_TRANSPORT_ID, connect_racing, private_builder, watch_routes};
 use common::fake_tor::{FakeTor, addr_of, cut_off, dead_relay, send_one, used};
 use iroh::{SecretKey, TransportAddr};
 
@@ -30,13 +30,13 @@ async fn with_udp_off_and_relays_unreachable_a_file_goes_over_tor_by_itself() {
         // chosen here; the racer opens Tor once nothing else has come up.
         let config = RacerConfig { tor_after: Duration::from_millis(500), ..RacerConfig::trusted() };
         let started = tokio::time::Instant::now();
-        let probe = connect_racing(&contact, addr.clone(), &contact_tor, config.clone(), Vec::new()).await.expect("connects over Tor");
+        let probe = connect_racing(&contact, addr.clone(), &contact_tor, config.clone(), KnownPaths::default()).await.expect("connects over Tor");
         assert!(started.elapsed() >= config.tor_after, "Tor waited for its turn");
         assert!(contact_tor.is_linked([7; 32]));
         let seen = Arc::new(Mutex::new(Vec::new()));
         let watch = tokio::spawn({
             let (probe, seen) = (probe.clone(), seen.clone());
-            async move { watch_routes(&probe, config, &[], |action| seen.lock().unwrap().push(action)).await }
+            async move { watch_routes(&probe, config, &KnownPaths::default(), |action| seen.lock().unwrap().push(action)).await }
         });
 
         send_one(&outbox, &contact, &addr, "over tor.bin", 2_000_000).await;
@@ -62,7 +62,7 @@ async fn tor_is_not_dialed_while_its_turn_has_not_come() {
         let contact = cut_off(contact_tor.clone()).await;
         let config = RacerConfig { tor_after: Duration::from_secs(30), ..RacerConfig::trusted() };
         let addr = addr_of(&owner, [8; 32]);
-        let tried = tokio::time::timeout(Duration::from_secs(3), connect_racing(&contact, addr, &contact_tor, config, Vec::new())).await;
+        let tried = tokio::time::timeout(Duration::from_secs(3), connect_racing(&contact, addr, &contact_tor, config, KnownPaths::default())).await;
         assert!(tried.is_err(), "nothing else is up, and Tor waits its turn");
         assert_eq!(*net.dials.lock().unwrap(), 0, "no onion service was dialed early");
         tokio::join!(owner.close(), contact.close());
@@ -90,11 +90,11 @@ async fn private_mode_uses_tor_and_nothing_else() {
         let mut rich = addr.clone();
         rich.addrs.insert(TransportAddr::Ip("127.0.0.1:9".parse().unwrap()));
         rich.addrs.insert(TransportAddr::Relay(dead_relay()));
-        let probe = connect_racing(&contact, rich, &contact_tor, RacerConfig::private(), Vec::new()).await.expect("connects over Tor");
+        let probe = connect_racing(&contact, rich, &contact_tor, RacerConfig::private(), KnownPaths::default()).await.expect("connects over Tor");
         let seen = Arc::new(Mutex::new(Vec::new()));
         let watch = tokio::spawn({
             let (probe, seen) = (probe.clone(), seen.clone());
-            async move { watch_routes(&probe, RacerConfig::private(), &[], |action| seen.lock().unwrap().push(action)).await }
+            async move { watch_routes(&probe, RacerConfig::private(), &KnownPaths::default(), |action| seen.lock().unwrap().push(action)).await }
         });
 
         send_one(&outbox, &contact, &addr, "private.bin", 500_000).await;

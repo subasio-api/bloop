@@ -10,7 +10,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use bloop_net::{Outbox, RacerConfig, Route, TorAccess, TorPaths, TorReady, connect_racing, tor_starting, watch_routes};
+use bloop_net::{KnownPaths, Outbox, RacerConfig, Route, TorAccess, TorPaths, TorReady, connect_racing, tor_starting, watch_routes};
 use common::censor::{Censor, reach_tor};
 use common::fake_tor::{FakeTor, addr_of, cut_off, send_one, used};
 use iroh::Endpoint;
@@ -48,11 +48,11 @@ async fn send_over_tor(owner: &Endpoint, contact: &Endpoint, contact_tor: &TorPa
     let outbox = Outbox::new(owner.clone());
     let addr = addr_of(owner, id);
     let config = RacerConfig { tor_after: Duration::from_millis(500), ..RacerConfig::trusted() };
-    let probe = connect_racing(contact, addr.clone(), contact_tor, config.clone(), Vec::new()).await.expect("connects over Tor");
+    let probe = connect_racing(contact, addr.clone(), contact_tor, config.clone(), KnownPaths::default()).await.expect("connects over Tor");
     let seen = Arc::new(Mutex::new(Vec::new()));
     let watch = tokio::spawn({
         let (probe, seen) = (probe.clone(), seen.clone());
-        async move { watch_routes(&probe, config, &[], |action| seen.lock().unwrap().push(action)).await }
+        async move { watch_routes(&probe, config, &KnownPaths::default(), |action| seen.lock().unwrap().push(action)).await }
     });
     send_one(&outbox, contact, &addr, "through a bridge.bin", 1_000_000).await;
     while used(&seen).is_empty() {
