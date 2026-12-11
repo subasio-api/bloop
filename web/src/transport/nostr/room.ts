@@ -174,7 +174,8 @@ export class DeviceRoom {
     if (this.stopped || e.f === this.myId || (e.to !== undefined && e.to !== this.myId)) return;
     let known = this.members.get(e.f);
     // The same device in a new session (a reload whose goodbye got lost): it left and came back.
-    if (known?.pubkey && known.pubkey !== pubkey) {
+    const back = !!known?.pubkey && known.pubkey !== pubkey;
+    if (back) {
       this.drop(e.f);
       known = undefined;
     }
@@ -195,7 +196,11 @@ export class DeviceRoom {
       const refusal = this.keeper?.arrival(e.f, pubkey, this.members.size, now);
       if (refusal) return this.say({ t: 'refuse', code: refusal }, undefined, e.f);
       this.members.set(e.f, { ...them, seen: now, pubkey });
-      if (knock) this.arrived(e.f, them.approved, e.a === 1);
+      // One the host's "approved" listed is no newcomer: we went to meet it then. Its heartbeat can be
+      // the first we hear of it (relays keep no order between senders), and taking it as an arrival
+      // would start the handshake under way over, and count it a newcomer with a wrong code (item 9).
+      const listed = !back && this.admitted.has(e.f);
+      if (knock && !listed) this.arrived(e.f, them.approved, e.a === 1);
       // A reloaded host meets its members by their answers: they are in, as the Worker's "peers" said.
       else if (this.keeper) this.out.toApp({ t: 'join', id: e.f });
     } else {

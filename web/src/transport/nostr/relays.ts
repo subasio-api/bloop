@@ -23,8 +23,14 @@ export interface PoolHooks {
 const MAX_BACKOFF_MS = 30_000;
 /** Event ids remembered to drop the copies other relays send. */
 const SEEN = 1024;
-/** Events kept while no relay is connected. */
+/** Events kept for relays that connect later. */
 const QUEUE = 256;
+/**
+ * A relay that connects (or comes back) gets what was published this long before, besides what no
+ * relay got: a room's first messages often leave while one relay is open, and that one may refuse
+ * them (rate limits) or drop. Receivers drop the copies (by id), and readers live only: ~ `since`.
+ */
+const RESEND_MS = 30_000;
 
 /** One WebSocket per public relay, reconnecting by itself; every event goes to all of them. */
 export class RelayPool {
@@ -34,7 +40,8 @@ export class RelayPool {
   private seen = new Set<string>();
   /** Sockets whose relay has said EOSE for the current subscription: what they send now is live. */
   private live = new WeakSet<WebSocket>();
-  private queue: string[] = [];
+  /** What was published lately, and whether any relay has had it yet. */
+  private recent: { frame: string; at: number; sent: boolean }[] = [];
   private closed = false;
   private readonly sub = `b${Math.random().toString(36).slice(2, 10)}`;
 
@@ -66,7 +73,13 @@ export class RelayPool {
       s.send(frame);
       sent = true;
     }
-    if (!sent && this.queue.push(frame) > QUEUE) this.queue.shift();
+    this.prune(Date.now());
+    if (this.recent.push({ frame, at: Date.now(), sent }) > QUEUE) this.recent.shift();
+  }
+
+  /** Forget what every relay may have had by now: sent, and older than `RESEND_MS`. */
+  private prune(now: number) {
+    this.recent = this.recent.filter((r) => !r.sent || now - r.at < RESEND_MS);
   }
 
   /** Ask every connected relay again, with the filter as it is now (the list of authors changed). */
@@ -108,7 +121,11 @@ export class RelayPool {
     ws.onopen = () => {
       this.backoff.delete(url);
       this.subscribe(ws);
-      for (const f of this.queue.splice(0)) ws.send(f);
+      this.prune(Date.now());
+      for (const r of this.recent) {
+        ws.send(r.frame);
+        r.sent = true;
+      }
       this.hooks.onCount(this.openCount);
     };
     ws.onmessage = (m) => this.onMessage(ws, m.data);

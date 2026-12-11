@@ -14,16 +14,24 @@ export interface NostrEvent {
 }
 
 /**
- * Bloop's own Nostr kind, for room signaling and contacts' presence alike: addressable (30000–39999)
- * and unassigned in the NIP registry. Ephemeral kinds (rooms used one before) are dropped by some
- * relays, and NIP-78's application-data kind (presence used it before) is read-restricted on relays
- * that follow the September 2026 NIP-78 AUTH rule. A relay keeps only the newest event per author and `d` tag, and
- * forgets it at its NIP-40 `expiration`; readers enforce the expiration themselves too (`isExpired`).
- * Each use derives its `d` with its own BLAKE3 context, so the two never share a slot.
+ * Bloop's own Nostr kind for contacts' presence: addressable (30000–39999) and unassigned in the NIP
+ * registry. NIP-78's application-data kind (presence used it before) is read-restricted on relays that
+ * follow the September 2026 NIP-78 AUTH rule. A relay keeps only the newest event per author and `d`
+ * tag, which is what a presence record wants, and forgets it at its NIP-40 `expiration`; readers
+ * enforce the expiration themselves too (`isExpired`).
  */
 export const BLOOP_KIND = 37571;
-/** Room signaling events: `d` is the room's topic. */
-export const ROOM_KIND = BLOOP_KIND;
+/**
+ * Room and lobby signaling events (`d` is the room's topic): the regular kind of the same number, so a
+ * relay stores and passes on every one. On the addressable kind public relays (strfry, primal) kept and
+ * passed on only the newest of a burst from one author, and a handshake is a burst: 1–2 of 8 arrived
+ * (item 9, checked against nos.lol and relay.primal.net). Ephemeral kinds (rooms used one before) are
+ * dropped by some relays. Each event still expires (NIP-40), on relays and at readers.
+ */
+export const ROOM_KIND = 7571;
+
+/** Addressable kinds: a relay keeps only the newest event per author, kind and `d`. */
+const isAddressable = (kind: number) => kind >= 30000 && kind < 40000;
 /** How long a room event lives on a relay that keeps it (NIP-40). */
 export const ROOM_LIFETIME_S = 600;
 
@@ -47,10 +55,10 @@ export function eventId(e: Omit<NostrEvent, 'id' | 'sig'>): string {
 /**
  * A throwaway signing key: one per room session, so events from two sessions can't be linked.
  *
- * Its events' `created_at` only goes up, one second at least each time: on an addressable kind a relay
- * keeps (and passes on) an event only if it is newer than the one it replaces, so two from the same
- * second would lose one (NIP-01 keeps the lower id on a tie). A burst runs a few seconds ahead of the
- * clock and the clock catches up.
+ * Its events' `created_at` never goes back. On an addressable kind it goes up one second at least each
+ * time: a relay keeps (and passes on) such an event only if it is newer than the one it replaces, so
+ * two from the same second would lose one (NIP-01 keeps the lower id on a tie). Regular kinds (rooms)
+ * keep the clock's time, so a burst doesn't run ahead of it.
  */
 export class NostrKey {
   private readonly secret = schnorr.utils.randomSecretKey();
@@ -59,7 +67,7 @@ export class NostrKey {
 
   /** With `lifetimeS`, the event gets an `expiration` tag (NIP-40) that long after its `created_at`. */
   sign(kind: number, tags: string[][], content: string, now = Date.now(), lifetimeS?: number): NostrEvent {
-    this.last = Math.max(Math.floor(now / 1000), this.last + 1);
+    this.last = Math.max(Math.floor(now / 1000), this.last + (isAddressable(kind) ? 1 : 0));
     const unsigned = {
       pubkey: this.pubkey,
       created_at: this.last,

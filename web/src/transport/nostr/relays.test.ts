@@ -78,4 +78,32 @@ describe('relay pool', () => {
     ws.relay('EOSE', ws.sub);
     expect(got).toEqual(['stored']);
   });
+
+  it('a relay that connects later gets what was published lately, and what no relay had at all', () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('WebSocket', FakeSocket);
+      const p = new RelayPool(['ws://a', 'ws://b', 'ws://c'], () => ({ kinds: [ROOM_KIND] }), {
+        onEvent: () => {},
+        onCount: () => {},
+      });
+      const [a, b, c] = FakeSocket.all;
+      const events = (ws: FakeSocket) =>
+        ws.sent.filter((s) => s.startsWith('["EVENT"')).map((s) => JSON.parse(s)[1].content as string);
+      p.publish(key.sign(ROOM_KIND, [], 'before any'));
+      a.open();
+      p.publish(key.sign(ROOM_KIND, [], 'old'));
+      vi.advanceTimersByTime(31_000);
+      p.publish(key.sign(ROOM_KIND, [], 'hello'));
+      b.open();
+      expect(events(a)).toEqual(['before any', 'old', 'hello']);
+      // Not 'old': every relay open then had it more than 30 s ago.
+      expect(events(b)).toEqual(['hello']);
+      vi.advanceTimersByTime(31_000);
+      c.open();
+      expect(events(c)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

@@ -73,8 +73,8 @@ describe('short-code pairing', () => {
   it('fails on both sides with a wrong code', async () => {
     const code = parseCode('7-acorn-amber')!;
     const { finishA, finishB } = await pair(code, parseCode('7-acorn-apple')!);
-    await failsWith(finishA, 'WrongCode');
-    await failsWith(finishB, 'WrongCode');
+    // Both checked at once: one waited for after the other may reject unhandled meanwhile.
+    await Promise.all([failsWith(finishA, 'WrongCode'), failsWith(finishB, 'WrongCode')]);
   });
 
   it('refuses its own messages coming back', async () => {

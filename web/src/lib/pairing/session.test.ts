@@ -40,9 +40,10 @@ function hub() {
       close() {
         if (me.closed) return;
         me.closed = true;
-        // The other side hears at once that this one left (its goodbye).
+        // The other side hears that this one left (its goodbye), after what this one sent before it,
+        // as one sender's messages keep their order through a relay.
         const other = role === 'show' ? room.join : room.show;
-        if (other && !other.closed) other.onEvent({ t: 'error', code: 'left' });
+        if (other && !other.closed) later(() => other.onEvent({ t: 'error', code: 'left' }));
       },
     };
   };

@@ -142,6 +142,25 @@ describe('DeviceRoom', () => {
     expect(b2.last('approved')).toEqual({ t: 'approved', ids: [] });
   });
 
+  it('a member the host listed is met once: its heartbeat, the first heard of it, is no arrival', () => {
+    const n = net();
+    const host = n.join('A', { mode: 'create' });
+    const b = n.join('B', { mode: 'join' });
+    host.room.client({ t: 'approve', token: host.token(), id: 'B' });
+    const c = n.join('C', { mode: 'join' });
+    host.room.client({ t: 'approve', token: host.token(), id: 'C' });
+    expect(c.last('approved')).toEqual({ t: 'approved', ids: ['B'] });
+    // C went to meet B then. B's heartbeat must not start that over as if B had just come.
+    n.advance(HEARTBEAT_MS);
+    expect(c.last('join')).toBeUndefined();
+    c.room.client({ t: 'relay', to: 'B', data: 1 });
+    expect(b.last('relay')).toEqual({ t: 'relay', from: 'C', data: 1 });
+    // But B in a new session has come again.
+    b.online = false;
+    n.join('B', { mode: 'rejoin' }, 'pk-B2');
+    expect(c.last('join')).toEqual({ t: 'join', id: 'B' });
+  });
+
   it('the host keeps its token across a reconnect', () => {
     const n = net();
     const host = n.join('A', { mode: 'create' });

@@ -55,7 +55,7 @@ test('two pages connect through a Nostr relay that sees only ciphertext', async 
   await b.getByRole('button', { name: 'Send chat message' }).click();
   await expect(a.getByTestId('chat-list')).toContainText(secret);
 
-  // What the relay saw: signed events of Bloop's addressable kind, tagged with one random-looking
+  // What the relay saw: signed events of Bloop's room kind, tagged with one random-looking
   // topic as their `d` and a 10-minute NIP-40 expiry, and content that is base64 ciphertext. No code,
   // no handshake, no names, no chat.
   const words = decodeURIComponent(new URL(a.url()).hash.slice(1)).split(/[-.]/);
@@ -66,15 +66,16 @@ test('two pages connect through a Nostr relay that sees only ciphertext', async 
   expect(topics.size).toBe(1);
   expect([...topics][0]).toMatch(/^d:[0-9a-f]{32}$/);
   for (const e of relay.events) {
-    expect(e.kind).toBe(37571);
+    // The regular kind: relays store and pass on every event, not only the newest of a burst.
+    expect(e.kind).toBe(7571);
     expect(e.tags).toHaveLength(2);
     expect(e.tags[1]).toEqual(['expiration', String(e.created_at + 600)]);
     expect(e.content).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
   }
-  // Each signer's events got newer every time, so the relay passed every one on (none replaced another).
+  // Each signer's events are dated by its clock and never go back.
   for (const pk of new Set(relay.events.map((e) => e.pubkey))) {
     const times = relay.events.filter((e) => e.pubkey === pk).map((e) => e.created_at);
-    expect(times).toEqual([...new Set(times)].sort((x, y) => x - y));
+    expect(times).toEqual([...times].sort((x, y) => x - y));
   }
   // Every frame as the relay got it, with the random fields (ids, keys, signatures) and the sealed
   // contents taken out, plus each content's bytes decoded: none may hold anything readable.

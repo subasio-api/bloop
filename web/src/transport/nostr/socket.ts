@@ -3,6 +3,7 @@ import type { SignalSocket } from '../signalSocket.ts';
 import { NostrKey, ROOM_KIND, ROOM_LIFETIME_S, isExpired, type NostrEvent } from './event.ts';
 import { RelayPool } from './relays.ts';
 import { storedHostMemory } from './hostMemory.ts';
+import { InOrder } from './inOrder.ts';
 import type { HostMemory } from './keeper.ts';
 import { LobbyDesk } from './lobby.ts';
 import { DeviceRoom, type Envelope } from './room.ts';
@@ -57,6 +58,8 @@ export function openNostrSocket(
     if (keys) bye = await sealBody(keys, me.pubkey, room.envelope({ t: 'bye' }));
   };
 
+  /** How many messages this session has published: each carries its count, so others keep their order. */
+  let sent = 0;
   const room = new DeviceRoom(
     id,
     {
@@ -65,7 +68,7 @@ export function openNostrSocket(
         outTail = outTail
           .then(async () => {
             if (!keys || !pool) return;
-            send(await sealBody(keys, me.pubkey, e));
+            send(await sealBody(keys, me.pubkey, { ...e, n: sent++ }));
             // What it says of us (host, let in) may have changed with what we just said.
             await sealBye();
           })
@@ -82,6 +85,8 @@ export function openNostrSocket(
     memory ?? (() => storedHostMemory(`nostr:${keys!.topic}`)),
   );
 
+  // Relays don't keep a sender's order (`inOrder.ts`). The goodbye carries no count: it goes at once.
+  const order = new InOrder<Envelope>((from, body) => room.receive(body, from, Date.now()));
   const onEvent = (ev: NostrEvent) => {
     if (!keys || ev.pubkey === me.pubkey || ev.kind !== ROOM_KIND) return;
     if (!ev.tags.some((t) => t[0] === 'd' && t[1] === keys!.topic)) return;
@@ -91,7 +96,7 @@ export function openNostrSocket(
     inTail = inTail
       .then(async () => {
         const body = await openBody(k, ev.pubkey, ev.content);
-        if (isEnvelope(body)) room.receive(body, ev.pubkey, Date.now());
+        if (isEnvelope(body)) order.push(ev.pubkey, (body as { n?: unknown }).n, body);
       })
       .catch((err) => console.warn('bloop nostr receive', String(err)));
   };
@@ -153,6 +158,7 @@ export function openNostrSocket(
       removeEventListener('pagehide', onHide);
       removeEventListener('pageshow', onShow);
       room.stop();
+      order.close();
       desk?.close();
       // Let the goodbye leave before the sockets close.
       void outTail.finally(() => {
