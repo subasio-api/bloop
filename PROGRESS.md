@@ -100,6 +100,7 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
 17. F: 10 GB transfer test (skip unless ≥45 GB free; verify ≤500 MB per page) + F1 contrast check (`npm run contrast`) and screenshot regeneration (reviewing Item 85 phone room layout).
     Done when: 10 GB test passes or skip reason is logged, contrast passes, and screenshots are reviewed.
+    Progress (2026-12-11): `npm run contrast` passes (66 light, 67 dark pairs). The 10 GB test is not written yet (`e2e/real-files.spec.ts` has the 2 GB one to copy; 79 GB free; needs a 10-minute-safe plan, so run it alone with `-g`). Screenshots not regenerated.
 18. F2: run `pr-review-toolkit` on the branch and fix real issues; rebuild desktop app; write `TESTING.md` (from `docs/connectivity.md` + hand tests) and `MORNING.md`.
     Done when: review findings are fixed/noted, `TESTING.md` and `MORNING.md` exist, and desktop build succeeds.
 19. [hard] CORE v1 GATE (`test:full` #1): run `npm run test:full` once across every stage (`base`, `rust-big`, `e2e`, `human`). Fix any failure before starting `B`/`G`/`L` extras.
