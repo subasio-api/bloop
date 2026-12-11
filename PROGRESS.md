@@ -79,6 +79,8 @@
 
 - 12. C10-pack: user-supplied helper delivery. `Helpers::in_dirs` (`net/src/bridges.rs`) finds `lyrebird` and `snowflake-client` beside the app first, then in `<app data>/tor/helpers/`; `missing()` names what is absent; the desktop Tor binder (`native/shield.rs`) uses both folders. Nothing is downloaded (no Go or downloads in this run); a missing helper only skips its rung. Test: `bridges::tests::helpers_come_from_the_app_folder_then_the_data_folder` (7 bridge tests pass); desktop `cargo check` OK. Installer sizes (NSIS 6.2 MB, MSI 8.3 MB, no helpers) recorded in `BENCHMARKS.md`; the missing binaries are under hand tests.
 
+- 13. C-two-copy: moved to hand tests. Neither `tauri-driver` nor `msedgedriver` is on PATH (checked with `where`), so no scripted run was built. Nothing was changed in the app: the single-instance bypass is not added speculatively.
+
 ## In progress
 
 ## Next
@@ -90,8 +92,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-13. C-two-copy: two copies of the built desktop app on one PC send a file over iroh using a test-only bypass of N4's single-instance lock (excluded from release builds), recording throughput via `record-bench.mjs` (no 500 MB/s loopback gate).
-    Done when: scripted run verifies byte-for-byte transfer and logs speed, or stays in hand tests if `tauri-driver`/`msedgedriver` are not installed on PATH.
 14. A15-finish: build the desktop app with updater artifacts off and verify clean bundle output.
     Done when: release desktop build succeeds with updater artifacts off and installer size is recorded.
 15. F: fix stability & tech-debt items in one focused pass:
@@ -174,6 +174,7 @@ M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
 - **Where the web app is hosted (item 9):** the Worker and Cloudflare Pages are gone; `web/dist` is static and needs any host with an SPA fallback to `index.html` (the CSP travels in the page). Nothing is deployed.
 
 ## NEEDS HUMAN: hand tests to run (note path chosen and MB/s for each pair)
+- Two copies of the built desktop app on one PC (item 13): needs `tauri-driver` and `msedgedriver` (not installed here). Also needs a test-only bypass of the single-instance lock (`lib.rs`, excluded from release builds) and a separate app data folder per copy (they share one vault and identity otherwise). Then send a file between them, check it byte for byte, and log the speed with `npm run bench:record`.
 - Bridge helpers (item 12): `lyrebird.exe` and `snowflake-client.exe` are not on this PC and not in the installer. Download them from the Tor Project (or build with Go) and put them in `<app data>/tor/helpers/`; then test WebTunnel and Snowflake with UDP and plain Tor blocked. Record the pair's size in `BENCHMARKS.md`.
 - V-NOSTR probe: verify chosen unassigned addressable Nostr kind (`30000–39999`, not `30078`) with `#d` tag + 600 s NIP-40 expiry across 3 public relays.
 - Install `Bloop_0.1.0_x64-setup.exe` and verify startup + Desktop Save / drag-and-drop (Item 79 scope check).
