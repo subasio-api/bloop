@@ -144,14 +144,11 @@ export class Mesh implements PeerHost {
         return { mode: this.mode, ...(host ? { host } : {}), ...(only ? { wait: '1' } : {}) };
       },
       onMsg: (m) => onServerMsg(onServer, m),
-      onFrame: (id, frame) => this.peers.get(id)?.onFrame(frame),
-      // The relay route is judged when it opens: look again now the Worker reaches this device.
-      onFramesTo: (id) => this.peers.get(id)?.link.update(),
     });
-    this.frames = new FrameRoutes(this.signaling, {
+    this.frames = new FrameRoutes({
       onFrame: (id, frame) => this.peers.get(id)?.onFrame(frame),
       onReach: (id) => this.peers.get(id)?.link.update(),
-      // As the Worker's "left": without a direct link the session can't go on.
+      // As if it left: without a direct link the session can't go on.
       onLost: (id) => {
         const p = this.peers.get(id);
         if (p && !p.direct) this.peers.gone(p);
@@ -194,7 +191,7 @@ export class Mesh implements PeerHost {
   frameBacklog(to: string) {
     return this.frames?.backlog(to) ?? 0;
   }
-  /** Can a session with `id` run over the encrypted relay (the Worker's, or an iroh relay)? Not offline. */
+  /** Can a session with `id` run over the encrypted relay (an iroh relay)? Not offline. */
   relayFramesTo(id: string) {
     return this.frames?.reaches(id) ?? false;
   }

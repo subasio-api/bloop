@@ -130,8 +130,8 @@ test('when the direct link drops mid-file, the relay carries on without reconnec
 test('an unreachable server is said plainly, and Retry recovers', async ({ browser }) => {
   const a = await page(browser);
   let down = true;
-  // Every signaling route: the Worker, and the suite's Nostr relay (either would carry the room).
-  await a.routeWebSocket(/\/parties\/|^ws:\/\/127\.0\.0\.1:\d+\/?$/, (ws) => {
+  // The signaling route: the suite's Nostr relay.
+  await a.routeWebSocket(/^ws:\/\/127\.0\.0\.1:\d+\/?$/, (ws) => {
     if (down) void ws.close();
     else ws.connectToServer();
   });

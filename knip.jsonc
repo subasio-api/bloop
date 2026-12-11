@@ -23,6 +23,6 @@
   },
   // Installed with Rust (`cargo install wasm-pack`), only to rebuild pake/.
   "ignoreBinaries": ["wasm-pack"],
-  // make-icons.mjs uses the copy that comes with wrangler; not worth a dependency of our own.
+  // make-icons.mjs, run by hand, installs it for the run; not worth a dependency of our own.
   "ignoreDependencies": ["sharp"],
 }

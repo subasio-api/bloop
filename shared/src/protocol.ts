@@ -1,4 +1,7 @@
-/** Messages between a device and the signaling server. The server relays `data` without reading it. */
+/**
+ * Messages between a device and its room's signaling. The room is kept by the devices themselves over
+ * Nostr relays (`web/src/transport/nostr/room.ts`), which pass `data` on sealed, without reading it.
+ */
 export type ClientMsg =
   | { t: 'relay'; to: string; data: unknown }
   /** Report that a peer failed the PAKE check: it is kicked, and the host counts it (three change the spoken words). */
@@ -11,8 +14,6 @@ export type ClientMsg =
   | { t: 'deny'; token: string; id: string };
 
 export type ServerMsg =
-  /** Proves membership of a live room; sent as `Authorization: Bearer` to GET /ice. */
-  | { t: 'ice-token'; token: string; exp: number }
   /** Devices you may connect to now. `pending` lists those still waiting for you (the host) to let them in. */
   | { t: 'peers'; ids: string[]; pending?: string[] }
   | { t: 'join'; id: string; pending?: boolean }

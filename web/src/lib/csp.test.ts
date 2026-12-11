@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { contentSecurityPolicy, headersFile, securityHeaders, signalTls } from './csp.ts';
+import { contentSecurityPolicy, securityHeaders } from './csp.ts';
 import { PUBLIC_IROH_RELAYS, PUBLIC_NOSTR_RELAYS, signalList } from './publicSignal.ts';
 
 const directive = (policy: string, name: string) =>
@@ -15,24 +15,17 @@ describe('the Content-Security-Policy', () => {
     expect(p).not.toMatch(/https?:|\*/);
   });
 
-  it('names only the signal host the app was built with, securely', () => {
-    const p = contentSecurityPolicy({ signalHost: 'bloop-signal.me.workers.dev' });
-    expect(directive(p, 'connect-src')).toBe(
-      "connect-src 'self' https://bloop-signal.me.workers.dev wss://bloop-signal.me.workers.dev",
-    );
-  });
-
   it('lets the desktop page talk to its own app', () => {
-    const p = contentSecurityPolicy({ signalHost: 'localhost:8787', desktop: true });
-    expect(directive(p, 'connect-src')).toBe(
-      "connect-src 'self' http://localhost:8787 ws://localhost:8787 ipc: http://ipc.localhost",
-    );
+    const p = contentSecurityPolicy({ desktop: true });
+    expect(directive(p, 'connect-src')).toBe("connect-src 'self' ipc: http://ipc.localhost");
     expect(p).not.toContain('frame-ancestors');
   });
 
-  it('refuses a signal host that could rewrite the policy or has a scheme', () => {
-    for (const signalHost of ['https://a.dev', 'a.dev; script-src *', 'a.dev b.dev', 'a.dev/x'])
-      expect(() => contentSecurityPolicy({ signalHost })).toThrow('VITE_SIGNAL_HOST');
+  it('leaves out of a <meta> tag only what browsers ignore there', () => {
+    const header = contentSecurityPolicy({ publicSignal: PUBLIC_NOSTR_RELAYS });
+    const meta = contentSecurityPolicy({ publicSignal: PUBLIC_NOSTR_RELAYS, meta: true });
+    expect(meta).not.toContain('frame-ancestors');
+    expect(header).toBe(`${meta}; frame-ancestors 'none'`);
   });
 
   it('names exactly the Nostr and iroh relays the app reaches', () => {
@@ -50,12 +43,11 @@ describe('the Content-Security-Policy', () => {
     expect(() => contentSecurityPolicy({ publicSignal: ['ws://127.0.0.1:7000'] })).not.toThrow();
   });
 
-  it('is written for Cloudflare Pages within its 2,000-character line limit', () => {
-    const file = headersFile(
-      securityHeaders('bloop-signal.me.workers.dev', [...PUBLIC_NOSTR_RELAYS, ...PUBLIC_IROH_RELAYS]),
-    );
-    expect(file.startsWith('/*\n  Content-Security-Policy: default-src')).toBe(true);
-    for (const line of file.split('\n')) expect(line.length).toBeLessThan(2000);
+  it('is sent by a server as a header beside nosniff and no-referrer', () => {
+    const h = securityHeaders([...PUBLIC_NOSTR_RELAYS, ...PUBLIC_IROH_RELAYS]);
+    expect(h['Content-Security-Policy']).toMatch(/^default-src 'none'; .*frame-ancestors 'none'$/);
+    expect(h['X-Content-Type-Options']).toBe('nosniff');
+    expect(h['Referrer-Policy']).toBe('no-referrer');
   });
 });
 
@@ -65,18 +57,5 @@ describe('the public signaling lists', () => {
     expect(signalList(' ', PUBLIC_NOSTR_RELAYS)).toEqual(PUBLIC_NOSTR_RELAYS);
     expect(signalList('wss://a.example, nonsense', PUBLIC_NOSTR_RELAYS)).toEqual(['wss://a.example']);
     expect(signalList('none', PUBLIC_IROH_RELAYS)).toEqual([]);
-  });
-});
-
-describe('reaching the signal server', () => {
-  it('is secure for a deployed server, whatever the page itself is served over', () => {
-    expect(signalTls('bloop-signal.me.workers.dev', 'http:')).toBe(true);
-    expect(signalTls('bloop-signal.me.workers.dev', 'tauri:')).toBe(true);
-  });
-
-  it('follows the page in development', () => {
-    expect(signalTls(undefined, 'http:')).toBe(false);
-    expect(signalTls(undefined, 'https:')).toBe(true);
-    expect(signalTls('localhost:8787', 'http:')).toBe(false);
   });
 });

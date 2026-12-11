@@ -20,7 +20,7 @@ else {
   );
   // A port can stay taken for a moment after its owner has gone.
   await new Promise((r) => setTimeout(r, 500));
-  for (const port of [8787, 5173, 7447, 7448, 7449])
+  for (const port of [5173, 7447, 7448, 7449])
     if (await isBusy(port))
       console.log(`Port ${port} is still in use, by something that isn’t bloop. Left alone.`);
 }

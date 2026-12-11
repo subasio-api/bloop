@@ -17,8 +17,8 @@ export function cspTests() {
     const root = resolve('web');
     const configFile = join(root, 'vite.config.ts');
     out = mkdtempSync(join(tmpdir(), 'bloop-e2e-csp-'));
-    // Signal through the local test relays (the policy then allows them), never public ones: the
-    // Worker stays stopped, and a public relay's mood must not decide this spec.
+    // Signal through the local test relays (the policy then allows them), never public ones: a
+    // public relay's mood must not decide this spec.
     process.env.VITE_NOSTR_RELAYS = `ws://127.0.0.1:${process.env.E2E_NOSTR_PORT ?? '7447'}`;
     process.env.VITE_IROH_RELAYS = `ws://127.0.0.1:${process.env.E2E_IROH_PORT ?? '7449'}`;
     await build({ root, configFile, logLevel: 'error', build: { outDir: out, emptyOutDir: true } });

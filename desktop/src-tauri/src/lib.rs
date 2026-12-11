@@ -1,5 +1,4 @@
 pub mod autostart;
-pub mod bluetooth;
 pub mod native;
 pub mod tray;
 pub mod tray_state;

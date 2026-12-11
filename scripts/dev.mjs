@@ -1,6 +1,5 @@
 // Starts the web app and the local signaling it uses (a Nostr relay and an iroh relay, the same
-// ones the tests use). The Cloudflare Worker, on its way out, starts only with `DEV_WORKER=1`.
-// `node scripts/dev.mjs phone` serves HTTPS for phones.
+// ones the tests use). `node scripts/dev.mjs phone` serves HTTPS for phones.
 // If a port is already taken (often a stale server from an earlier run), the next free one is used and printed,
 // so the web app always talks to the servers that were just started. Fails loudly if nothing is free.
 // Ctrl+C ends all of them and everything they started.
@@ -38,7 +37,7 @@ async function askInTerminal(question) {
   return answer;
 }
 
-/** Says "Ready on" (as the Worker did) once the local relay answers. */
+/** Says "Ready on" once the local relay answers. */
 async function readyOn(nostrPort) {
   for (
     const end = Date.now() + 30_000;
@@ -57,17 +56,12 @@ async function main() {
     kill: killTree,
     log: console.log,
   });
-  const withWorker = process.env.DEV_WORKER === '1';
-  const signalPort = await freePort(Number(process.env.SIGNAL_PORT ?? 8787));
   const nostrPort = await freePort(Number(process.env.NOSTR_PORT ?? 7447));
   const irohPort = await freePort(Number(process.env.IROH_PORT ?? 7449), 20, [nostrPort]);
   const webPort = await freePort(Number(process.env.WEB_PORT ?? 5173));
-  if (withWorker && signalPort !== 8787)
-    console.log(`[dev] port 8787 is busy: signaling Worker on ${signalPort}`);
   if (webPort !== 5173) console.log(`[dev] port 5173 is busy: web app on ${webPort}`);
   const env = {
     ...process.env,
-    SIGNAL_PORT: String(signalPort),
     // Pages reach the relay as /nostr on their own origin (Vite proxies it).
     NOSTR_PORT: String(nostrPort),
     VITE_NOSTR_RELAYS: '/nostr',
@@ -91,9 +85,6 @@ async function main() {
       detached: process.platform !== 'win32',
     });
   const procs = [
-    ...(withWorker
-      ? [run('signal', 'wrangler/bin/wrangler.js', ['dev', '--port', String(signalPort)])]
-      : []),
     local(process.execPath, ['e2e/signalServers.ts', String(nostrPort)]),
     run('web', 'vite/bin/vite.js', [
       '--host',
@@ -120,7 +111,7 @@ async function main() {
         String(irohPort),
       ]);
   iroh?.on('error', () =>
-    console.log('[dev] no iroh relay (cargo not found): relay frames use the Worker only'),
+    console.log('[dev] no iroh relay (cargo not found): sessions need a direct link'),
   );
   let stopping = false;
   /** Either server ending, or the terminal asking us to, ends everything. */
@@ -133,7 +124,7 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'])
     process.on(signal, () => stop(0));
   for (const p of procs) p.on('exit', (code) => stop(code ?? 1));
-  if (!withWorker) await readyOn(nostrPort);
+  await readyOn(nostrPort);
 }
 
 // Only start servers when run directly, not when imported by a test.

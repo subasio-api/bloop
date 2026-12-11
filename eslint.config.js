@@ -11,7 +11,6 @@ export default tseslint.config(
       '**/dist/**',
       '**/node_modules/**',
       '**/target/**',
-      '**/.wrangler/**',
       'web/src/pake/pkg/**',
       'pake/**',
       'web/src/filelayer/pkg/**',
@@ -19,7 +18,6 @@ export default tseslint.config(
       'test-results/**',
       'playwright-report/**',
       'screenshots/**',
-      '**/worker-configuration.d.ts',
     ],
   },
   js.configs.recommended,
@@ -41,8 +39,8 @@ export default tseslint.config(
     languageOptions: { globals: globals.browser, sourceType: 'script' },
   },
   {
-    files: ['signal/**/*.ts', 'shared/**/*.ts'],
-    languageOptions: { globals: { ...globals.serviceworker, ...globals.node } },
+    files: ['shared/**/*.ts'],
+    languageOptions: { globals: { ...globals.browser, ...globals.node } },
   },
   {
     files: ['scripts/**', 'e2e/**', '*.config.*', '**/*.mjs'],

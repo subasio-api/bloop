@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Contact } from './contacts.ts';
+import { fakeIdb } from './fakeIdb.test-helper.ts';
 
 const person = (extra: Partial<Contact> = {}): Contact => ({
   key: 'bb',
@@ -16,13 +17,7 @@ describe('saving someone you met or linked', () => {
   beforeEach(() => {
     stored.clear();
     vi.resetModules();
-    vi.doMock('idb-keyval', () => ({
-      createStore: () => undefined,
-      get: async (k: string) => stored.get(k),
-      set: async (k: string, v: unknown) => void stored.set(k, v),
-      del: async (k: string) => void stored.delete(k),
-      values: async () => [...stored.values()],
-    }));
+    vi.doMock('idb-keyval', () => fakeIdb(stored));
   });
 
   it('saves a new contact once, and says whether it wrote anything', async () => {
@@ -56,6 +51,48 @@ describe('saving someone you met or linked', () => {
     const done = await Promise.all([addContact(person()), addContact(person()), addContact(person())]);
     expect(done.filter(Boolean)).toHaveLength(1);
     expect(await listContacts()).toHaveLength(1);
+  });
+
+  it('changes made at once all hold: trust, exchanges and always-accept', async () => {
+    const { addContact, getContact, noteExchange, setAlwaysAccept, setTrusted } = await import('./contacts.ts');
+    await addContact(person({ trusted: true }));
+    await Promise.all([noteExchange('bb'), setTrusted('bb', false), noteExchange('bb'), setAlwaysAccept('bb', true)]);
+    expect(await getContact('bb')).toMatchObject({ trusted: false, exchanges: 2, alwaysAccept: true });
+  });
+
+  it('removing trust holds even when the page closed before writing it, and is written on the next read', async () => {
+    const notes = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => notes.get(k) ?? null,
+      setItem: (k: string, v: string) => void notes.set(k, v),
+      removeItem: (k: string) => void notes.delete(k),
+      key: (i: number) => [...notes.keys()][i] ?? null,
+      get length() {
+        return notes.size;
+      },
+    });
+    try {
+      const { getContact, listContacts, saveContact } = await import('./contacts.ts');
+      const { untrustLog } = await import('./untrustLog.ts');
+      await saveContact(person({ trusted: true }));
+      // "Stop trusting" was pressed and the page closed: the note was made, the write never was.
+      untrustLog().note('bb');
+      expect((await getContact('bb'))?.trusted).toBe(false);
+      expect((await listContacts())[0].trusted).toBe(false);
+      await vi.waitFor(() => expect(notes.size).toBe(0));
+      expect(stored.get('bb')).toMatchObject({ trusted: false, suggestionDismissed: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('never creates a contact by changing one that is not saved', async () => {
+    const { getContact, onContactsChange, setTrusted } = await import('./contacts.ts');
+    const seen = vi.fn();
+    onContactsChange(seen);
+    await setTrusted('nobody', true);
+    expect(await getContact('nobody')).toBeUndefined();
+    expect(seen).not.toHaveBeenCalled();
   });
 
   it('tells listeners after every change, and stops when they unsubscribe', async () => {

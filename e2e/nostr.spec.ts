@@ -1,8 +1,8 @@
 import { expect, test, type Browser } from '@playwright/test';
 import { startNostrRelay } from './nostrRelay.ts';
 
-// Two pages meet through a local Nostr relay instead of the Worker (item 63), with the real join
-// approval, and the relay sees only ciphertext.
+// Two pages meet through a Nostr relay of the test's own (item 63), with the real join approval, and
+// the relay sees only ciphertext.
 
 const WEB = `http://localhost:${process.env.E2E_WEB_PORT ?? '5173'}`;
 const open: { close(): Promise<void> }[] = [];
@@ -30,8 +30,6 @@ async function device(browser: Browser, relay: string) {
     },
   });
   open.push(ctx);
-  // The Worker is out of reach: if the room still works, Nostr carried it.
-  await ctx.routeWebSocket(/\/parties\//, (ws) => ws.close());
   return ctx.newPage();
 }
 

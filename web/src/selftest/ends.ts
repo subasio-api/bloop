@@ -1,13 +1,12 @@
 /**
- * One end of the self-test: its own sockets to the room's signaling backends (the same mix a room
- * uses: the Worker and Nostr relays) and its own iroh relay session, like a separate device.
+ * One end of the self-test: its own signaling socket (the Nostr relays a room uses) and its own iroh
+ * relay session, like a separate device.
  */
 import type { RoomCode, ServerMsg } from '@bloop/shared';
 import { irohRelays } from '../lib/env.ts';
-import { pickSocket } from '../transport/signaling.ts';
+import { openSignal } from '../transport/signaling.ts';
 import type { SignalSocket } from '../transport/signalSocket.ts';
 import { IrohRelays, type RelayCard } from '../transport/iroh/irohRelays.ts';
-import { unwrap, wrap } from '../lib/relayChannel.ts';
 import type { Relay } from '../lib/offline.ts';
 
 type Kind = ServerMsg['t'];
@@ -24,13 +23,8 @@ export class End {
   private waiting = new Map<Kind, (m: ServerMsg) => void>();
 
   constructor(code: RoomCode, mode: 'create' | 'join') {
-    this.socket = pickSocket(code, this.id, () => ({ mode }));
+    this.socket = openSignal(code, this.id, () => ({ mode }));
     this.socket.onMessage = (data) => {
-      if (typeof data !== 'string') {
-        const u = unwrap(new Uint8Array(data));
-        if (u) this.onFrame(u.frame);
-        return;
-      }
       const m = JSON.parse(data) as ServerMsg;
       if (m.t === 'relay') return this.onRelay(m.data as Relay);
       this.seen.set(m.t, m);
@@ -65,25 +59,19 @@ export class End {
     return this.iroh?.card;
   }
 
-  /** The other end's card: frames go through the iroh relay to it when signaling can't carry them. */
+  /** The other end's card: frames go through the iroh relay to it. */
   meet(other: End, card: RelayCard) {
-    this.iroh?.meet(other.id, card, !this.viaSignal(other));
-  }
-
-  /** Does the signaling socket carry frames to `to` (the Worker shows it)? */
-  private viaSignal(to: End) {
-    return this.socket.framesTo ? this.socket.framesTo(to.id) : this.socket.frames;
+    this.iroh?.meet(other.id, card, true);
   }
 
   frame(to: End, frame: Uint8Array) {
-    if (this.viaSignal(to)) return this.socket.send(wrap(to.id, frame));
     this.iroh?.connect(to.id);
     this.iroh?.send(to.id, frame);
   }
 
   /** Bytes for `to` not yet on their way. */
   backlogTo(to: End) {
-    return this.viaSignal(to) ? this.socket.backlog : (this.iroh?.backlog(to.id) ?? 0);
+    return this.iroh?.backlog(to.id) ?? 0;
   }
 
   close() {

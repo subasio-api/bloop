@@ -1,4 +1,4 @@
-// Item 70: with no WebRTC and the Worker out of reach, two pages meet over Nostr and
+// Item 70: with no WebRTC, two pages meet over Nostr and
 // carry their session through an iroh relay (the local one from `net/examples/test_relay.rs`, as
 // built apps use n0's). Files arrive whole, and the relay's socket carries only ciphertext.
 import { createHash, randomBytes } from 'node:crypto';
@@ -17,8 +17,6 @@ const sent = new Map<Page, Buffer[]>();
 async function device(browser: Browser) {
   const ctx = await browser.newContext();
   open.push(ctx);
-  // The Worker is out of reach: only Nostr signals, and only the iroh relay relays.
-  await ctx.routeWebSocket(/\/parties\//, (ws) => ws.close());
   const page = await ctx.newPage();
   await page.addInitScript(() => {
     Reflect.deleteProperty(window, 'RTCPeerConnection');
@@ -44,7 +42,7 @@ async function send(from: Page, to: Page, name: string, bytes: Buffer) {
   expect(sha256(readFileSync(await (await download).path()))).toBe(sha256(bytes));
 }
 
-test('without WebRTC or the Worker, files cross an iroh relay whole and sealed', async ({ browser }) => {
+test('without WebRTC, files cross an iroh relay whole and sealed', async ({ browser }) => {
   const a = await device(browser);
   const b = await device(browser);
   await a.goto('/');

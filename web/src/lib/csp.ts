@@ -1,17 +1,8 @@
-// The strict Content-Security-Policy of the built app, and the signal server rules it depends on.
-// vite.config.ts uses it: the web build writes it to `_headers` (Cloudflare Pages), the desktop build
-// puts it in a <meta> tag. Both name the one signal host the app was built with, and the Nostr and
-// iroh relays it reaches. The dev server has none.
+// The strict Content-Security-Policy of the built app. vite.config.ts puts it in a <meta> tag of every
+// build (web, desktop and the single file), so it holds wherever the files are served from; `vite
+// preview` also sends it as a header, with the few rules a <meta> tag can't carry. It names exactly the
+// Nostr and iroh relays the app reaches. The dev server has none.
 import { wsOrigin } from './publicSignal.ts';
-
-const isLocalHost = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
-
-/**
- * Whether to reach the signal server over https/wss. A deployed server is always reached securely:
- * the desktop app's own page can be plain http (http://tauri.localhost), which says nothing about it.
- */
-export const signalTls = (configured: string | undefined, pageProtocol: string) =>
-  (!!configured && !isLocalHost(configured)) || pageProtocol === 'https:';
 
 /** The Nostr relays a build signals through, and its iroh relays (`publicSignal.ts`), by origin. */
 export function signalOrigins(urls: string[]): string[] {
@@ -26,29 +17,20 @@ export function signalOrigins(urls: string[]): string[] {
 }
 
 export function contentSecurityPolicy({
-  signalHost,
   desktop = false,
   publicSignal = [],
   inlineScripts,
+  meta = false,
 }: {
-  signalHost?: string;
   desktop?: boolean;
   /** Nostr and iroh relays (URLs); the policy names exactly their hosts. */
   publicSignal?: string[];
   /** The single-file build: the hashes ('sha256-…') of its inline scripts. It has no files to load. */
   inlineScripts?: string[];
+  /** For a <meta> tag, which can't carry `frame-ancestors` (browsers ignore it there). */
+  meta?: boolean;
 }) {
-  if (signalHost && !/^[a-z0-9.-]+(:\d+)?$/i.test(signalHost)) {
-    throw new Error(
-      `VITE_SIGNAL_HOST must be a bare host like bloop-signal.you.workers.dev (no https://, no path), got "${signalHost}"`,
-    );
-  }
   const relays = signalOrigins(publicSignal);
-  const signal = !signalHost
-    ? []
-    : isLocalHost(signalHost)
-      ? [`http://${signalHost}`, `ws://${signalHost}`]
-      : [`https://${signalHost}`, `wss://${signalHost}`];
   const rules: Record<string, string[]> = {
     'default-src': ["'none'"],
     // 'wasm-unsafe-eval' lets the key exchange and file hashing run. It does not allow eval().
@@ -64,7 +46,6 @@ export function contentSecurityPolicy({
     // The single file reads its own wasm from a data: URL.
     'connect-src': [
       inlineScripts ? 'data:' : "'self'",
-      ...signal,
       ...relays,
       ...(desktop ? ['ipc:', 'http://ipc.localhost'] : []),
     ],
@@ -72,23 +53,16 @@ export function contentSecurityPolicy({
     'base-uri': ["'none'"],
     'form-action': ["'none'"],
     // Browsers ignore this one in a <meta> tag, and nothing can frame the desktop app.
-    ...(desktop || inlineScripts ? {} : { 'frame-ancestors': ["'none'"] }),
+    ...(meta || desktop || inlineScripts ? {} : { 'frame-ancestors': ["'none'"] }),
   };
   return Object.entries(rules)
     .map(([name, values]) => `${name} ${values.join(' ')}`)
     .join('; ');
 }
 
-/** The response headers of the deployed web app. */
-export const securityHeaders = (
-  signalHost?: string,
-  publicSignal: string[] = [],
-): Record<string, string> => ({
-  'Content-Security-Policy': contentSecurityPolicy({ signalHost, publicSignal }),
+/** The response headers a server of the web app should send (`vite preview` does). */
+export const securityHeaders = (publicSignal: string[] = []): Record<string, string> => ({
+  'Content-Security-Policy': contentSecurityPolicy({ publicSignal }),
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
 });
-
-/** Cloudflare Pages `_headers` format: apply them to every path. */
-export const headersFile = (headers: Record<string, string>) =>
-  ['/*', ...Object.entries(headers).map(([k, v]) => `  ${k}: ${v}`), ''].join('\n');

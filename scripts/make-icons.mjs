@@ -1,6 +1,6 @@
 // Draws the bloop app icon (a lowercase "b" lettermark on the brand gradient) and writes the favicon,
 // PWA icons and the 1024px source for the desktop icons. The wordmark in the app is plain type, not an image.
-// Run: node scripts/make-icons.mjs
+// Run (sharp is not a dependency of the project): npm i --no-save sharp && node scripts/make-icons.mjs
 import fs from 'node:fs';
 import sharp from 'sharp';
 

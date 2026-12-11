@@ -27,7 +27,7 @@ async function device(browser: Browser) {
   return { page, binary, text };
 }
 
-// The encrypted relay runs through the Worker, or with it stopped through the local iroh relay (item 70).
+// The encrypted relay runs through the local iroh relay (item 70).
 
 test('with no way to go direct, users have no "Direct only" switch and the relay just works', async ({
   browser,

@@ -3,6 +3,7 @@ import type { SignalSocket } from '../signalSocket.ts';
 import { NostrKey, ROOM_KIND, ROOM_LIFETIME_S, isExpired, type NostrEvent } from './event.ts';
 import { RelayPool } from './relays.ts';
 import { storedHostMemory } from './hostMemory.ts';
+import type { HostMemory } from './keeper.ts';
 import { LobbyDesk } from './lobby.ts';
 import { DeviceRoom, type Envelope } from './room.ts';
 import { openBody, roomKeys, sealBody, type RoomKeys } from './roomKeys.ts';
@@ -20,13 +21,15 @@ const isEnvelope = (v: unknown): v is Envelope => {
  * Signaling through public Nostr relays: no server of our own. Every event is tagged with a topic made
  * from the room code, sealed with a key made from it, and signed by a key used for this session only.
  * The room itself (who is here, the host's door) is kept by the devices: see `DeviceRoom`. It carries no
- * relay frames: files need the direct link (or, later, the iroh relay).
+ * relay frames: those go over the direct link or an iroh relay (`frameRoutes.ts`).
  */
 export function openNostrSocket(
   code: RoomCode,
   id: string,
   query: () => Record<string, string>,
   relays: string[],
+  /** Where a host keeps its room across reloads: by default this device's storage, under the topic. */
+  memory?: () => HostMemory,
 ): SignalSocket {
   const me = new NostrKey();
   let keys: RoomKeys | undefined;
@@ -76,7 +79,7 @@ export function openNostrSocket(
       },
     },
     // The room opens only once the keys exist.
-    () => storedHostMemory(`nostr:${keys!.topic}`),
+    memory ?? (() => storedHostMemory(`nostr:${keys!.topic}`)),
   );
 
   const onEvent = (ev: NostrEvent) => {
@@ -132,10 +135,7 @@ export function openNostrSocket(
     onOpen: () => {},
     onError: () => {},
     onClose: () => {},
-    frames: false,
     send(data) {
-      // Relay frames need the Worker; this route has none (see `frames`).
-      if (typeof data !== 'string') return;
       room.client(JSON.parse(data) as ClientMsg);
     },
     get backlog() {

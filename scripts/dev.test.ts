@@ -41,15 +41,14 @@ describe('finding bloop’s dev servers', () => {
   const found = (list: ReturnType<typeof p>[], self = 1) =>
     (devProcesses(list, 'C:\\Dev\\Beam', self) as ReturnType<typeof p>[]).map((x) => x.pid);
 
-  it('finds Vite, wrangler, the Worker runtime and what they started', () => {
+  it('finds Vite and what it started', () => {
     expect(
       found([
         p(10, 2, '"node" "C:\\Dev\\Beam\\node_modules\\.bin\\\\..\\vite\\bin\\vite.js" --host'),
         p(11, 10, 'C:\\somewhere\\esbuild.exe --service'),
-        p(12, 2, 'node C:/dev/beam/node_modules/wrangler/wrangler-dist/cli.js dev'),
-        p(13, 99, 'C:\\Dev\\Beam\\node_modules\\@cloudflare\\workerd-windows-64\\bin\\workerd.exe'),
+        p(12, 2, 'node C:/dev/beam/node_modules/vite/bin/vite.js --port 5174'),
       ]),
-    ).toEqual([10, 11, 12, 13]);
+    ).toEqual([10, 11, 12]);
   });
 
   it('finds the tests’ local Nostr relay', () => {
@@ -83,7 +82,7 @@ describe('finding bloop’s dev servers', () => {
           p(22, 2, 'node C:\\Dev\\Beam\\node_modules\\vitest\\vitest.mjs run'),
           p(23, 2, 'node C:\\Dev\\Beam\\node_modules\\@playwright\\test\\cli.js test'),
           // Whoever is asking, and whatever started it.
-          p(30, 2, 'node C:\\Dev\\Beam\\node_modules\\wrangler\\bin\\wrangler.js'),
+          p(30, 2, 'node C:\\Dev\\Beam\\node_modules\\vite\\bin\\vite.js'),
           p(31, 30, 'node scripts/stop.mjs'),
         ],
         31,

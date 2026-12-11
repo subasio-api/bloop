@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RelayChannel, openFrame, sealFrame, unwrap, wrap } from './relayChannel.ts';
+import { RelayChannel, openFrame, sealFrame } from './relayChannel.ts';
 
 const newKey = () =>
   crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
@@ -32,15 +32,6 @@ describe('relay frames', () => {
     const ivs = new Set<string>();
     for (let i = 0; i < 500; i++) ivs.add(Buffer.from((await sealFrame(key, 1, new Uint8Array(1))).subarray(1, 13)).toString('hex'));
     expect(ivs.size).toBe(500);
-  });
-
-  it('wraps and unwraps the server envelope', async () => {
-    const key = await newKey();
-    const frame = await sealFrame(key, 0, new Uint8Array(4));
-    const u = unwrap(wrap('abc-123', frame))!;
-    expect(u.peerId).toBe('abc-123');
-    expect([...u.frame]).toEqual([...frame]);
-    expect(unwrap(new Uint8Array([200, 1, 2]))).toBeNull();
   });
 });
 

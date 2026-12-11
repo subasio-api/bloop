@@ -6,11 +6,9 @@ import tailwind from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { inlineWorkers, singleFile } from './vite/single.ts';
-import { contentSecurityPolicy, headersFile, securityHeaders } from './src/lib/csp.ts';
+import { contentSecurityPolicy, securityHeaders } from './src/lib/csp.ts';
 import { PUBLIC_IROH_RELAYS, PUBLIC_NOSTR_RELAYS, signalList } from './src/lib/publicSignal.ts';
 
-// Port of the local signaling server (`wrangler dev`). Override with SIGNAL_PORT if 8787 is taken.
-const SIGNAL_PORT = process.env.SIGNAL_PORT ?? '8787';
 // The local Nostr relay `npm run dev` starts (scripts/dev.mjs); the page reaches it as /nostr on its
 // own origin, so a phone needs only the one HTTPS address. (The iroh relay
 // is not proxied: its handshake signs the relay's own URL, so pages on this PC use it directly.)
@@ -30,35 +28,28 @@ const { version } = JSON.parse(
   readFileSync(new URL('../desktop/src-tauri/tauri.conf.json', import.meta.url), 'utf8'),
 ) as { version: string };
 
-// The Content-Security-Policy goes into builds only: the dev server needs inline scripts of its own.
-const csp = (signalHost: string | undefined, desktop: boolean, publicSignal: string[]): Plugin => ({
+// The Content-Security-Policy goes into builds only (the dev server needs inline scripts of its own),
+// as a <meta> tag, so it holds on any static host: no server of ours sends headers.
+const csp = (desktop: boolean, publicSignal: string[]): Plugin => ({
   name: 'bloop-csp',
   apply: 'build',
-  transformIndexHtml: () =>
-    desktop
-      ? [
-          {
-            tag: 'meta',
-            attrs: {
-              'http-equiv': 'Content-Security-Policy',
-              content: contentSecurityPolicy({ signalHost, desktop, publicSignal }),
-            },
-            injectTo: 'head-prepend',
-          },
-        ]
-      : [],
-  generateBundle() {
-    if (desktop) return;
-    const source = headersFile(securityHeaders(signalHost, publicSignal));
-    this.emitFile({ type: 'asset', fileName: '_headers', source });
-  },
+  transformIndexHtml: () => [
+    {
+      tag: 'meta',
+      attrs: {
+        'http-equiv': 'Content-Security-Policy',
+        content: contentSecurityPolicy({ desktop, publicSignal, meta: true }),
+      },
+      injectTo: 'head-prepend',
+    },
+    { tag: 'meta', attrs: { name: 'referrer', content: 'no-referrer' }, injectTo: 'head-prepend' },
+  ],
 });
 
 // `npm run dev:phone` (mode "phone"): phones on your Wi-Fi need HTTPS, because crypto, storage and
 // the service worker only work on secure pages. localhost counts as secure, so plain dev stays HTTP.
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, fileURLToPath(new URL('.', import.meta.url)), 'VITE_');
-  const signalHost = env.VITE_SIGNAL_HOST || undefined;
   const desktop = process.env.VITE_TAURI === '1';
   // `npm run build:single`: one html file with everything inside (vite/single.ts).
   const single = process.env.VITE_SINGLE === '1';
@@ -69,17 +60,17 @@ export default defineConfig(({ mode }) => {
   ];
   return {
     define: { __APP_VERSION__: JSON.stringify(version) },
-    // `vite preview` sends the same headers as the deployed site (e2e/csp.ts relies on it).
-    preview: { headers: securityHeaders(signalHost, publicSignal) },
+    // `vite preview` also sends the policy as a header, with what a <meta> tag can't say (e2e/csp.ts).
+    preview: { headers: securityHeaders(publicSignal) },
     plugins: [
       ...(single
         ? [
             inlineWorkers(),
             singleFile(new URL('./public/', import.meta.url), (inlineScripts) =>
-              contentSecurityPolicy({ signalHost, publicSignal, inlineScripts }),
+              contentSecurityPolicy({ publicSignal, inlineScripts }),
             ),
           ]
-        : [csp(signalHost, desktop, publicSignal)]),
+        : [csp(desktop, publicSignal)]),
       ...(mode === 'phone' ? [basicSsl()] : []),
       react(),
       tailwind(),
@@ -113,12 +104,9 @@ export default defineConfig(({ mode }) => {
         },
       }),
     ],
-    // Signaling goes through the dev server, so the page and the room share one origin and one certificate.
+    // Signaling goes through the dev server, so the page and the relay share one origin and one certificate.
     server: {
-      proxy: {
-        '/parties': { target: `http://127.0.0.1:${SIGNAL_PORT}`, ws: true },
-        ...local('nostr', process.env.NOSTR_PORT),
-      },
+      proxy: local('nostr', process.env.NOSTR_PORT),
       // Transformed as the server starts, not on the first visit: an invite link's first join
       // would otherwise wait for the room screen and its signaling to be compiled module by module.
       warmup: {

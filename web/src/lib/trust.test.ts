@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Contact } from './contacts.ts';
+import { fakeIdb } from './fakeIdb.test-helper.ts';
 import {
   isTrusted,
   shouldSuggestTrust,
@@ -60,13 +61,7 @@ describe('saved trust', () => {
   beforeEach(() => {
     stored.clear();
     vi.resetModules();
-    vi.doMock('idb-keyval', () => ({
-      createStore: () => undefined,
-      get: async (k: string) => stored.get(k),
-      set: async (k: string, v: unknown) => void stored.set(k, v),
-      del: async (k: string) => void stored.delete(k),
-      values: async () => [...stored.values()],
-    }));
+    vi.doMock('idb-keyval', () => fakeIdb(stored));
   });
 
   it('removing trust is written before the call returns', async () => {

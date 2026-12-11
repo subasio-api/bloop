@@ -41,13 +41,11 @@ const realProjects = [
 if (!BRAVE) console.warn('bloop e2e: Brave not found, skipping real-brave');
 if (!CHROME) console.warn('bloop e2e: Chrome not found, skipping real-chrome');
 
-// Ports can be overridden (E2E_WEB_PORT, SIGNAL_PORT) when a stale dev server is squatting on the defaults.
+// Ports can be overridden (E2E_WEB_PORT, E2E_NOSTR_PORT, E2E_IROH_PORT) when a stale dev server is
+// squatting on the defaults.
 const WEB = process.env.E2E_WEB_PORT ?? '5173';
-const SIGNAL = process.env.SIGNAL_PORT ?? '8787';
 const NOSTR = process.env.E2E_NOSTR_PORT ?? '7447';
 const IROH = process.env.E2E_IROH_PORT ?? '7449';
-// The Worker is off unless asked for (`--with-worker`): rooms meet over the local Nostr relay.
-const NO_WORKER = process.env.E2E_WITH_WORKER !== '1';
 
 export default defineConfig({
   testDir: 'e2e',
@@ -93,24 +91,13 @@ export default defineConfig({
     ...realProjects.map((p) => ({ ...p, testMatch: /real-.*.spec.ts/ })),
   ],
   webServer: [
-    // Without E2E_WITH_WORKER=1 the Worker stays stopped.
-    ...(NO_WORKER
-      ? []
-      : [
-          {
-            command: `npm exec -w signal -- wrangler dev --port ${SIGNAL}`,
-            port: Number(SIGNAL),
-            reuseExistingServer: true,
-            timeout: 120_000,
-          },
-        ]),
-    // Every room also signals through a local Nostr relay, as built apps do through public ones.
+    // Every room signals through a local Nostr relay, as built apps do through public ones.
     {
       command: `node e2e/signalServers.ts ${NOSTR}`,
       port: Number(NOSTR),
       reuseExistingServer: true,
     },
-    // …and relays through a local iroh relay where the Worker doesn't (item 70), as built apps do through n0's.
+    // …and relays through a local iroh relay (item 70), as built apps do through n0's.
     {
       command: `cargo run --quiet --example test_relay --manifest-path net/Cargo.toml -- ${IROH}`,
       port: Number(IROH),

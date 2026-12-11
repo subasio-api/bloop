@@ -1,5 +1,4 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
-import { NO_WORKER } from './fixtures.ts';
 
 // These tests use the real join approval: no auto-allow (the config's default storage state is replaced,
 // keeping only "the introduction was already seen").
@@ -104,33 +103,6 @@ test('a locked room refuses a newcomer', async ({ browser }) => {
   await b.goto(a.url());
   await expect(b.getByRole('alert')).toContainText('locked');
   await expect(request(a)).toHaveCount(0);
-});
-
-test('a flood of join attempts from one address is throttled', async () => {
-  test.skip(NO_WORKER, 'a limit per IP address is only the Worker’s; the host limits per key (item 65)');
-  const port = process.env.SIGNAL_PORT ?? '8787';
-  const room = `flood-${Math.floor(Math.random() * 1e6)}`;
-  const codes: string[] = [];
-  for (let i = 0; i < 7; i++) {
-    codes.push(
-      await new Promise<string>((resolve) => {
-        const ws = new WebSocket(`ws://localhost:${port}/parties/room/${room}?mode=join&_pk=t${i}`);
-        const timer = setTimeout(() => (ws.close(), resolve('timeout')), 5000);
-        ws.onmessage = (e) => {
-          const m = JSON.parse(String(e.data));
-          if (m.t === 'error') {
-            clearTimeout(timer);
-            ws.close();
-            resolve(m.code);
-          }
-        };
-        ws.onerror = () => resolve('socket-error');
-      }),
-    );
-  }
-  // There's no such room, so every early try is told so; the sixth and seventh are throttled instead.
-  expect(codes.slice(0, 5)).toEqual(Array(5).fill('no-room'));
-  expect(codes.slice(5)).toEqual(['rate-limited', 'rate-limited']);
 });
 
 test('the host can allow a newcomer on a phone-sized screen', async ({ browser }) => {

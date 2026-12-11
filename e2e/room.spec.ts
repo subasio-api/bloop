@@ -115,7 +115,7 @@ test('a wrong code is refused and never connects', async ({ browser }) => {
   await b.page.getByLabel('Room code').fill(`${wrong}-${link.pathname.split('/')[2]}-${w2}`);
   await b.page.getByRole('button', { name: 'Join', exact: true }).click();
   // The joiner asks for the room's secret in a lobby made from the whole spoken code: a wrong code
-  // finds nobody to ask, so no room at all, with or without the Worker.
+  // finds nobody to ask, so no room at all.
   await expect(b.page.getByRole('alert')).toContainText('no room');
   await expect(cards(a.page)).toHaveCount(0);
 });
@@ -225,16 +225,14 @@ test('a rename survives an immediate reload', async ({ browser }) => {
   await expect(cards(a.page).first()).toHaveAttribute('data-name', 'Maya');
 });
 
-/** Two devices with the signaling server unreachable: any call to it fails, and no socket may open. */
+/** Two devices pairing offline: no signaling or relay socket may open. */
 async function offlinePair(browser: Browser, guestCode?: (real: string) => string) {
   const a = await device(browser);
   const b = await device(browser);
   const sockets: string[] = [];
-  for (const d of [a, b]) {
-    // Vite's own hot-reload socket doesn't count; only the signaling room does.
-    d.page.on('websocket', (ws) => ws.url().includes('/parties/') && sockets.push(ws.url()));
-    await d.page.route(/\/(parties|ice)(\/|\?|$)/, (r) => r.abort());
-  }
+  for (const d of [a, b])
+    // Vite's own hot-reload socket (`?token=`) doesn't count; a Nostr or iroh relay's does.
+    d.page.on('websocket', (ws) => !/[?&]token=/.test(ws.url()) && sockets.push(ws.url()));
   await a.page.goto('/');
   await a.page.getByRole('button', { name: 'Pair offline' }).click();
   await a.page.getByRole('button', { name: /I’ll show the code/ }).click();

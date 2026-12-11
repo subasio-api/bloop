@@ -1,6 +1,6 @@
 /**
- * Encrypted relay through the room's Durable Object: every session starts on it and falls back to it.
- * The server only ever sees: who it is for, which channel, and AES-GCM ciphertext.
+ * The encrypted relay route (an iroh relay, `transport/frameRoutes.ts`): sessions whose direct link
+ * fails or hasn't opened run on it. The relay only ever sees random ids, the channel and AES-GCM ciphertext.
  */
 
 /** Largest plaintext piece sent in one relay frame (spec: 256 KB or less). */
@@ -11,26 +11,10 @@ export const FRAME_OVERHEAD = 1 + IV + 16;
 
 export type ChannelId = 0 | 1; // 0 = ctrl (JSON), 1 = data (file bytes)
 
-/** Wire format to the server: [idLen][peer id utf8][frame]. Frame: [channel][iv 12][ciphertext+tag]. */
-export function wrap(peerId: string, frame: Uint8Array): Uint8Array<ArrayBuffer> {
-  const id = new TextEncoder().encode(peerId);
-  const out = new Uint8Array(1 + id.length + frame.length);
-  out[0] = id.length;
-  out.set(id, 1);
-  out.set(frame, 1 + id.length);
-  return out;
-}
-
-export function unwrap(buf: Uint8Array): { peerId: string; frame: Uint8Array } | null {
-  const n = buf[0];
-  if (buf.length < 1 + n + 1 + IV + 16) return null;
-  return {
-    peerId: new TextDecoder().decode(buf.subarray(1, 1 + n)),
-    frame: buf.subarray(1 + n),
-  };
-}
-
-/** The channel byte is authenticated, so a frame can't be replayed onto the other channel. */
+/**
+ * A frame: [channel][iv 12][ciphertext+tag]. The channel byte is authenticated, so a frame can't be
+ * replayed onto the other channel.
+ */
 export async function sealFrame(key: CryptoKey, ch: ChannelId, bytes: Uint8Array): Promise<Uint8Array> {
   const iv = crypto.getRandomValues(new Uint8Array(IV));
   const ct = new Uint8Array(

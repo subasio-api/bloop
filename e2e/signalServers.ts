@@ -1,4 +1,4 @@
-// The local Nostr relay every browser test signals through beside the Worker (item 66). Playwright
+// The local Nostr relay every browser test signals through (item 66). Playwright
 // starts it (`playwright.config.ts`, which also tells the dev server about it with VITE_NOSTR_RELAYS):
 // `node e2e/signalServers.ts <nostr port>`.
 import { startNostrRelay } from './nostrRelay.ts';

@@ -14,7 +14,7 @@ beforeAll(() => {
 
 type Side = { onEvent: (e: MailboxEvent) => void; closed: boolean };
 
-/** The Worker room, in memory: one shower per topic, the first joiner meets it. Records what passes. */
+/** A pairing room, in memory: one shower per topic, the first joiner meets it. Records what passes. */
 function hub() {
   const rooms = new Map<string, { show?: Side; join?: Side }>();
   const seen: Uint8Array[] = [];
@@ -40,7 +40,7 @@ function hub() {
       close() {
         if (me.closed) return;
         me.closed = true;
-        // As the Worker does: the other side hears at once that this one left.
+        // The other side hears at once that this one left (its goodbye).
         const other = role === 'show' ? room.join : room.show;
         if (other && !other.closed) other.onEvent({ t: 'error', code: 'left' });
       },

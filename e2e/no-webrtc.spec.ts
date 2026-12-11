@@ -36,8 +36,7 @@ async function send(from: Page, to: Page, name: string, bytes: Buffer) {
   expect(sha256(readFileSync(await (await download).path()))).toBe(sha256(bytes));
 }
 
-// Without WebRTC only the encrypted relay carries a session: the Worker's, or with it stopped the
-// local iroh relay (item 70).
+// Without WebRTC only the encrypted relay carries a session: the local iroh relay (item 70).
 
 test('files arrive whole in both directions over the relay', async ({ browser }) => {
   const a = await device(browser);

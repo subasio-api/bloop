@@ -4,7 +4,6 @@
   "type": "module",
   "workspaces": [
     "shared",
-    "signal",
     "web",
     "desktop"
   ],
@@ -20,12 +19,10 @@
     "test": "vitest run",
     "test:quick": "node scripts/test.mjs quick",
     "test:full": "node scripts/test.mjs full",
-    "lint": "eslint . && tsc -p web --noEmit && tsc -p signal --noEmit && tsc -p shared --noEmit",
+    "lint": "eslint . && tsc -p web --noEmit && tsc -p shared --noEmit",
     "desktop:dev": "npm run dev -w desktop",
     "desktop:build": "npm run build -w desktop",
     "release": "node scripts/release.mjs",
-    "deploy:signal": "node scripts/deploy.mjs signal",
-    "deploy:web": "node scripts/deploy.mjs web",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "e2e": "playwright test",

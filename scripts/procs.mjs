@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/[\\/]$/, '');
 
-/** What a dev server runs from node_modules: Vite, wrangler and the Worker runtime it starts. */
-const SERVER = '(vite/bin/|wrangler/|@cloudflare/workerd|miniflare/)';
+/** What a dev server runs from node_modules: Vite. */
+const SERVER = '(vite/bin/)';
 
 /** One spelling for a path in a command line: forward slashes, no `.bin/..` detour, no case. */
 const normal = (s) =>
