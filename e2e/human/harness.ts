@@ -5,6 +5,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Page } from '@playwright/test';
+// @ts-expect-error plain .mjs script, no types
+import { killTree as killPid, listProcesses, onProfile } from '../../scripts/procs.mjs';
 
 const PF = process.env.ProgramFiles ?? 'C:/Program Files';
 const PF86 = process.env['ProgramFiles(x86)'] ?? 'C:/Program Files (x86)';
@@ -47,6 +49,28 @@ function killTree(child: ChildProcess) {
 }
 
 /**
+ * Browsers and dev servers still running. A test that hits its time limit never reaches its own `close()`
+ * or `stop()`, so whatever is left goes when the test worker exits (`npm run stop` also finds browsers on
+ * `bloop-*` profiles, for a worker that was killed outright).
+ */
+const running = new Set<ChildProcess>();
+const profiles = new Set<string>();
+process.once('exit', () => {
+  running.forEach(killTree);
+  profiles.forEach(killProfile);
+});
+
+/** Ends every process on a browser profile: the browser may have started itself again under a new one. */
+function killProfile(dir: string) {
+  profiles.delete(dir);
+  try {
+    for (const p of onProfile(listProcesses(), dir) as { pid: number }[]) killPid(p.pid);
+  } catch (e) {
+    console.warn(`bloop human: could not list processes on ${dir}: ${(e as Error).message}`);
+  }
+}
+
+/**
  * Temp folders should go even while a dying process still holds a file for a moment. A browser that
  * holds one longer (Brave, Edge: `EPERM`) leaves it for `npm run clean:temp`: cleanup never fails a test.
  */
@@ -72,6 +96,8 @@ export async function startDev(script: 'dev' | 'dev:phone'): Promise<DevServer> 
     detached: process.platform !== 'win32',
     env: { ...process.env, FORCE_COLOR: '0' },
   });
+  running.add(child);
+  child.once('exit', () => running.delete(child));
   let out = '';
   child.stdout.on('data', (d) => (out += d));
   child.stderr.on('data', (d) => (out += d));
@@ -110,6 +136,7 @@ export async function person(
   const exe = browserPath(browser);
   if (!exe) throw new Error(`${browser} is not installed`);
   const profile = mkdtempSync(join(tmpdir(), `bloop-human-${browser}-`));
+  profiles.add(profile);
   if (preferences) {
     mkdirSync(join(profile, 'Default'));
     writeFileSync(join(profile, 'Default', 'Preferences'), JSON.stringify(preferences));
@@ -126,10 +153,13 @@ export async function person(
     ],
     { stdio: 'ignore', detached: process.platform !== 'win32' },
   );
+  running.add(child);
+  child.once('exit', () => running.delete(child));
   let connection: Browser | undefined;
   const close = async () => {
     await connection?.close().catch(() => {});
     killTree(child);
+    killProfile(profile);
     await pause(500);
     removeDir(profile);
   };

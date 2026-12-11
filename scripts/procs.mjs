@@ -61,6 +61,31 @@ export function devProcesses(list, root = ROOT, self = process.pid) {
   return list.filter((p) => found.has(p.pid));
 }
 
+/**
+ * Real browsers the tests started on a throwaway `bloop-*` profile (`e2e/human`, `e2e/bench`). A test that
+ * hits its time limit never reaches its own cleanup, so `npm run stop` ends these too. A person's own
+ * browser has no such profile and is left alone.
+ */
+export function testBrowsers(list) {
+  const browser = /(^|[\\/"])(msedge|microsoft-edge|brave|brave-browser|chrome|google-chrome)(\.exe)?"?(\s|$)/i;
+  const profile = /--user-data-dir="?[^"]*?[\\/]bloop-[^\\/"]*"?(\s|$)/i;
+  return list.filter((p) => browser.test(p.command) && profile.test(p.command));
+}
+
+/**
+ * The processes running on one browser profile folder. A browser may start itself again under a new
+ * process (Edge and Brave on a fresh profile), so the one a test spawned isn't always the head of the rest.
+ */
+export function onProfile(list, dir) {
+  const want = normal(dir);
+  return list.filter((p) => {
+    const c = normal(p.command);
+    const at = c.indexOf(want);
+    // The folder itself, not a longer name that starts with it.
+    return at >= 0 && !/[a-z0-9_-]/.test(c[at + want.length] ?? '');
+  });
+}
+
 /** Ends a process and everything it started. One that is already gone is not an error. */
 export function killTree(pid) {
   try {

@@ -10,7 +10,7 @@ import { offerToStopOld } from './dev.mjs';
 // @ts-expect-error plain .mjs script, no types
 import { freePort, isBusy } from './ports.mjs';
 // @ts-expect-error plain .mjs script, no types
-import { devProcesses } from './procs.mjs';
+import { devProcesses, onProfile, testBrowsers } from './procs.mjs';
 
 const listen = (port = 0) =>
   new Promise<net.Server>((resolve) => {
@@ -89,6 +89,35 @@ describe('finding bloop’s dev servers', () => {
         31,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('finding test browsers left running', () => {
+  const p = (pid: number, command: string) => ({ pid, ppid: 1, command });
+  it('finds Edge, Brave and Chrome on bloop-* profiles and nothing else', () => {
+    const temp = 'C:\\Users\\a\\AppData\\Local\\Temp';
+    const list = [
+      p(1, `C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe --user-data-dir=${temp}\\bloop-human-edge-Ab12 --remote-debugging-port=0`),
+      p(2, `"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" --type=renderer --user-data-dir="${temp}\\bloop-human-brave-x9" --lang=en`),
+      p(3, `/usr/bin/google-chrome --user-data-dir=/tmp/bloop-bench-chrome-1`),
+      // A person's own browsers and other tools.
+      p(4, `"C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe" --type=renderer`),
+      p(5, `msedge.exe --user-data-dir=${temp}\\playwright_chromiumdev_profile-1`),
+      p(6, `node C:\\Dev\\Beam\\scripts\\x.mjs --user-data-dir=${temp}\\bloop-human-edge-Ab12`),
+      p(7, `msedge.exe --user-data-dir=${temp}\\bloop-human-edge-Ab12\\..\\mine`),
+    ];
+    expect((testBrowsers(list) as { pid: number }[]).map((x) => x.pid)).toEqual([1, 2, 3]);
+  });
+
+  it('finds every process on one profile folder, and not on a longer name', () => {
+    const dir = 'E:\\Tmp\\bloop-human-edge-Ab12';
+    const list = [
+      p(1, `msedge.exe --user-data-dir=${dir} --remote-debugging-port=0`),
+      p(2, `"msedge.exe" --type=gpu-process --user-data-dir="e:/tmp/bloop-human-edge-Ab12" --x`),
+      p(3, `msedge.exe --user-data-dir=${dir}x --remote-debugging-port=0`),
+      p(4, `msedge.exe --user-data-dir=E:\\Tmp\\bloop-human-edge-Zz99`),
+    ];
+    expect((onProfile(list, dir) as { pid: number }[]).map((x) => x.pid)).toEqual([1, 2]);
   });
 });
 

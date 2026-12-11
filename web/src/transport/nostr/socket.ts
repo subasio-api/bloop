@@ -46,6 +46,14 @@ export function openNostrSocket(
       .then(() => !closed && desk!.listen(relays))
       .catch((err) => console.warn('bloop lobby', String(err)));
 
+  const send = (content: string) =>
+    pool!.publish(me.sign(ROOM_KIND, [['d', keys!.topic]], content, Date.now(), ROOM_LIFETIME_S));
+  /** The goodbye, sealed ahead of time as the room would send it now: see `onHide`. */
+  let bye: string | undefined;
+  const sealBye = async () => {
+    if (keys) bye = await sealBody(keys, me.pubkey, room.envelope({ t: 'bye' }));
+  };
+
   const room = new DeviceRoom(
     id,
     {
@@ -54,8 +62,9 @@ export function openNostrSocket(
         outTail = outTail
           .then(async () => {
             if (!keys || !pool) return;
-            const content = await sealBody(keys, me.pubkey, e);
-            pool.publish(me.sign(ROOM_KIND, [['d', keys.topic]], content, Date.now(), ROOM_LIFETIME_S));
+            send(await sealBody(keys, me.pubkey, e));
+            // What it says of us (host, let in) may have changed with what we just said.
+            await sealBye();
           })
           .catch((err) => console.warn('bloop nostr send', String(err)));
       },
@@ -100,7 +109,23 @@ export function openNostrSocket(
     }
   };
 
-  const tick = setInterval(() => room.tick(Date.now()), TICK_MS);
+  const tick = setInterval(() => {
+    room.tick(Date.now());
+    // Being let in arrives without anything sent: keep the goodbye's "let in" mark current.
+    void sealBye().catch((err) => console.warn('bloop nostr bye', String(err)));
+  }, TICK_MS);
+
+  // A closing tab can't wait for sealing (async), so its goodbye was sealed before: sign it (sync) and
+  // send it now. Without it the others wait for the heartbeat to stop (EXPIRE_MS), and until then
+  // they don't take a host who comes back in a new tab as the host.
+  const onHide = () => {
+    if (!closed && state === 'open' && bye) send(bye);
+  };
+  const onShow = (ev: PageTransitionEvent) => {
+    if (ev.persisted && !closed && state === 'open') room.greet(Date.now());
+  };
+  addEventListener('pagehide', onHide);
+  addEventListener('pageshow', onShow);
 
   const s: SignalSocket = {
     onMessage: () => {},
@@ -125,6 +150,8 @@ export function openNostrSocket(
       closed = true;
       state = 'closing';
       clearInterval(tick);
+      removeEventListener('pagehide', onHide);
+      removeEventListener('pageshow', onShow);
       room.stop();
       desk?.close();
       // Let the goodbye leave before the sockets close.

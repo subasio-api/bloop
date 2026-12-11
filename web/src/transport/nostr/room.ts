@@ -281,15 +281,28 @@ export class DeviceRoom {
     this.out.toApp({ t: 'leave', id });
   }
 
-  private say(m: Wire, now?: number, to?: string) {
-    if (this.stopped) return;
-    if (now !== undefined && m.t === 'hello') this.lastHello = now;
-    this.out.publish({
+  /**
+   * The envelope this device would publish now. The socket seals a goodbye ahead of time with it, so a
+   * page that closes can still send one: sealing is async, and a closing page doesn't wait.
+   */
+  envelope(m: Wire, to?: string): Envelope {
+    return {
       f: this.myId,
       ...(to !== undefined ? { to } : {}),
       ...(this.keeper ? { h: 1 as const } : {}),
       ...(this.approved ? { a: 1 as const } : {}),
       m,
-    });
+    };
+  }
+
+  /** Back after the page was hidden and its goodbye went out (the back/forward cache): hello again. */
+  greet(now: number) {
+    this.say({ t: 'hello' }, now);
+  }
+
+  private say(m: Wire, now?: number, to?: string) {
+    if (this.stopped) return;
+    if (now !== undefined && m.t === 'hello') this.lastHello = now;
+    this.out.publish(this.envelope(m, to));
   }
 }
