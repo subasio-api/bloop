@@ -1,6 +1,6 @@
 /**
  * One end of the self-test: its own sockets to the room's signaling backends (the same mix a room
- * uses: the Worker, Nostr relays, trackers) and its own iroh relay session, like a separate device.
+ * uses: the Worker and Nostr relays) and its own iroh relay session, like a separate device.
  */
 import type { RoomCode, ServerMsg } from '@bloop/shared';
 import { irohRelays } from '../lib/env.ts';

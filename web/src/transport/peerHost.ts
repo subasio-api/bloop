@@ -23,7 +23,7 @@ export interface PeerHost {
   /** The iroh relay cards: ours to send, theirs to meet (none offline). */
   readonly frames?: Pick<FrameRoutes, 'card' | 'meet' | 'forget'>;
   signal(m: ClientMsg): void;
-  /** Can relay frames reach this device? (Not offline, and not where only Nostr or trackers reach it.) */
+  /** Can relay frames reach this device? (Not offline, and not where only Nostr reaches it.) */
   relayFramesTo(id: string): boolean;
   /** One encrypted relay frame for a peer (ciphertext only). */
   signalFrame(to: string, frame: Uint8Array): void;

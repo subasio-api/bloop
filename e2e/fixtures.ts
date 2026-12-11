@@ -6,7 +6,7 @@ import { deflateSync } from 'node:zlib';
 
 /**
  * The Worker is stopped unless `npm run test:quick -- --with-worker`: rooms meet over the local Nostr
- * relay and tracker. What only the Worker does (the pairing mailbox, its per-address limits) is
+ * relay. What only the Worker does (the pairing mailbox, its per-address limits) is
  * skipped then, until a W item replaces it.
  */
 export const NO_WORKER = process.env.E2E_WITH_WORKER !== '1';

@@ -1,11 +1,11 @@
 import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
-import { nostrRelays, trackers } from '../lib/env.ts';
+import { nostrRelays } from '../lib/env.ts';
 import { PUBLIC_STUN } from '../lib/publicStun.ts';
 import { unwrap, wrap } from '../lib/relayChannel.ts';
 import { patch, useBloop } from '../store.ts';
 import type { ConnectionLog } from './connectionLog.ts';
 import { mixSocket, type MixPart } from './mixSocket.ts';
-import { nostrSocket, trackerSocket, workerSocket, type SignalSocket } from './signalSocket.ts';
+import { nostrSocket, workerSocket, type SignalSocket } from './signalSocket.ts';
 
 export interface SignalingHooks {
   /** Sent with every (re)connect. */
@@ -13,11 +13,11 @@ export interface SignalingHooks {
   onMsg(m: ServerMsg): void;
   /** An encrypted relay frame from a peer (ciphertext only). */
   onFrame(peerId: string, frame: Uint8Array): void;
-  /** Relay frames can reach this device now (the Worker showed it after Nostr or a tracker did). */
+  /** Relay frames can reach this device now (the Worker showed it after Nostr did). */
   onFramesTo(peerId: string): void;
 }
 
-/** The Worker, and Nostr relays and trackers when some are set, all at once: whichever reaches the others. */
+/** The Worker, and Nostr relays when some are set, both at once: whichever reaches the others. */
 export function pickSocket(code: RoomCode, id: string, query: () => Record<string, string>) {
   const parts: MixPart[] = [
     { backend: { name: 'worker', frames: true }, open: (q) => workerSocket(code.nameplate, id, q) },
@@ -27,12 +27,6 @@ export function pickSocket(code: RoomCode, id: string, query: () => Record<strin
     parts.push({
       backend: { name: 'nostr', frames: false },
       open: (q) => nostrSocket(code, id, q, relays),
-    });
-  const swarm = trackers();
-  if (swarm.length)
-    parts.push({
-      backend: { name: 'tracker', frames: false },
-      open: (q) => trackerSocket(code, id, q, swarm),
     });
   return parts.length === 1 ? workerSocket(code.nameplate, id, query) : mixSocket(parts, query);
 }

@@ -26,7 +26,7 @@ interface Device {
 
 type Bloop = { __bloop: { id: { key: string }; code: { password: string } } };
 
-/** Every frame a page sends on any WebSocket: Nostr relays, trackers and the Worker alike. */
+/** Every frame a page sends on any WebSocket: Nostr relays and the Worker alike. */
 const watch = (page: Page, frames: string[]) => {
   page.on('websocket', (ws) => ws.on('framesent', (f) => frames.push(String(f.payload))));
   return page;

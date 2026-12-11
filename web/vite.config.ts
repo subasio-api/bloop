@@ -7,17 +7,12 @@ import { VitePWA } from 'vite-plugin-pwa';
 import basicSsl from '@vitejs/plugin-basic-ssl';
 import { inlineWorkers, singleFile } from './vite/single.ts';
 import { contentSecurityPolicy, headersFile, securityHeaders } from './src/lib/csp.ts';
-import {
-  PUBLIC_IROH_RELAYS,
-  PUBLIC_NOSTR_RELAYS,
-  PUBLIC_TRACKERS,
-  signalList,
-} from './src/lib/publicSignal.ts';
+import { PUBLIC_IROH_RELAYS, PUBLIC_NOSTR_RELAYS, signalList } from './src/lib/publicSignal.ts';
 
 // Port of the local signaling server (`wrangler dev`). Override with SIGNAL_PORT if 8787 is taken.
 const SIGNAL_PORT = process.env.SIGNAL_PORT ?? '8787';
-// The local Nostr relay and tracker `npm run dev` starts (scripts/dev.mjs); the page reaches them as
-// /nostr and /tracker on its own origin, so a phone needs only the one HTTPS address. (The iroh relay
+// The local Nostr relay `npm run dev` starts (scripts/dev.mjs); the page reaches it as /nostr on its
+// own origin, so a phone needs only the one HTTPS address. (The iroh relay
 // is not proxied: its handshake signs the relay's own URL, so pages on this PC use it directly.)
 const local = (name: string, port: string | undefined) =>
   port
@@ -67,10 +62,9 @@ export default defineConfig(({ mode }) => {
   const desktop = process.env.VITE_TAURI === '1';
   // `npm run build:single`: one html file with everything inside (vite/single.ts).
   const single = process.env.VITE_SINGLE === '1';
-  // The Nostr relays, trackers and iroh relays a build reaches, as `lib/env.ts` picks them.
+  // The Nostr relays and iroh relays a build reaches, as `lib/env.ts` picks them.
   const publicSignal = [
     ...signalList(env.VITE_NOSTR_RELAYS, PUBLIC_NOSTR_RELAYS),
-    ...signalList(env.VITE_TRACKERS, PUBLIC_TRACKERS),
     ...signalList(env.VITE_IROH_RELAYS, PUBLIC_IROH_RELAYS),
   ];
   return {
@@ -124,7 +118,6 @@ export default defineConfig(({ mode }) => {
       proxy: {
         '/parties': { target: `http://127.0.0.1:${SIGNAL_PORT}`, ws: true },
         ...local('nostr', process.env.NOSTR_PORT),
-        ...local('tracker', process.env.TRACKER_PORT),
       },
     },
     // A page opened from disk can start only classic workers: module ones are refused there.

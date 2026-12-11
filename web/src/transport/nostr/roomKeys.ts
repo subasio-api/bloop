@@ -1,13 +1,11 @@
 import type { RoomCode } from '@bloop/shared';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import { b64, unb64 } from '../../lib/crypto.ts';
 
 /**
- * What a room's signaling on public Nostr relays (and WebSocket trackers) is keyed by, both made from
- * the whole room code: the topic its events are tagged with (so rooms with the same number don't
- * meet) and the AES-256-GCM key every body is sealed with (so relays and trackers see only ciphertext).
- * The tracker socket uses these too.
+ * What a room's signaling on public Nostr relays is keyed by, both made from the whole room code: the
+ * topic its events are tagged with (so rooms with the same number don't meet) and the AES-256-GCM key
+ * every body is sealed with (so relays see only ciphertext).
  */
 export interface RoomKeys {
   topic: string;
@@ -38,14 +36,6 @@ export async function roomKeys(code: RoomCode, rounds = ROUNDS): Promise<RoomKey
     'decrypt',
   ]);
   return { topic: bytesToHex(bits.slice(0, 16)), key };
-}
-
-/**
- * The WebSocket-tracker swarm a room meets in: 20 bytes made from the topic, as the binary string
- * (one character per byte) trackers take for `info_hash`.
- */
-export function infoHash(keys: RoomKeys): string {
-  return String.fromCharCode(...sha256(utf8ToBytes(`bloop/tracker/v1|${keys.topic}`)).slice(0, 20));
 }
 
 /** Bound to the topic and the event's signing key, so a sealed body can't be re-sent under another. */

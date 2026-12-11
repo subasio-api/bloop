@@ -42,7 +42,7 @@ export function devProcesses(list, root = ROOT, self = process.pid) {
 
   const escaped = normal(root).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const server = new RegExp(`${escaped}/node_modules/${SERVER}`);
-  // The tests' local Nostr relay and tracker, started from the project folder with a relative path.
+  // The tests' local Nostr relay, started from the project folder with a relative path.
   const signal = /node(\.exe)?"? e2e\/signalservers\.ts\b/;
   // The tests' local iroh relay (`net/examples/test_relay.rs`): cargo, and the program it built here.
   const relay = new RegExp(

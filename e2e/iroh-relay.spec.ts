@@ -1,4 +1,4 @@
-// Item 70: with no WebRTC and the Worker out of reach, two pages meet over Nostr and trackers and
+// Item 70: with no WebRTC and the Worker out of reach, two pages meet over Nostr and
 // carry their session through an iroh relay (the local one from `net/examples/test_relay.rs`, as
 // built apps use n0's). Files arrive whole, and the relay's socket carries only ciphertext.
 import { createHash, randomBytes } from 'node:crypto';
@@ -17,7 +17,7 @@ const sent = new Map<Page, Buffer[]>();
 async function device(browser: Browser) {
   const ctx = await browser.newContext();
   open.push(ctx);
-  // The Worker is out of reach: only Nostr and trackers signal, and only the iroh relay relays.
+  // The Worker is out of reach: only Nostr signals, and only the iroh relay relays.
   await ctx.routeWebSocket(/\/parties\//, (ws) => ws.close());
   const page = await ctx.newPage();
   await page.addInitScript(() => {

@@ -138,7 +138,7 @@ function record(name, ok) {
 }
 
 const [mode, ...rest] = process.argv.slice(2);
-// The browser tests run with the Worker stopped (rooms meet over Nostr and trackers); `--with-worker`
+// The browser tests run with the Worker stopped (rooms meet over Nostr); `--with-worker`
 // starts it too, for what only it does. (`--no-worker` is the default now and still accepted.)
 const args = rest.filter((a) => a !== '--no-worker' && a !== '--with-worker');
 if (rest.includes('--with-worker')) process.env.E2E_WITH_WORKER = '1';

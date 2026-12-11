@@ -1,11 +1,5 @@
 import { signalTls } from './csp.ts';
-import {
-  PUBLIC_IROH_RELAYS,
-  PUBLIC_NOSTR_RELAYS,
-  PUBLIC_TRACKERS,
-  signalList,
-  wsUrls,
-} from './publicSignal.ts';
+import { PUBLIC_IROH_RELAYS, PUBLIC_NOSTR_RELAYS, signalList, wsUrls } from './publicSignal.ts';
 
 /** Signaling server host. In dev it's this page's own host (Vite proxies it); in production set VITE_SIGNAL_HOST. */
 const configured: string | undefined = import.meta.env.VITE_SIGNAL_HOST || undefined;
@@ -21,10 +15,6 @@ export const SIGNAL_WS_PROTOCOL = tls ? 'wss' : 'ws';
  */
 export const nostrRelays = (): string[] =>
   wsList('bloop-test-nostr', import.meta.env.VITE_NOSTR_RELAYS, PUBLIC_NOSTR_RELAYS);
-
-/** Public WebSocket (WebTorrent) trackers, the same way (VITE_TRACKERS; dev: `bloop-test-trackers`). */
-export const trackers = (): string[] =>
-  wsList('bloop-test-trackers', import.meta.env.VITE_TRACKERS, PUBLIC_TRACKERS);
 
 /** iroh relays for sessions the Worker can't relay, the same way (VITE_IROH_RELAYS; dev: `bloop-test-iroh-relays`). */
 export const irohRelays = (): string[] =>

@@ -52,11 +52,11 @@ describe('finding bloop’s dev servers', () => {
     ).toEqual([10, 11, 12, 13]);
   });
 
-  it('finds the tests’ local Nostr relay and tracker', () => {
+  it('finds the tests’ local Nostr relay', () => {
     expect(
       found([
-        p(20, 2, 'node e2e/signalServers.ts 7447 7448'),
-        p(21, 2, '"C:\\Program Files\\nodejs\\node.exe" e2e/signalServers.ts 7447 7448'),
+        p(20, 2, 'node e2e/signalServers.ts 7447'),
+        p(21, 2, '"C:\\Program Files\\nodejs\\node.exe" e2e/signalServers.ts 7447'),
         p(22, 2, 'node other/signalServers.ts'),
       ]),
     ).toEqual([20, 21]);

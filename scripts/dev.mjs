@@ -1,4 +1,4 @@
-// Starts the web app and the local signaling it uses (a Nostr relay, a tracker and an iroh relay, the same
+// Starts the web app and the local signaling it uses (a Nostr relay and an iroh relay, the same
 // ones the tests use) and the Cloudflare Worker, which is on its way out; `DEV_WORKER=0` leaves it out.
 // The Worker stays on by default: over local Nostr a join request takes about 6 s to show in real
 // browsers, and the human suite holds it to 3 s.
@@ -40,15 +40,15 @@ async function askInTerminal(question) {
   return answer;
 }
 
-/** Says "Ready on" (as the Worker did) once the local relay and tracker answer. */
-async function readyOn(nostrPort, trackerPort) {
+/** Says "Ready on" (as the Worker did) once the local relay answers. */
+async function readyOn(nostrPort) {
   for (
     const end = Date.now() + 30_000;
     Date.now() < end;
     await new Promise((r) => setTimeout(r, 200))
   )
-    if ((await isBusy(nostrPort)) && (await isBusy(trackerPort))) break;
-  console.log(`[dev] Ready on local Nostr relay :${nostrPort} and tracker :${trackerPort}`);
+    if (await isBusy(nostrPort)) break;
+  console.log(`[dev] Ready on local Nostr relay :${nostrPort}`);
 }
 
 async function main() {
@@ -62,11 +62,7 @@ async function main() {
   const withWorker = process.env.DEV_WORKER !== '0';
   const signalPort = await freePort(Number(process.env.SIGNAL_PORT ?? 8787));
   const nostrPort = await freePort(Number(process.env.NOSTR_PORT ?? 7447));
-  const trackerPort = await freePort(Number(process.env.TRACKER_PORT ?? 7448), 20, [nostrPort]);
-  const irohPort = await freePort(Number(process.env.IROH_PORT ?? 7449), 20, [
-    nostrPort,
-    trackerPort,
-  ]);
+  const irohPort = await freePort(Number(process.env.IROH_PORT ?? 7449), 20, [nostrPort]);
   const webPort = await freePort(Number(process.env.WEB_PORT ?? 5173));
   if (withWorker && signalPort !== 8787)
     console.log(`[dev] port 8787 is busy: signaling Worker on ${signalPort}`);
@@ -74,11 +70,9 @@ async function main() {
   const env = {
     ...process.env,
     SIGNAL_PORT: String(signalPort),
-    // Pages reach the relay and tracker as /nostr and /tracker on their own origin (Vite proxies them).
+    // Pages reach the relay as /nostr on their own origin (Vite proxies it).
     NOSTR_PORT: String(nostrPort),
-    TRACKER_PORT: String(trackerPort),
     VITE_NOSTR_RELAYS: '/nostr',
-    VITE_TRACKERS: '/tracker',
     // The iroh relay signs its own address in its handshake, so only pages on this PC use it.
     VITE_IROH_RELAYS: phone ? 'none' : `ws://127.0.0.1:${irohPort}`,
   };
@@ -102,7 +96,7 @@ async function main() {
     ...(withWorker
       ? [run('signal', 'wrangler/bin/wrangler.js', ['dev', '--port', String(signalPort)])]
       : []),
-    local(process.execPath, ['e2e/signalServers.ts', String(nostrPort), String(trackerPort)]),
+    local(process.execPath, ['e2e/signalServers.ts', String(nostrPort)]),
     run('web', 'vite/bin/vite.js', [
       '--host',
       '--port',
@@ -141,7 +135,7 @@ async function main() {
   for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGBREAK'])
     process.on(signal, () => stop(0));
   for (const p of procs) p.on('exit', (code) => stop(code ?? 1));
-  if (!withWorker) await readyOn(nostrPort, trackerPort);
+  if (!withWorker) await readyOn(nostrPort);
 }
 
 // Only start servers when run directly, not when imported by a test.

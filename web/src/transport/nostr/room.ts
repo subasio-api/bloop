@@ -2,7 +2,7 @@ import type { ClientMsg, ServerMsg } from '@bloop/shared';
 import { canSee } from './hostRules.ts';
 import { Keeper, type HostMemory, type Refusal } from './keeper.ts';
 
-/** What travels, sealed, inside one Nostr event or tracker message. Without `to` it is for everyone. */
+/** What travels, sealed, inside one Nostr event. Without `to` it is for everyone. */
 export type Wire =
   /** I am here: on arrival, and again every HEARTBEAT_MS. */
   | { t: 'hello' }
@@ -51,8 +51,7 @@ interface Member {
 }
 
 /**
- * The room as the Worker ran it, kept by the devices themselves over Nostr relays or WebSocket
- * trackers (both sockets use it): who is here (hellos and heartbeats), who may see whom, and
+ * The room as the Worker ran it, kept by the devices themselves over Nostr relays: who is here (hellos and heartbeats), who may see whom, and
  * handshake messages. The app gets the same `ServerMsg`s as from the Worker. Pure logic: the socket
  * feeds it opened bodies and the clock.
  *
@@ -153,7 +152,7 @@ export class DeviceRoom {
     }
   }
 
-  /** An opened envelope from the event signed by `pubkey` (or sent from that tracker id). */
+  /** An opened envelope from the event signed by `pubkey`. */
   receive(e: Envelope, pubkey: string, now: number) {
     if (this.stopped || e.f === this.myId || (e.to !== undefined && e.to !== this.myId)) return;
     let known = this.members.get(e.f);

@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { tempDirs } from './fixtures.ts';
 
 // `npm run build:single`: the whole app as one html file. Two copies of it, opened from disk, meet over
-// the local Nostr relay and tracker, and a file goes from one to the other.
+// the local Nostr relay, and a file goes from one to the other.
 const temp = tempDirs();
 const open: { close(): Promise<void> }[] = [];
 let out = '';
@@ -26,7 +26,6 @@ test.beforeAll(() => {
       ...process.env,
       VITE_SINGLE: '1',
       VITE_NOSTR_RELAYS: `ws://127.0.0.1:${process.env.E2E_NOSTR_PORT ?? '7447'}`,
-      VITE_TRACKERS: `ws://127.0.0.1:${process.env.E2E_TRACKER_PORT ?? '7448'}`,
       VITE_IROH_RELAYS: `ws://127.0.0.1:${process.env.E2E_IROH_PORT ?? '7449'}`,
     },
   });

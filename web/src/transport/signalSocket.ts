@@ -77,17 +77,6 @@ export const nostrSocket = (
     import('./nostr/socket.ts').then((m) => m.openNostrSocket(code, id, query, relays)),
   );
 
-/** Public WebSocket trackers (`tracker/socket.ts`), loaded only when used. */
-export const trackerSocket = (
-  code: RoomCode,
-  id: string,
-  query: () => Record<string, string>,
-  trackers: string[],
-) =>
-  lazySocket(() =>
-    import('./tracker/socket.ts').then((m) => m.openTrackerSocket(code, id, query, trackers)),
-  );
-
 /** A backend without relay frames whose module loads on first use. */
 function lazySocket(load: () => Promise<SignalSocket>): SignalSocket {
   let inner: SignalSocket | undefined;

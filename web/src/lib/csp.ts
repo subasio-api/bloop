@@ -1,7 +1,7 @@
 // The strict Content-Security-Policy of the built app, and the signal server rules it depends on.
 // vite.config.ts uses it: the web build writes it to `_headers` (Cloudflare Pages), the desktop build
-// puts it in a <meta> tag. Both name the one signal host the app was built with, and the Nostr relays
-// and trackers it signals through. The dev server has none.
+// puts it in a <meta> tag. Both name the one signal host the app was built with, and the Nostr and
+// iroh relays it reaches. The dev server has none.
 import { wsOrigin } from './publicSignal.ts';
 
 const isLocalHost = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host);
@@ -13,7 +13,7 @@ const isLocalHost = (host: string) => /^(localhost|127\.0\.0\.1)(:\d+)?$/.test(h
 export const signalTls = (configured: string | undefined, pageProtocol: string) =>
   (!!configured && !isLocalHost(configured)) || pageProtocol === 'https:';
 
-/** The Nostr relays and trackers a build signals through, and its iroh relays (`publicSignal.ts`), by origin. */
+/** The Nostr relays a build signals through, and its iroh relays (`publicSignal.ts`), by origin. */
 export function signalOrigins(urls: string[]): string[] {
   const origins = [...new Set(urls.map(wsOrigin))];
   for (const o of origins)
@@ -21,7 +21,7 @@ export function signalOrigins(urls: string[]): string[] {
       !/^wss:\/\/[a-z0-9.-]+(:\d+)?$/.test(o) &&
       !/^ws:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o)
     )
-      throw new Error(`Nostr relays and trackers must be wss:// hosts, got "${o}"`);
+      throw new Error(`Nostr and iroh relays must be wss:// hosts, got "${o}"`);
   return origins;
 }
 
@@ -33,7 +33,7 @@ export function contentSecurityPolicy({
 }: {
   signalHost?: string;
   desktop?: boolean;
-  /** Nostr relays and trackers (URLs); the policy names exactly their hosts. */
+  /** Nostr and iroh relays (URLs); the policy names exactly their hosts. */
   publicSignal?: string[];
   /** The single-file build: the hashes ('sha256-…') of its inline scripts. It has no files to load. */
   inlineScripts?: string[];

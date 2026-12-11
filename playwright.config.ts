@@ -45,9 +45,8 @@ if (!CHROME) console.warn('bloop e2e: Chrome not found, skipping real-chrome');
 const WEB = process.env.E2E_WEB_PORT ?? '5173';
 const SIGNAL = process.env.SIGNAL_PORT ?? '8787';
 const NOSTR = process.env.E2E_NOSTR_PORT ?? '7447';
-const TRACKER = process.env.E2E_TRACKER_PORT ?? '7448';
 const IROH = process.env.E2E_IROH_PORT ?? '7449';
-// The Worker is off unless asked for (`--with-worker`): rooms meet over the local Nostr relay and tracker.
+// The Worker is off unless asked for (`--with-worker`): rooms meet over the local Nostr relay.
 const NO_WORKER = process.env.E2E_WITH_WORKER !== '1';
 
 export default defineConfig({
@@ -105,9 +104,9 @@ export default defineConfig({
             timeout: 120_000,
           },
         ]),
-    // Every room also signals through a local Nostr relay and tracker, as built apps do through public ones.
+    // Every room also signals through a local Nostr relay, as built apps do through public ones.
     {
-      command: `node e2e/signalServers.ts ${NOSTR} ${TRACKER}`,
+      command: `node e2e/signalServers.ts ${NOSTR}`,
       port: Number(NOSTR),
       reuseExistingServer: true,
     },
@@ -125,7 +124,6 @@ export default defineConfig({
       reuseExistingServer: true,
       env: {
         VITE_NOSTR_RELAYS: `ws://127.0.0.1:${NOSTR}`,
-        VITE_TRACKERS: `ws://127.0.0.1:${TRACKER}`,
         VITE_IROH_RELAYS: `ws://127.0.0.1:${IROH}`,
       },
     },

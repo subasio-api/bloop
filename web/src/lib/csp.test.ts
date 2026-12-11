@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contentSecurityPolicy, headersFile, securityHeaders, signalTls } from './csp.ts';
-import { PUBLIC_NOSTR_RELAYS, PUBLIC_TRACKERS, signalList } from './publicSignal.ts';
+import { PUBLIC_IROH_RELAYS, PUBLIC_NOSTR_RELAYS, signalList } from './publicSignal.ts';
 
 const directive = (policy: string, name: string) =>
   policy.split('; ').find((d) => d.startsWith(`${name} `));
@@ -35,11 +35,11 @@ describe('the Content-Security-Policy', () => {
       expect(() => contentSecurityPolicy({ signalHost })).toThrow('VITE_SIGNAL_HOST');
   });
 
-  it('names exactly the Nostr relays and trackers the app signals through', () => {
+  it('names exactly the Nostr and iroh relays the app reaches', () => {
     const p = contentSecurityPolicy({
-      publicSignal: [...PUBLIC_NOSTR_RELAYS, ...PUBLIC_TRACKERS, 'wss://nos.lol/', 'wss://t.example:7073/announce'],
+      publicSignal: [...PUBLIC_NOSTR_RELAYS, ...PUBLIC_IROH_RELAYS, 'wss://nos.lol/', 'wss://t.example:7073/path'],
     });
-    const origins = [...PUBLIC_NOSTR_RELAYS, ...PUBLIC_TRACKERS, 'wss://t.example:7073'];
+    const origins = [...PUBLIC_NOSTR_RELAYS, ...PUBLIC_IROH_RELAYS, 'wss://t.example:7073'];
     expect(directive(p, 'connect-src')).toBe(`connect-src 'self' ${origins.join(' ')}`);
     expect(p).not.toMatch(/https?:|\*/);
   });
@@ -52,7 +52,7 @@ describe('the Content-Security-Policy', () => {
 
   it('is written for Cloudflare Pages within its 2,000-character line limit', () => {
     const file = headersFile(
-      securityHeaders('bloop-signal.me.workers.dev', [...PUBLIC_NOSTR_RELAYS, ...PUBLIC_TRACKERS]),
+      securityHeaders('bloop-signal.me.workers.dev', [...PUBLIC_NOSTR_RELAYS, ...PUBLIC_IROH_RELAYS]),
     );
     expect(file.startsWith('/*\n  Content-Security-Policy: default-src')).toBe(true);
     for (const line of file.split('\n')) expect(line.length).toBeLessThan(2000);
@@ -64,7 +64,7 @@ describe('the public signaling lists', () => {
     expect(signalList(undefined, PUBLIC_NOSTR_RELAYS)).toEqual(PUBLIC_NOSTR_RELAYS);
     expect(signalList(' ', PUBLIC_NOSTR_RELAYS)).toEqual(PUBLIC_NOSTR_RELAYS);
     expect(signalList('wss://a.example, nonsense', PUBLIC_NOSTR_RELAYS)).toEqual(['wss://a.example']);
-    expect(signalList('none', PUBLIC_TRACKERS)).toEqual([]);
+    expect(signalList('none', PUBLIC_IROH_RELAYS)).toEqual([]);
   });
 });
 

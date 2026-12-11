@@ -1,7 +1,7 @@
 /** The privacy page: for each service a connection can touch, what it can and can't see. */
 const SERVICES: { name: string; sees: string }[] = [
   {
-    name: 'Nostr relays and BitTorrent trackers (introductions)',
+    name: 'Nostr relays (introductions)',
     sees: 'Public servers that run by volunteers. They see your internet address, when you connected, and sealed messages under random-looking ids. They can’t read them, and they never see your room code, names or files.',
   },
   {

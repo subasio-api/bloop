@@ -2,7 +2,7 @@ import type { ClientMsg, ServerMsg } from '@bloop/shared';
 
 type ErrorCode = Extract<ServerMsg, { t: 'error' }>['code'];
 
-/** One signaling backend in the mix: the Worker, Nostr relays or trackers. */
+/** One signaling backend in the mix: the Worker or Nostr relays. */
 export interface MixBackend {
   /** Names its part of the host token, so it must not change between versions. */
   name: string;

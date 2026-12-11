@@ -115,7 +115,7 @@ test('a wrong code is refused and never connects', async ({ browser }) => {
   await b.page.goto('/join');
   await b.page.getByLabel('Room code').fill(`${wrong}-${link.pathname.split('/')[2]}-${w2}`);
   await b.page.getByRole('button', { name: 'Join', exact: true }).click();
-  // Nostr and trackers meet by a topic made from the whole code: a wrong code finds no room at all.
+  // Nostr rooms meet by a topic made from the whole code: a wrong code finds no room at all.
   await expect(b.page.getByRole('alert')).toContainText(NO_WORKER ? 'no room' : 'doesn’t match');
   await expect(cards(a.page)).toHaveCount(0);
 });

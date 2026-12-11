@@ -75,9 +75,9 @@ test('a direct link that is forced to fail is reported as that step', async ({ b
 });
 
 test('signaling that does not answer fails the first step and says so', async ({ browser }) => {
-  // The Worker, Nostr relays and trackers are all out of reach.
+  // The Worker and the Nostr relay are both out of reach.
   const page = await selfTestPage(browser, (p) =>
-    p.routeWebSocket(/selftest-|127.0.0.1:(7447|7448)/, (ws) => ws.close()),
+    p.routeWebSocket(/selftest-|127.0.0.1:7447/, (ws) => ws.close()),
   );
   await status(page, 'server', 'fail');
   await expect(step(page, 'server')).toContainText('Nothing answered');

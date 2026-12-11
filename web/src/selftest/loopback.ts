@@ -38,7 +38,7 @@ const ENCODER = new TextEncoder();
 
 export function selfTest() {
   const room = `selftest-${crypto.randomUUID()}`;
-  // Whole code to every backend; Nostr and trackers derive their topic and key from both parts.
+  // Whole code to every backend; Nostr derives its topic and key from both parts.
   const code: RoomCode = { nameplate: room, password: b64(crypto.getRandomValues(new Uint8Array(12))) };
   let a: End | undefined;
   let b: End | undefined;
@@ -210,7 +210,7 @@ export function selfTest() {
       id: 'server',
       label: 'Reach the signaling network',
       timeoutMs: 8000,
-      late: 'Nothing answered (the bloop server, Nostr relays and trackers). Check your internet, or try a phone hotspot.',
+      late: 'Nothing answered (the bloop server and Nostr relays). Check your internet, or try a phone hotspot.',
       run: reach,
     },
     {

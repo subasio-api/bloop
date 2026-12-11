@@ -1,6 +1,6 @@
 /**
  * The rules the Worker enforced, now kept by the room's host when signaling has no server (Nostr
- * relays, trackers): who may see whom, how fast newcomers may knock, and the host's token. The same
+ * relays): who may see whom, how fast newcomers may knock, and the host's token. The same
  * cases as `signal/src/admit.test.ts` and `lock.test.ts` run against these (`hostRules.test.ts`).
  */
 
@@ -41,7 +41,7 @@ const MAX_TRACKED = 500;
 
 /**
  * At most `limit` join attempts a minute per sender. Without a server there is no IP address to go
- * by, so the sender is its signing key or tracker id (the room also caps all newcomers together).
+ * by, so the sender is its signing key (the room also caps all newcomers together).
  */
 export class JoinLimiter {
   private by = new Map<string, RateLimiter>();
