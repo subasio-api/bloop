@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { AT_ONCE, SendQueue } from './sendQueue.ts';
+import { AT_ONCE, SMALL_AT_ONCE, SMALL_BYTES, SendQueue } from './sendQueue.ts';
 
-const job = (id: string, size = 100) => ({ offer: { id, size } });
+const BIG = 10 * SMALL_BYTES;
+const job = (id: string, size = BIG) => ({ offer: { id, size } });
 const filled = (n: number) => {
   const q = new SendQueue<ReturnType<typeof job>>();
   for (let i = 0; i < n; i++) q.add('them', job(`f${i}`));
@@ -9,6 +10,28 @@ const filled = (n: number) => {
 };
 
 describe('SendQueue', () => {
+  it('lets small files go many at once', () => {
+    const q = new SendQueue<ReturnType<typeof job>>();
+    const link = { closed: false };
+    for (let i = 0; i < SMALL_AT_ONCE + 2; i++) q.add('them', job(`s${i}`, 100 * 1024));
+    for (let i = 0; i < SMALL_AT_ONCE; i++) expect(q.take('them', link)).toBeDefined();
+    expect(q.take('them', link)).toBeUndefined();
+  });
+
+  it('keeps a big file to the usual few, and a big one going holds small ones back', () => {
+    const link = { closed: false };
+    const q = new SendQueue<ReturnType<typeof job>>();
+    for (let i = 0; i < AT_ONCE; i++) q.add('them', job(`s${i}`, 100));
+    q.add('them', job('big'));
+    for (let i = 0; i < AT_ONCE; i++) q.take('them', link);
+    expect(q.take('them', link)).toBeUndefined();
+    const r = new SendQueue<ReturnType<typeof job>>();
+    r.add('them', job('big'));
+    for (let i = 0; i < AT_ONCE + 2; i++) r.add('them', job(`s${i}`, 100));
+    for (let i = 0; i < AT_ONCE; i++) r.take('them', link);
+    expect(r.take('them', link)).toBeUndefined();
+  });
+
   it('starts a few files at once, oldest first, and the next when one is finished', () => {
     const q = filled(AT_ONCE + 2);
     const link = { closed: false };
@@ -47,7 +70,9 @@ describe('SendQueue', () => {
   });
 
   it('shows the progress of the oldest unfinished file', () => {
-    const q = filled(2);
+    const q = new SendQueue<ReturnType<typeof job>>();
+    q.add('them', job('f0', 100));
+    q.add('them', job('f1', 100));
     const link = { closed: false };
     const a = q.take('them', link)!;
     q.take('them', link);

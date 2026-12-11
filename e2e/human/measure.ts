@@ -21,13 +21,13 @@ async function processes(p: Person): Promise<Proc[]> {
 }
 
 /** Processor seconds so far, by kind of process (renderer = the page and its workers). */
-async function cpuByType(p: Person): Promise<Record<string, number>> {
+export async function cpuByType(p: Person): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   for (const x of await processes(p)) out[x.type] = (out[x.type] ?? 0) + x.cpuTime;
   return out;
 }
 
-const since = (now: Record<string, number>, then: Record<string, number>) =>
+export const since = (now: Record<string, number>, then: Record<string, number>) =>
   Object.fromEntries(Object.entries(now).map(([type, s]) => [type, s - (then[type] ?? 0)]));
 
 /** The highest memory seen while watching: the biggest page process, and the whole browser. */
@@ -119,7 +119,7 @@ export async function timedSend(
   };
 }
 
-function cpuLine(types: Record<string, number>): string {
+export function cpuLine(types: Record<string, number>): string {
   const total = Object.values(types).reduce((a, b) => a + b, 0);
   const parts = Object.entries(types)
     .filter(([, s]) => s >= 0.5)

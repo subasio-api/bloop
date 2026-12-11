@@ -10,7 +10,7 @@ import {
   Music,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { addTransferError, clearTransferError, patch, useBloop, type InboxItem } from '../store.ts';
 import { detailOf } from '../lib/debugInfo.ts';
 import { reasonFor, sayReason } from '../lib/transferErrors.ts';
@@ -22,6 +22,12 @@ import { current, usePersonOf } from './hooks.ts';
 import { FoldedText } from './ShowMore.tsx';
 import { OfferButtons } from './OfferButtons.tsx';
 
+/**
+ * Cards slide to make room only up to this many: each slide measures every card, so with a hundred
+ * files arriving it made receiving them 4 times slower.
+ */
+const SLIDE_UP_TO = 12;
+
 export function Inbox() {
   const inbox = useBloop((s) => s.inbox);
   return (
@@ -32,7 +38,7 @@ export function Inbox() {
       )}
       <AnimatePresence initial={false}>
         {inbox.map((i) => (
-          <Item key={i.id} item={i} />
+          <Item key={i.id} item={i} slide={inbox.length <= SLIDE_UP_TO} />
         ))}
       </AnimatePresence>
     </section>
@@ -73,7 +79,7 @@ function useSpeed(received: number, active: boolean) {
   return active ? speed : 0;
 }
 
-function Item({ item }: { item: InboxItem }) {
+const Item = memo(function Item({ item, slide }: { item: InboxItem; slide: boolean }) {
   const person = usePersonOf()(item.from);
   const f = item.file;
   const pick = useRef<HTMLInputElement>(null);
@@ -102,7 +108,7 @@ function Item({ item }: { item: InboxItem }) {
   };
   return (
     <motion.div
-      layout
+      layout={slide}
       initial={{ opacity: 0, y: 16, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9 }}
@@ -242,4 +248,4 @@ function Item({ item }: { item: InboxItem }) {
       </button>
     </motion.div>
   );
-}
+});

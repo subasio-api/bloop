@@ -85,6 +85,8 @@
 
 - 15. F: stability pass. (1) `pairing/session.test.ts`: already ordered by the event chain in `session.ts`; 15 reruns alone and a full parallel run pass. (2) Desktop `pause_tests` race: root cause was in `net/src/outbox.rs`: a receiver that pauses stops its streams, which can reach the sender before the close frame carrying PAUSED, so the sender read `close_reason()` as none and reported Failed (seen as 1 in 4 full runs). A failed send now waits up to 2 s for the close reason (`REASON_WAIT`) before classifying; the test waits now say which state never came and what was seen. 8 full desktop runs pass, then 46 passed again after the next change. (3) `mesh.ts` 333 to 298 lines: `room/gameHost.ts`, `room/newWords.ts`, `room/arrive.ts`, `transport/meshFrames.ts`. (4) `IncomingFiles::stop` now removes the empty folders the transfer made (`Placer::prune_empty`, only when the transfer did not complete; folders holding a saved file stay); new test `a_transfer_that_ends_early_leaves_no_empty_folders_but_keeps_what_was_saved`, and `a_manifest_listing_more_than_was_accepted...` now also checks the folder is gone after the drop. (5) Firefox `--repeat-each=5` of scene drag, notify permission and Limited, settings names: 19/20 once (scene drag: a card count of 1, not 2, after the 20 s wait; not reproduced in 12/12 and 20/20 later runs; it looks like the known reload-rejoin flake, see Known issues item 98), then 20/20. Lint, `npm test` (468), all `net/` tests (incl. both big transfers) and desktop lib tests pass.
 
+- 16. F: Safari database fallback checked (already streams 4 MiB pieces, tested; limit documented under Known issues). 100 small files profiled: every inbox card was a `layout` animation, so each arrival re-measured all of them; cards now slide only up to 12 and `Item` is memoized; small files (≤1 MiB) go up to 16 at once when nothing bigger is going (`sendQueue.ts`). The bench now accepts offers (it never did, so it timed out) and prints CPU. Before/after in `BENCHMARKS.md`.
+
 ## In progress
 
 ## Next
@@ -96,8 +98,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-16. F: Safari database fallback (save large files without holding full file in memory, or document exact browser limit under Known issues) + profile 100 small files (~8/s today) and apply cheap wins, recording before/after via `record-bench.mjs`.
-    Done when: Safari fallback is tested or documented, and before/after 100-file numbers are recorded.
 17. F: 10 GB transfer test (skip unless ≥45 GB free; verify ≤500 MB per page) + F1 contrast check (`npm run contrast`) and screenshot regeneration (reviewing Item 85 phone room layout).
     Done when: 10 GB test passes or skip reason is logged, contrast passes, and screenshots are reviewed.
 18. F2: run `pr-review-toolkit` on the branch and fix real issues; rebuild desktop app; write `TESTING.md` (from `docs/connectivity.md` + hand tests) and `MORNING.md`.
@@ -150,7 +150,8 @@ M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
 - Item 36 / 78 (loopback speed): Windows loopback QUIC peaks ~420 MB/s raw / 173–294 MB/s file-to-file across 4 connections (sealing 918 MB/s, disk 1,108 MB/s). Loopback recorded as honest baseline (#11); ≥150 MB/s stays a two-machine direct/cable hand test.
 - Item 49 (Tor key store): Arti stores onion identity & discovery secrets as permission-protected files in app Tor folder rather than OS keychain (expected for Arti 0.49).
 - Parallel Playwright flakes (`test:quick` 4 workers): timing flakes occasionally occur under 4-worker load and pass on rerun; `pairing/session.test.ts` and Firefox flakes addressed in F #15.
-- Safari DB fallback & 100-small-files throughput (~8/s): queued in F #16.
+- Safari DB fallback (item 16): the database store (`platform/stores/chunkDbs.ts`, `chunkStore.ts`) already writes 4 MiB pieces as Blobs (raw bytes if WebKit refuses Blobs) and holds only the piece being gathered in memory; unit-tested in `stores.test.ts`. Not measured on a real iPhone/Mac (no WebKit device here): the exact size limit there is the browser's database quota, and saving a very large file may still load it into memory when Safari builds the download. Hand test: receive 1 GB in Safari.
+- 100 small files (item 16): 4.1 → 5.0 files/s direct (noisy, ±0.3) after the inbox card fix; the receiver's page is still CPU-bound (about 21 s of renderer time for 100 files), so more is possible with a deeper profile of the per-file worker round trips in `receiver.ts` `begin`.
 
 ## NEEDS HUMAN: decisions (ALL RESOLVED in `OWNER_DECISIONS.md` — locked for agents)
 - All v1.0 owner decisions (`A1`–`A20`, `AR-37`, and all `NEEDS HUMAN` items) are settled in `OWNER_DECISIONS.md`:

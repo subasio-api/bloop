@@ -36,7 +36,7 @@ describe('queued sends over iroh', () => {
     const [a, b] = [net.app(), net.app({ hold: true })];
     const r = rig(a, b);
     const link = r.connect();
-    const files = ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf', 'e.pdf', 'f.pdf'].map((n) => net.pick(n, 100));
+    const files = ['a.pdf', 'b.pdf', 'c.pdf', 'd.pdf', 'e.pdf', 'f.pdf'].map((n) => net.pick(n, 10_000_000));
     await r.sender.sendFiles(files, [RECEIVER]);
     await until(() => b.held.size === AT_ONCE);
     expect(link.toReceiver.offers).toHaveLength(AT_ONCE);
@@ -105,7 +105,7 @@ describe('queued sends over iroh', () => {
     const [a, b] = [net.app(), net.app({ hold: true })];
     const r = rig(a, b);
     r.connect();
-    const files = ['1.bin', '2.bin', '3.bin', '4.bin', '5.bin'].map((n) => net.pick(n, 50));
+    const files = ['1.bin', '2.bin', '3.bin', '4.bin', '5.bin'].map((n) => net.pick(n, 10_000_000));
     await r.sender.sendFiles(files, [RECEIVER]);
     await until(() => b.held.size === AT_ONCE);
     r.sender.cancel(RECEIVER);

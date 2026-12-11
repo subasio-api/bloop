@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import { bigFile, freeGB, makeTempDir } from '../fixtures.ts';
 import { person, removeDir, startDev, type DevServer, type Person } from '../human/harness.ts';
-import { describeMeasure, pickFile, timedSend } from '../human/measure.ts';
+import { cpuByType, cpuLine, describeMeasure, pickFile, since, timedSend } from '../human/measure.ts';
 import * as ui from '../human/steps.ts';
 
 const SIZE = Number(process.env.BENCH_MB ?? 200) * 1024 * 1024;
@@ -69,12 +69,20 @@ for (const [route, label, preferences] of [
     const { sender, receiver } = await pair();
     await ui.showTab(receiver, 'Files');
     const paths = Array.from({ length: SMALL.count }, (_, i) => join(files, `small-${i}.bin`));
+    const cpu = { sender: await cpuByType(sender), receiver: await cpuByType(receiver) };
     const picked = Date.now();
     await pickFile(sender, ...paths);
-    await expect(receiver.page.getByTestId('save')).toHaveCount(SMALL.count, { timeout: 60_000 });
+    // "Ask first" is on, so each offer waits for Accept; accept them as they arrive.
+    // Clicked inside the page, so the test's own round trips don't count against the app.
+    await expect(async () => {
+      await receiver.page.evaluate(() =>
+        document.querySelectorAll<HTMLElement>('[data-testid="accept-file"]').forEach((b) => b.click()),
+      );
+      expect(await receiver.page.getByTestId('save').count()).toBe(SMALL.count);
+    }).toPass({ timeout: 120_000, intervals: [25] });
     const seconds = (Date.now() - picked) / 1000;
     console.log(
-      `${route}, ${SMALL.count} files of ${SMALL.bytes / 1024} KB: ${seconds.toFixed(1)} s (${(SMALL.count / seconds).toFixed(1)} files/s)`,
+      `${route}, ${SMALL.count} files of ${SMALL.bytes / 1024} KB: ${seconds.toFixed(1)} s (${(SMALL.count / seconds).toFixed(1)} files/s)\n  CPU, sender: ${cpuLine(since(await cpuByType(sender), cpu.sender))}\n  CPU, receiver: ${cpuLine(since(await cpuByType(receiver), cpu.receiver))}`,
     );
   });
 }

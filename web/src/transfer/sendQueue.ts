@@ -9,6 +9,12 @@
  */
 export const AT_ONCE = 4;
 
+/** Files up to this size are "small": each costs mostly round trips, and holds almost no memory. */
+export const SMALL_BYTES = 1024 * 1024;
+
+/** How many small files go at the same time when nothing bigger is on its way. */
+export const SMALL_AT_ONCE = 16;
+
 /** The connection an attempt runs on. Once it has closed, the file is free to be taken again. */
 export interface Carrier {
   readonly closed: boolean;
@@ -39,10 +45,14 @@ export class SendQueue<J extends Job> {
   take(key: string, by: Carrier): Queued<J> | undefined {
     const list = this.lists.get(key) ?? [];
     const busy = list.filter(going);
-    if (busy.length >= AT_ONCE) return;
+    if (busy.length >= SMALL_AT_ONCE) return;
     // The same file asked for twice goes one attempt at a time: answers are matched by its id.
     const next = list.find((e) => !going(e) && !busy.some((b) => b.job.offer.id === e.job.offer.id));
-    if (next) next.by = by;
+    if (!next) return;
+    // Past AT_ONCE, only small files join other small files.
+    const small = (e: Queued<J>) => e.job.offer.size <= SMALL_BYTES;
+    if (busy.length >= AT_ONCE && !(small(next) && busy.every(small))) return;
+    next.by = by;
     return next;
   }
 
