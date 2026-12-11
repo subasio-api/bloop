@@ -42,7 +42,10 @@ const FULL = {
   webkit: [playwright('--project=webkit')],
   'real-msedge': [playwright('--project=real-msedge')],
   'real-brave': [playwright('--project=real-brave')],
-  human: [playwright('-c', 'playwright.human.config.ts')],
+  // Real Edge and Brave, each spec file starting its own `npm run dev`: about 12 minutes in all, so two
+  // stages (approval, failures, self-test ~5.5 min; connecting both ways and the 2 GB file ~6.5 min).
+  human: [playwright('-c', 'playwright.human.config.ts', 'approval', 'failures', 'selftest')],
+  'human-2': [playwright('-c', 'playwright.human.config.ts', 'connect', 'big')],
   // Its printed numbers are the point, so it keeps the normal reporter.
   bench: [{ ...playwright('-c', 'playwright.bench.config.ts'), loud: true }],
 };
