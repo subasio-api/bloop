@@ -77,6 +77,8 @@
 
 - 11b. [hard] C audit: `npm run audit` (`scripts/audit.mjs`) runs `cargo audit --deny warnings` on `filelayer/` and `net/` lockfiles and **passes**. Fixed: `k256` 0.13 → 0.14 (Nostr signing; `nostr.rs` and the test relay now pass `&FieldBytes`, the seed borrowed in place), so the built crypto-bigint is the patched 0.7.12; yanked serde 1.0.229 → 1.0.230; desktop lock follows. Exceptions with reasons in `net/audit.toml` (cargo-audit's format; it reads config only from `net/.cargo/`, a protected path here, so the script passes the ids): curve25519-dalek 4.1.3 (AVX-512 is nightly-only in 4.x, Bloop builds on stable; spake2 0.5 is only a pre-release), crypto-bigint 0.5.5 and bincode (lockfile only, `cargo tree --target all --all-features` shows nothing builds them), rsa (Arti 0.49 is latest; no RSA private key in Bloop), and unmaintained chrono, humantime, paste, zbus_names/zvariant(_derive). `scripts/audit.test.ts` (3: ids read, comments skipped, a reason above each). `net` tests all pass (with both big transfers, 365 s); desktop lib 45 passed + `pause_tests` race (F #15) failed in the parallel run, passed alone; lint, `npm test` (468) pass. Not audited: `desktop/src-tauri/Cargo.lock` and `pake/` (spake2 0.4 there too).
 
+- 12. C10-pack: user-supplied helper delivery. `Helpers::in_dirs` (`net/src/bridges.rs`) finds `lyrebird` and `snowflake-client` beside the app first, then in `<app data>/tor/helpers/`; `missing()` names what is absent; the desktop Tor binder (`native/shield.rs`) uses both folders. Nothing is downloaded (no Go or downloads in this run); a missing helper only skips its rung. Test: `bridges::tests::helpers_come_from_the_app_folder_then_the_data_folder` (7 bridge tests pass); desktop `cargo check` OK. Installer sizes (NSIS 6.2 MB, MSI 8.3 MB, no helpers) recorded in `BENCHMARKS.md`; the missing binaries are under hand tests.
+
 ## In progress
 
 ## Next
@@ -88,8 +90,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-12. C10-pack: implement on-demand / user-supplied helper delivery for `lyrebird` and `snowflake-client` per `OWNER_DECISIONS.md` (do not block on network downloads or Go builds if restricted in unattended runs) and record desktop installer sizes in `BENCHMARKS.md`.
-    Done when: helper delivery path is wired, installer sizes are recorded in `BENCHMARKS.md`, and any missing local binary is noted under hand tests.
 13. C-two-copy: two copies of the built desktop app on one PC send a file over iroh using a test-only bypass of N4's single-instance lock (excluded from release builds), recording throughput via `record-bench.mjs` (no 500 MB/s loopback gate).
     Done when: scripted run verifies byte-for-byte transfer and logs speed, or stays in hand tests if `tauri-driver`/`msedgedriver` are not installed on PATH.
 14. A15-finish: build the desktop app with updater artifacts off and verify clean bundle output.
@@ -174,6 +174,7 @@ M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
 - **Where the web app is hosted (item 9):** the Worker and Cloudflare Pages are gone; `web/dist` is static and needs any host with an SPA fallback to `index.html` (the CSP travels in the page). Nothing is deployed.
 
 ## NEEDS HUMAN: hand tests to run (note path chosen and MB/s for each pair)
+- Bridge helpers (item 12): `lyrebird.exe` and `snowflake-client.exe` are not on this PC and not in the installer. Download them from the Tor Project (or build with Go) and put them in `<app data>/tor/helpers/`; then test WebTunnel and Snowflake with UDP and plain Tor blocked. Record the pair's size in `BENCHMARKS.md`.
 - V-NOSTR probe: verify chosen unassigned addressable Nostr kind (`30000–39999`, not `30078`) with `#d` tag + 600 s NIP-40 expiry across 3 public relays.
 - Install `Bloop_0.1.0_x64-setup.exe` and verify startup + Desktop Save / drag-and-drop (Item 79 scope check).
 - Single-file `file://` check in Firefox and Safari (`isSecureContext` + AES-GCM round-trip).

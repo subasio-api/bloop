@@ -42,6 +42,28 @@ impl Helpers {
         Self { lyrebird: find(Self::LYREBIRD), snowflake: find(Self::SNOWFLAKE) }
     }
 
+    /// The helpers in the first of `dirs` that has each one: the app's own folder first, then
+    /// the folder a person (or an on-demand fetch) filled in the app's data folder. Nothing is
+    /// downloaded here; a helper that is in none of them stays `None` and its rung is skipped.
+    pub fn in_dirs(dirs: &[&Path]) -> Self {
+        let mut found = Self::default();
+        for dir in dirs {
+            let here = Self::beside(dir);
+            found.lyrebird = found.lyrebird.or(here.lyrebird);
+            found.snowflake = found.snowflake.or(here.snowflake);
+        }
+        found
+    }
+
+    /// The file names of the helpers not found, to place in the helpers folder.
+    pub fn missing(&self) -> Vec<String> {
+        [(&self.lyrebird, Self::LYREBIRD), (&self.snowflake, Self::SNOWFLAKE)]
+            .into_iter()
+            .filter(|(path, _)| path.is_none())
+            .map(|(_, name)| format!("{name}{}", std::env::consts::EXE_SUFFIX))
+            .collect()
+    }
+
     fn of(&self, access: TorAccess) -> Option<&Path> {
         match access {
             TorAccess::Plain => None,
@@ -177,6 +199,25 @@ mod tests {
         assert_eq!(bridges.usable(), [WebTunnel, Snowflake]);
         bridges.helpers.snowflake = None;
         assert_eq!(bridges.usable(), [WebTunnel]);
+    }
+
+    #[test]
+    fn helpers_come_from_the_app_folder_then_the_data_folder() {
+        let root = std::env::temp_dir().join(format!("bloop-helpers-dirs-{}", std::process::id()));
+        let (app, data) = (root.join("app"), root.join("data"));
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let name = |n: &str| format!("{n}{}", std::env::consts::EXE_SUFFIX);
+        std::fs::write(app.join(name("lyrebird")), b"").unwrap();
+        std::fs::write(data.join(name("lyrebird")), b"").unwrap();
+        std::fs::write(data.join(name("snowflake-client")), b"").unwrap();
+        let found = Helpers::in_dirs(&[&app, &data]);
+        assert_eq!(found.lyrebird, Some(app.join(name("lyrebird"))), "the app's own copy wins");
+        assert_eq!(found.snowflake, Some(data.join(name("snowflake-client"))));
+        assert!(found.missing().is_empty());
+        let none = Helpers::in_dirs(&[&root.join("nowhere")]);
+        assert_eq!(none.missing(), vec![name("lyrebird"), name("snowflake-client")]);
+        std::fs::remove_dir_all(&root).ok();
     }
 
     #[test]

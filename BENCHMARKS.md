@@ -35,3 +35,9 @@ file to file, 1 file(s), 4 connection(s)          61 MB/s  (17.52 s)
 
 - Fixed: `k256` 0.13 → 0.14 (Nostr Schnorr signing), so the crypto-bigint Bloop builds is 0.7.12 (patched); yanked `serde`/`serde_core`/`serde_derive` 1.0.229 → 1.0.230.
 - Written exceptions, each with its reason and when to drop it, in `net/audit.toml`: `curve25519-dalek` 4.1.3 (AVX-512 backend only, which 4.x builds only on nightly; Bloop builds on stable), `crypto-bigint` 0.5.5 and `bincode` (in the lockfile, never built), `rsa` 0.9.10 (private-key timing leak; Bloop holds no RSA private key, Arti 0.49 is latest), and the unmaintained `chrono`, `humantime`, `paste`, `zbus_names`, `zvariant`, `zvariant_derive` (no fixed version).
+
+## Desktop installer sizes (item 12, 2026-12-11)
+
+From the last desktop build (item 47, updater artifacts off): NSIS 6.2 MB, MSI 8.3 MB, under the 12 MB budget. These carry **no** Tor bridge helpers. Item 14 rebuilds and refreshes these numbers.
+
+Bridge helpers (`lyrebird` for WebTunnel, `snowflake-client`) are not in the installer. The app looks for them beside the program and then in `<app data>/tor/helpers/` (`Helpers::in_dirs`); a missing one only skips its rung (plain Tor first, then whichever bridge has its helper). Size of the pair when added: not measured (no Go toolchain and no downloads in this run).

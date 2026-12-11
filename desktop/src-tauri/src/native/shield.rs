@@ -82,7 +82,7 @@ pub fn over_tor(dir: PathBuf, hide: Arc<HideTor>) -> BindShielded {
                 return Err("no contact to shield from".into());
             }
             let beside = std::env::current_exe().ok().and_then(|exe| exe.parent().map(PathBuf::from)).unwrap_or_default();
-            let bridges = Bridges { helpers: Helpers::beside(&beside), lines: BridgeLines::builtin() };
+            let bridges = Bridges { helpers: Helpers::in_dirs(&[&beside, &dir.join("helpers")]), lines: BridgeLines::builtin() };
             let (tor, _) = Tor::reach(&dir, &bridges, hide, TOR_LIMIT).await.map_err(|e| format!("Tor: {e}"))?;
             let service = tor.serve(SERVICE, &listing).map_err(|e| format!("Tor: {e}"))?;
             let dialer = Arc::new(TorDialer::new(tor));
