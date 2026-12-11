@@ -103,7 +103,13 @@ async fn a_contact_resolves_over_nostr_with_udp_blocked() {
         let event = &state.events[0];
         assert_eq!(event["kind"], NOSTR_KIND);
         let created = event["created_at"].as_u64().expect("time");
-        assert_eq!(event["tags"], json!([["d", ""], ["expiration", (created + NOSTR_LIFETIME).to_string()]]));
+        let tags = event["tags"].as_array().expect("tags");
+        assert_eq!(tags.len(), 2);
+        // `d`: 16 bytes made from the author (checked against the browser's in `nostr.rs`), not the author itself.
+        let d = tags[0][1].as_str().expect("d");
+        assert_eq!((tags[0][0].as_str(), d.len()), (Some("d"), 32));
+        assert!(!event["pubkey"].as_str().expect("author").contains(d));
+        assert_eq!(tags[1], json!(["expiration", (created + NOSTR_LIFETIME).to_string()]));
         let mut readable = address_forms(address);
         for key in [alice.public(), bob.public(), alice_endpoint] {
             readable.extend(key_forms(&key));

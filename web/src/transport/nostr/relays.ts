@@ -3,7 +3,7 @@ import { isValidEvent, type NostrEvent } from './event.ts';
 /** NIP-01 subscription filter (only the fields used here). */
 export interface Filter {
   kinds: number[];
-  '#x'?: string[];
+  '#d'?: string[];
   authors?: string[];
   since?: number;
 }
@@ -13,6 +13,11 @@ export interface PoolHooks {
   onEvent(e: NostrEvent): void;
   /** How many relays are connected changed. */
   onCount(open: number): void;
+  /**
+   * Only events published while subscribed: what a relay sends before its EOSE is what it had stored
+   * (an addressable kind keeps each author's newest event) and is dropped. Room signaling is live only.
+   */
+  liveOnly?: boolean;
 }
 
 const MAX_BACKOFF_MS = 30_000;
@@ -27,6 +32,8 @@ export class RelayPool {
   private backoff = new Map<string, number>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private seen = new Set<string>();
+  /** Sockets whose relay has said EOSE for the current subscription: what they send now is live. */
+  private live = new WeakSet<WebSocket>();
   private queue: string[] = [];
   private closed = false;
   private readonly sub = `b${Math.random().toString(36).slice(2, 10)}`;
@@ -64,8 +71,12 @@ export class RelayPool {
 
   /** Ask every connected relay again, with the filter as it is now (the list of authors changed). */
   resubscribe() {
-    for (const s of this.sockets.values())
-      if (s.readyState === WebSocket.OPEN) s.send(JSON.stringify(['REQ', this.sub, this.filter()]));
+    for (const s of this.sockets.values()) if (s.readyState === WebSocket.OPEN) this.subscribe(s);
+  }
+
+  private subscribe(ws: WebSocket) {
+    this.live.delete(ws);
+    ws.send(JSON.stringify(['REQ', this.sub, this.filter()]));
   }
 
   /** Try every disconnected relay now. */
@@ -96,11 +107,11 @@ export class RelayPool {
     this.sockets.set(url, ws);
     ws.onopen = () => {
       this.backoff.delete(url);
-      ws.send(JSON.stringify(['REQ', this.sub, this.filter()]));
+      this.subscribe(ws);
       for (const f of this.queue.splice(0)) ws.send(f);
       this.hooks.onCount(this.openCount);
     };
-    ws.onmessage = (m) => this.onMessage(m.data);
+    ws.onmessage = (m) => this.onMessage(ws, m.data);
     ws.onclose = () => {
       if (this.sockets.get(url) !== ws) return;
       this.hooks.onCount(this.openCount);
@@ -118,7 +129,7 @@ export class RelayPool {
     );
   }
 
-  private onMessage(data: unknown) {
+  private onMessage(ws: WebSocket, data: unknown) {
     if (typeof data !== 'string') return;
     let msg: unknown;
     try {
@@ -126,8 +137,10 @@ export class RelayPool {
     } catch {
       return;
     }
-    // Only events for our subscription; OK, NOTICE, EOSE and CLOSED change nothing here.
-    if (!Array.isArray(msg) || msg[0] !== 'EVENT' || msg[1] !== this.sub) return;
+    if (!Array.isArray(msg) || msg[1] !== this.sub) return;
+    if (msg[0] === 'EOSE') this.live.add(ws);
+    // Only events for our subscription; OK, NOTICE and CLOSED change nothing here.
+    if (msg[0] !== 'EVENT' || (this.hooks.liveOnly && !this.live.has(ws))) return;
     const e = msg[2];
     if (!isValidEvent(e) || this.seen.has(e.id)) return;
     this.seen.add(e.id);

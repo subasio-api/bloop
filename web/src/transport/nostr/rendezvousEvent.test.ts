@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { incomingSlot, openRecord, outgoingSlot } from '../../lib/rendezvous.ts';
-import { LIFETIME_S, RENDEZVOUS_KIND, sealedIn, slotEvent } from './rendezvousEvent.ts';
+import { LIFETIME_S, RENDEZVOUS_KIND, presenceD, sealedIn, slotEvent } from './rendezvousEvent.ts';
 import { isValidEvent } from './event.ts';
 
 const hex = (n: number) => n.toString(16).padStart(2, '0').repeat(32);
@@ -15,9 +15,17 @@ describe('presence as a Nostr event', () => {
     expect(ev.kind).toBe(RENDEZVOUS_KIND);
     expect(ev.pubkey).toBe(out.author);
     expect(ev.tags).toEqual([
-      ['d', ''],
+      ['d', presenceD(out.author)],
       ['expiration', String(NOW + LIFETIME_S)],
     ]);
+    // Bloop's own addressable kind, not NIP-78's read-restricted application-data kind.
+    expect(ev.kind).toBe(37571);
+  });
+
+  it('has a d made with BLAKE3 from the author, as the app makes it', () => {
+    // The same vector is in `net/src/nostr.rs` (`the_d_tag_matches_the_browser`).
+    expect(presenceD('11'.repeat(32))).toBe('b7dd99c15f29681c8537f1a445e738c4');
+    expect(presenceD(out.author)).not.toBe(presenceD(hex(3)));
   });
 
   it('carries a record only the reader can open, and says nothing else', async () => {
@@ -34,7 +42,7 @@ describe('presence as a Nostr event', () => {
     expect(sealedIn(ev, NOW + LIFETIME_S)).toBeUndefined();
     expect(sealedIn({ ...ev, content: ev.content.slice(1) + 'A' }, NOW)).toBeUndefined();
     expect(sealedIn({ ...ev, kind: 1 }, NOW)).toBeUndefined();
-    expect(sealedIn({ ...ev, tags: [['d', '']] }, NOW)).toBeUndefined();
+    expect(sealedIn({ ...ev, tags: [['d', presenceD(out.author)]] }, NOW)).toBeUndefined();
     expect(sealedIn('nope', NOW)).toBeUndefined();
   });
 });

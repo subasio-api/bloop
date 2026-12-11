@@ -57,18 +57,26 @@ test('two pages connect through a Nostr relay that sees only ciphertext', async 
   await b.getByRole('button', { name: 'Send chat message' }).click();
   await expect(a.getByTestId('chat-list')).toContainText(secret);
 
-  // What the relay saw: signed events of one kind, tagged with one random-looking topic, and
-  // content that is base64 ciphertext. No code, no handshake, no names, no chat.
-  const words = decodeURIComponent(new URL(a.url()).hash.slice(1)).split('-');
+  // What the relay saw: signed events of Bloop's addressable kind, tagged with one random-looking
+  // topic as their `d` and a 10-minute NIP-40 expiry, and content that is base64 ciphertext. No code,
+  // no handshake, no names, no chat.
+  const words = decodeURIComponent(new URL(a.url()).hash.slice(1)).split(/[-.]/);
   const name = (await a.getByTestId('person-card').innerText()).split('\n')[0];
   expect(relay.events.length).toBeGreaterThan(4);
   expect(new Set(relay.events.map((e) => e.pubkey)).size).toBeGreaterThanOrEqual(2);
-  const topics = new Set(relay.events.flatMap((e) => e.tags.map((t) => t.join(':'))));
+  const topics = new Set(relay.events.map((e) => e.tags[0].join(':')));
   expect(topics.size).toBe(1);
-  expect([...topics][0]).toMatch(/^x:[0-9a-f]{32}$/);
+  expect([...topics][0]).toMatch(/^d:[0-9a-f]{32}$/);
   for (const e of relay.events) {
-    expect(e.kind).toBe(23571);
+    expect(e.kind).toBe(37571);
+    expect(e.tags).toHaveLength(2);
+    expect(e.tags[1]).toEqual(['expiration', String(e.created_at + 600)]);
     expect(e.content).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+  }
+  // Each signer's events got newer every time, so the relay passed every one on (none replaced another).
+  for (const pk of new Set(relay.events.map((e) => e.pubkey))) {
+    const times = relay.events.filter((e) => e.pubkey === pk).map((e) => e.created_at);
+    expect(times).toEqual([...new Set(times)].sort((x, y) => x - y));
   }
   // Every frame as the relay got it, with the random fields (ids, keys, signatures) and the sealed
   // contents taken out, plus each content's bytes decoded: none may hold anything readable.

@@ -38,6 +38,9 @@ sha2 = "0.11"
 aes-gcm = "0.10"
 data-encoding = "2"
 getrandom = "0.4"
+# BLAKE3 derives a presence event's Nostr `d` tag (`nostr.rs`); tests check arrived files with it.
+# Already in the tree through iroh.
+blake3 = "1.8"
 # The BitTorrent Mainline DHT, where rendezvous records are published (signed BEP 44 items).
 # Used directly rather than through pkarr: the record is already sealed, so no DNS packet is
 # needed, and pkarr would bring an HTTP client and relays Beam does not use.
@@ -108,8 +111,6 @@ apple-native-keyring-store = { version = "1.0", features = ["keychain"] }
 zbus-secret-service-keyring-store = { version = "1.0", features = ["rt-async-io-crypto-rust"] }
 
 [dev-dependencies]
-# Tests check what arrived against a BLAKE3 hash (already in the tree through iroh).
-blake3 = "1.8"
 tokio = { version = "1", features = ["io-util", "macros", "net", "rt-multi-thread", "time"] }
 # The local Nostr relay in `tests/nostr.rs` (the server half is already in the tree).
 tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }

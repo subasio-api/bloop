@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { RENDEZVOUS_KIND, presenceD } from '../web/src/transport/nostr/rendezvousEvent.ts';
 import { startNostrRelay } from './nostrRelay.ts';
 
 // Presence (item 89): two people who saved each other see Offline, then Open now when the other opens bloop,
@@ -73,7 +74,9 @@ test('a saved person shows Offline, then Open now while their bloop is open, the
   await expect(alex).toHaveText('Open now');
 
   // What the relay saw: sealed records of one size from random keys; no names.
-  const events = relay.events.filter((e) => e.kind === 30078);
+  const events = relay.events.filter(
+    (e) => e.kind === RENDEZVOUS_KIND && e.tags.some((t) => t[0] === 'd' && t[1] === presenceD(e.pubkey)),
+  );
   expect(events.length).toBeGreaterThan(0);
   const sizes = new Set(events.map((e) => e.content.length));
   expect(sizes.size).toBe(1);

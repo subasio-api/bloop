@@ -2,8 +2,9 @@
 //! it the Mainline DHT. Nostr relays are reached over WebSockets on TCP (`nostr_relays.rs`).
 //!
 //! Each slot's sealed record goes out as one event (NIP-01):
-//! - kind [`KIND`] (application data, addressable: a relay keeps only the newest event per
-//!   author and `d` tag, so republishing replaces the old record);
+//! - kind [`KIND`] (Bloop's own addressable kind, unassigned in the NIP registry: a relay keeps
+//!   only the newest event per author and `d` tag, so republishing replaces the old record);
+//! - a `d` tag made from the author with BLAKE3 under its own context ([`d_tag`]);
 //! - author: the slot's own secp256k1 key, derived from the pair secret like the slot key, so it
 //!   is new every day and direction and links to nobody;
 //! - content: the fixed-size sealed record in base64;
@@ -21,8 +22,16 @@ use zeroize::Zeroizing;
 use crate::record::RecordError;
 use crate::rendezvous::Slot;
 
-/// NIP-78 application data, an addressable kind.
-pub const KIND: u64 = 30078;
+/// Bloop's addressable kind, shared with the browser's room signaling (`web/src/transport/nostr/event.ts`).
+/// Not NIP-78's application-data kind: relays following its September 2026 AUTH rule let only the author read those.
+pub const KIND: u64 = 37571;
+/// The BLAKE3 context of a presence event's `d` tag (the browser uses the same).
+const D_CONTEXT: &str = "bloop 2026-12 nostr presence d v1";
+
+/// The `d` tag of the events by `author` (its x-only key): 16 bytes made from the key, in hex.
+fn d_tag(author: &[u8]) -> String {
+    HEXLOWER.encode(&blake3::derive_key(D_CONTEXT, author)[..16])
+}
 /// How long an event lives: records are republished every 30 minutes.
 pub const LIFETIME: u64 = 2 * 60 * 60;
 
@@ -56,8 +65,9 @@ fn event_id(pubkey: &str, created_at: u64, kind: u64, tags: &Value, content: &st
 /// publish time, which only goes up, so a newer record always replaces an older one).
 pub(crate) fn event(slot: &Slot, sealed: &[u8], created_at: u64) -> Result<Value, RecordError> {
     let key = signing_key(slot);
-    let pubkey = HEXLOWER.encode(&key.verifying_key().to_bytes());
-    let tags = json!([["d", ""], ["expiration", created_at.saturating_add(LIFETIME).to_string()]]);
+    let author = key.verifying_key().to_bytes();
+    let pubkey = HEXLOWER.encode(&author);
+    let tags = json!([["d", d_tag(&author)], ["expiration", created_at.saturating_add(LIFETIME).to_string()]]);
     let content = BASE64.encode(sealed);
     let id = event_id(&pubkey, created_at, KIND, &tags, &content);
     let mut aux = [0u8; 32];
@@ -95,14 +105,18 @@ pub(crate) fn read_event(event: &Value, now: u64) -> Option<(String, Vec<u8>)> {
     if event["id"].as_str()? != HEXLOWER.encode(&id) {
         return None;
     }
-    let author = VerifyingKey::from_bytes(&HEXLOWER.decode(pubkey.as_bytes()).ok()?).ok()?;
+    let author_key = HEXLOWER.decode(pubkey.as_bytes()).ok()?;
+    let author = VerifyingKey::from_bytes(&author_key).ok()?;
     let sig = Signature::try_from(HEXLOWER.decode(event["sig"].as_str()?.as_bytes()).ok()?.as_slice()).ok()?;
     author.verify_raw(&id, &sig).ok()?;
-    let expires = tags.as_array()?.iter().find_map(|tag| match tag.as_array()?.as_slice() {
-        [name, at, ..] if name == "expiration" => at.as_str()?.parse::<u64>().ok(),
-        _ => None,
-    })?;
-    if expires <= now {
+    let tag = |want: &str| {
+        tags.as_array()?.iter().find_map(|tag| match tag.as_array()?.as_slice() {
+            [name, value, ..] if name == want => value.as_str(),
+            _ => None,
+        })
+    };
+    let expires = tag("expiration")?.parse::<u64>().ok()?;
+    if expires <= now || tag("d")? != d_tag(&author_key) {
         return None;
     }
     Some((pubkey.to_owned(), BASE64.decode(content.as_bytes()).ok()?))
@@ -124,11 +138,12 @@ mod tests {
         let slot = slot();
         let event = event(&slot, b"sealed record", NOW).expect("event");
         assert_eq!(read_event(&event, NOW + 1), Some((author(&slot), b"sealed record".to_vec())));
-        assert_eq!(event["kind"], KIND);
-        assert_eq!(event["tags"], json!([["d", ""], ["expiration", (NOW + LIFETIME).to_string()]]));
+        assert_eq!(event["kind"], 37571);
+        let d = d_tag(&HEXLOWER.decode(author(&slot).as_bytes()).expect("hex"));
+        assert_eq!(event["tags"], json!([["d", d], ["expiration", (NOW + LIFETIME).to_string()]]));
         // The id is the NIP-01 hash, written out by hand here.
         let canonical = format!(
-            r#"[0,"{}",{NOW},30078,[["d",""],["expiration","{}"]],"{}"]"#,
+            r#"[0,"{}",{NOW},37571,[["d","{d}"],["expiration","{}"]],"{}"]"#,
             author(&slot),
             NOW + LIFETIME,
             BASE64.encode(b"sealed record")
@@ -163,6 +178,33 @@ mod tests {
     }
 
     #[test]
+    fn the_d_tag_matches_the_browser() {
+        // The same vector is in `web/src/transport/nostr/rendezvousEvent.test.ts`.
+        assert_eq!(d_tag(&[0x11; 32]), "b7dd99c15f29681c8537f1a445e738c4");
+    }
+
+    /// `event` with its tags replaced, signed again by the slot's key: only the tags are wrong.
+    fn resigned(slot: &Slot, tags: Value) -> Value {
+        let key = signing_key(slot);
+        let pubkey = HEXLOWER.encode(&key.verifying_key().to_bytes());
+        let content = BASE64.encode(b"sealed record");
+        let id = event_id(&pubkey, NOW, KIND, &tags, &content);
+        let sig = key.sign_raw(&id, &[0; 32]).expect("sign");
+        json!({ "id": HEXLOWER.encode(&id), "pubkey": pubkey, "created_at": NOW, "kind": KIND,
+                "tags": tags, "content": content, "sig": HEXLOWER.encode(&sig.to_bytes()) })
+    }
+
+    #[test]
+    fn a_signed_event_with_another_d_or_no_expiry_is_refused() {
+        let slot = slot();
+        let d = d_tag(&HEXLOWER.decode(author(&slot).as_bytes()).expect("hex"));
+        let later = (NOW + LIFETIME).to_string();
+        assert!(read_event(&resigned(&slot, json!([["d", d], ["expiration", later]])), NOW).is_some());
+        assert_eq!(read_event(&resigned(&slot, json!([["d", ""], ["expiration", later]])), NOW), None);
+        assert_eq!(read_event(&resigned(&slot, json!([["d", d]])), NOW), None);
+    }
+
+    #[test]
     fn forged_altered_and_expired_events_are_refused() {
         let slot = slot();
         let good = event(&slot, b"sealed record", NOW).expect("event");
@@ -171,7 +213,7 @@ mod tests {
             ("content", json!(BASE64.encode(b"another record"))),
             ("created_at", json!(NOW + 1)),
             ("kind", json!(1)),
-            ("tags", json!([["d", ""], ["expiration", (NOW + 10 * LIFETIME).to_string()]])),
+            ("tags", json!([["d", good["tags"][0][1].clone()], ["expiration", (NOW + 10 * LIFETIME).to_string()]])),
             ("pubkey", other["pubkey"].clone()),
             ("sig", other["sig"].clone()),
             ("id", other["id"].clone()),
@@ -183,7 +225,7 @@ mod tests {
         }
         assert_eq!(read_event(&good, NOW + LIFETIME), None, "expired");
         let mut no_expiry = good.clone();
-        no_expiry["tags"] = json!([["d", ""]]);
+        no_expiry["tags"] = json!([["d", good["tags"][0][1].clone()]]);
         assert_eq!(read_event(&no_expiry, NOW), None, "never short-lived");
         assert_eq!(read_event(&json!(["not", "an", "event"]), NOW), None);
     }

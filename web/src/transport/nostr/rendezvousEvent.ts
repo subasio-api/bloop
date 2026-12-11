@@ -1,13 +1,21 @@
 import { schnorr } from '@noble/curves/secp256k1.js';
+import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
-import { eventId, isValidEvent, type NostrEvent } from './event.ts';
+import { BLOOP_KIND, eventId, isExpired, isValidEvent, type NostrEvent } from './event.ts';
 import { sealRecord, type Slot } from '../../lib/rendezvous.ts';
 
-// A presence record as a Nostr event, as `net/src/nostr.rs` makes them: an addressable kind (a relay keeps only
-// the newest per author), authored by the slot's own key, the sealed record in base64, and a short life.
+// A presence record as a Nostr event, as `net/src/nostr.rs` makes them: Bloop's addressable kind (a relay
+// keeps only the newest per author and `d`), authored by the slot's own key, a `d` made from that key, the
+// sealed record in base64, and a short life.
 
-/** NIP-78 application data, an addressable kind. */
-export const RENDEZVOUS_KIND = 30078;
+/** Bloop's addressable kind (`event.ts`), shared with room signaling; the `d` keeps them apart. */
+export const RENDEZVOUS_KIND = BLOOP_KIND;
+/** The BLAKE3 context for a presence event's `d`: the same in `net/src/nostr.rs`. */
+const D_CONTEXT = 'bloop 2026-12 nostr presence d v1';
+
+/** The `d` tag of the slot whose author (x-only key, hex) is `author`: 16 bytes in hex, made from it. */
+export const presenceD = (author: string): string =>
+  bytesToHex(blake3(hexToBytes(author), { context: new TextEncoder().encode(D_CONTEXT) }).subarray(0, 16));
 /** How long an event lives. Presence is republished far more often than this. */
 export const LIFETIME_S = 2 * 60 * 60;
 
@@ -21,7 +29,7 @@ export async function slotEvent(slot: Slot, published: number, createdAt: number
     created_at: createdAt,
     kind: RENDEZVOUS_KIND,
     tags: [
-      ['d', ''],
+      ['d', presenceD(slot.author)],
       ['expiration', String(createdAt + LIFETIME_S)],
     ],
     content: toBase64(await sealRecord(slot, { published })),
@@ -35,9 +43,8 @@ export async function slotEvent(slot: Slot, published: number, createdAt: number
  * `now` (seconds) or never short-lived. Opening it is the caller's job.
  */
 export function sealedIn(e: unknown, now: number): { author: string; sealed: Uint8Array } | undefined {
-  if (!isValidEvent(e) || e.kind !== RENDEZVOUS_KIND) return undefined;
-  const expires = Number(e.tags.find((t) => t[0] === 'expiration')?.[1]);
-  if (!Number.isFinite(expires) || expires <= now) return undefined;
+  if (!isValidEvent(e) || e.kind !== RENDEZVOUS_KIND || isExpired(e, now)) return undefined;
+  if (!e.tags.some((t) => t[0] === 'd' && t[1] === presenceD(e.pubkey))) return undefined;
   try {
     return { author: e.pubkey, sealed: fromBase64(e.content) };
   } catch {

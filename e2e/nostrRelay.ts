@@ -19,11 +19,18 @@ const matches = (f: Filter, e: NostrEvent) =>
       e.tags.some((t) => t[0] === k.slice(1) && (want as string[]).includes(t[1])),
     );
 
+/** NIP-40: past its `expiration`, a relay that honours it serves the event no more. */
+const expired = (e: NostrEvent) => {
+  const at = Number(e.tags.find((t) => t[0] === 'expiration')?.[1]);
+  return Number.isFinite(at) && at <= Date.now() / 1000;
+};
+
 /**
  * A small NIP-01 relay on loopback for tests: checks every event's id and signature as a public
  * relay does and passes events to matching subscriptions. Ephemeral events are stored nowhere; addressable
- * ones (30000-39999) are kept, newest per author and `d` tag, and sent to a new subscription as a relay
- * does. `captured` is every frame it received, as a relay operator would see them.
+ * ones (30000-39999) are kept, newest per author and `d` tag, until they expire (NIP-40), and sent to a
+ * new subscription as a relay does; one that is not newer than the kept one is refused and passed to
+ * nobody. `captured` is every frame it received, as a relay operator would see them.
  */
 export async function startNostrRelay({ port = 0, keep = true } = {}) {
   const wss = new WebSocketServer({ host: '127.0.0.1', port });
@@ -48,7 +55,8 @@ export async function startNostrRelay({ port = 0, keep = true } = {}) {
         const filters = msg.slice(2) as Filter[];
         subs.get(ws)!.set(String(msg[1]), filters);
         for (const e of addressable.values())
-          if (filters.some((f) => matches(f, e))) ws.send(JSON.stringify(['EVENT', msg[1], e]));
+          if (!expired(e) && filters.some((f) => matches(f, e)))
+            ws.send(JSON.stringify(['EVENT', msg[1], e]));
         ws.send(JSON.stringify(['EOSE', msg[1]]));
       } else if (msg[0] === 'CLOSE') {
         subs.get(ws)!.delete(String(msg[1]));

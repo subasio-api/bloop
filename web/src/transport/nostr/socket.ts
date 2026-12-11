@@ -1,13 +1,13 @@
 import type { ClientMsg, RoomCode, ServerMsg } from '@bloop/shared';
 import type { SignalSocket } from '../signalSocket.ts';
-import { NostrKey, ROOM_KIND, type NostrEvent } from './event.ts';
+import { NostrKey, ROOM_KIND, ROOM_LIFETIME_S, isExpired, type NostrEvent } from './event.ts';
 import { RelayPool } from './relays.ts';
 import { storedHostMemory } from './hostMemory.ts';
 import { DeviceRoom, type Envelope } from './room.ts';
 import { openBody, roomKeys, sealBody, type RoomKeys } from './roomKeys.ts';
 
 const TICK_MS = 3_000;
-/** Events older than this are leftovers (a relay that stores ephemeral events anyway): ignored. */
+/** Events older than this are leftovers (a relay that ignores EOSE order or expiry): ignored. */
 const STALE_S = 120;
 
 const isEnvelope = (v: unknown): v is Envelope => {
@@ -45,7 +45,7 @@ export function openNostrSocket(
           .then(async () => {
             if (!keys || !pool) return;
             const content = await sealBody(keys, me.pubkey, e);
-            pool.publish(me.sign(ROOM_KIND, [['x', keys.topic]], content));
+            pool.publish(me.sign(ROOM_KIND, [['d', keys.topic]], content, Date.now(), ROOM_LIFETIME_S));
           })
           .catch((err) => console.warn('bloop nostr send', String(err)));
       },
@@ -56,8 +56,9 @@ export function openNostrSocket(
 
   const onEvent = (ev: NostrEvent) => {
     if (!keys || ev.pubkey === me.pubkey || ev.kind !== ROOM_KIND) return;
-    if (!ev.tags.some((t) => t[0] === 'x' && t[1] === keys!.topic)) return;
-    if (Date.now() / 1000 - ev.created_at > STALE_S) return;
+    if (!ev.tags.some((t) => t[0] === 'd' && t[1] === keys!.topic)) return;
+    const now = Date.now() / 1000;
+    if (now - ev.created_at > STALE_S || isExpired(ev, now)) return;
     const k = keys;
     inTail = inTail
       .then(async () => {
@@ -119,10 +120,10 @@ export function openNostrSocket(
       keys = k;
       const filter = () => ({
         kinds: [ROOM_KIND],
-        '#x': [k.topic],
+        '#d': [k.topic],
         since: Math.floor(Date.now() / 1000) - 30,
       });
-      pool = new RelayPool(relays, filter, { onEvent, onCount });
+      pool = new RelayPool(relays, filter, { onEvent, onCount, liveOnly: true });
     })
     .catch((err) => {
       console.warn('bloop nostr keys', String(err));

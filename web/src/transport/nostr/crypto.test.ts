@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NostrKey, ROOM_KIND, eventId, isValidEvent } from './event.ts';
+import { NostrKey, ROOM_KIND, ROOM_LIFETIME_S, eventId, isExpired, isValidEvent } from './event.ts';
 import { openBody, roomKeys, sealBody } from './roomKeys.ts';
 
 // Few rounds here: the count only sets how slow a guess is, not what comes out.
@@ -37,6 +37,27 @@ describe('Nostr events', () => {
 
   it('each session signs with its own key', () => {
     expect(new NostrKey().pubkey).not.toBe(new NostrKey().pubkey);
+  });
+
+  it('dates each event later than the last, so a relay keeping the newest passes every one on', () => {
+    const k = new NostrKey();
+    const at = 1_700_000_000_000;
+    const times = [0, 10, 20, 900, 5000].map((ms) => k.sign(ROOM_KIND, [], 'x', at + ms).created_at);
+    expect(times).toEqual([1_700_000_000, 1_700_000_001, 1_700_000_002, 1_700_000_003, 1_700_000_005]);
+  });
+
+  it('gives an expiration when asked, and refuses an event past it or without one', () => {
+    const k = new NostrKey();
+    const e = k.sign(ROOM_KIND, [['d', 'ab']], 'hi', 1_700_000_000_000, ROOM_LIFETIME_S);
+    expect(e.tags).toEqual([
+      ['d', 'ab'],
+      ['expiration', String(1_700_000_000 + 600)],
+    ]);
+    expect(isExpired(e, 1_700_000_599)).toBe(false);
+    expect(isExpired(e, 1_700_000_600)).toBe(true);
+    expect(isExpired(k.sign(ROOM_KIND, [['d', 'ab']], 'hi'), 0)).toBe(true);
+    expect(ROOM_KIND).toBeGreaterThanOrEqual(30000);
+    expect(ROOM_KIND).toBeLessThan(40000);
   });
 });
 
