@@ -48,6 +48,39 @@ describe('ReliableStream', () => {
     expect(s.a.backlog).toBe(0);
   });
 
+  it('retries a first message soon: the other device may not have been on the relay yet', () => {
+    let away = true;
+    const { s, got, flush } = pair((_, from) => from === 'a' && away);
+    const hello = bytes(30);
+    s.a.send(hello);
+    flush();
+    away = false;
+    vi.advanceTimersByTime(249);
+    flush();
+    expect(got.b).toEqual([]);
+    vi.advanceTimersByTime(1);
+    flush();
+    expect(got.b).toEqual([hello]);
+  });
+
+  it('once acknowledged, waits the whole timeout before sending again', () => {
+    let lose = false;
+    const { s, got, flush } = pair((d, from) => from === 'a' && d[0] === DATA && lose);
+    s.a.send(bytes(10));
+    flush();
+    lose = true;
+    const later = bytes(20, 7);
+    s.a.send(later);
+    flush();
+    lose = false;
+    vi.advanceTimersByTime(1499);
+    flush();
+    expect(got.b).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    flush();
+    expect(got.b).toEqual([bytes(10), later]);
+  });
+
   it('sends again from the first lost packet when nothing moves', () => {
     let dropped = 0;
     const seq = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset).getUint32(5);

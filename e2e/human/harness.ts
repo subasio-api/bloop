@@ -46,9 +46,18 @@ function killTree(child: ChildProcess) {
   }
 }
 
-/** Temp folders must go even while a dying process still holds a file for a moment. */
-export const removeDir = (dir: string) =>
-  rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+/**
+ * Temp folders should go even while a dying process still holds a file for a moment. A browser that
+ * holds one longer (Brave, Edge: `EPERM`) leaves it for `npm run clean:temp`: cleanup never fails a test.
+ */
+export function removeDir(dir: string) {
+  try {
+    // Node waits retryDelay × attempt between tries: 5 tries is 3.75 s. (20 was 52 s per folder.)
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 250 });
+  } catch (e) {
+    console.warn(`bloop human: left ${dir} (${(e as Error).message}); npm run clean:temp removes it`);
+  }
+}
 
 export interface DevServer {
   url: string;

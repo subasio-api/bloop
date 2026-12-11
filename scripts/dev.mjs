@@ -1,7 +1,5 @@
 // Starts the web app and the local signaling it uses (a Nostr relay and an iroh relay, the same
-// ones the tests use) and the Cloudflare Worker, which is on its way out; `DEV_WORKER=0` leaves it out.
-// The Worker stays on by default: over local Nostr a join request takes about 6 s to show in real
-// browsers, and the human suite holds it to 3 s.
+// ones the tests use). The Cloudflare Worker, on its way out, starts only with `DEV_WORKER=1`.
 // `node scripts/dev.mjs phone` serves HTTPS for phones.
 // If a port is already taken (often a stale server from an earlier run), the next free one is used and printed,
 // so the web app always talks to the servers that were just started. Fails loudly if nothing is free.
@@ -59,7 +57,7 @@ async function main() {
     kill: killTree,
     log: console.log,
   });
-  const withWorker = process.env.DEV_WORKER !== '0';
+  const withWorker = process.env.DEV_WORKER === '1';
   const signalPort = await freePort(Number(process.env.SIGNAL_PORT ?? 8787));
   const nostrPort = await freePort(Number(process.env.NOSTR_PORT ?? 7447));
   const irohPort = await freePort(Number(process.env.IROH_PORT ?? 7449), 20, [nostrPort]);

@@ -5,6 +5,7 @@ import { go, roomPath } from './nav.ts';
 import { ThemeToggle } from './bits.tsx';
 import { Orb } from './Orb.tsx';
 import { Scanner } from './Scanner.tsx';
+import { preloadRoom } from './preload.ts';
 
 /** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Bloop link. */
 function readInput(text: string): RoomCode | null {
@@ -23,8 +24,7 @@ function readInput(text: string): RoomCode | null {
 
 export function Join({ hint }: { hint?: string }) {
   useEffect(() => {
-    void import('./Room.tsx');
-    void import('../lib/pake.ts').then((m) => m.preloadPake());
+    preloadRoom();
   }, []);
   const [text, setText] = useState('');
   const [error, setError] = useState(hint);

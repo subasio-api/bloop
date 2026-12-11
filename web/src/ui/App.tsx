@@ -7,6 +7,7 @@ import { readRoute } from './nav.ts';
 import { Home } from './Home.tsx';
 import { lazyAnimated } from './lazyAnimated.tsx';
 import { Optional } from './Optional.tsx';
+import { preloadRoom } from './preload.ts';
 
 // Only Home is part of the first download. The room (and everything it needs: WebRTC, crypto, drag and
 // drop) and the other screens load when someone opens one.
@@ -54,10 +55,10 @@ function Screens() {
     addEventListener('popstate', f);
     return () => removeEventListener('popstate', f);
   }, []);
-  // An invite link: fetch the room screen now, while the introduction shows, not after it (as Home
-  // and Join do), so the knock reaches the host as soon as the person is done.
+  // An invite link: get the room ready now, while the introduction shows, not after it (as Home and
+  // Join do), so the knock reaches the host as soon as the person is done.
   useEffect(() => {
-    if (route.page === 'room') void import('./Room.tsx');
+    if (route.page === 'room') preloadRoom();
   }, [route.page]);
   if (!loaded) return null;
   // Before any room connects, so a name typed here is there from the first hello. An invite link

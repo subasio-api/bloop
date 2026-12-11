@@ -23,9 +23,21 @@ export interface StreamOptions {
   /** Time without progress before sending again; doubles while nothing moves. */
   rtoMs: number;
   maxRtoMs: number;
+  /**
+   * The first wait, until anything is acknowledged (doubling too). A stream's first message is often
+   * sent before the other device is on the relay, which drops it: a joiner's hello must not wait a
+   * whole `rtoMs` for that. Once acknowledgements come, `rtoMs` holds.
+   */
+  startRtoMs: number;
 }
 
-export const DEFAULTS: StreamOptions = { maxDatagram: MAX_DATAGRAM, window: 64, rtoMs: 1500, maxRtoMs: 10_000 };
+export const DEFAULTS: StreamOptions = {
+  maxDatagram: MAX_DATAGRAM,
+  window: 64,
+  rtoMs: 1500,
+  maxRtoMs: 10_000,
+  startRtoMs: 250,
+};
 
 const u32 = (b: Uint8Array, at: number) => new DataView(b.buffer, b.byteOffset + at, 4).getUint32(0);
 
@@ -51,7 +63,7 @@ export class ReliableStream {
     options: Partial<StreamOptions> = {},
   ) {
     this.o = { ...DEFAULTS, ...options };
-    this.rto = this.o.rtoMs;
+    this.rto = Math.min(this.o.startRtoMs, this.o.rtoMs);
   }
 
   /** Bytes given to `send` and not yet acknowledged. */

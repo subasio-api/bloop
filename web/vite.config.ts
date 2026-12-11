@@ -119,6 +119,16 @@ export default defineConfig(({ mode }) => {
         '/parties': { target: `http://127.0.0.1:${SIGNAL_PORT}`, ws: true },
         ...local('nostr', process.env.NOSTR_PORT),
       },
+      // Transformed as the server starts, not on the first visit: an invite link's first join
+      // would otherwise wait for the room screen and its signaling to be compiled module by module.
+      warmup: {
+        clientFiles: [
+          './src/ui/Room.tsx',
+          './src/transport/nostr/socket.ts',
+          './src/transport/nostr/lobby.ts',
+          './src/lib/pake.ts',
+        ],
+      },
     },
     // A page opened from disk can start only classic workers: module ones are refused there.
     worker: single

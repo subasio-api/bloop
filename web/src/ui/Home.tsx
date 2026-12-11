@@ -6,13 +6,13 @@ import { ThemeToggle, Wordmark } from './bits.tsx';
 import { SettingsButton } from './SettingsButton.tsx';
 import { InstallButton } from './InstallButton.tsx';
 import { nearbyLink } from '../platform/nearby.ts';
+import { preloadRoom } from './preload.ts';
 
 export function Home() {
   // Both buttons lead to a key exchange: fetch the next screens and the wasm while the user decides.
   useEffect(() => {
     void import('./Join.tsx');
-    void import('./Room.tsx');
-    void import('../lib/pake.ts').then((m) => m.preloadPake());
+    preloadRoom();
   }, []);
   return (
     <main className="relative mx-auto flex min-h-full max-w-3xl flex-col items-center justify-center gap-8 p-5 sm:p-8">
