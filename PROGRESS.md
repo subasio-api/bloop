@@ -67,14 +67,6 @@
 - 98. [hard] N5: accept rules (owner decision). "Ask me before receiving files" is now on by default (`store.ts`, `prefs.ts`: on unless turned off). The rule is pure (`transfer/acceptRule.ts` `takesAtOnce`): with it on, a file is taken at once only from your own linked device (contact `source: 'linked'`), someone marked "Always accept" (new contact field `alwaysAccept`, `setAlwaysAccept`), or a verified device with the old "verified" switch on; a key that replaced a checked one is always asked about. The receiver reads the saved contact on each offer (`contactFor`, contacts database opened lazily); queued files (item 91) arrive through the same offer, so they follow the same rules. An offered file shows Accept, Decline and "Always accept from <name>" (`ui/OfferButtons.tsx`; saves the person to My people first if needed, `room/alwaysAccept.ts`, then accepts their other waiting files); My people has an "Always accept" switch per person (not for linked devices). Settings explains who skips the question. Tests: `acceptRule.test.ts` (6), `receiver.test.ts` (+2: a stranger and a room contact are asked; a linked device and an always-accepted person are taken at once), `e2e/accept.spec.ts` (3, real default: an unknown person needs Accept and nothing moves before it, "Always accept from Sam" takes it and the next file arrives unasked, still after Bea closes and reopens her tab, and the switch shows and turns off in My people across a reload; a linked device's file arrives unasked; a file queued for a saved person waits for Accept on arrival and stays in the sender's queue until then); checked by mutation (without the linked/always rule two tests fail). Most other browser specs run with "ask first" off in the suite's storage state (`playwright.config.ts`, as for auto-allow; `real-files` too); `csp` now presses Accept as a new device must, `updates` matches "Accept" exactly. `npm test` (462), lint, `budget` (initial JS 83.5 kB, room chunk 82.7 kB, CSS 11.7 kB, first visit 407 ms) and the whole `test:quick` pass (146 run; `crowd`, `fps`, `secure` reload flaked in the four-worker run and passed on the rerun). `test:full -- human` fails at the join step: see Known issues.
 
 ## In progress
-
-## Next
-Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
-
-# ── PHASE 1: FINISH ACTIVE DESKTOP UX (N4–N5) ──────────────────────────────
-# (Delete any N4/N5 item below that the active run has already moved to Done.)
-
-# ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 7. [hard] W-align: align signaling, room security, and repo hygiene with finalized blueprints and `OWNER_DECISIONS.md`, and eliminate Item 73's 5.8 s join lag:
    - Delete untracked `.tmp-relay/` so `npm run lint` is completely clean.
    - Remove WebTorrent tracker signaling (`transport/tracker/`, `trackerServer.ts`, tracker entries in `signalMix.ts`, `publicSignal.ts`, `csp.ts`, and `dev`), leaving Nostr + `iroh-relay` WebSockets only.
@@ -83,6 +75,14 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
    - Change host anti-DoS (`keeper.ts` / `hostRules.ts`) from "lock after 3 failures" to "rotate spoken words after 3 wrong codes; pause spoken joins only after 3 rotations in 10 min".
    - Confirm 4-fruit verification (32-fruit list = 20 bits) + 6-digit safety number remain display-only verification, never key-derivation inputs.
    Done when: `npm run lint` is clean, unit tests and `test:quick` pass, no PBKDF2 / WebTorrent tracker / `23571` / cross-user `30078` / auto-lock-on-3 remains, and local Nostr join latency in Edge/Brave is measured well below 3 s.
+
+## Next
+Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
+
+# ── PHASE 1: FINISH ACTIVE DESKTOP UX (N4–N5) ──────────────────────────────
+# (Delete any N4/N5 item below that the active run has already moved to Done.)
+
+# ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 8. [hard] W: dev, Playwright, and `test:full -- human` run on local Nostr relay + local iroh relay without starting the Cloudflare Worker (Item 73 unblocked by `W-align`).
    Done when: `test:quick` and `test:full -- human` pass without starting the Worker.
 9. [hard] W: delete the Worker (`signal/`, Durable Object relay, TURN and `/ice` code, `partysocket`, `wrangler`), move remote pairing mailbox (`pairMailbox.ts`) off the Worker onto Nostr/iroh relay, and remove deploy scripts, `VITE_SIGNAL_HOST`, `PAGES_PROJECT`, `_headers`, `DEPLOY.md`, plus dead Bluetooth spike files (`bluetooth.rs`, `docs/bluetooth.md`, unused `btleplug` deps). Update `release.yml`, `release.mjs`, `RELEASING.md`, `README.md`, and `CLAUDE.md` (combines old items 74 & 76).
