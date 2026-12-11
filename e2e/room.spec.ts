@@ -2,7 +2,6 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { NO_WORKER } from './fixtures.ts';
 
 function bigFile(name: string, mb: number) {
   const path = join(test.info().outputDir, name);
@@ -110,13 +109,14 @@ test('a wrong code is refused and never connects', async ({ browser }) => {
   const a = await device(browser);
   const b = await device(browser);
   const link = new URL(await createRoom(a.page));
-  const [w1, w2] = link.hash.slice(1).split('-');
+  const [w1, w2] = link.hash.slice(1).split('.')[0].split('-');
   const wrong = w1 === 'tiger' ? 'zebra' : 'tiger';
   await b.page.goto('/join');
   await b.page.getByLabel('Room code').fill(`${wrong}-${link.pathname.split('/')[2]}-${w2}`);
   await b.page.getByRole('button', { name: 'Join', exact: true }).click();
-  // Nostr rooms meet by a topic made from the whole code: a wrong code finds no room at all.
-  await expect(b.page.getByRole('alert')).toContainText(NO_WORKER ? 'no room' : 'doesn’t match');
+  // The joiner asks for the room's secret in a lobby made from the whole spoken code: a wrong code
+  // finds nobody to ask, so no room at all, with or without the Worker.
+  await expect(b.page.getByRole('alert')).toContainText('no room');
   await expect(cards(a.page)).toHaveCount(0);
 });
 

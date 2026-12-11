@@ -6,19 +6,44 @@ import { memoryHostMemory, net } from './roomTestNet.ts';
 // room kept across the host's reloads; and the others believing only the host.
 
 describe('the host keeps the rules', () => {
-  it('after three wrong codes the room takes nobody new', () => {
+  it('three wrong codes change the spoken words, and never lock the room', () => {
     const n = net();
     const host = n.join('A', { mode: 'create' });
     const member = n.join('M', { mode: 'join' });
     host.room.client({ t: 'approve', token: host.token(), id: 'M' });
     for (let i = 0; i < MAX_FAILS; i++) {
+      expect(n.changes).toBe(0);
       n.join(`G${i}`, { mode: 'join' });
       // A member's report goes to the host, which counts it and sends the guesser away.
       member.room.client({ t: 'bad', id: `G${i}` });
       expect(n.devices.at(-1)!.last('error')).toEqual({ t: 'error', code: 'kicked' });
     }
+    expect(n.changes).toBe(1);
+    expect(host.room.spokenPausedUntil(n.now())).toBeUndefined();
     const late = n.join('Z', { mode: 'join' });
-    expect(late.last('error')).toEqual({ t: 'error', code: 'locked' });
+    expect(late.last('error')).toBeUndefined();
+    expect(host.got.some((m) => m.t === 'join' && m.id === 'Z')).toBe(true);
+  });
+
+  it('three word changes in ten minutes pause spoken joins until ten minutes after the first', () => {
+    const n = net();
+    const host = n.join('A', { mode: 'create' });
+    const start = n.now();
+    for (let i = 0; i < MAX_FAILS * 3; i++) {
+      n.join(`G${i}`, { mode: 'join' });
+      host.room.client({ t: 'bad', id: `G${i}` }, n.now());
+      n.advance(60_000);
+    }
+    expect(n.changes).toBe(3);
+    const until = host.room.spokenPausedUntil(n.now());
+    expect(until).toBeGreaterThan(n.now());
+    // The lobby gets no answer while paused; links (the secret) still join.
+    expect(host.room.mayAnswer('someone', n.now())).toBe(false);
+    expect(n.join('L', { mode: 'join' }).last('error')).toBeUndefined();
+    n.advance(until! - n.now());
+    expect(host.room.spokenPausedUntil(n.now())).toBeUndefined();
+    expect(host.room.mayAnswer('someone', n.now())).toBe(true);
+    expect(until).toBe(start + 2 * 60_000 + 10 * 60_000);
   });
 
   it('a waiting device can not report anyone', () => {

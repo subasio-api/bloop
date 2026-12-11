@@ -15,6 +15,8 @@ export interface ServerMsgHost {
   /** The room exists now: a reconnect must not create a new one or fail on an empty one. */
   joined(): void;
   fail(error: RoomError): void;
+  /** Host: wrong codes changed the room's spoken words. */
+  newWords(password: string, pausedUntil?: number): void;
 }
 
 /** A message from the signaling server: who is here, who arrives and leaves, the door, relayed handshakes. */
@@ -42,9 +44,11 @@ export function onServerMsg(h: ServerMsgHost, m: ServerMsg) {
     case 'lock':
       patch({ locked: m.on });
       break;
+    case 'code':
+      h.newWords(m.password, m.pausedUntil);
+      break;
     case 'join':
       if (!door.arrived(m.id, m.pending)) return;
-      if (door.shut) return; // someone kept guessing codes: stop letting new devices in
       if (!peers.get(m.id)?.connected) peers.connect(m.id);
       break;
     case 'leave': {

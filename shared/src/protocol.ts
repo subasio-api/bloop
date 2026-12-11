@@ -1,7 +1,7 @@
 /** Messages between a device and the signaling server. The server relays `data` without reading it. */
 export type ClientMsg =
   | { t: 'relay'; to: string; data: unknown }
-  /** Report that a peer failed the PAKE check: the server kicks it and counts toward the lock. */
+  /** Report that a peer failed the PAKE check: it is kicked, and the host counts it (three change the spoken words). */
   | { t: 'bad'; id: string }
   /** Lock or unlock the room. Only the holder of the creator token may. */
   | { t: 'lock'; token: string; on: boolean }
@@ -26,12 +26,17 @@ export type ServerMsg =
   | { t: 'host'; token: string }
   /** Whether the room currently refuses new devices. Sent to everyone on join and on change. */
   | { t: 'lock'; on: boolean }
+  /**
+   * Host only, where the devices keep the room (Nostr): three wrong codes changed the room's spoken words
+   * to `password`. Links keep working (they carry the room's secret). Three changes within ten minutes
+   * pause joining by the spoken code until `pausedUntil` (ms).
+   */
+  | { t: 'code'; password: string; pausedUntil?: number }
   | {
       t: 'error';
       code:
         | 'no-room'
         | 'taken'
-        | 'locked'
         | 'room-locked'
         | 'full'
         | 'kicked'
@@ -41,6 +46,7 @@ export type ServerMsg =
     };
 
 export const MAX_PEERS = 10;
+/** Wrong codes that change a room's spoken words (never a lock). */
 export const MAX_FAILS = 3;
 export const IDLE_MS = 30 * 60 * 1000;
 /** A room with nobody in it is forgotten after this long (its host can come back until then). */

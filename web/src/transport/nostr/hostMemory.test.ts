@@ -16,7 +16,7 @@ function fakeStorage(): Storage {
   };
 }
 
-const state = { token: 'tok', approved: ['B', 'C'], fails: 1, locked: true };
+const state = { token: 'tok', approved: ['B', 'C'], fails: 1, locked: true, rotations: [999_000] };
 
 describe('the host memory on the device', () => {
   it('is kept under the topic, and forgotten after the room sat empty', () => {
@@ -34,7 +34,7 @@ describe('the host memory on the device', () => {
     expect(mem.load()).toEqual(state);
     // Past EMPTY_MS the room starts over, but the token still makes this device its host.
     t += 1;
-    expect(mem.load()).toEqual({ token: 'tok', approved: [], fails: 0, locked: false });
+    expect(mem.load()).toEqual({ token: 'tok', approved: [], fails: 0, locked: false, rotations: [] });
     t += 24 * 60 * 60 * 1000;
     expect(mem.load()).toBeUndefined();
     expect(store.length).toBe(0);

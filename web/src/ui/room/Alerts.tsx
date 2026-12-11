@@ -10,7 +10,8 @@ const ERRORS: Record<RoomError, string> = {
   'no-room': 'There’s no room with that code. Check the number, or ask for a new code.',
   taken: 'That room is busy. Making a new one…',
   'room-locked': 'This room is locked. Ask the person who made it to unlock it.',
-  locked: 'This room is locked after too many wrong codes. Create a new room.',
+  paused:
+    'Someone kept guessing this room’s code, so joining by its words is paused for a few minutes. Ask for a link or QR code.',
   full: 'This room is full (10 devices).',
   kicked: 'That code doesn’t match this room.',
   'wrong-code': 'That code doesn’t match this room. Check the two words.',

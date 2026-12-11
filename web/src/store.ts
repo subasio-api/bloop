@@ -74,7 +74,8 @@ interface ChatMsg {
 export type RoomError =
   | 'no-room'
   | 'taken'
-  | 'locked'
+  /** Joining by the spoken code is paused (three word changes in ten minutes); links still work. */
+  | 'paused'
   | 'room-locked'
   | 'full'
   | 'kicked'

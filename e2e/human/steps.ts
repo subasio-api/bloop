@@ -53,7 +53,8 @@ export async function createRoom(p: Person, url: string): Promise<string> {
   await p.page.getByRole('button', { name: 'Create Room' }).click();
   await p.page.getByRole('button', { name: 'Copy link' }).click();
   const link = await p.page.evaluate(() => navigator.clipboard.readText());
-  expect(link).toMatch(/\/r\/\d+#[a-z]+-[a-z]+$/);
+  // The words, then the room's 128-bit secret (22 base64url characters).
+  expect(link).toMatch(/\/r\/\d+#[a-z]+-[a-z]+\.[A-Za-z0-9_-]{22}$/);
   return link;
 }
 

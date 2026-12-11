@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { NostrKey, ROOM_KIND, ROOM_LIFETIME_S, eventId, isExpired, isValidEvent } from './event.ts';
-import { openBody, roomKeys, sealBody } from './roomKeys.ts';
+import { lobbyKeys, openBody, roomKeys, sealBody } from './roomKeys.ts';
 
-// Few rounds here: the count only sets how slow a guess is, not what comes out.
-const keysFor = (nameplate: string, password: string) => roomKeys({ nameplate, password }, 1000);
+/** A code without a secret (a 1-on-1's or the self-test's). */
+const keysFor = (nameplate: string, password: string) => roomKeys({ nameplate, password });
 
 describe('Nostr events', () => {
   it('signs events relays accept, and refuses changed ones', () => {
@@ -62,6 +62,38 @@ describe('Nostr events', () => {
 });
 
 describe('room keys', () => {
+  const SECRET = 'AAECAwQFBgcICQoLDA0ODw';
+
+  it('a room with a secret is keyed by it alone: new words keep the room, another secret is another room', async () => {
+    const a = await roomKeys({ nameplate: '42', password: 'tiger-moon', secret: SECRET });
+    expect((await roomKeys({ nameplate: '42', password: 'zebra-sun', secret: SECRET })).topic).toBe(a.topic);
+    const other = await roomKeys({ nameplate: '42', password: 'tiger-moon', secret: 'BAECAwQFBgcICQoLDA0ODw' });
+    expect(other.topic).not.toBe(a.topic);
+    expect(a.topic).toMatch(/^[0-9a-f]{32}$/);
+    // Not the topic the spoken code alone would give, nor its lobby.
+    expect((await keysFor('42', 'tiger-moon')).topic).not.toBe(a.topic);
+    expect((await lobbyKeys('42', 'tiger-moon')).topic).not.toBe(a.topic);
+  });
+
+  it('the lobby is made from the whole spoken code, apart from any room', async () => {
+    const l = await lobbyKeys('42', 'tiger-moon');
+    expect((await lobbyKeys('42', 'tiger-moon')).topic).toBe(l.topic);
+    expect((await lobbyKeys('43', 'tiger-moon')).topic).not.toBe(l.topic);
+    expect((await lobbyKeys('42', 'tiger-sun')).topic).not.toBe(l.topic);
+    // The same input as a code without a secret, yet another topic and key (domain-separated).
+    const room = await keysFor('42', 'tiger-moon');
+    expect(room.topic).not.toBe(l.topic);
+    const sealed = await sealBody(room, 'pk', { x: 1 });
+    expect(await openBody({ ...l, topic: room.topic }, 'pk', sealed)).toBeNull();
+  });
+
+  it('is fast: no slow hashing (a join waits for it)', async () => {
+    const start = performance.now();
+    for (let i = 0; i < 20; i++) await roomKeys({ nameplate: '42', password: 'tiger-moon', secret: SECRET });
+    // 300,000 PBKDF2 rounds took 100 ms or more each here; a fast derivation takes well under 1 ms.
+    expect((performance.now() - start) / 20).toBeLessThan(50);
+  });
+
   it('the whole code makes the topic: another number or other words meet nobody', async () => {
     const a = await keysFor('42', 'tiger-moon');
     expect((await keysFor('42', 'tiger-moon')).topic).toBe(a.topic);

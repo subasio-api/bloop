@@ -35,6 +35,8 @@ export interface RoomOut {
   toApp(m: ServerMsg): void;
   /** An envelope to seal and publish. */
   publish(e: Envelope): void;
+  /** Host: the third wrong code since the last change: the room's spoken words must change now. */
+  wordsChanged?(): void;
 }
 
 export const HEARTBEAT_MS = 15_000;
@@ -78,6 +80,11 @@ export class DeviceRoom {
     /** Where a host keeps its room across reloads (asked for only once the room's keys exist). */
     private readonly memory: () => HostMemory,
   ) {}
+
+  /** This device keeps the room's door. */
+  get isHost() {
+    return !!this.keeper;
+  }
 
   private get me() {
     return { host: !!this.keeper, approved: this.approved };
@@ -126,8 +133,18 @@ export class DeviceRoom {
     }
   }
 
+  /** Host: may it answer someone (signing key `sender`) asking for the room's secret by its spoken code? */
+  mayAnswer(sender: string, now: number): boolean {
+    return !this.stopped && !!this.keeper?.mayAnswer(sender, now);
+  }
+
+  /** Host: until when spoken joins are paused, if they are. */
+  spokenPausedUntil(now: number): number | undefined {
+    return this.keeper?.spokenPausedUntil(now);
+  }
+
   /** A message from the app, as it would have gone to the Worker. */
-  client(m: ClientMsg) {
+  client(m: ClientMsg, now = Date.now()) {
     if (this.stopped) return;
     const k = this.keeper;
     const owner = !!k && 'token' in m && k.owns(m.token);
@@ -147,7 +164,7 @@ export class DeviceRoom {
         this.out.toApp({ t: 'lock', on: this.locked });
         return this.say({ t: 'lock', on: this.locked });
       case 'bad':
-        if (k) return this.kick(m.id);
+        if (k) return this.kick(m.id, now);
         if (this.approved && this.hostId) this.say({ t: 'bad', id: m.id }, undefined, this.hostId);
     }
   }
@@ -207,7 +224,7 @@ export class DeviceRoom {
         return this.out.toApp({ t: 'relay', from, data: m.data });
       case 'bad':
         // A member's report counts only at the host, and only from someone it let in.
-        if (this.keeper?.isApproved(from)) this.kick(m.id);
+        if (this.keeper?.isApproved(from)) this.kick(m.id, now);
         return;
     }
     if (!fromHost) return;
@@ -246,10 +263,10 @@ export class DeviceRoom {
     return [...this.members].filter(([x, m]) => x !== id && m.approved).map(([x]) => x);
   }
 
-  /** Host: a wrong code from `id` counts toward the lock, and it is sent away. */
-  private kick(id: string) {
+  /** Host: a wrong code from `id` is counted (the third changes the spoken words), and it is sent away. */
+  private kick(id: string, now: number) {
     if (!this.members.has(id)) return;
-    this.keeper!.wrongCode();
+    if (this.keeper!.wrongCode(now)) this.out.wordsChanged?.();
     this.refuse(id, 'kicked');
   }
 

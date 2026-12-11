@@ -30,6 +30,8 @@ export function net() {
   const queue: { e: Envelope; pubkey: string }[] = [];
   let busy = false;
   let now = 1_000_000;
+  /** Times a host's spoken words changed (three wrong codes). */
+  let changes = 0;
   const flush = () => {
     if (busy) return;
     busy = true;
@@ -60,6 +62,7 @@ export function net() {
       id,
       {
         toApp: (m) => d.got.push(m),
+        wordsChanged: () => changes++,
         publish: (e) => {
           d.sent.push(e);
           if (d.online) queue.push({ e, pubkey: d.pubkey });
@@ -75,6 +78,10 @@ export function net() {
   return {
     join,
     devices,
+    get changes() {
+      return changes;
+    },
+    now: () => now,
     /** An envelope from outside any device (someone forging one with the room key). */
     inject(e: Envelope, pubkey: string) {
       queue.push({ e, pubkey });

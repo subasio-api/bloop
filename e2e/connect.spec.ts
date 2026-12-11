@@ -28,7 +28,9 @@ test('a device that types the code by hand connects', async ({ browser }) => {
   const a = await page(browser);
   const b = await page(browser);
   const link = await createRoom(a);
-  const code = `${link.hash.slice(1).split('-')[0]}-${link.pathname.split('/')[2]}-${link.hash.slice(1).split('-')[1]}`;
+  // The link's fragment is `words.secret`; only the words are spoken (the joiner asks the host for the secret).
+  const [w1, w2] = link.hash.slice(1).split('.')[0].split('-');
+  const code = `${w1}-${link.pathname.split('/')[2]}-${w2}`;
   await b.goto('/join');
   await b.getByLabel('Room code').fill(code);
   await b.getByRole('button', { name: 'Join', exact: true }).click();

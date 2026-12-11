@@ -54,6 +54,11 @@ function Screens() {
     addEventListener('popstate', f);
     return () => removeEventListener('popstate', f);
   }, []);
+  // An invite link: fetch the room screen now, while the introduction shows, not after it (as Home
+  // and Join do), so the knock reaches the host as soon as the person is done.
+  useEffect(() => {
+    if (route.page === 'room') void import('./Room.tsx');
+  }, [route.page]);
   if (!loaded) return null;
   // Before any room connects, so a name typed here is there from the first hello. An invite link
   // opens its room right after.

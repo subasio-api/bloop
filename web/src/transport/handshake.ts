@@ -46,8 +46,10 @@ export class Handshake {
   /** Sends our PAKE message. */
   async begin() {
     const pair = this.host.offline ? 'offline' : [this.host.myId, this.peerId].sort().join(':');
-    const { password, nameplate } = this.host.code;
-    this.pake = await startPake(password, `bloop/v1/${nameplate}/${pair}`);
+    // A room's secret when it has one: every device in it has the secret (from the link, or from the
+    // host for a spoken code), and the words can change after wrong codes while it stays the same.
+    const { password, nameplate, secret } = this.host.code;
+    this.pake = await startPake(secret ?? password, `bloop/v1/${nameplate}/${pair}`);
     this.relay({ k: 'pake', m: b64(this.pake.message()) });
   }
 

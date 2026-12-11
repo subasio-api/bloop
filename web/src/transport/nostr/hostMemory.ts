@@ -11,7 +11,7 @@ const strings = (v: unknown) =>
 /**
  * The host's memory of its room on this device, under the backend's name and the room's topic (never
  * the code), as `room` (`nostr:<topic>`: each backend keeps its own room and token). Like the
- * Worker's room, who was let in, the lock and wrong codes are forgotten once nobody has kept them
+ * Worker's room, who was let in, the lock, wrong codes and word changes are forgotten once nobody has kept them
  * fresh for EMPTY_MS.
  */
 export function storedHostMemory(
@@ -31,12 +31,16 @@ export function storedHostMemory(
           storage().removeItem(key);
           return undefined;
         }
-        if (age > EMPTY_MS) return { token: s.token, approved: [], fails: 0, locked: false };
+        if (age > EMPTY_MS)
+          return { token: s.token, approved: [], fails: 0, locked: false, rotations: [] };
         return {
           token: s.token,
           approved: strings(s.approved),
           fails: Number.isInteger(s.fails) ? (s.fails as number) : 0,
           locked: s.locked === true,
+          rotations: Array.isArray(s.rotations)
+            ? s.rotations.filter((x): x is number => Number.isFinite(x))
+            : [],
         };
       } catch {
         return undefined;

@@ -1,4 +1,4 @@
-import { MAX_FAILS, type ClientMsg } from '@bloop/shared';
+import type { ClientMsg } from '@bloop/shared';
 import { fullName } from '../lib/people.ts';
 import { bloop } from '../lib/sound.ts';
 import { alertMe } from '../room/alert.ts';
@@ -38,8 +38,6 @@ export class Door {
   private announced = new Set<string>();
   /** Signaling ids turned away, or whose safety code the person said didn't match: never reconnect to them. */
   private blocked = new Set<string>();
-  /** Wrong codes from newcomers. */
-  private fails = 0;
   /**
    * A 1-on-1: the identity key of the one contact this room is for. Both devices make the room, so each lets
    * the other in by itself (the handshake proved the key) and turns any other device away.
@@ -51,11 +49,6 @@ export class Door {
   /** Are we waiting for the host to let us in? */
   get waiting() {
     return this.waitingIn;
-  }
-
-  /** Someone kept guessing codes: stop letting new devices in. */
-  get shut() {
-    return this.fails >= MAX_FAILS;
   }
 
   isBlocked(id: string) {
@@ -185,7 +178,6 @@ export class Door {
   /** The code check failed: a newcomer is reported and dropped; otherwise we are the ones with the wrong code. */
   wrongCode(p: Peer) {
     if (this.newcomers.has(p.id)) {
-      this.fails++;
       this.host.signal({ t: 'bad', id: p.id });
       this.host.gone(p, false);
     } else {

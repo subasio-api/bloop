@@ -50,7 +50,10 @@ export function go(path: string, state: unknown = null, replace = false) {
   dispatchEvent(new PopStateEvent('popstate'));
 }
 
+/** Shows `path` in the address bar without leaving the page (the room learned its secret or new words). */
+export const showPath = (path: string) => history.replaceState(history.state, '', pageUrl(path));
+
 /** Opens the 1-on-1 with a saved person. */
 export const openOneOnOne = (key: string) => go('/with', { with: key });
 
-export const roomPath =(c: RoomCode) => `/r/${c.nameplate}#${c.password}`;
+export { roomPath } from '@bloop/shared';

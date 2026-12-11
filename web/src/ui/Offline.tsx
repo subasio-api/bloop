@@ -13,7 +13,8 @@ type Role = 'host' | 'guest';
 
 /** The code is kept in history state, never in the URL, and never sent anywhere. */
 function startOffline(role: Role, code: RoomCode) {
-  go('/offline', { offline: { role, ...code } });
+  // Only the spoken part: the other device types it in, so a link's secret has no use here.
+  go('/offline', { offline: { role, nameplate: code.nameplate, password: code.password } });
 }
 
 /** Offline pairing, step 0: one device makes the room code, the other types it in. */

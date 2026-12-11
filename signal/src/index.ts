@@ -8,7 +8,6 @@ import {
 import {
   EMPTY_MS,
   IDLE_MS,
-  MAX_FAILS,
   MAX_PEERS,
   type ClientMsg,
   type ServerMsg,
@@ -42,7 +41,6 @@ export class Room extends Server {
     // Nameplates are short, so an empty room never blocks a new one: creating starts from nothing.
     // (Its old host can still come back with its token until then; see EMPTY_MS.)
     if (mode === 'create' && others.length === 0) await this.ctx.storage.deleteAll();
-    const fails = (await this.ctx.storage.get<number>('fails')) ?? 0;
     const reject = (code: Extract<ServerMsg, { t: 'error' }>['code']) => {
       send(conn, { t: 'error', code });
       conn.close(4000, code);
@@ -52,7 +50,6 @@ export class Room extends Server {
     const isHost = mode === 'create' ? !hostToken : canLock(hostToken, params.get('host'));
     const known = (await this.ctx.storage.get<string[]>('approved')) ?? [];
     const approved = isHost || known.includes(conn.id);
-    if (fails >= MAX_FAILS) return reject('locked');
     // A new device may try only a few times a minute from one address, whatever it types.
     const ip = ctx.request.headers.get('cf-connecting-ip') ?? 'local';
     if (!approved && !this.joinLimit.allow(ip)) return reject('rate-limited');
@@ -150,7 +147,7 @@ export class Room extends Server {
       if (!this.member(conn)?.approved) return; // a waiting device can't kick anyone
       const bad = this.find(String(msg.id));
       if (!bad) return;
-      await this.ctx.storage.put('fails', ((await this.ctx.storage.get<number>('fails')) ?? 0) + 1);
+      // Wrong codes never lock a room: the host changes its spoken words (Nostr keeper) instead.
       send(bad, { t: 'error', code: 'kicked' });
       bad.close(4001, 'kicked');
     }
