@@ -89,6 +89,8 @@
 - 17. F: `e2e/real-files.spec.ts` has the 10 GB test (real browser profiles; skips under 45 GB free; samples each page's JS heap through CDP and fails over 500 MB). It did NOT finish inside a 10-minute command (writing the file takes about 2 minutes; the transfer ran past 6 minutes with no failure card), so it is skipped unless `BLOOP_10GB=1`. Run by hand: `BLOOP_10GB=1 npx playwright test --project=real-msedge -g "stays under 500"` (45-minute limit). The result is still open (hand test). `npm run contrast` passes (66 light, 67 dark pairs). Screenshots regenerated (`npm run shots`, 4 passed); the phone room (empty and 3 peers, light and dark) looks right. Lint passes.
 
 ## In progress
+18. F2: run `pr-review-toolkit` on the branch and fix real issues; rebuild desktop app; write `TESTING.md` (from `docs/connectivity.md` + hand tests) and `MORNING.md`.
+    Done when: review findings are fixed/noted, `TESTING.md` and `MORNING.md` exist, and desktop build succeeds.
 
 ## Next
 Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
@@ -99,8 +101,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-18. F2: run `pr-review-toolkit` on the branch and fix real issues; rebuild desktop app; write `TESTING.md` (from `docs/connectivity.md` + hand tests) and `MORNING.md`.
-    Done when: review findings are fixed/noted, `TESTING.md` and `MORNING.md` exist, and desktop build succeeds.
 19. [hard] CORE v1 GATE (`test:full` #1): run `npm run test:full` once across every stage (`base`, `rust-big`, `e2e`, `human`). Fix any failure before starting `B`/`G`/`L` extras.
     Done when: all stages pass (with any external-tool/hardware item explicitly documented in Known issues).
 
