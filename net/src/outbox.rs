@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iroh::Endpoint;
-use iroh::endpoint::{Connection, ConnectionError, Incoming, VarInt};
+use iroh::endpoint::{Connection, Incoming, VarInt};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
@@ -26,6 +26,7 @@ use crate::nearby::NEARBY_ALPN;
 use crate::outgoing::Outgoing;
 use crate::resume::{Have, MAX_HAVE_LEN};
 use crate::send::send_resumed;
+use crate::send_end::{closed_with, wait_for_reason};
 use crate::ticket::{REQUEST_LEN, Request, TOKEN_LEN, Ticket, Token};
 use crate::transfer::{CANCELLED, FAILED, MAX_LANES, PAUSED, lock};
 
@@ -37,8 +38,6 @@ const BAD_REQUEST: u32 = 3;
 const REQUEST_WAIT: Duration = Duration::from_secs(10);
 /// How long the sender waits, after the receiver's answer, for it to close the connections.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
-/// How long a failed send waits for the receiver's reason for closing.
-const REASON_WAIT: Duration = Duration::from_secs(2);
 
 /// Where an offer is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -282,9 +281,7 @@ async fn send(token: Token, waiting: Waiting, offers: Offers) {
     };
     let cancelled_here = lock(&offers).sending.remove(&token).is_none();
     if result.is_err() && !cancelled_here {
-        // The receiver stopping a stream can reach us before its close frame says why (paused,
-        // cancelled): give the reason a moment to arrive, or a pause would read as a failure.
-        let _ = tokio::time::timeout(REASON_WAIT, futures_util::future::join_all(conns.iter().map(Connection::closed))).await;
+        wait_for_reason(&conns).await;
     }
     match result {
         Ok(files) => {
@@ -308,10 +305,4 @@ async fn send(token: Token, waiting: Waiting, offers: Offers) {
             status.send_replace(SendStatus::Failed(e.to_string()));
         }
     }
-}
-
-/// True if the receiver closed one of the connections with this code.
-fn closed_with(conns: &[Connection], code: u32) -> bool {
-    let code = VarInt::from_u32(code);
-    conns.iter().any(|conn| matches!(conn.close_reason(), Some(ConnectionError::ApplicationClosed(close)) if close.error_code == code))
 }

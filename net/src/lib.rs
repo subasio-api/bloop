@@ -50,6 +50,7 @@ mod nostr;
 mod nostr_relays;
 mod onion;
 mod outbox;
+mod send_end;
 mod outgoing;
 mod pair_code;
 mod pairing;
