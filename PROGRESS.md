@@ -91,6 +91,8 @@
 - 18. F2: `pr-review-toolkit` code-reviewer on the last 8 commits found no bugs and one rule break (`net/src/outbox.rs` 317 lines): fixed by moving the wait for the receiver's close reason and `closed_with` into `net/src/send_end.rs` (not added to the `CLAUDE.md` folder list, which agents may not edit: add it by hand). Desktop build with updater artifacts off passes (MSI 12.59 MiB, NSIS 9.33 MiB; the first attempt hit a compiler crash, two reruns passed). `TESTING.md` written, `MORNING.md` rewritten for run 4. Lint, `npm test` (470) and `cargo test -j 2` (net) pass; `-j 2` is needed because parallel linking crashed once (exit 143).
 
 ## In progress
+19. [hard] CORE v1 GATE (`test:full` #1): run `npm run test:full` once across every stage (`base`, `rust-big`, `e2e`, `human`). Fix any failure before starting `B`/`G`/`L` extras.
+    Done when: all stages pass (with any external-tool/hardware item explicitly documented in Known issues).
 
 ## Next
 Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
@@ -101,8 +103,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 # ── PHASE 2: BLUEPRINT ALIGNMENT & CLOUDFLARE EXIT (W) ─────────────────────
 
 # ── PHASE 3: DESKTOP CORE WIRING, BENCHMARKS & STABILITY (C/A/F) ───────────
-19. [hard] CORE v1 GATE (`test:full` #1): run `npm run test:full` once across every stage (`base`, `rust-big`, `e2e`, `human`). Fix any failure before starting `B`/`G`/`L` extras.
-    Done when: all stages pass (with any external-tool/hardware item explicitly documented in Known issues).
 
 # ── PHASE 4: POLISH & EXTRAS (B, G, L) ─────────────────────────────────────
 B: extras (spec sections 5, 6, 8)
