@@ -17,6 +17,10 @@ initInstall();
 void initUpdates();
 // Who of your people has bloop open: loads after the first screen, and does nothing until someone is saved.
 void import('./transport/presence.ts').then((m) => m.startPresence());
+// A saved person knocking shows Incoming in People and, while you are away, notifies (H2).
+void import('./lib/incomingNotice.ts').then((m) => m.startIncomingNotice());
+// Files waiting on this device for someone knock for them, so their device shows Incoming.
+void import('./transfer/outboxStore.ts').then((m) => m.startOutboxKnocks());
 // Desktop app: its Rust side learns who your people are (their trust decides Tor or not).
 void import('./platform/desktopContacts.ts').then(async ({ desktopPeople }) => {
   const api = desktopPeople();

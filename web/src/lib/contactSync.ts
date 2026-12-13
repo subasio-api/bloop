@@ -1,9 +1,9 @@
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { ContactForApp, DesktopPeople } from '../platform/desktopContacts.ts';
 import { useBloop } from '../store.ts';
-import { listContacts, onContactsChange, sourceOf, type Contact } from './contacts.ts';
+import { listContacts, onContactsChange, type Contact } from './contacts.ts';
 import { identity } from './identity.ts';
-import { isTrusted } from './trust.ts';
+import { tierOf } from './peopleBook.ts';
 
 /**
  * Keeps the desktop app's Rust side told who your people are (item 10). It decides from this which
@@ -20,7 +20,8 @@ export const contactFor = (key: string | undefined): string | undefined =>
 
 export const forApp = (c: Contact): ContactForApp => ({
   key: c.key,
-  trusted: isTrusted(c) || sourceOf(c) === 'linked',
+  // The app's endpoint choice follows the privacy tier: only a `direct` person is trusted with it.
+  trusted: tierOf(c) === 'direct',
   pairSecret: bytesToHex(c.pairSecret),
 });
 

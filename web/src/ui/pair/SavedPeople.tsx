@@ -14,6 +14,7 @@ import {
   type ContactSource,
 } from '../../lib/contacts.ts';
 import { colorFor } from '../../lib/people.ts';
+import { peopleBook } from '../../lib/peopleBook.ts';
 import { isTrusted, shouldSuggestTrust } from '../../lib/trust.ts';
 import { CapsuleButton } from './CapsuleButton.tsx';
 
@@ -43,8 +44,8 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
         Your people
       </h2>
       <ul className="flex flex-col gap-3">
-        {people.map((p) => (
-          <li key={p.key} className="flex flex-col gap-2">
+        {peopleBook(people).map(({ contact: p, tier }) => (
+          <li key={p.key} className="flex flex-col gap-2" data-testid="person-row" data-tier={tier}>
             <div className="flex flex-wrap items-center gap-3">
               <span
                 aria-hidden
@@ -67,17 +68,32 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
                 {isOpenNow(p.key) ? 'Open now' : 'Offline'}
               </span>
               {isKnocking(p.key) && (
-                <span data-testid="knocking" className="text-sm font-bold text-violet">
-                  Waiting for you in your 1-on-1
+                <span
+                  data-testid="knocking"
+                  className="rounded-full bg-violet/15 px-2 py-0.5 text-sm font-bold text-violet"
+                  title={`${p.name} is waiting for you in your 1-on-1, or has files waiting for you. Open the 1-on-1 to get them.`}
+                >
+                  Incoming
                 </span>
               )}
+              <span
+                data-testid="tier"
+                className="text-sm text-muted"
+                title={
+                  tier === 'direct'
+                    ? 'Direct allowed: the fastest path, which can show them your internet address.'
+                    : 'Shielded: only over Tor, so they never see your internet address.'
+                }
+              >
+                {tier === 'direct' ? 'Direct' : 'Shielded'}
+              </span>
               {p.verified && (
                 <span className="flex items-center gap-1 text-sm text-muted">
                   <ShieldCheck size={16} aria-hidden /> Checked
                 </span>
               )}
               <button
-                className="btn btn-quiet"
+                className={`btn ${isKnocking(p.key) ? 'tone-violet' : 'btn-quiet'}`}
                 aria-label={`1-on-1 with ${p.name}`}
                 title={`Open a private room with ${p.name}. No code needed; only the two of you can be in it.`}
                 onClick={() => openOneOnOne(p.key)}

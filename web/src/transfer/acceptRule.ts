@@ -1,4 +1,5 @@
 import type { Contact } from '../lib/contacts.ts';
+import { autoAccepts } from '../lib/peopleBook.ts';
 
 /** The settings that decide whether a file is taken at once or asked about. */
 export interface AcceptPrefs {
@@ -22,7 +23,7 @@ export function takesAtOnce(prefs: AcceptPrefs, from: string, contact: AcceptCon
   if (!prefs.askFirst) return true;
   // A key that replaced a checked one is held until checked again, whatever was saved for it.
   if (prefs.keyChanged[from]) return false;
-  if (contact?.source === 'linked' || contact?.alwaysAccept === true) return true;
+  if (contact && autoAccepts(contact)) return true;
   return prefs.autoAcceptVerified && prefs.verified.includes(from);
 }
 

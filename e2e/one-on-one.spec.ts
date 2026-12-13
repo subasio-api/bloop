@@ -101,10 +101,10 @@ for (const first of ['maker', 'joiner'] as const) {
     await sender.waitForTimeout(13_000); // past the time a plain joiner is told there is no room
     await expect(sender.getByTestId('one-on-one-waiting')).toBeVisible();
 
-    // Before they open it, their My people says you are waiting for them (the knock in your presence record).
+    // Before they open it, their My people shows Incoming (the knock in your presence record).
     const back = watch(await late.ctx.newPage(), frames);
     await back.goto('/people');
-    await expect(back.getByTestId('knocking')).toHaveText('Waiting for you in your 1-on-1', { timeout: 30_000 });
+    await expect(back.getByTestId('knocking')).toHaveText('Incoming', { timeout: 30_000 });
     // The other opens the 1-on-1: they meet with no Allow step, and the file arrives whole.
     await openWith(back, early.name);
     await expect(back.getByTestId('person-card')).toHaveCount(1, { timeout: 30_000 });

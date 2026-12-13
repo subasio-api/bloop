@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { WINDOW_S, isKnocking, isOpen, myKnock, onKnockChange, seen, setKnock } from './presenceStatus.ts';
+import {
+  WINDOW_S,
+  isKnocking,
+  isOpen,
+  knockStarted,
+  knockedFor,
+  myKnock,
+  onIncoming,
+  onKnockChange,
+  sawRecord,
+  seen,
+  setKnock,
+} from './presenceStatus.ts';
 
 const NOW = 1_796_700_000;
 
@@ -48,5 +60,50 @@ describe('1-on-1 knocks', () => {
     setKnock('sam', NOW);
     expect(heard).toEqual([NOW, undefined]);
     setKnock('sam', undefined);
+  });
+
+  it('knocks for two reasons apart: ending one keeps the other, and the earliest time is said (H2)', () => {
+    setKnock('cy', NOW, 'room');
+    setKnock('cy', NOW - 50, 'queued');
+    expect(myKnock('cy')).toBe(NOW - 50);
+    expect(knockedFor()).toContain('cy');
+    setKnock('cy', undefined, 'room'); // left the 1-on-1: the queued files still knock
+    expect(myKnock('cy')).toBe(NOW - 50);
+    setKnock('cy', NOW, 'room');
+    setKnock('cy', undefined, 'queued'); // the files went: still waiting in the 1-on-1
+    expect(myKnock('cy')).toBe(NOW);
+    setKnock('cy', undefined, 'room');
+    expect(myKnock('cy')).toBeUndefined();
+    expect(knockedFor()).not.toContain('cy');
+  });
+});
+
+describe('incoming knocks (H2)', () => {
+  const open = (knock?: number) => ({ created: NOW, published: NOW, ...(knock === undefined ? {} : { knock }) });
+
+  it('start when an open record first knocks, or knocks anew; not again for the same knock', () => {
+    expect(knockStarted(undefined, open(NOW - 5), NOW)).toBe(true);
+    expect(knockStarted(open(), open(NOW - 5), NOW)).toBe(true);
+    expect(knockStarted(open(NOW - 5), { ...open(NOW - 5), created: NOW + 1 }, NOW)).toBe(false);
+    expect(knockStarted(open(NOW - 5), open(NOW - 1), NOW)).toBe(true);
+    expect(knockStarted(open(NOW - 5), open(), NOW)).toBe(false);
+    // A goodbye or a stale record never knocks.
+    expect(knockStarted(undefined, { created: NOW, published: 0, knock: NOW }, NOW)).toBe(false);
+    expect(knockStarted(undefined, { created: NOW, published: NOW - WINDOW_S - 1, knock: NOW }, NOW)).toBe(false);
+  });
+
+  it('tell their listeners once per knock as records come in', () => {
+    const heard: string[] = [];
+    const stop = onIncoming((key) => heard.push(key));
+    sawRecord('dee', open(), NOW);
+    sawRecord('dee', open(NOW - 3), NOW);
+    sawRecord('dee', { ...open(NOW - 3), created: NOW + 1 }, NOW);
+    sawRecord('dee', open(), NOW);
+    sawRecord('dee', open(NOW), NOW);
+    stop();
+    sawRecord('dee', open(NOW - 9), NOW);
+    expect(heard).toEqual(['dee', 'dee']);
+    expect(isKnocking('dee', NOW * 1000)).toBe(true);
+    seen.delete('dee');
   });
 });

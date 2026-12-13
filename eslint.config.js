@@ -11,6 +11,8 @@ export default tseslint.config(
       '**/dist/**',
       '**/node_modules/**',
       '**/target/**',
+      // Generated rustdoc (`cargo doc --target-dir target-doc`), like target/.
+      'target-doc/**',
       'web/src/pake/pkg/**',
       'pake/**',
       'web/src/filelayer/pkg/**',

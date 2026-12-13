@@ -4,8 +4,9 @@ import { isTauri } from '../platform/desktop.ts';
 import { setBadge } from '../platform/notifications.ts';
 import { setTrayUnread } from '../platform/tray.ts';
 
-/** `approval`: files offered that wait for your Accept (they are not on this device yet). */
-export type NoteEvent = 'file' | 'text' | 'request' | 'chat' | 'mention' | 'door' | 'approval';
+/** `approval`: files offered that wait for your Accept (they are not on this device yet).
+ *  `incoming`: a saved person knocks (waits in your 1-on-1, or has files queued for you). */
+export type NoteEvent = 'file' | 'text' | 'request' | 'chat' | 'mention' | 'door' | 'approval' | 'incoming';
 export type NotifyLevel = 'all' | 'limited' | 'none';
 
 export const TITLE = 'You have a bloop!';
@@ -22,6 +23,7 @@ const WHAT: Record<NoteEvent, string> = {
   mention: 'mentioned you in chat',
   door: 'wants to join your room',
   approval: 'wants to send you a file',
+  incoming: 'is waiting for you in your 1-on-1',
 };
 
 /** The in-app line: who and what. `count` is how many files an approval is for. */

@@ -7,7 +7,7 @@ import { dayOf, incomingSlot, openRecord, outgoingSlot, type Slot } from '../lib
 import { RENDEZVOUS_KIND, LIFETIME_S, sealedIn, slotEvent } from './nostr/rendezvousEvent.ts';
 import type { NostrEvent } from './nostr/event.ts';
 import { RelayPool } from './nostr/relays.ts';
-import { myKnock, notify, onKnockChange, seen } from './presenceStatus.ts';
+import { myKnock, notify, onKnockChange, sawRecord, seen } from './presenceStatus.ts';
 
 // Who of the people you know has bloop open right now, with no server: each device, while open, publishes a
 // sealed "I am here" record under a key only the contact can derive (`lib/rendezvous.ts`) to the public Nostr
@@ -94,8 +94,7 @@ async function run(): Promise<void> {
       const created = (e as { created_at: number }).created_at;
       const old = seen.get(w.contact.key);
       if (!record || (old && old.created >= created)) return;
-      seen.set(w.contact.key, { created, published: record.published, knock: record.knock });
-      notify();
+      sawRecord(w.contact.key, { created, published: record.published, knock: record.knock });
     });
   };
 
