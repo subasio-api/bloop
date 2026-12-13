@@ -15,9 +15,6 @@
 - Scratch folder `target-doc/` (rustdoc, generated to read noq's API) could not be deleted by the run (permission). It is untracked, and `npm run lint` fails on it until it is deleted.
 
 ## In progress
-
-## Next
-
 2. [hard] H2-modular-core: Drop-First Core — Persistent Rooms, Unified People, 1-on-1 Knock, Drop Bundles & `pages.dev` QR.
    - Persist Rooms locally (IndexedDB + desktop sync) as switchable, renameable spaces (`{ roomId, roomSecret, name, pinnedAt }`) without dropping active transfers on switch.
    - Upgrade People store (linked devices pinned + saved contacts + explicit `shielded` vs `direct` privacy tier + separate `autoAccept` flag).
@@ -25,6 +22,8 @@
    - Add unified smart code/URL parser (auto-detecting room code, pair code, or invite link) and multi-file Drop bundle protocol (`bundleId`, 1-click `Accept all` / `Decline` / `Always accept`).
    - Route all QR codes and invite links to `VITE_PUBLIC_WEB_ORIGIN` (default `https://bloop-ed3.pages.dev`).
    - Done when: Rust + TS unit tests and scoped e2e verify room persistence/switching, 1-on-1 knock & offline outbox, smart code parser, 4-file Drop bundle protocol, and `https://bloop-ed3.pages.dev` QR URLs.
+
+## Next
 
 3. H3-workspace-ux: Unified 3-Part Workspace, Contextual Staging Bar, Drop Cards, Security Clarity & Mobile 390x844 Fix.
    - Remove playroom/rug/desks/DoorCrowd, curved gradient header blobs, floating title circles, and all "someone's desk" / "bloop's server" / "everyone in the room" (in 1-on-1) copy.
