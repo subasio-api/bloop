@@ -21,6 +21,9 @@ import { CopyButton } from './CopyButton.tsx';
 import { current, usePersonOf } from './hooks.ts';
 import { FoldedText } from './ShowMore.tsx';
 import { OfferButtons } from './OfferButtons.tsx';
+import { FolderCard } from './FolderCard.tsx';
+import { folderRows } from './folderRows.ts';
+import { Sent } from './Sent.tsx';
 
 /**
  * Cards slide to make room only up to this many: each slide measures every card, so with a hundred
@@ -37,10 +40,15 @@ export function Inbox() {
         <p className="text-sm text-muted">Files and text people send you show up here.</p>
       )}
       <AnimatePresence initial={false}>
-        {inbox.map((i) => (
-          <Item key={i.id} item={i} slide={inbox.length <= SLIDE_UP_TO} />
-        ))}
+        {folderRows(inbox, (i) => i.file, (i) => i.from).map((r) =>
+          r.kind === 'one' ? (
+            <Item key={r.item.id} item={r.item} slide={inbox.length <= SLIDE_UP_TO} />
+          ) : (
+            <FolderCard key={r.key} name={r.name} items={r.items} />
+          ),
+        )}
       </AnimatePresence>
+      <Sent />
     </section>
   );
 }
@@ -94,7 +102,9 @@ const Item = memo(function Item({ item, slide }: { item: InboxItem; slide: boole
     if (!f) return;
     clearTransferError(item.id, 'save');
     try {
-      await saveFile(await storedFile(f.store, f.name, f.mime));
+      const how = await saveFile(await storedFile(f.store, f.name, f.mime));
+      // Saved: the sender gets a "Saved" receipt.
+      if (how !== 'cancelled') current.mesh?.receiver.kept(item.id);
     } catch (e) {
       addTransferError({
         id: item.id,

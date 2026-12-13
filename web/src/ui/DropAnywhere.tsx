@@ -4,7 +4,7 @@ import { Undo2, UploadCloud } from 'lucide-react';
 import { watchNativeDrops } from '../platform/nativeFiles.ts';
 import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
 import { current, useTargets } from './hooks.ts';
-import { hideNotice, notify, queueSend, sendFilesTo, useNotice } from './send.ts';
+import { filesOfDrop, hideNotice, notify, queueSend, sendFilesTo, useNotice } from './send.ts';
 
 const hasFiles = (e: DragEvent) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files');
 const editable = (t: EventTarget | null) =>
@@ -40,8 +40,8 @@ export function DropAnywhere() {
       // Always stop the browser from opening the file in this tab.
       const handled = e.defaultPrevented;
       e.preventDefault();
-      const files = [...(e.dataTransfer?.files ?? [])];
-      if (!handled && files.length) queueDrop(files);
+      if (!handled)
+        void filesOfDrop(e.dataTransfer).then((files) => files.length && queueDrop(files));
     };
     const paste = (e: ClipboardEvent) => {
       const files = [...(e.clipboardData?.files ?? [])];
@@ -61,7 +61,7 @@ export function DropAnywhere() {
       drop: (entries) => {
         const files = nativeFiles(entries);
         if (files.length) queueDrop(files);
-        else if (entries.length) notify('Folders can’t be sent yet. Drop the files inside them.');
+        else if (entries.length) notify('To send a folder, use Choose folder.');
       },
     }).then((stop) => (gone ? stop?.() : (stopNative = stop)));
     window.addEventListener('dragenter', enter);

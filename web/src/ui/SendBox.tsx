@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { AnimatePresence, motion } from 'motion/react';
-import { Paperclip, Send } from 'lucide-react';
+import { FolderUp, Paperclip, Send } from 'lucide-react';
+import { canPickFolder } from '../platform/dropFolders.ts';
 import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
 import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
 import { current, useDevices, useTargets } from './hooks.ts';
@@ -11,6 +12,8 @@ import { RecipientPicker } from './RecipientPicker.tsx';
 
 export function SendBox() {
   const targets = useTargets();
+  const folderInput = useRef<HTMLInputElement>(null);
+  const [folders] = useState(canPickFolder);
   const nobody = useDevices().length === 0;
   const [text, setText] = useState('');
   const [whoosh, setWhoosh] = useState(0);
@@ -62,6 +65,22 @@ export function SendBox() {
       className={`relative overflow-hidden rounded-xl border border-dashed border-violet bg-card p-3 text-text shadow-[var(--elev)]`}
     >
       <input {...getInputProps()} data-testid="file-input" />
+      {folders && (
+        <input
+          ref={folderInput}
+          type="file"
+          hidden
+          multiple
+          data-testid="folder-input"
+          {...{ webkitdirectory: '' }}
+          onChange={(e) => {
+            // Each file knows its path inside the folder (`webkitRelativePath`), so the folders go too.
+            const files = [...(e.target.files ?? [])];
+            e.target.value = '';
+            sendFiles(files);
+          }}
+        />
+      )}
       <label htmlFor="send-text" className="block text-sm font-bold text-muted">
         Send text to copy
       </label>
@@ -99,6 +118,16 @@ export function SendBox() {
         >
           <Paperclip size={18} /> Choose files
         </button>
+        {folders && (
+          <button
+            onClick={() => folderInput.current?.click()}
+            disabled={none && !later.length}
+            title={none && !later.length ? 'Pick someone first' : 'Choose a folder to send, with the folders inside it'}
+            className="btn btn-quiet max-sm:flex-1"
+          >
+            <FolderUp size={18} /> Choose folder
+          </button>
+        )}
         {why && (
           <span
             data-testid="send-why"

@@ -1,5 +1,5 @@
 import { useState, type DragEvent } from 'react';
-import { sendFilesTo } from '../send.ts';
+import { filesOfDrop, sendFilesTo } from '../send.ts';
 
 /** Files dropped from the computer onto a desk go to that person's devices. */
 export function useFileDrop(keys: string[]) {
@@ -20,7 +20,7 @@ export function useFileDrop(keys: string[]) {
         if (!e.dataTransfer.files.length) return;
         // Marks the drop as handled here, so the window-wide drop doesn't send it again.
         e.preventDefault();
-        sendFilesTo([...e.dataTransfer.files], keys);
+        void filesOfDrop(e.dataTransfer).then((files) => sendFilesTo(files, keys));
       },
     },
   };

@@ -4,7 +4,7 @@ import { isTauri, saveFileNative } from '../platform/desktop.ts';
 import { deviceKind, isIOS } from '../platform/device.ts';
 import { canShareFile, savePicker } from '../platform/save.ts';
 import { blocks, safeFileName, type Sink } from './transfer.ts';
-import { chooseSaveMethod, trySave } from './saveMethod.ts';
+import { chooseSaveMethod, trySave, type SaveMethod } from './saveMethod.ts';
 
 export const storage = Comlink.wrap<StorageApi>(
   new Worker(new URL('./storage.worker.ts', import.meta.url), { type: 'module' }),
@@ -47,8 +47,11 @@ export async function forget(store: string) {
   await storage.remove(store);
 }
 
-/** Chrome/Edge: save to a chosen folder. iOS: the share sheet. Others, or if those fail: a download. */
-export async function saveFile(file: File) {
+/**
+ * Chrome/Edge: save to a chosen folder. iOS: the share sheet. Others, or if those fail: a download.
+ * Says how it was saved, or "cancelled" if the person closed the dialog or sheet.
+ */
+export async function saveFile(file: File): Promise<SaveMethod | 'cancelled'> {
   const picker = savePicker();
   const order = chooseSaveMethod({
     tauri: isTauri(),
@@ -56,9 +59,12 @@ export async function saveFile(file: File) {
     ios: isIOS(deviceKind()),
     canShare: canShareFile(file),
   });
-  await trySave(order, {
+  return trySave(order, {
     // The name is the sender's: cleaned, so it can't name a folder for the dialog to open.
-    native: () => saveFileNative(file, safeFileName(file.name)),
+    native: async () => {
+      if (!(await saveFileNative(file, safeFileName(file.name))))
+        throw new DOMException('The save dialog was closed', 'AbortError');
+    },
     picker: async () => {
       const handle = await picker!({ suggestedName: safeFileName(file.name) });
       const w = await (

@@ -1,12 +1,17 @@
 import { create } from 'zustand';
 import { useBloop } from '../store.ts';
 import { isIOS } from '../platform/device.ts';
-import type { Outgoing } from '../transfer/outgoing.ts';
+import { droppedFiles } from '../platform/dropFolders.ts';
+import { inFolder, type Outgoing } from '../transfer/outgoing.ts';
 import { loadOutbox, outbox } from '../transfer/outboxStore.ts';
 import { current } from './hooks.ts';
 import { formatSize } from './bits.tsx';
 
 const BIG_FOR_IPHONE = 1024 ** 3;
+
+/** The files of a drop, folders and all (each file inside a folder keeps its folder). */
+export const filesOfDrop = (dt: DataTransfer | null): Promise<Outgoing[]> =>
+  droppedFiles(dt).then((d) => d.map(({ file, path }) => inFolder(file, path)));
 /** How long a pasted item waits, with an Undo, before it is sent. */
 const UNDO_MS = 3000;
 
