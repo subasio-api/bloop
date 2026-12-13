@@ -2,6 +2,7 @@ pub mod autostart;
 pub mod native;
 pub mod tray;
 pub mod tray_state;
+pub mod webview_memory;
 
 use std::sync::Arc;
 
@@ -64,7 +65,9 @@ pub fn run() {
             autostart::apply_default(app.handle());
             tray::setup(app.handle())?;
             // Started by the login entry: sit in the tray; the window opens from there.
-            if !autostart::start_hidden(std::env::args()) {
+            if autostart::start_hidden(std::env::args()) {
+                tray::hide_main(app.handle());
+            } else {
                 tray::show_main(app.handle());
             }
             Ok(())

@@ -46,6 +46,10 @@ tauri-plugin-autostart = "2"
 # with the Native Wifi API (item 54); other systems get "not supported here".
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = ["Devices_WiFiDirect", "Security_Credentials", "Foundation", "Win32_Foundation", "Win32_NetworkManagement_WiFi", "Win32_NetworkManagement_Ndis"] }
+# Asking WebView2 to trim its memory while the window sits hidden in the tray (`webview_memory.rs`).
+# The same versions Tauri's WebView2 layer (wry) already builds, so nothing new is compiled.
+webview2-com = "0.39"
+windows-core = "0.62"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }

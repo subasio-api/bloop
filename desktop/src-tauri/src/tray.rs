@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window, WindowEvent, Wry
 
 use crate::autostart;
 use crate::tray_state::{TrayState, with_mark};
+use crate::webview_memory;
 
 const MAIN: &str = "main";
 const OPEN: &str = "open";
@@ -73,6 +74,16 @@ fn reveal(window: &WebviewWindow) {
     let _ = window.unminimize();
     let _ = window.set_focus();
     let _ = window.emit(WINDOW_VISIBLE, true);
+    webview_memory::set_visible(window, true);
+}
+
+/// Hides the main window to the tray: decoration stops and the web view keeps its memory low.
+pub fn hide_main(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN) {
+        let _ = window.hide();
+        let _ = window.emit(WINDOW_VISIBLE, false);
+        webview_memory::set_visible(&window, false);
+    }
 }
 
 /// Draws the current state on the tray: the icon's dot and the tooltip.
@@ -132,8 +143,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
         let quitting = window.app_handle().state::<Quitting>().get();
         if close_action(quitting) == CloseAction::Hide {
             api.prevent_close();
-            let _ = window.hide();
-            let _ = window.emit(WINDOW_VISIBLE, false);
+            hide_main(window.app_handle());
         }
     }
 }

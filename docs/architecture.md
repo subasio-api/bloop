@@ -155,6 +155,7 @@ The tests also use tokio's macros and networking, `blake3` to check what arrived
 | `tokio` (`sync`)                                                      | The endpoint starts once, on first use, and the picker answers on a channel (`src/native/`); `time` and `macros` for its timers and tests |
 | `getrandom`                                                           | The Nearby network's one-time name and password (already in the tree)                 |
 | `windows` (Windows only; `Devices_WiFiDirect`, `Security_Credentials`, `Foundation`) | The Wi-Fi Direct legacy access point (`nearby/wifi_direct.rs`); already in the tree through tauri |
+| `webview2-com`, `windows-core` (Windows only)                         | While the window is hidden in the tray, WebView2 is asked to keep its memory low (`src/webview_memory.rs`; 426 → 136 MiB idle); the same versions tauri's wry already builds |
 | `futures`                                                             | `poll!`: a fetch checked without waiting (`src/native/event.rs`); the shielded endpoint's binder returns a boxed future (`src/native/shield.rs`) |
 | `zeroize`                                                             | Pair secrets kept for Capsules and Tor discovery are wiped when dropped (`src/native/contacts.rs`); already in the tree through `bloop-net` |
 
