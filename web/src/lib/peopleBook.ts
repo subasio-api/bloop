@@ -1,4 +1,4 @@
-import { sourceOf, type Contact } from './contacts.ts';
+import type { Contact } from './contacts.ts';
 import { isTrusted } from './trust.ts';
 
 /**
@@ -25,17 +25,19 @@ export interface PersonEntry {
 
 type Rules = Pick<Contact, 'source' | 'trusted' | 'alwaysAccept'>;
 
-export const tierOf = (c: Rules): PrivacyTier =>
-  sourceOf(c) === 'linked' || isTrusted(c) ? 'direct' : 'shielded';
+// A missing source is an old paired contact (`sourceOf`), so only an explicit 'linked' is linked.
+const isLinked = (c: Pick<Contact, 'source'>) => c.source === 'linked';
+
+export const tierOf = (c: Rules): PrivacyTier => (isLinked(c) || isTrusted(c) ? 'direct' : 'shielded');
 
 export const autoAccepts = (c: Pick<Contact, 'source' | 'alwaysAccept'>): boolean =>
-  sourceOf(c) === 'linked' || c.alwaysAccept === true;
+  isLinked(c) || c.alwaysAccept === true;
 
 export function entryOf(c: Contact): PersonEntry {
   return {
     key: c.key,
     name: c.name,
-    linked: sourceOf(c) === 'linked',
+    linked: isLinked(c),
     tier: tierOf(c),
     autoAccept: autoAccepts(c),
     contact: c,

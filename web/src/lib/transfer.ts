@@ -21,6 +21,13 @@ export interface FileOffer {
   /** Files of one folder sent together share this, so the receiver shows and saves them as one. */
   batch?: string;
   /**
+   * A Drop bundle: every file picked or dropped together (two or more) shares this id, and says how
+   * many files the drop has (`count`). The receiver shows them as one card with Accept all, Decline
+   * and Always accept, and later files of the drop follow that answer (`transfer/dropBundle.ts`).
+   */
+  bundleId?: string;
+  count?: number;
+  /**
    * An original behind a preview: the receiver asks first even when it would take files from this
    * device at once, so the original only comes when they say so.
    */

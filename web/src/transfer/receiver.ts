@@ -9,7 +9,8 @@ import { Incoming, displayName, type FileOffer } from '../lib/transfer.ts';
 import { reasonFor, type FailReason } from '../lib/transferErrors.ts';
 import { alertMe } from '../room/alert.ts';
 import { askedAbout } from '../room/approval.ts';
-import { clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
+import { clearTransferError, patch, updateInbox, useBloop, type InboxItem } from '../store.ts';
+import { BundleAnswers } from './dropBundle.ts';
 import type { Peer } from '../transport/peer.ts';
 import { nativeTransfers } from '../platform/nativeTransfer.ts';
 import { contactFor, takesAtOnce } from './acceptRule.ts';
@@ -60,6 +61,7 @@ export class Receiver {
    */
   private owners = new Map<string, string>();
   private folders = new FolderAnswers();
+  private bundles = new BundleAnswers();
   /** Offers being taken in the background, by file id. */
   private offering = new PerId();
   private gate = new Gate(BEGIN_AT_ONCE);
@@ -94,15 +96,15 @@ export class Receiver {
       p.send({ t: 'bad', id: m.id, reason: 'unsafe' });
       return;
     }
-    // A later file of a folder the person answered as a whole.
-    const folder = this.folders.get(from, m);
-    if (folder === false) return void p.send({ t: 'bad', id: m.id, reason: 'cancelled' });
+    // A later file of a folder or a Drop bundle the person answered as a whole.
+    const answered = this.folders.get(from, m) ?? this.bundles.get(from, m);
+    if (answered === false) return void p.send({ t: 'bad', id: m.id, reason: 'cancelled' });
     const contact = await contactFor(from);
     const seen = itemOf(from, m.id)?.file;
     // Offered again after a route change: it was already accepted, so carry on.
     const accepted = seen?.status === 'receiving' || seen?.status === 'done';
     // An original behind a preview (`hold`) is always asked about, whoever sent it.
-    if (accepted || (!m.hold && (folder || takesAtOnce(useBloop.getState(), from, contact)))) {
+    if (accepted || (!m.hold && (answered || takesAtOnce(useBloop.getState(), from, contact)))) {
       await this.begin(p, m);
       return;
     }
@@ -133,10 +135,21 @@ export class Receiver {
   /** Accept or Decline for a whole folder: the files offered now, and its later ones as they come. */
   answerFolder(from: string, batch: string, folder: string, accept: boolean) {
     this.folders.set(from, batch, folder, accept);
+    this.answerOffered(accept, (i) => {
+      const f = i.file!;
+      return i.from === from && f.batch === batch && !!f.folder && topFolder(f.folder) === topFolder(folder);
+    });
+  }
+
+  /** Accept all or Decline for a whole Drop bundle: the files offered now, and its later ones as they come. */
+  answerBundle(from: string, bundle: string, accept: boolean) {
+    this.bundles.set(from, bundle, accept);
+    this.answerOffered(accept, (i) => i.from === from && i.file!.bundle?.id === bundle);
+  }
+
+  private answerOffered(accept: boolean, which: (i: InboxItem) => boolean) {
     for (const i of useBloop.getState().inbox) {
-      const f = i.file;
-      if (i.from !== from || f?.status !== 'offered' || f.batch !== batch || !f.folder) continue;
-      if (topFolder(f.folder) !== topFolder(folder)) continue;
+      if (i.file?.status !== 'offered' || !which(i)) continue;
       if (accept) this.acceptOffer(i.id);
       else this.declineOffer(i.id);
     }

@@ -132,6 +132,36 @@ describe('Receiver: accept rules', () => {
       expect(p.sent).toEqual([]);
     }
   });
+
+  it('answers a Drop bundle as one: Accept all takes its files and its later ones, Decline refuses them (H2)', async () => {
+    fresh();
+    const p = peer('k-stranger');
+    const receiver = new Receiver(host(p), null);
+    const drop = (id: string, bundleId: string) => offer({ id, name: `${id}.txt`, bundleId, count: 4 });
+    const statusOf = (id: string) => useBloop.getState().inbox.find((i) => i.id === id)?.file?.status;
+
+    await receiver.offer(p, drop('a1', 'd1'));
+    await receiver.offer(p, drop('a2', 'd1'));
+    await receiver.offer(p, drop('b1', 'd2'));
+    expect(useBloop.getState().inbox.find((i) => i.id === 'a1')?.file?.bundle).toEqual({ id: 'd1', count: 4 });
+    receiver.answerBundle('k-stranger', 'd1', true);
+    await until(() => statusOf('a1') === 'receiving' && statusOf('a2') === 'receiving');
+    expect(statusOf('b1')).toBe('offered'); // another drop is still asked about
+    await receiver.offer(p, drop('a3', 'd1')); // a later file of the accepted drop: taken at once
+    expect(statusOf('a3')).toBe('receiving');
+
+    receiver.answerBundle('k-stranger', 'd2', false);
+    expect(statusOf('b1')).toBeUndefined();
+    p.sent.length = 0;
+    await receiver.offer(p, drop('b2', 'd2')); // a later file of the declined drop: refused, never shown
+    expect(statusOf('b2')).toBeUndefined();
+    expect(p.sent).toEqual([{ t: 'bad', id: 'b2', reason: 'cancelled' }]);
+
+    // Another device can't ride on this drop's answer.
+    const other = peer('k-other');
+    await receiver.offer(other, offer({ id: 'c1', bundleId: 'd1', count: 4 }));
+    expect(statusOf('c1')).toBe('offered');
+  });
 });
 
 describe('Receiver: app to app', () => {

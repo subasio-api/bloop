@@ -48,10 +48,13 @@ export function Sent() {
         )}
       </div>
       {folderRows(items, (i) => i, () => '').map((r) =>
-        r.kind === 'one' ? (
-          <SentCard key={r.item.id} title={r.item.name} items={[r.item]} folder={false} />
-        ) : (
+        r.kind === 'folder' ? (
           <SentCard key={r.key} title={r.name} items={r.items} folder />
+        ) : (
+          // What was sent keeps no drop: a bundle can't come up here, its files would show one by one.
+          (r.kind === 'one' ? [r.item] : r.items).map((i) => (
+            <SentCard key={i.id} title={i.name} items={[i]} folder={false} />
+          ))
         ),
       )}
     </section>

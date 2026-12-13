@@ -55,6 +55,8 @@ export interface InboxItem {
     folder?: string;
     /** Shared by the files of one folder sent together: they are shown and saved as one. */
     batch?: string;
+    /** A Drop bundle (two or more files sent together): its id and how many files it has. */
+    bundle?: { id: string; count: number };
     /** The person saved it (the sender got a receipt); a rename no longer applies. */
     kept?: boolean;
   };

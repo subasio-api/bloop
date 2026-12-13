@@ -21,6 +21,7 @@ import { CopyButton } from './CopyButton.tsx';
 import { current, usePersonOf } from './hooks.ts';
 import { FoldedText } from './ShowMore.tsx';
 import { OfferButtons } from './OfferButtons.tsx';
+import { DropCard } from './DropCard.tsx';
 import { FolderCard } from './FolderCard.tsx';
 import { folderRows } from './folderRows.ts';
 import { Sent } from './Sent.tsx';
@@ -44,8 +45,14 @@ export function Inbox() {
         {folderRows(inbox, (i) => i.file, (i) => i.from).map((r) =>
           r.kind === 'one' ? (
             <Item key={r.item.id} item={r.item} slide={inbox.length <= SLIDE_UP_TO} />
-          ) : (
+          ) : r.kind === 'folder' ? (
             <FolderCard key={r.key} name={r.name} items={r.items} />
+          ) : (
+            <DropCard key={r.key} items={r.items} count={r.count}>
+              {r.items.map((i) => (
+                <Item key={i.id} item={i} slide={false} />
+              ))}
+            </DropCard>
           ),
         )}
       </AnimatePresence>

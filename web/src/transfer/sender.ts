@@ -15,6 +15,7 @@ import { offerIroh, withdrawIroh } from './iroh.ts';
 import { folderOf, readChunks, type Outgoing } from './outgoing.ts';
 import { pace } from './pacing.ts';
 import { offerFor } from './prepare.ts';
+import { bundleFields, newBundle } from './dropBundle.ts';
 import { ahead } from './sealed.ts';
 import { SendQueue, type Queued } from './sendQueue.ts';
 import { canRename, logSent, renameSent, setSent, useSent } from './sentLog.ts';
@@ -53,15 +54,18 @@ export class Sender {
     if (keys.length) patch({ sentOnce: true });
     // The files of a folder picked or dropped together are shown and saved together.
     const batch = files.some(folderOf) ? crypto.randomUUID() : undefined;
+    // Two or more files sent together are one Drop bundle: the receiver answers them as one.
+    const bundle = newBundle(files.length);
     for (const file of files) {
       this.preparing++;
-      const offer = await offerFor(file, this.native, batch, () => void this.sendFiles([file], keys, settled)).finally(
+      const made = await offerFor(file, this.native, batch, () => void this.sendFiles([file], keys, settled)).finally(
         () => this.preparing--,
       );
-      if (!offer) {
+      if (!made) {
         for (const k of keys) settled?.(k);
         continue;
       }
+      const offer = { ...made, ...bundleFields(bundle) };
       this.sent.set(offer.id, { offer, file });
       this.sentTo.set(offer.id, new Set(keys));
       const to = Object.fromEntries(keys.map((k) => [k, 'queued' as const]));

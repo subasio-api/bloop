@@ -1,6 +1,7 @@
 import { folderParts, topFolder } from '../lib/relPath.ts';
 import { displayName, type FileOffer } from '../lib/transfer.ts';
 import { patch, type InboxItem } from '../store.ts';
+import { bundleOf } from './dropBundle.ts';
 
 type CardFile = NonNullable<InboxItem['file']>;
 
@@ -20,6 +21,7 @@ export function cardOf(m: FileOffer, rest: Pick<CardFile, 'store' | 'received' |
     size: m.size,
     mime: m.mime,
     ...(inFolder(m) ? { folder: m.path, batch: batchOf(m) } : {}),
+    ...(bundleOf(m) ? { bundle: bundleOf(m) } : {}),
     ...rest,
   };
 }

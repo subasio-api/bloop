@@ -10,7 +10,7 @@ interface T {
 
 const rows = (list: T[]) =>
   folderRows(list, (t) => t, (t) => t.from).map((r) =>
-    r.kind === 'one' ? r.item.id : `${r.name}[${r.items.map((i) => i.id).join(',')}]`,
+    r.kind === 'one' ? r.item.id : `${r.kind === 'folder' ? r.name : 'drop'}[${r.items.map((i) => i.id).join(',')}]`,
   );
 
 describe('folderRows', () => {
