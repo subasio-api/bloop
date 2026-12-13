@@ -25,8 +25,12 @@ export const FolderCard = memo(function FolderCard({ name, items }: { name: stri
   const done = count('done');
   const bad = count('bad');
   const unsaved = toSave(items).length;
-  const allKept = done > 0 && files.every((f) => f.status !== 'done' || f.kept);
-  const each = (f: (id: string) => void) => () => items.forEach((i) => i.file?.status === 'offered' && f(i.id));
+  const allKept = done > 0 && done + bad === files.length && files.every((f) => f.status !== 'done' || f.kept);
+  // The folder's later files, still to be offered, follow the same answer.
+  const answer = (accept: boolean) => () => {
+    const { from, file } = items[0];
+    current.mesh?.receiver.answerFolder(from, file!.batch!, file!.folder!, accept);
+  };
   const save = async () => {
     setSaving(true);
     await saveReceivedFolder(name, items).finally(() => setSaving(false));
@@ -87,14 +91,14 @@ export const FolderCard = memo(function FolderCard({ name, items }: { name: stri
         <div className="flex flex-wrap gap-2 self-center">
           <button
             data-testid="folder-accept"
-            onClick={each((id) => current.mesh?.receiver.acceptOffer(id))}
+            onClick={answer(true)}
             className="btn tone-lime min-h-11 !py-1.5"
           >
             Accept
           </button>
           <button
             data-testid="folder-decline"
-            onClick={each((id) => current.mesh?.receiver.declineOffer(id))}
+            onClick={answer(false)}
             className="btn-ghost min-h-11 !py-1.5"
           >
             Decline

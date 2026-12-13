@@ -142,6 +142,25 @@ test('a folder of 500 files arrives whole, keeps its folders, and is saved besid
   await expect(a.getByText(/Couldn’t send/)).toHaveCount(0);
 });
 
+test('asked first, one Accept takes the whole folder, though its files are offered a few at a time', async ({
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const a = await device(browser, 'Sam');
+  const b = await device(browser, 'Bea', true);
+  await pair(a, b);
+  // More than the 16 small files that are offered at once.
+  const trip = makeTrip(40);
+  await a.getByTestId('folder-input').setInputFiles(trip.dir);
+  const card = b.getByTestId('inbox-folder');
+  await expect(card.getByTestId('folder-progress')).toContainText('Sam wants to send you');
+  await card.getByTestId('folder-accept').click();
+  await expect(card.getByTestId('folder-count')).toContainText('40 files', { timeout: 120_000 });
+  await expect(card.getByTestId('folder-save')).toBeVisible({ timeout: 120_000 });
+  await expect(card.getByTestId('folder-progress')).toHaveText('40 of 40 arrived');
+  await expect(card.getByTestId('folder-accept')).toHaveCount(0);
+});
+
 /** Six files over 1 MB: four are offered at once, two wait their turn. */
 const six = () =>
   Array.from({ length: 6 }, (_, i) => ({

@@ -43,7 +43,7 @@ export function Sent() {
             onClick={() => forgetSent(new Set(finished.map((i) => i.id)))}
             className="btn-ghost !py-1 text-sm"
           >
-            Clear finished
+            Hide finished
           </button>
         )}
       </div>
@@ -138,7 +138,7 @@ const SentCard = memo(function SentCard({ title, items, folder }: { title: strin
           </button>
         )}
         {over && (
-          <button onClick={() => forgetSent(new Set(ids))} aria-label="Remove from the list" className="btn-ghost !p-2">
+          <button onClick={() => forgetSent(new Set(ids))} aria-label="Hide from the list" className="btn-ghost !p-2">
             <X size={16} />
           </button>
         )}

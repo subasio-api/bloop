@@ -75,6 +75,43 @@ describe('Receiver: folders', () => {
   });
 });
 
+describe('Receiver: Accept or Decline for a whole folder', () => {
+  const inTrip = (id: string, path = 'Trip') => offer({ id, path, batch: 'b1' });
+  const status = (id: string) => useBloop.getState().inbox.find((i) => i.id === id)?.file?.status;
+
+  it('accepts the files offered now and the later ones, and only that folder', async () => {
+    const p = peer();
+    const r = new Receiver(host(p), null);
+    await r.offer(p, inTrip('f1'));
+    await r.offer(p, inTrip('f2', 'Music'));
+    r.answerFolder('k-sender', 'b1', 'Trip', true);
+    await vi.waitFor(() => expect(status('f1')).toBe('receiving'));
+    // Later files of Trip (at any depth) come in without asking; Music still waits.
+    await r.offer(p, inTrip('f3', 'Trip/day 1'));
+    expect(status('f3')).toBe('receiving');
+    expect(status('f2')).toBe('offered');
+    // The same folder name from another device, or another send, still asks.
+    const other = peer('k-other');
+    await r.offer(other, { ...inTrip('f4'), batch: 'b1' });
+    await r.offer(p, { ...inTrip('f5'), batch: 'b2' });
+    expect(status('f4')).toBe('offered');
+    expect(status('f5')).toBe('offered');
+  });
+
+  it('declines the files offered now and the later ones, quietly', async () => {
+    const p = peer();
+    const r = new Receiver(host(p), null);
+    await r.offer(p, inTrip('f1'));
+    r.answerFolder('k-sender', 'b1', 'Trip', false);
+    await r.offer(p, inTrip('f2', 'Trip/x'));
+    expect(useBloop.getState().inbox).toEqual([]);
+    expect(p.sent).toEqual([
+      { t: 'bad', id: 'f1', reason: 'cancelled' },
+      { t: 'bad', id: 'f2', reason: 'cancelled' },
+    ]);
+  });
+});
+
 describe('Receiver: rename for this transfer', () => {
   it('takes the new name from the device that offered it, and accepting uses it', async () => {
     const p = peer();

@@ -12,7 +12,8 @@ import { clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
 import type { Peer } from '../transport/peer.ts';
 import { nativeTransfers } from '../platform/nativeTransfer.ts';
 import { contactFor, takesAtOnce } from './acceptRule.ts';
-import { cardOf, showCard, unsafePath } from './inboxCard.ts';
+import { FolderAnswers, cardOf, showCard, unsafePath } from './inboxCard.ts';
+import { topFolder } from '../lib/relPath.ts';
 import type { Arriving } from './inbound.ts';
 import { receiveFailed, senderLostIt } from './receiveFail.ts';
 import { canFetch } from './iroh.ts';
@@ -51,6 +52,7 @@ export class Receiver {
    * another device in the room knows it: only the first device to offer an id may use it.
    */
   private owners = new Map<string, string>();
+  private folders = new FolderAnswers();
 
   constructor(
     private readonly host: ReceiverHost,
@@ -69,11 +71,14 @@ export class Receiver {
       p.send({ t: 'bad', id: m.id, reason: 'unsafe' });
       return;
     }
+    // A later file of a folder the person answered as a whole.
+    const folder = this.folders.get(from, m);
+    if (folder === false) return void p.send({ t: 'bad', id: m.id, reason: 'cancelled' });
     const contact = await contactFor(from);
     const seen = itemOf(from, m.id)?.file;
     // Offered again after a route change: it was already accepted, so carry on.
     const accepted = seen?.status === 'receiving' || seen?.status === 'done';
-    if (accepted || takesAtOnce(useBloop.getState(), from, contact)) {
+    if (accepted || folder || takesAtOnce(useBloop.getState(), from, contact)) {
       await this.begin(p, m);
       return;
     }
@@ -99,6 +104,18 @@ export class Receiver {
     this.offered.delete(id);
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
     o?.p.send({ t: 'bad', id, reason: 'cancelled' });
+  }
+
+  /** Accept or Decline for a whole folder: the files offered now, and its later ones as they come. */
+  answerFolder(from: string, batch: string, folder: string, accept: boolean) {
+    this.folders.set(from, batch, folder, accept);
+    for (const i of useBloop.getState().inbox) {
+      const f = i.file;
+      if (i.from !== from || f?.status !== 'offered' || f.batch !== batch || !f.folder) continue;
+      if (topFolder(f.folder) !== topFolder(folder)) continue;
+      if (accept) this.acceptOffer(i.id);
+      else this.declineOffer(i.id);
+    }
   }
 
   /** Pause or resume a file that is still arriving. The sender holds its chunks until resumed. */
