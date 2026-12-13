@@ -111,6 +111,8 @@
 - 32 (2026-12-13). Phone room with 2–8 guests: the room scroller was only about 110–200 px of floor, because the send bar was about 420 px tall on a phone (its four tools wrapped to two rows of wide buttons) and the room sat below the header and hint. Now (1) the four tools (files, folder, privacy, previews) are icons in one row with Send on the same row (`ui/SendBox.tsx`; their names stay for screen readers and tests), so the bar is about 260 px; (2) when a guest arrives on a phone the page scrolls so your desk and the desks beside it are in view (`ui/People.tsx`, `scrollIntoView` at the bottom of the room; the wall and door rows are the ones left above). `e2e/crowd.spec.ts` (phone) now also checks, at 1, 2, 4 and 8 guests, that your orb and at least three guests are fully above the send bar. Phone screenshots at 1, 2, 4 and 8 reviewed (8: your row and the row behind it are in view; the rest is one scroll up). Lint, `npm test` (611), `test:quick -- fits scene crowd send room onboarding previews privacy smaller` pass.
 
 ## In progress
+25. [hard] FINAL (`test:full` #2): run `npm run test:full` once across all stages, fix any failures, verify `BENCHMARKS.md` has all measured numbers via `record-bench.mjs`, review Known issues, and update `README.md`.
+    Done when: `test:full` passes and Known issues lists only human/hardware items. Then write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit.
 
 ## Next
 Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
@@ -129,8 +131,6 @@ L: the spec's "Later" extras (owner decision 2026-12-07)
 
 FINISH (Desktop & Web v1.0)
 Leftovers found by FINAL run #2 (from Known issues; each is code an agent can write). FINAL's `test:full` passed before them, so it runs again after.
-25. [hard] FINAL (`test:full` #2): run `npm run test:full` once across all stages, fix any failures, verify `BENCHMARKS.md` has all measured numbers via `record-bench.mjs`, review Known issues, and update `README.md`.
-    Done when: `test:full` passes and Known issues lists only human/hardware items. Then write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit.
 
 # ── PHASE 5: MOBILE (POST-DESKTOP-v1, NEEDS ANDROID SDK / MAC) ─────────────
 M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
