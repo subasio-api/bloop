@@ -45,6 +45,11 @@ export interface DesktopPeople {
   makeCapsule(contact: string, name: string): Promise<CapsuleMade | null>;
   /** Asks for a `.beam` file and saves what is in it to Downloads; null if the person cancels. */
   openCapsule(): Promise<CapsuleOpened | null>;
+  /**
+   * This device's presence record for `contact`'s slot on `day`, sealed by Rust with the app's
+   * endpoint in it as their trust allows (item 26); null for someone who is not a contact there.
+   */
+  sealRecord(contact: string, day: number, published: number): Promise<Uint8Array | null>;
 }
 
 const invoke = async <T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> => {
@@ -63,6 +68,10 @@ const tauri: DesktopPeople = {
     return paths.length ? invoke('capsule_make', { paths, contact, name }) : null;
   },
   openCapsule: () => invoke('capsule_open'),
+  async sealRecord(contact, day, published) {
+    const sealed = await invoke<number[] | null>('rendezvous_seal', { contact, day, published });
+    return sealed ? Uint8Array.from(sealed) : null;
+  },
 };
 
 /** The app's people-dependent commands, or null in a browser. */

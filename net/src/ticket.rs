@@ -7,12 +7,14 @@
 //! the sender's endpoint key in the ticket, so only that endpoint can answer it.
 
 use std::fmt;
+use std::net::IpAddr;
 
-use data_encoding::BASE64URL_NOPAD;
+use data_encoding::{BASE64URL_NOPAD, HEXLOWER};
 use iroh::EndpointAddr;
 use serde_json::{Value, json};
 
 use crate::listing::Totals;
+use crate::relay_trust::RelayPin;
 use crate::transfer::MAX_LANES;
 
 /// Bytes in an offer's token.
@@ -37,7 +39,14 @@ pub struct Ticket {
     /// What the sender says it holds: shown when asking, and the receiver refuses a manifest
     /// that lists more ([`crate::IncomingFiles::within`]).
     pub totals: Totals,
+    /// Certificate pins of the home relays `addr` names, by their IP address (item 26): the
+    /// receiver trusts such a relay by its pin alone (`crate::relay_trust`). It comes inside the
+    /// same encrypted channel as the rest of the ticket.
+    pub pins: Vec<(IpAddr, RelayPin)>,
 }
+
+/// The most pins a ticket may hold.
+pub const MAX_PINS: usize = 4;
 
 /// A ticket that doesn't read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,7 +63,7 @@ impl std::error::Error for BadTicket {}
 impl Ticket {
     /// The ticket as one string, opaque to whoever carries it.
     pub fn encode(&self) -> String {
-        let body = json!({
+        let mut body = json!({
             "addr": self.addr,
             "token": BASE64URL_NOPAD.encode(&self.token),
             "lanes": self.lanes,
@@ -62,6 +71,10 @@ impl Ticket {
             "folders": self.totals.folders,
             "bytes": self.totals.bytes,
         });
+        if !self.pins.is_empty() {
+            let pins: Vec<Value> = self.pins.iter().map(|(ip, pin)| json!([ip.to_string(), HEXLOWER.encode(pin)])).collect();
+            body["pins"] = Value::Array(pins);
+        }
         format!("{PREFIX}{}", BASE64URL_NOPAD.encode(body.to_string().as_bytes()))
     }
 
@@ -81,8 +94,25 @@ impl Ticket {
             return Err(BadTicket);
         }
         let totals = Totals { files: number(&body, "files")?, folders: number(&body, "folders")?, bytes: number(&body, "bytes")? };
-        Ok(Self { addr, token, lanes: lanes as u8, totals })
+        let pins = match body.get("pins") {
+            None => Vec::new(),
+            Some(pins) => read_pins(pins).ok_or(BadTicket)?,
+        };
+        Ok(Self { addr, token, lanes: lanes as u8, totals, pins })
     }
+}
+
+/// `[[ip, pin hex], ...]`, at most [`MAX_PINS`].
+fn read_pins(pins: &Value) -> Option<Vec<(IpAddr, RelayPin)>> {
+    let pins = pins.as_array().filter(|pins| pins.len() <= MAX_PINS)?;
+    pins.iter()
+        .map(|pair| {
+            let [ip, pin] = pair.as_array()?.as_slice() else { return None };
+            let ip: IpAddr = ip.as_str()?.parse().ok()?;
+            let pin: RelayPin = HEXLOWER.decode(pin.as_str()?.as_bytes()).ok()?.try_into().ok()?;
+            Some((ip, pin))
+        })
+        .collect()
 }
 
 fn number(body: &Value, name: &str) -> Result<u64, BadTicket> {
@@ -130,7 +160,24 @@ mod tests {
 
     fn ticket() -> Ticket {
         let addr = EndpointAddr::new(SecretKey::from_bytes(&[5; 32]).public()).with_ip_addr("127.0.0.1:4433".parse().unwrap());
-        Ticket { addr, token: [9; TOKEN_LEN], lanes: 4, totals: Totals { files: 3, folders: 1, bytes: 1 << 40 } }
+        Ticket { addr, token: [9; TOKEN_LEN], lanes: 4, totals: Totals { files: 3, folders: 1, bytes: 1 << 40 }, pins: Vec::new() }
+    }
+
+    #[test]
+    fn home_relay_pins_read_back_and_bad_ones_are_refused() {
+        let pins = vec![("203.0.113.9".parse().unwrap(), [7; 32]), ("192.168.1.4".parse().unwrap(), [8; 32])];
+        let ticket = Ticket { pins, ..ticket() };
+        assert_eq!(Ticket::decode(&ticket.encode()), Ok(ticket.clone()));
+        let too_many = Ticket { pins: vec![("10.0.0.1".parse().unwrap(), [1; 32]); MAX_PINS + 1], ..ticket.clone() };
+        assert_eq!(Ticket::decode(&too_many.encode()), Err(BadTicket));
+        let tamper = |pins: Value| {
+            let mut body: Value = serde_json::from_slice(&BASE64URL_NOPAD.decode(ticket.encode()[PREFIX.len()..].as_bytes()).unwrap()).unwrap();
+            body["pins"] = pins;
+            format!("{PREFIX}{}", BASE64URL_NOPAD.encode(body.to_string().as_bytes()))
+        };
+        for bad in [json!("x"), json!([["not an ip", "00"]]), json!([["10.0.0.1", "abcd"]]), json!([["10.0.0.1"]])] {
+            assert_eq!(Ticket::decode(&tamper(bad.clone())), Err(BadTicket), "{bad}");
+        }
     }
 
     #[test]

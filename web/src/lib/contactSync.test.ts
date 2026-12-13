@@ -21,6 +21,7 @@ function fakeApp() {
     homeRelay: vi.fn(),
     makeCapsule: vi.fn(),
     openCapsule: vi.fn(),
+    sealRecord: vi.fn(async () => null),
   };
   return { api, synced };
 }

@@ -2,6 +2,7 @@ import { nostrRelays } from '../lib/env.ts';
 import { identity } from '../lib/identity.ts';
 import { listContacts, onContactsChange, type Contact } from '../lib/contacts.ts';
 import { onLeaving } from '../platform/leaving.ts';
+import { desktopPeople } from '../platform/desktopContacts.ts';
 import { dayOf, incomingSlot, openRecord, outgoingSlot, type Slot } from '../lib/rendezvous.ts';
 import { RENDEZVOUS_KIND, LIFETIME_S, sealedIn, slotEvent } from './nostr/rendezvousEvent.ts';
 import type { NostrEvent } from './nostr/event.ts';
@@ -109,7 +110,13 @@ async function run(): Promise<void> {
     const created = Math.max(now, lastCreated + 1);
     lastCreated = created + 1;
     lastPublish = Date.now();
-    const make = (published: number, at: number) => Promise.all(watched.map((w) => slotEvent(w.out, published, at)));
+    // In the desktop app a hello is the record its Rust side seals (its endpoint, as the contact's trust
+    // allows), so Rust's lookup finds it there; the goodbye says only "closed".
+    const app = desktopPeople();
+    const appSealed = (w: Watched, published: number) =>
+      published && app ? app.sealRecord(w.contact.key, w.out.day, published).catch(() => null) : Promise.resolve(null);
+    const make = (published: number, at: number) =>
+      Promise.all(watched.map(async (w) => slotEvent(w.out, published, at, (await appSealed(w, published)) ?? undefined)));
     const [hellos, byes] = await Promise.all([make(now, created), make(0, created + 1)]);
     hellos.forEach((ev) => pool?.publish(ev));
     if (created + 1 > goodbyes.at) goodbyes = { at: created + 1, events: byes };

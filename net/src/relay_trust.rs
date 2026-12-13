@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use iroh::tls::CaTlsConfig;
 use rustls::client::WebPkiServerVerifier;
@@ -34,7 +34,36 @@ pub fn pin_of(der: &[u8]) -> RelayPin {
 /// iroh 1.6 cannot reach a relay by IPv6 address at all (C8 finding), so only IPv4 pins can be
 /// used for now; IPv6 ones are kept for when it can.
 pub fn relay_trust(pins: HashMap<IpAddr, RelayPin>) -> CaTlsConfig {
-    let pins: Arc<HashMap<String, RelayPin>> = Arc::new(pins.into_iter().map(|(ip, pin)| (ip.to_string(), pin)).collect());
+    let shared = RelayPins::default();
+    for (ip, pin) in pins {
+        shared.insert(ip, pin);
+    }
+    relay_trust_shared(shared)
+}
+
+/// Home relay pins that can grow while the endpoint runs (item 26): the app learns a contact's
+/// pin from a ticket that names their home relay, after its endpoint is built. A pin only ever
+/// narrows what a relay at that address may present; QUIC through it stays end-to-end.
+#[derive(Clone, Debug, Default)]
+pub struct RelayPins(Arc<RwLock<HashMap<String, RelayPin>>>);
+
+impl RelayPins {
+    /// From now on the relay at `ip` must present the certificate with `pin`.
+    pub fn insert(&self, ip: IpAddr, pin: RelayPin) {
+        self.0.write().unwrap_or_else(PoisonError::into_inner).insert(ip.to_string(), pin);
+    }
+
+    pub fn get(&self, ip: IpAddr) -> Option<RelayPin> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).get(&ip.to_string()).copied()
+    }
+
+    fn by_name(&self, name: &str) -> Option<RelayPin> {
+        self.0.read().unwrap_or_else(PoisonError::into_inner).get(name).copied()
+    }
+}
+
+/// [`relay_trust`] with pins that may be added to later.
+pub fn relay_trust_shared(pins: RelayPins) -> CaTlsConfig {
     CaTlsConfig::custom_server_cert_verifier(Arc::new(move |provider: Arc<CryptoProvider>| {
         let roots = RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
         let roots = WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone()).build().map_err(io::Error::other)?;
@@ -45,7 +74,7 @@ pub fn relay_trust(pins: HashMap<IpAddr, RelayPin>) -> CaTlsConfig {
 #[derive(Debug)]
 struct PinnedRelays {
     /// By the TLS server name iroh gives for an address URL (`ServerName::to_str`).
-    pins: Arc<HashMap<String, RelayPin>>,
+    pins: RelayPins,
     roots: Arc<WebPkiServerVerifier>,
     provider: Arc<CryptoProvider>,
 }
@@ -59,8 +88,8 @@ impl ServerCertVerifier for PinnedRelays {
         ocsp: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        match self.pins.get(server_name.to_str().as_ref()) {
-            Some(pin) if pin_of(end_entity) == *pin => Ok(ServerCertVerified::assertion()),
+        match self.pins.by_name(server_name.to_str().as_ref()) {
+            Some(pin) if pin_of(end_entity) == pin => Ok(ServerCertVerified::assertion()),
             Some(_) => Err(Error::General("not the pinned home relay certificate".into())),
             None => self.roots.verify_server_cert(end_entity, intermediates, server_name, ocsp, now),
         }

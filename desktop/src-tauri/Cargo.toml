@@ -52,7 +52,15 @@ webview2-com = "0.39"
 windows-core = "0.62"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread"] }
+# `io-util`: the Tor stand-in's in-memory streams (`src/native/shield_tests.rs`).
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "net"] }
+# The local Nostr relay of `net/tests/common/nostr_relay.rs`, for `src/native/home_tests.rs`; the
+# same versions `bloop-net` builds (its server half is a test dependency there too).
+k256 = { version = "0.14", default-features = false, features = ["schnorr", "std"] }
+sha2 = "0.11"
+data-encoding = "2"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "alloc"] }
+tokio-websockets = { version = "0.13", default-features = false, features = ["server", "sha1_smol"] }
 
 [profile.release]
 opt-level = "s"

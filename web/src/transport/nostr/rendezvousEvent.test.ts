@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { incomingSlot, openRecord, outgoingSlot } from '../../lib/rendezvous.ts';
+import { SEALED_LEN, incomingSlot, openRecord, outgoingSlot } from '../../lib/rendezvous.ts';
 import { LIFETIME_S, RENDEZVOUS_KIND, presenceD, sealedIn, slotEvent } from './rendezvousEvent.ts';
 import { isValidEvent } from './event.ts';
 
@@ -20,6 +20,17 @@ describe('presence as a Nostr event', () => {
     ]);
     // Bloop's own addressable kind, not NIP-78's read-restricted application-data kind.
     expect(ev.kind).toBe(37571);
+  });
+
+  it('carries a record sealed by the app as it is, and never one of the wrong size', async () => {
+    const fromApp = new Uint8Array(SEALED_LEN).fill(5);
+    const ev = await slotEvent(out, NOW, NOW, fromApp);
+    expect(isValidEvent(ev)).toBe(true);
+    expect(sealedIn(ev, NOW)?.sealed).toEqual(fromApp);
+    const short = await slotEvent(out, NOW, NOW, new Uint8Array(10));
+    const plain = sealedIn(short, NOW)?.sealed;
+    expect(plain?.length).toBe(SEALED_LEN);
+    expect(await openRecord(incomingSlot(SECRET, hex(2), hex(1), 20_795), plain!)).toEqual({ published: NOW });
   });
 
   it('has a d made with BLAKE3 from the author, as the app makes it', () => {

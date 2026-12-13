@@ -16,6 +16,9 @@ use native::nearby::session::{self, Nearby, NearbyEmit};
 use native::nearby::{self, NearbySwitch};
 use native::{Listen, Native, commands, event};
 
+/// How often Trusted contacts' records are read while the home relay runs.
+const ADMIT_EVERY: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
 pub fn run() {
     // First, before any plugin can use TLS: the updater would otherwise choose ring, and two
     // providers are compiled in. This one prefers the post-quantum key exchange.
@@ -45,13 +48,24 @@ pub fn run() {
             let contacts = Arc::new(Contacts::new(Admitted::default()));
             let hide = Arc::new(HideTor::default());
             let shield = shield::over_tor(data.clone(), hide.clone());
-            app.manage(Native::new(Listen::Network, emit).with_shield(contacts.clone(), shield));
+            // Off until the person turns it on; on any free port, forwarded by the router.
+            let admitted = contacts.admitted().clone();
+            let relay = HomeRelaySwitch::new(Vault::open(&data), ([0, 0, 0, 0], 0).into(), true, admitted);
+            let native = Native::new(Listen::Network, emit).with_shield(contacts.clone(), shield);
+            app.manage(native.with_home(relay.at(), native::home::public_boards()));
+            app.manage(relay);
             app.manage(hide);
             // Where received files go: the folder the person chose, else Downloads.
             app.manage(native::save_folder::SaveFolder::load(&data));
-            // Off until the person turns it on; on any free port, forwarded by the router.
-            let admitted = contacts.admitted().clone();
-            app.manage(HomeRelaySwitch::new(Vault::open(&data), ([0, 0, 0, 0], 0).into(), true, admitted));
+            // While the home relay runs, Trusted contacts' records are read again every so often
+            // (their endpoints change daily), so it keeps serving them.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                loop {
+                    tokio::time::sleep(ADMIT_EVERY).await;
+                    handle.state::<Native>().admit_found().await;
+                }
+            });
             // Off until the person starts or joins one; dropped (so the access point goes down,
             // or the old network comes back) when the app quits.
             let handle = app.handle().clone();
@@ -96,6 +110,7 @@ pub fn run() {
             commands::native_hash,
             commands::native_read,
             commands::contacts_sync,
+            commands::rendezvous_seal,
             commands::tor_hide_set,
             commands::capsule_make,
             commands::capsule_open,

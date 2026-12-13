@@ -45,6 +45,12 @@ impl Board {
         Self::Nostr(relays)
     }
 
+    /// Publishes one record sealed elsewhere ([`crate::seal_for`]) in its slot, as the app's
+    /// webview does; whether this board stored it.
+    pub async fn put_one(&self, slot: Slot, sealed: Vec<u8>, published: u64) -> bool {
+        self.put(&[Put { slot, sealed, published }]).await.first().copied().unwrap_or(false)
+    }
+
     /// Publishes each record; for each, whether this board stored it.
     pub(crate) async fn put(&self, puts: &[Put]) -> Vec<bool> {
         match self {

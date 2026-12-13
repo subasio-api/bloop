@@ -14,11 +14,11 @@ use super::tests::{TempDir, app};
 
 const LIMIT: Duration = Duration::from_secs(60);
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn person(seed: u8) -> String {
+pub(super) fn person(seed: u8) -> String {
     hex(iroh::SecretKey::from_bytes(&[seed; 32]).public().as_bytes())
 }
 
@@ -27,7 +27,7 @@ fn knows(native: &super::Native, me: u8, them: u8, trusted: bool) {
     native.contacts().sync(&person(me), vec![entry]).unwrap();
 }
 
-async fn until_done(seen: &std::sync::Mutex<Vec<super::event::TransferEvent>>, id: &str) -> State {
+pub(super) async fn until_done(seen: &std::sync::Mutex<Vec<super::event::TransferEvent>>, id: &str) -> State {
     loop {
         let last = seen.lock().unwrap().iter().filter(|e| e.id == id).last().map(|e| e.state);
         if let Some(state @ (State::Done | State::Failed | State::Withdrawn)) = last {

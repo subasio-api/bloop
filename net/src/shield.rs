@@ -14,7 +14,8 @@ use iroh::EndpointId;
 use iroh::address_lookup::EndpointData;
 
 use crate::racer::RacerConfig;
-use crate::record::{Record, Trust};
+use crate::record::{Record, RecordError, Trust};
+use crate::rendezvous::Slot;
 
 /// The shielded endpoint, as Untrusted contacts' records name it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,10 +72,61 @@ pub(crate) fn record_for(
     }
 }
 
+/// One contact's record sealed for `slot`, as [`crate::RendezvousLookup`] would publish it, for a
+/// publisher outside the lookup: the app's webview, which already sends presence in that slot
+/// every few seconds, so a second publisher there would only overwrite it (item 26). `open` is
+/// the open endpoint and its addresses while it runs. With neither it nor a shield for an
+/// Untrusted contact, the record says only when it was made, as a browser's does.
+pub fn seal_for(
+    slot: &Slot,
+    trust: Trust,
+    published: u64,
+    open: Option<(EndpointId, &EndpointData)>,
+    shield: Option<&Shield>,
+) -> Result<Vec<u8>, RecordError> {
+    let record = match (open, trust, shield) {
+        (Some((open, data)), _, _) => record_for(trust, false, published, open, data, None, shield),
+        (None, Trust::Untrusted, Some(shield)) => Record::private(published, shield.endpoint, shield.onion.as_deref()),
+        (None, _, _) => Record { published, endpoint: None, relays: Vec::new(), direct: Vec::new(), onion: None },
+    };
+    seal_trimmed(slot, record)
+}
+
+/// Seals `record` for `slot`; when its addresses don't fit, the last (worst) ones are dropped.
+pub(crate) fn seal_trimmed(slot: &Slot, mut record: Record) -> Result<Vec<u8>, RecordError> {
+    loop {
+        match slot.seal(&record) {
+            Err(RecordError::TooLarge) if !record.direct.is_empty() => {
+                record.direct.pop();
+            }
+            other => return other,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::racer::Route;
+
+    #[test]
+    fn a_sealed_record_opens_for_the_contact_with_what_trust_allows() {
+        let (me, them) = (iroh::SecretKey::from_bytes(&[3; 32]).public(), iroh::SecretKey::from_bytes(&[4; 32]).public());
+        let (out, read) = (Slot::outgoing(&[5; 32], &me, &them, 100), Slot::incoming(&[5; 32], &them, &me, 100));
+        let open = iroh::SecretKey::from_bytes(&[1; 32]).public();
+        let mut data = EndpointData::new(Vec::new());
+        data.add_ip_addrs(vec!["203.0.113.7:41641".parse().unwrap()]);
+        let shield = Shield { endpoint: iroh::SecretKey::from_bytes(&[2; 32]).public(), onion: Some("shield.onion".into()) };
+
+        let trusted = read.open(&seal_for(&out, Trust::Trusted, 7, Some((open, &data)), Some(&shield)).unwrap()).unwrap();
+        assert_eq!((trusted.published, trusted.endpoint, trusted.direct.len()), (7, Some(open), 1));
+        let untrusted = read.open(&seal_for(&out, Trust::Untrusted, 7, Some((open, &data)), Some(&shield)).unwrap()).unwrap();
+        assert_eq!(untrusted, Record::private(7, shield.endpoint, Some("shield.onion")));
+        let not_running = read.open(&seal_for(&out, Trust::Untrusted, 7, None, Some(&shield)).unwrap()).unwrap();
+        assert_eq!(not_running, untrusted, "the shield does not need the open endpoint");
+        let presence = read.open(&seal_for(&out, Trust::Trusted, 7, None, None).unwrap()).unwrap();
+        assert_eq!((presence.published, presence.endpoint, presence.direct.len()), (7, None, 0), "only the time");
+    }
 
     #[test]
     fn an_untrusted_contact_is_given_the_shield_and_nothing_else() {

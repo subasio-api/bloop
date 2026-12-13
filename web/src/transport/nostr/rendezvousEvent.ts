@@ -2,7 +2,7 @@ import { schnorr } from '@noble/curves/secp256k1.js';
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js';
 import { BLOOP_KIND, eventId, isExpired, isValidEvent, type NostrEvent } from './event.ts';
-import { sealRecord, type Slot } from '../../lib/rendezvous.ts';
+import { SEALED_LEN, sealRecord, type Slot } from '../../lib/rendezvous.ts';
 
 // A presence record as a Nostr event, as `net/src/nostr.rs` makes them: Bloop's addressable kind (a relay
 // keeps only the newest per author and `d`), authored by the slot's own key, a `d` made from that key, the
@@ -22,8 +22,13 @@ export const LIFETIME_S = 2 * 60 * 60;
 const toBase64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-/** The signed event carrying `published` for the slot's reader, made at `createdAt` (seconds). */
-export async function slotEvent(slot: Slot, published: number, createdAt: number): Promise<NostrEvent> {
+/**
+ * The signed event carrying `published` for the slot's reader, made at `createdAt` (seconds). `sealed` is a
+ * record sealed elsewhere for this slot (the desktop app's Rust side, which adds its endpoint); one of the
+ * wrong size is not sent, and the plain presence record goes instead.
+ */
+export async function slotEvent(slot: Slot, published: number, createdAt: number, sealed?: Uint8Array): Promise<NostrEvent> {
+  const record = sealed?.length === SEALED_LEN ? sealed : await sealRecord(slot, { published });
   const unsigned = {
     pubkey: slot.author,
     created_at: createdAt,
@@ -32,7 +37,7 @@ export async function slotEvent(slot: Slot, published: number, createdAt: number
       ['d', presenceD(slot.author)],
       ['expiration', String(createdAt + LIFETIME_S)],
     ],
-    content: toBase64(await sealRecord(slot, { published })),
+    content: toBase64(record),
   };
   const id = eventId(unsigned);
   return { ...unsigned, id, sig: bytesToHex(schnorr.sign(hexToBytes(id), slot.nostrSecret)) };

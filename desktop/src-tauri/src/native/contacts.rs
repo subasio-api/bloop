@@ -100,9 +100,16 @@ impl Contacts {
 
     /// `endpoint` made an offer as `contact`; if they are Trusted, the home relay serves it.
     pub fn learn(&self, contact: &str, endpoint: EndpointId) {
-        let Ok(key) = identity(contact) else { return };
+        if let Ok(key) = identity(contact) {
+            self.learn_key(&key, endpoint);
+        }
+    }
+
+    /// `endpoint` is `contact`'s (from an offer, or their record found by lookup); if they are
+    /// Trusted, the home relay serves it.
+    pub fn learn_key(&self, key: &PublicKey, endpoint: EndpointId) {
         let mut book = self.book();
-        let Some(known) = book.contacts.get_mut(&key) else { return };
+        let Some(known) = book.contacts.get_mut(key) else { return };
         if known.trust == Trust::Trusted {
             known.endpoints.insert(endpoint);
             self.refresh(&book);
@@ -144,6 +151,23 @@ impl Contacts {
         let Some(me) = book.me else { return Vec::new() };
         let untrusted = book.contacts.values().filter(|known| known.trust != Trust::Trusted);
         untrusted.map(|known| DiscoverySecret::for_pair(&known.pair_secret, &me).public()).collect()
+    }
+
+    /// This device's identity key and each Trusted contact's key and pair secret, for finding
+    /// their records; `None` before the first sync.
+    pub fn trusted(&self) -> Option<(PublicKey, Vec<(PublicKey, Zeroizing<[u8; 32]>)>)> {
+        let book = self.book();
+        let trusted = book.contacts.iter().filter(|(_, known)| known.trust == Trust::Trusted);
+        Some((book.me?, trusted.map(|(key, known)| (*key, known.pair_secret.clone())).collect()))
+    }
+
+    /// For sealing this device's record for `contact`: this device's key, theirs, the pair
+    /// secret and their trust; `None` for someone who is not a contact (or before the first sync).
+    pub fn sealing(&self, contact: &str) -> Result<Option<(PublicKey, PublicKey, Zeroizing<[u8; 32]>, Trust)>, String> {
+        let key = identity(contact)?;
+        let book = self.book();
+        let (Some(me), Some(known)) = (book.me, book.contacts.get(&key)) else { return Ok(None) };
+        Ok(Some((me, key, known.pair_secret.clone(), known.trust)))
     }
 
     /// The secret for finding `contact`'s shielded onion service.

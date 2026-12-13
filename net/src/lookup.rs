@@ -35,7 +35,7 @@ use crate::local::LocalNetwork;
 use crate::nostr_relays::{NostrRelays, OutDialer};
 use crate::record::{Record, RecordError, Trust};
 use crate::rendezvous::{Slot, day_of};
-use crate::shield::{Shield, record_for};
+use crate::shield::{Shield, record_for, seal_trimmed};
 
 mod find;
 
@@ -205,17 +205,9 @@ impl RendezvousLookup {
         let mut puts = Vec::with_capacity(contacts.len());
         for (contact, secret, trust) in contacts {
             let (private, endpoint) = (self.0.private, self.0.endpoint);
-            let mut record = record_for(trust, private, published, endpoint, data, onion.as_deref(), shield.as_ref());
+            let record = record_for(trust, private, published, endpoint, data, onion.as_deref(), shield.as_ref());
             let slot = Slot::outgoing(&secret, &self.0.me, &contact, day);
-            let sealed = loop {
-                match slot.seal(&record) {
-                    // More addresses than fit: the first ones are the best, keep those.
-                    Err(RecordError::TooLarge) if !record.direct.is_empty() => {
-                        record.direct.pop();
-                    }
-                    other => break other.map_err(LookupError::Record)?,
-                }
-            };
+            let sealed = seal_trimmed(&slot, record).map_err(LookupError::Record)?;
             puts.push(Put { slot, sealed, published });
         }
         let per_board = n0_future::join_all(self.0.boards.iter().map(|board| async {

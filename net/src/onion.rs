@@ -84,6 +84,29 @@ pub struct OnionService {
     running: Arc<RunningOnionService>,
     requests: Pin<Box<dyn Stream<Item = StreamRequest> + Send>>,
     address: String,
+    nickname: String,
+}
+
+/// Changes whom a running onion service lists, without restarting it: same address, same
+/// streams, a new descriptor published for the new list (item 26).
+#[derive(Clone)]
+pub struct Listing {
+    running: Arc<RunningOnionService>,
+    nickname: String,
+}
+
+impl Listing {
+    /// From now on the service is findable with exactly `contacts`' secrets. With none, it lists
+    /// one key whose secret was never kept, so nobody can find it. A list too long is refused and
+    /// the old one stays.
+    pub fn set(&self, contacts: &[DiscoveryKey]) -> Result<(), TorError> {
+        let nobody = [DiscoverySecret::random().public()];
+        let contacts = if contacts.is_empty() { &nobody[..] } else { contacts };
+        let config = service_config(&self.nickname, contacts)?;
+        self.running
+            .reconfigure(config, arti_client::config::Reconfigure::AllOrNothing)
+            .map_err(|error| TorError::Config(error.to_string()))
+    }
 }
 
 impl OnionService {
@@ -102,7 +125,12 @@ impl OnionService {
             .map(|id| onion_name(&id))
             .ok_or_else(|| TorError::Service("no onion address".into()))?;
         let requests = Box::pin(tor_hsservice::handle_rend_requests(requests));
-        Ok(Self { running, requests, address })
+        Ok(Self { running, requests, address, nickname: nickname.to_owned() })
+    }
+
+    /// A handle that changes whom this service lists while it runs.
+    pub fn listing(&self) -> Listing {
+        Listing { running: self.running.clone(), nickname: self.nickname.clone() }
     }
 
     /// The `.onion` address, for the contacts' sealed records only.

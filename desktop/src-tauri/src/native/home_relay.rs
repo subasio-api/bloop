@@ -6,11 +6,13 @@
 //! The webview gets whether it runs, its port, its pin and whether the router forwards it, never
 //! the public address.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr, SocketAddrV4};
+use std::sync::{Arc, PoisonError};
 
-use bloop_net::{Admitted, HomeRelay, RelayCert, Vault};
+use bloop_net::{Admitted, HomeRelay, RelayCert, RelayPin, Vault};
+use iroh::RelayUrl;
 use serde::Serialize;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, watch};
 
 /// What the webview sees.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
@@ -37,6 +39,31 @@ impl HomeRelayView {
     }
 }
 
+/// Where a running home relay can be reached, for the open endpoint's tickets (item 26).
+#[derive(Default)]
+pub struct HomeAt(std::sync::Mutex<Option<(SocketAddr, RelayPin, watch::Receiver<Option<SocketAddrV4>>)>>);
+
+impl HomeAt {
+    /// Its URL, the IP address its pin goes with, and its pin: at the router's public address
+    /// once the port is forwarded, else where it listens if that is one address (not "every
+    /// interface"); `None` while it is off or has no address to give.
+    pub fn get(&self) -> Option<(RelayUrl, IpAddr, RelayPin)> {
+        let at = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let (local, pin, mapped) = at.as_ref()?;
+        let addr = match *mapped.borrow() {
+            Some(public) => SocketAddr::V4(public),
+            None if !local.ip().is_unspecified() => *local,
+            None => return None,
+        };
+        let url = format!("https://{addr}/").parse().ok()?;
+        Some((url, addr.ip(), *pin))
+    }
+
+    fn set(&self, relay: Option<&HomeRelay>) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = relay.map(|relay| (relay.local_addr(), relay.pin(), relay.mapped_addr()));
+    }
+}
+
 /// Where the relay listens, whether it asks the router to forward its port, and whom it serves.
 pub struct HomeRelaySwitch {
     vault: Vault,
@@ -44,13 +71,19 @@ pub struct HomeRelaySwitch {
     port_map: bool,
     admitted: Admitted,
     running: Mutex<Option<HomeRelay>>,
+    at: Arc<HomeAt>,
 }
 
 impl HomeRelaySwitch {
     /// Off until [`HomeRelaySwitch::start`], and serving only who `admitted` lists: in the app,
     /// the owner's endpoints and Trusted contacts' (kept up to date by `contacts.rs`).
     pub fn new(vault: Vault, bind: SocketAddr, port_map: bool, admitted: Admitted) -> Self {
-        Self { vault, bind, port_map, admitted, running: Mutex::new(None) }
+        Self { vault, bind, port_map, admitted, running: Mutex::new(None), at: Arc::default() }
+    }
+
+    /// Where it can be reached while it runs (shared with the open endpoint).
+    pub fn at(&self) -> Arc<HomeAt> {
+        self.at.clone()
     }
 
     /// Who the relay serves; changes apply to connections made after them, running or not.
@@ -67,6 +100,7 @@ impl HomeRelaySwitch {
         let cert = RelayCert::load_or_create(&self.vault).map_err(|e| e.to_string())?;
         let relay = HomeRelay::start(&cert, self.bind, self.port_map, self.admitted.clone()).await.map_err(|e| format!("home relay: {e}"))?;
         let view = HomeRelayView::of(&relay);
+        self.at.set(Some(&relay));
         *running = Some(relay);
         Ok(view)
     }
@@ -74,6 +108,7 @@ impl HomeRelaySwitch {
     /// Stops the relay if it runs.
     pub async fn stop(&self) -> Result<HomeRelayView, String> {
         let relay = self.running.lock().await.take();
+        self.at.set(None);
         if let Some(relay) = relay {
             relay.stop().await.map_err(|e| format!("home relay: {e}"))?;
         }

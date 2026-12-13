@@ -141,7 +141,7 @@ impl Outbox {
         let meter = Meter::new();
         let waiting = Waiting { items, lanes: vec![None; lanes], status, meter: meter.clone(), have: None };
         lock(&self.offers).waiting.insert(token, waiting);
-        let ticket = Ticket { addr: self.endpoint.addr(), token, lanes: lanes as u8, totals };
+        let ticket = Ticket { addr: self.endpoint.addr(), token, lanes: lanes as u8, totals, pins: Vec::new() };
         Ok(Offered { ticket, status: watching, meter })
     }
 

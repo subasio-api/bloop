@@ -44,10 +44,17 @@ pub async fn native_offer(native: State<'_, Native>, paths: Vec<String>, contact
 }
 
 /// Hands over the person's contacts (on start and after every change); see
-/// [`super::contacts::Contacts::sync`].
+/// [`Native::sync_contacts`].
 #[tauri::command]
 pub fn contacts_sync(native: State<'_, Native>, me: String, contacts: Vec<ContactEntry>) -> Result<(), String> {
-    native.contacts().sync(&me, contacts)
+    native.sync_contacts(&me, contacts)
+}
+
+/// This device's record for `contact`'s slot on `day`, sealed, for the webview to publish; `None`
+/// for someone who is not a contact. See [`Native::seal_record`].
+#[tauri::command]
+pub fn rendezvous_seal(native: State<'_, Native>, contact: String, day: u32, published: u64) -> Result<Option<Vec<u8>>, String> {
+    native.seal_record(&contact, day, published)
 }
 
 /// "Always hide Tor use": read when Tor next starts.
@@ -150,8 +157,11 @@ pub async fn native_hash(native: State<'_, Native>, path: String) -> Result<Stri
 
 /// Turns the home relay on (it is off when the app starts); see [`HomeRelaySwitch::start`].
 #[tauri::command]
-pub async fn home_relay_start(relay: State<'_, HomeRelaySwitch>) -> Result<HomeRelayView, String> {
-    relay.start().await
+pub async fn home_relay_start(relay: State<'_, HomeRelaySwitch>, native: State<'_, Native>) -> Result<HomeRelayView, String> {
+    let view = relay.start().await?;
+    // Trusted contacts found now are served at once (and again every so often, see `lib.rs`).
+    native.admit_found().await;
+    Ok(view)
 }
 
 /// Turns the home relay off, releasing the router's port; see [`HomeRelaySwitch::stop`].

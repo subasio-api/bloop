@@ -17,7 +17,10 @@
 pub mod capsule;
 pub mod commands;
 pub mod contacts;
+mod control;
+mod endpoints;
 pub mod event;
+pub mod home;
 pub mod home_relay;
 pub mod nearby;
 pub mod picked;
@@ -32,14 +35,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bloop_net::{Admitted, Face, Outbox, Ticket, Token, builder};
-use iroh::RelayMode;
-use iroh::endpoint::PortmapperConfig;
+use bloop_net::{Admitted, Face, Outbox, RelayPins, Ticket, Token};
+use endpoints::loopback;
+use iroh::RelayUrl;
 use serde::Serialize;
 use tokio::sync::OnceCell;
 
 use contacts::Contacts;
 use event::{Emit, report_send};
+use home::Boards;
+use home_relay::HomeAt;
 use picked::Picked;
 use receiving::Receiving;
 use shield::{BindShielded, Shielded};
@@ -80,6 +85,12 @@ pub struct Native {
     shielded: OnceCell<Shielded>,
     bind_shielded: BindShielded,
     contacts: Arc<Contacts>,
+    /// Where the home relay can be reached while it runs, where contacts' records are read, the
+    /// home relay certificates the open endpoint trusts (by IP), and the home relay it was given.
+    home: Arc<HomeAt>,
+    boards: Boards,
+    pins: RelayPins,
+    homed: Mutex<Option<RelayUrl>>,
     picked: Picked,
     /// Each offer's outbox (this endpoint's, or a Nearby link's) and token.
     offers: Mutex<HashMap<String, (Arc<Outbox>, Token)>>,
@@ -92,9 +103,12 @@ impl Native {
     /// With no contacts yet. On loopback the shielded endpoint is a second loopback endpoint
     /// (tests); on the network there is none until [`Native::with_shield`].
     pub fn new(listen: Listen, emit: Emit) -> Self {
-        let bind_shielded: BindShielded = match listen {
-            Listen::Loopback => Box::new(|_| Box::pin(async { Ok(Shielded::bare(Arc::new(Outbox::new(loopback().await?)))) })),
-            Listen::Network => Box::new(|_| Box::pin(async { Err("no shielded endpoint in this build".to_owned()) })),
+        let (bind_shielded, boards): (BindShielded, Boards) = match listen {
+            Listen::Loopback => (
+                Box::new(|_| Box::pin(async { Ok(Shielded::bare(Arc::new(Outbox::new(loopback(RelayPins::default()).await?)))) })),
+                Arc::new(Vec::new),
+            ),
+            Listen::Network => (Box::new(|_| Box::pin(async { Err("no shielded endpoint in this build".to_owned()) })), home::public_boards()),
         };
         Self {
             listen,
@@ -102,6 +116,10 @@ impl Native {
             shielded: OnceCell::new(),
             bind_shielded,
             contacts: Arc::new(Contacts::new(Admitted::default())),
+            home: Arc::default(),
+            boards,
+            pins: RelayPins::default(),
+            homed: Mutex::default(),
             picked: Picked::default(),
             offers: Mutex::default(),
             receiving: Mutex::default(),
@@ -113,6 +131,11 @@ impl Native {
     /// The contacts to decide faces from, and how the shielded endpoint starts.
     pub fn with_shield(self, contacts: Arc<Contacts>, bind_shielded: BindShielded) -> Self {
         Self { contacts, bind_shielded, ..self }
+    }
+
+    /// The home relay's whereabouts (`HomeRelaySwitch::at`), and where contacts' records are read.
+    pub fn with_home(self, home: Arc<HomeAt>, boards: Boards) -> Self {
+        Self { home, boards, ..self }
     }
 
     /// The person's contacts, as the webview last handed them over.
@@ -137,11 +160,23 @@ impl Native {
     pub async fn offer_to(&self, paths: Vec<String>, contact: Option<&str>) -> Result<OfferView, String> {
         let face = self.contacts.face(contact)?;
         let paths = self.checked(paths)?;
-        let outbox = match face {
-            Face::Open => self.outbox().await?.clone(),
-            Face::Shielded => self.shielded().await?.outbox.clone(),
+        // The ticket names the home relay (open), or the onion service (shielded).
+        let (mut view, ticket) = match face {
+            Face::Open => {
+                let outbox = self.outbox().await?;
+                let (view, mut ticket) = self.offer_on(outbox, &paths)?;
+                self.name_home_relay(outbox.endpoint(), &mut ticket).await;
+                (view, ticket)
+            }
+            Face::Shielded => {
+                let shielded = self.shielded().await?;
+                let (view, mut ticket) = self.offer_on(&shielded.outbox, &paths)?;
+                ticket.addr.addrs.extend(shielded.ticket_addr());
+                (view, ticket)
+            }
         };
-        Ok(self.offer_on(&outbox, &paths)?.0)
+        view.ticket = ticket.encode();
+        Ok(view)
     }
 
     /// Offers the picked `paths` from `outbox` (a Nearby link's): the view, and the ticket to
@@ -173,12 +208,6 @@ impl Native {
         Ok((view, offered.ticket))
     }
 
-    /// Takes back offer `id` if the other side hasn't come for it. False otherwise.
-    pub async fn withdraw(&self, id: &str) -> bool {
-        let Some((outbox, token)) = lock(&self.offers).remove(id) else { return false };
-        outbox.withdraw(&token)
-    }
-
     /// Fetches the offer in `ticket` into `folder` (made if missing); call only once the person
     /// has accepted it. Returns the id its events carry; the files arrive in the background.
     pub async fn accept(&self, ticket: &str, folder: PathBuf) -> Result<String, String> {
@@ -201,6 +230,7 @@ impl Native {
             Face::Open => {
                 if let Some(contact) = contact {
                     self.contacts.learn(contact, decoded.addr.id);
+                    self.trust_pins(&decoded.pins);
                 }
                 self.outbox().await?.endpoint().clone()
             }
@@ -220,68 +250,9 @@ impl Native {
         Ok(id)
     }
 
-    /// Pauses receive `id`, keeping what arrived. False if there is no such receive.
-    pub fn pause(&self, id: &str) -> bool {
-        self.steer(id, Receiving::pause)
-    }
-
-    /// Resumes paused receive `id` from what it kept. False if there is no such receive.
-    pub fn resume(&self, id: &str) -> bool {
-        self.steer(id, Receiving::resume)
-    }
-
-    /// Cancels transfer `id`, either way: a receive deletes its partial files, a send stops
-    /// (waiting, paused or going) and the receiver deletes its own. False if nothing had that id.
-    pub fn cancel(&self, id: &str) -> bool {
-        if self.steer(id, Receiving::cancel) {
-            return true;
-        }
-        let Some((outbox, token)) = lock(&self.offers).remove(id) else { return false };
-        outbox.cancel(&token)
-    }
-
-    fn steer(&self, id: &str, how: impl FnOnce(&Receiving)) -> bool {
-        let Some(receiving) = lock(&self.receiving).get(id).cloned() else { return false };
-        how(&receiving);
-        true
-    }
-
-    /// The endpoint's outbox, binding the endpoint the first time. On the network it uses n0's
-    /// public relays first (item 42): it waits up to [`RELAY_WAIT`] to reach its home relay so
-    /// the first ticket carries it, and if none answers, tickets carry only its IP addresses.
-    /// The home relay serves this endpoint (the owner's own).
-    async fn outbox(&self) -> Result<&Arc<Outbox>, String> {
-        let (listen, contacts) = (self.listen, self.contacts.clone());
-        self.outbox
-            .get_or_try_init(|| async move {
-                let endpoint = match listen {
-                    Listen::Network => {
-                        let endpoint = builder(RelayMode::Default).bind().await.map_err(|e| e.to_string())?;
-                        let _ = tokio::time::timeout(RELAY_WAIT, endpoint.online()).await;
-                        endpoint
-                    }
-                    Listen::Loopback => loopback().await?,
-                };
-                contacts.own(endpoint.id());
-                Ok(Arc::new(Outbox::new(endpoint)))
-            })
-            .await
-    }
-
-    /// The shielded endpoint, started the first time (see `shield.rs`).
-    async fn shielded(&self) -> Result<&Shielded, String> {
-        self.shielded.get_or_try_init(|| (self.bind_shielded)(self.contacts.clone())).await
-    }
-
     fn new_id(&self, kind: &str) -> String {
         format!("{kind}-{}", self.next_id.fetch_add(1, Ordering::Relaxed))
     }
-}
-
-/// An endpoint on 127.0.0.1 only, with nothing else: two apps on one computer.
-async fn loopback() -> Result<iroh::Endpoint, String> {
-    let builder = builder(RelayMode::Disabled).portmapper_config(PortmapperConfig::Disabled).clear_ip_transports();
-    builder.bind_addr("127.0.0.1:0").map_err(|e| e.to_string())?.bind().await.map_err(|e| e.to_string())
 }
 
 fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -290,6 +261,14 @@ fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 #[cfg(test)]
 mod face_tests;
+#[cfg(test)]
+mod home_tests;
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../../net/tests/common/nostr_relay.rs"]
+mod nostr_relay;
+#[cfg(test)]
+mod shield_tests;
 #[cfg(test)]
 mod pause_tests;
 #[cfg(test)]
