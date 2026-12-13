@@ -4,14 +4,16 @@ import { useTargets } from '../hooks.ts';
 import { CoverTool } from './CoverTool.tsx';
 import { LinkTool } from './LinkTool.tsx';
 import { PrivateCopyTool } from './PrivateCopyTool.tsx';
+import { SmallerCopyTool } from './SmallerCopyTool.tsx';
 
 const TABS = [
   ['link', 'Clean a link'],
   ['private', 'Private copy'],
   ['cover', 'Cover or crop'],
+  ['smaller', 'Smaller copy'],
 ] as const;
 
-/** Three small tools that run only on this device before anything is sent. Loaded when first opened. */
+/** Four small tools that run only on this device before anything is sent. Loaded when first opened. */
 export default function PrivacyTools({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<(typeof TABS)[number][0]>('link');
   const keys = useTargets().map((t) => t.key);
@@ -41,6 +43,7 @@ export default function PrivacyTools({ onClose }: { onClose: () => void }) {
             {tab === 'link' && <LinkTool canSend={keys.length > 0} />}
             {tab === 'private' && <PrivateCopyTool keys={keys} />}
             {tab === 'cover' && <CoverTool keys={keys} />}
+            {tab === 'smaller' && <SmallerCopyTool keys={keys} />}
           </div>
           <Dialog.Close className="btn btn-quiet mt-5">Done</Dialog.Close>
         </Dialog.Content>
