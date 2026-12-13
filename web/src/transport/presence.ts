@@ -1,6 +1,7 @@
 import { nostrRelays } from '../lib/env.ts';
 import { identity } from '../lib/identity.ts';
 import { listContacts, onContactsChange, type Contact } from '../lib/contacts.ts';
+import { onLeaving } from '../platform/leaving.ts';
 import { dayOf, incomingSlot, openRecord, outgoingSlot, type Slot } from '../lib/rendezvous.ts';
 import { RENDEZVOUS_KIND, LIFETIME_S, sealedIn, slotEvent } from './nostr/rendezvousEvent.ts';
 import type { NostrEvent } from './nostr/event.ts';
@@ -143,7 +144,6 @@ async function run(): Promise<void> {
     });
     notify(); // a record may have aged past the window
   }, TICK_MS);
-  addEventListener('pagehide', goodbye);
-  // Back from the back/forward cache: the goodbye went out, so say hello again.
-  addEventListener('pageshow', (ev: PageTransitionEvent) => ev.persisted && hello());
+  // Back after the goodbye went out (a cancelled leave, the back/forward cache): say hello again.
+  onLeaving(goodbye, hello);
 }

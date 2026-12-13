@@ -1,4 +1,5 @@
 import { isSpoken, newWords, type ClientMsg, type RoomCode, type ServerMsg } from '@bloop/shared';
+import { onLeaving } from '../../platform/leaving.ts';
 import type { SignalSocket } from '../signalSocket.ts';
 import { NostrKey, ROOM_KIND, ROOM_LIFETIME_S, isExpired, type NostrEvent } from './event.ts';
 import { RelayPool } from './relays.ts';
@@ -52,7 +53,7 @@ export function openNostrSocket(
 
   const send = (content: string) =>
     pool!.publish(me.sign(ROOM_KIND, [['d', keys!.topic]], content, Date.now(), ROOM_LIFETIME_S));
-  /** The goodbye, sealed ahead of time as the room would send it now: see `onHide`. */
+  /** The goodbye, sealed ahead of time as the room would send it now: see `onLeaving`. */
   let bye: string | undefined;
   const sealBye = async () => {
     if (keys) bye = await sealBody(keys, me.pubkey, room.envelope({ t: 'bye' }));
@@ -125,15 +126,16 @@ export function openNostrSocket(
 
   // A closing tab can't wait for sealing (async), so its goodbye was sealed before: sign it (sync) and
   // send it now. Without it the others wait for the heartbeat to stop (EXPIRE_MS), and until then
-  // they don't take a host who comes back in a new tab as the host.
-  const onHide = () => {
-    if (!closed && state === 'open' && bye) send(bye);
-  };
-  const onShow = (ev: PageTransitionEvent) => {
-    if (ev.persisted && !closed && state === 'open') room.greet(Date.now());
-  };
-  addEventListener('pagehide', onHide);
-  addEventListener('pageshow', onShow);
+  // they don't take a host who comes back in a new tab as the host. Back after it went out (a cancelled
+  // leave, the back/forward cache): hello again.
+  const stopLeaving = onLeaving(
+    () => {
+      if (!closed && state === 'open' && bye) send(bye);
+    },
+    () => {
+      if (!closed && state === 'open') room.greet(Date.now());
+    },
+  );
 
   const s: SignalSocket = {
     onMessage: () => {},
@@ -155,8 +157,7 @@ export function openNostrSocket(
       closed = true;
       state = 'closing';
       clearInterval(tick);
-      removeEventListener('pagehide', onHide);
-      removeEventListener('pageshow', onShow);
+      stopLeaving();
       room.stop();
       order.close();
       desk?.close();
