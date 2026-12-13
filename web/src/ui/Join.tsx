@@ -1,25 +1,27 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Camera } from 'lucide-react';
-import { codeFromLocation, parseCode, type RoomCode } from '@bloop/shared';
-import { go, roomPath } from './nav.ts';
+import { readConnectCode } from '../lib/connectCode.ts';
+import { go, openPair, roomPath } from './nav.ts';
 import { ThemeToggle } from './bits.tsx';
 import { Orb } from './Orb.tsx';
 import { Scanner } from './Scanner.tsx';
 import { preloadRoom } from './preload.ts';
 
-/** Accepts a typed code ("tiger 42 moon") or a pasted or scanned Bloop link. */
-function readInput(text: string): RoomCode | null {
-  const t = text.trim();
-  for (const candidate of [t, `https://${t}`]) {
-    try {
-      const u = new URL(candidate);
-      const c = codeFromLocation(u.pathname, u.hash);
-      if (c) return c;
-    } catch {
-      /* not a link */
-    }
-  }
-  return parseCode(t);
+const NOT_A_CODE =
+  'That doesn’t look like a Bloop code. It’s word-number-word, like tiger-42-moon.';
+const LINK_HERE =
+  'That is a code for linking your own devices. Paste it in a room where both devices are.';
+
+/** Takes a typed or scanned room code or link to the room, or a pairing code to "Add a person".
+ *  Returns an error to show, or nothing when it went there. */
+function connect(text: string): string | undefined {
+  const c = readConnectCode(text);
+  if (!c) return NOT_A_CODE;
+  if (c.kind === 'link-device') return LINK_HERE;
+  if (c.kind === 'room') go(roomPath(c.code), { create: false });
+  else if (c.kind === 'pair-code') openPair({ kind: 'enter-code', code: c.code });
+  else openPair({ kind: 'scan-qr', payload: c.payload });
+  return undefined;
 }
 
 export function Join({ hint }: { hint?: string }) {
@@ -29,10 +31,7 @@ export function Join({ hint }: { hint?: string }) {
   const [text, setText] = useState('');
   const [error, setError] = useState(hint);
   const [scanning, setScanning] = useState(false);
-  const join = (c: RoomCode | null) =>
-    c
-      ? go(roomPath(c), { create: false })
-      : setError('That doesn’t look like a Bloop code. It’s word-number-word, like tiger-42-moon.');
+  const join = (text: string) => setError(connect(text));
 
   return (
     <main className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-5 p-5 sm:p-6">
@@ -58,7 +57,7 @@ export function Join({ hint }: { hint?: string }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            join(readInput(text));
+            join(text);
           }}
           className="flex flex-col gap-3"
         >
@@ -90,7 +89,7 @@ export function Join({ hint }: { hint?: string }) {
       <button onClick={() => setScanning((s) => !s)} className="btn btn-quiet !py-3 text-lg">
         <Camera size={20} /> {scanning ? 'Stop scanning' : 'Scan QR code'}
       </button>
-      {scanning && <Scanner onResult={(t) => join(readInput(t))} onError={setError} />}
+      {scanning && <Scanner onResult={join} onError={setError} />}
     </main>
   );
 }

@@ -11,6 +11,9 @@ export interface PairCode {
   readonly words: readonly [string, string];
 }
 
+/** How the text of a pairing QR code starts (the rest is base32). */
+export const QR_PREFIX = 'BLOOP1';
+
 /** The highest number a code uses. */
 export const MAX_NAMEPLATE = 999;
 

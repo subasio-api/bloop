@@ -3,6 +3,7 @@ import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { concatBytes } from '@noble/hashes/utils.js';
 import { base32Decode, base32Encode } from './base32.ts';
+import { QR_PREFIX } from './code.ts';
 
 /**
  * Pairing two devices once, ending in a shared 256-bit pair secret and each other's identity key.
@@ -43,7 +44,7 @@ export interface Paired {
 }
 
 const CONTEXT = 'bloop/pair/v1';
-export const QR_PREFIX = 'BLOOP1';
+export { QR_PREFIX };
 const SHOW = text('show');
 const SCAN = text('scan');
 const NONCE = 12;

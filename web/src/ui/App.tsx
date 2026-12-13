@@ -85,7 +85,7 @@ function Screens() {
       <OfflineStart />
     );
   if (route.page === 'join') return <Join hint={route.hint} />;
-  if (route.page === 'pair') return <Pair />;
+  if (route.page === 'pair') return <Pair start={route.start} />;
   if (route.page === 'people') return <MyPeople />;
   if (route.page === 'nearby') return <Nearby />;
   if (route.page === 'with') return <OneOnOne key={route.key} contactKey={route.key} />;

@@ -5,8 +5,9 @@ export type Route =
   | { page: 'home' }
   | { page: 'join'; hint?: string }
   | { page: 'room'; code: RoomCode; create: boolean }
-  /** Add a person: pair once by code or QR code, then they are saved on this device. */
-  | { page: 'pair' }
+  /** Add a person: pair once by code or QR code, then they are saved on this device. A code pasted
+   *  elsewhere (`start`) lives only in history state, never in the URL. */
+  | { page: 'pair'; start?: PairStart }
   /** My people: everyone saved on this device. */
   | { page: 'people' }
   /** Nearby (desktop app): a Wi-Fi link this device makes or joins, for two devices with no shared network. */
@@ -34,7 +35,10 @@ export function readRoute(): Route {
     };
   }
   if (pathname === '/join') return { page: 'join' };
-  if (pathname === '/pair') return { page: 'pair' };
+  if (pathname === '/pair') {
+    const start = readPairStart(history.state?.pair);
+    return start ? { page: 'pair', start } : { page: 'pair' };
+  }
   if (pathname === '/people') return { page: 'people' };
   if (pathname === '/nearby') return { page: 'nearby' };
   if (pathname === '/with') {
@@ -52,6 +56,26 @@ export function go(path: string, state: unknown = null, replace = false) {
 
 /** Shows `path` in the address bar without leaving the page (the room learned its secret or new words). */
 export const showPath = (path: string) => history.replaceState(history.state, '', pageUrl(path));
+
+/** A pairing code or QR text typed somewhere else, to start "Add a person" with. */
+export type PairStart =
+  | { kind: 'enter-code'; code: { nameplate: number; words: readonly [string, string] } }
+  | { kind: 'scan-qr'; payload: string };
+
+/** Opens "Add a person", already pairing with `start` if given. */
+export const openPair = (start?: PairStart) => go('/pair', start ? { pair: start } : null);
+
+function readPairStart(s: unknown): PairStart | undefined {
+  if (!s || typeof s !== 'object') return undefined;
+  const v = s as Record<string, unknown>;
+  if (v.kind === 'scan-qr' && typeof v.payload === 'string') return { kind: 'scan-qr', payload: v.payload };
+  if (v.kind !== 'enter-code' || !v.code || typeof v.code !== 'object') return undefined;
+  const c = v.code as { nameplate?: unknown; words?: unknown };
+  const w = c.words;
+  if (typeof c.nameplate !== 'number' || !Array.isArray(w) || w.length !== 2) return undefined;
+  if (typeof w[0] !== 'string' || typeof w[1] !== 'string') return undefined;
+  return { kind: 'enter-code', code: { nameplate: c.nameplate, words: [w[0], w[1]] } };
+}
 
 /** Opens the 1-on-1 with a saved person. */
 export const openOneOnOne = (key: string) => go('/with', { with: key });

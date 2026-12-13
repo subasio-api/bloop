@@ -2,10 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, Camera, KeyRound, QrCode } from 'lucide-react';
 import { identity } from '../../lib/identity.ts';
 import { preloadPake } from '../../lib/pake.ts';
-import { parseCode } from '../../lib/pairing/code.ts';
-import { QR_PREFIX } from '../../lib/pairing/exchange.ts';
+import { parseCode, QR_PREFIX } from '../../lib/pairing/code.ts';
 import type { FailReason, PairMode } from '../../lib/pairing/session.ts';
-import { go } from '../nav.ts';
+import { go, type PairStart } from '../nav.ts';
 import { ThemeToggle } from '../bits.tsx';
 import { Orb } from '../Orb.tsx';
 import { Scanner } from '../Scanner.tsx';
@@ -35,8 +34,8 @@ function readInput(text: string): PairMode | undefined {
 }
 
 /** "Add a person": pair once, compare the safety number, and save them on this device. */
-export function Pair() {
-  const [mode, setMode] = useState<PairMode>();
+export function Pair({ start }: { start?: PairStart }) {
+  const [mode, setMode] = useState<PairMode | undefined>(start);
   const [attempt, setAttempt] = useState(0);
   const [blocked, setBlocked] = useState(false);
   const [saved, setSaved] = useState(0);

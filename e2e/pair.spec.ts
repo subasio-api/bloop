@@ -81,6 +81,28 @@ test('pairs by pasted QR text; a wrong code fails on both sides', async ({ brows
   await compareAndSave(b, 'Sam');
 });
 
+test('a pairing code pasted in the Join box starts pairing; a room link there opens the room', async ({
+  browser,
+}) => {
+  const a = await device(browser, 'Sam');
+  const b = await device(browser, 'Alex');
+  await a.getByRole('button', { name: 'Show a code' }).click();
+  const code = (await a.getByTestId('pair-code').textContent())!.trim();
+
+  await b.goto('/join');
+  await b.getByLabel('Room code').fill(code);
+  await b.getByRole('button', { name: 'Join' }).click();
+  await expect(b.getByRole('heading', { name: 'Add a person' })).toBeVisible();
+  await expect(b).toHaveURL(/\/pair$/); // the secret words never go into the address
+  await expect(b.getByTestId('safety-number')).toHaveText((await a.getByTestId('safety-number').textContent())!);
+  await compareAndSave(b, 'Sam');
+
+  await b.goto('/join');
+  await b.getByLabel('Room code').fill('https://bloop-ed3.pages.dev/r/42#tiger-pixel');
+  await b.getByRole('button', { name: 'Join' }).click();
+  await expect(b).toHaveURL(/\/r\/42#tiger-pixel$/);
+});
+
 /** Pairs Sam (a) with Alex (b) by code and saves both. */
 async function pairAndSave(browser: Browser) {
   const a = await device(browser, 'Sam');
