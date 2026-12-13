@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState } from 'react';
-import { isOpenNow, onPresenceChange } from '../../transport/presenceStatus.ts';
+import { isKnocking, isOpenNow, onPresenceChange } from '../../transport/presenceStatus.ts';
 import { Check, MessagesSquare, ShieldCheck, Trash2 } from 'lucide-react';
 import { openOneOnOne } from '../nav.ts';
 import {
@@ -66,6 +66,11 @@ export function SavedPeople({ empty }: { empty?: React.ReactNode }) {
                 />
                 {isOpenNow(p.key) ? 'Open now' : 'Offline'}
               </span>
+              {isKnocking(p.key) && (
+                <span data-testid="knocking" className="text-sm font-bold text-violet">
+                  Waiting for you in your 1-on-1
+                </span>
+              )}
               {p.verified && (
                 <span className="flex items-center gap-1 text-sm text-muted">
                   <ShieldCheck size={16} aria-hidden /> Checked

@@ -84,7 +84,7 @@ export function Room({
             >
               {oneOnOne && (empty || atDoor) ? (
                 // The joining side of a 1-on-1 is let in by itself: no door to show.
-                <OneOnOneWaiting name={oneOnOne.name} />
+                <OneOnOneWaiting contactKey={oneOnOne.key} name={oneOnOne.name} />
               ) : atDoor ? (
                 <WaitingToBeLetIn
                   hostName={hostName}

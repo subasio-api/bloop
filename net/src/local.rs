@@ -202,7 +202,7 @@ pub(crate) fn merge(remote: Option<Record>, local: Option<(EndpointId, Vec<Socke
             record.direct.splice(0..0, addrs);
             Some(record)
         }
-        _ => Some(Record { published: now, endpoint: Some(endpoint), relays: Vec::new(), direct: addrs, onion: None }),
+        _ => Some(Record { published: now, endpoint: Some(endpoint), relays: Vec::new(), direct: addrs, onion: None, knock: None }),
     }
 }
 
@@ -264,7 +264,7 @@ mod tests {
         let endpoint = SecretKey::from_bytes(&[3; 32]).public();
         let lan: SocketAddr = "192.168.1.20:1".parse().expect("address");
         let public: SocketAddr = "203.0.113.7:9".parse().expect("address");
-        let record = Record { published: 5, endpoint: Some(endpoint), relays: vec![], direct: vec![public, lan], onion: None };
+        let record = Record { published: 5, endpoint: Some(endpoint), relays: vec![], direct: vec![public, lan], onion: None, knock: None };
         let merged = merge(Some(record.clone()), Some((endpoint, vec![lan])), 9).expect("merged");
         assert_eq!(merged.direct, vec![lan, public]);
         // A record for yesterday's endpoint id gives way to the device heard now.

@@ -42,7 +42,14 @@ pub struct Record {
     pub direct: Vec<SocketAddr>,
     /// Its onion service address, for Tor.
     pub onion: Option<String>,
+    /// Since when (seconds since 1970) this device has been waiting for the contact in your
+    /// 1-on-1, so their device can say so; `None` when it isn't (item 27). The browser reads and
+    /// writes it too (`web/src/lib/rendezvous.ts`).
+    pub knock: Option<u64>,
 }
+
+/// The tag before an optional knock time, after the onion address.
+const KNOCK: u8 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordError {
@@ -73,16 +80,28 @@ impl Record {
                 relays: data.relay_urls().cloned().collect(),
                 direct: data.ip_addrs().copied().collect(),
                 onion,
+                knock: None,
             },
-            Trust::Untrusted => Self { published, endpoint: None, relays: Vec::new(), direct: Vec::new(), onion },
+            Trust::Untrusted => Self { published, endpoint: None, relays: Vec::new(), direct: Vec::new(), onion, knock: None },
         }
+    }
+
+    /// A record that says only when it was made (and any knock), as a browser's does.
+    pub fn presence(published: u64) -> Self {
+        Self { published, endpoint: None, relays: Vec::new(), direct: Vec::new(), onion: None, knock: None }
+    }
+
+    /// The same record, saying this device has been waiting for the contact since `knock`.
+    pub fn knocking(self, knock: Option<u64>) -> Self {
+        Self { knock, ..self }
     }
 
     /// The record a device in Private mode publishes, for every contact whatever its trust: the
     /// endpoint id and the onion address, nothing else. The endpoint then has Tor as its only
     /// transport (`crate::private_builder`), so its id leads to no IP address.
     pub fn private(published: u64, endpoint: PublicKey, onion: Option<&str>) -> Self {
-        Self { published, endpoint: Some(endpoint), relays: Vec::new(), direct: Vec::new(), onion: onion.map(str::to_owned) }
+        let onion = onion.map(str::to_owned);
+        Self { published, endpoint: Some(endpoint), relays: Vec::new(), direct: Vec::new(), onion, knock: None }
     }
 
     /// The padded plain bytes, always [`PLAIN_LEN`] long.
@@ -110,6 +129,10 @@ impl Record {
             Ok(())
         })?;
         put_text(&mut body, self.onion.as_deref().unwrap_or(""))?;
+        if let Some(knock) = self.knock {
+            body.push(KNOCK);
+            body.extend_from_slice(&knock.to_be_bytes());
+        }
         if body.len() > PLAIN_LEN - 2 {
             return Err(RecordError::TooLarge);
         }
@@ -153,10 +176,15 @@ impl Record {
             direct.push(SocketAddr::new(ip, u16::from_be_bytes(r.array()?)));
         }
         let onion = Some(r.text()?).filter(|o| !o.is_empty());
+        let knock = match r.0.is_empty() {
+            true => None,
+            false if r.byte()? == KNOCK => Some(u64::from_be_bytes(r.array()?)),
+            false => return Err(RecordError::BadRecord),
+        };
         if !r.0.is_empty() {
             return Err(RecordError::BadRecord);
         }
-        Ok(Self { published, endpoint, relays, direct, onion })
+        Ok(Self { published, endpoint, relays, direct, onion, knock })
     }
 }
 
@@ -208,6 +236,26 @@ mod tests {
             relays: vec![RELAY.parse().expect("url")],
             direct: vec!["192.0.2.1:9".parse().expect("v4"), "[2001:db8::1]:10".parse().expect("v6")],
             onion: None,
+            knock: None,
+        }
+    }
+
+    #[test]
+    fn a_knock_reads_back_and_a_bad_one_is_refused() {
+        let knocking = sample().knocking(Some(1_796_700_123));
+        let plain = knocking.encode().expect("encode");
+        assert_eq!(Record::decode(&plain), Ok(knocking.clone()));
+        let presence = Record::presence(9).knocking(Some(5));
+        assert_eq!(Record::decode(&presence.encode().expect("encode")), Ok(presence));
+        let body = usize::from(u16::from_be_bytes([plain[0], plain[1]]));
+        let tag = 2 + body - 9;
+        let mut wrong_tag = plain.clone();
+        wrong_tag[tag] = 2;
+        let mut short = plain.clone();
+        short[0..2].copy_from_slice(&((body - 1) as u16).to_be_bytes());
+        short[2 + body - 1] = 0;
+        for bad in [wrong_tag, short] {
+            assert_eq!(Record::decode(&bad), Err(RecordError::BadRecord));
         }
     }
 
@@ -238,7 +286,7 @@ mod tests {
         let onion = Some("vww6ybal4bd7szmgncyruucpgfkqahzddi37ktceo3ah7ngmcopnpyyd.onion");
         let untrusted = Record::for_contact(Trust::Untrusted, 7, endpoint, &addresses(), onion);
         let expected =
-            Record { published: 7, endpoint: None, relays: vec![], direct: vec![], onion: onion.map(Into::into) };
+            Record { published: 7, endpoint: None, relays: vec![], direct: vec![], onion: onion.map(Into::into), knock: None };
         assert_eq!(untrusted, expected);
         // Nothing in its plain bytes is an address, a port, a relay or the endpoint id.
         let plain = untrusted.encode().expect("encode");

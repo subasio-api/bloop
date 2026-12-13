@@ -1,7 +1,16 @@
+import { useEffect } from 'react';
 import { UserRound } from 'lucide-react';
+import { setKnock } from '../../transport/presenceStatus.ts';
 
-/** Alone in a 1-on-1: they come in by opening the 1-on-1 with you from My people. */
-export function OneOnOneWaiting({ name }: { name: string }) {
+/**
+ * Alone in a 1-on-1: they come in by opening the 1-on-1 with you from My people. While this shows, your
+ * presence record for them says you are waiting (a knock, item 27), so My people tells them on their device.
+ */
+export function OneOnOneWaiting({ contactKey, name }: { contactKey: string; name: string }) {
+  useEffect(() => {
+    setKnock(contactKey, Math.floor(Date.now() / 1000));
+    return () => setKnock(contactKey, undefined);
+  }, [contactKey]);
   return (
     <section
       data-testid="one-on-one-waiting"

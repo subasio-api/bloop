@@ -43,6 +43,7 @@ fn record(direct: usize) -> Record {
             .collect(),
         direct: (0..direct).map(|i| if i % 2 == 0 { v6 } else { v4 }).collect(),
         onion: Some(ONION.to_owned()),
+        knock: None,
     }
 }
 

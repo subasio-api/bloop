@@ -23,12 +23,18 @@ const toBase64 = (b: Uint8Array) => btoa(String.fromCharCode(...b));
 const fromBase64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 /**
- * The signed event carrying `published` for the slot's reader, made at `createdAt` (seconds). `sealed` is a
- * record sealed elsewhere for this slot (the desktop app's Rust side, which adds its endpoint); one of the
- * wrong size is not sent, and the plain presence record goes instead.
+ * The signed event carrying `published` (and a 1-on-1 `knock`) for the slot's reader, made at `createdAt`
+ * (seconds). `sealed` is a record sealed elsewhere for this slot (the desktop app's Rust side, which adds its
+ * endpoint); one of the wrong size is not sent, and the plain presence record goes instead.
  */
-export async function slotEvent(slot: Slot, published: number, createdAt: number, sealed?: Uint8Array): Promise<NostrEvent> {
-  const record = sealed?.length === SEALED_LEN ? sealed : await sealRecord(slot, { published });
+export async function slotEvent(
+  slot: Slot,
+  published: number,
+  createdAt: number,
+  extra: { sealed?: Uint8Array; knock?: number } = {},
+): Promise<NostrEvent> {
+  const { sealed, knock } = extra;
+  const record = sealed?.length === SEALED_LEN ? sealed : await sealRecord(slot, { published, knock });
   const unsigned = {
     pubkey: slot.author,
     created_at: createdAt,

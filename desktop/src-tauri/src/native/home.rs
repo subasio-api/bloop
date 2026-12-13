@@ -41,9 +41,10 @@ impl Native {
         }
     }
 
-    /// This device's record for `contact` in their slot for `day`, sealed (see the module notes);
-    /// `None` for someone who is not a contact, so the webview seals its own.
-    pub fn seal_record(&self, contact: &str, day: u32, published: u64) -> Result<Option<Vec<u8>>, String> {
+    /// This device's record for `contact` in their slot for `day`, sealed (see the module notes),
+    /// with `knock` if this device waits for them in your 1-on-1; `None` for someone who is not a
+    /// contact, so the webview seals its own.
+    pub fn seal_record(&self, contact: &str, day: u32, published: u64, knock: Option<u64>) -> Result<Option<Vec<u8>>, String> {
         let Some((me, them, secret, trust)) = self.contacts.sealing(contact)? else { return Ok(None) };
         let slot = Slot::outgoing(&secret, &me, &them, day);
         let open = self.outbox.get().map(|outbox| {
@@ -57,7 +58,7 @@ impl Native {
         });
         let shield = self.shielded.get().map(|shielded| shielded.shield());
         let open = open.as_ref().map(|(id, data)| (*id, data));
-        seal_for(&slot, trust, published, open, shield.as_ref()).map(Some).map_err(|e| format!("record: {e:?}"))
+        seal_for(&slot, trust, published, open, shield.as_ref(), knock).map(Some).map_err(|e| format!("record: {e:?}"))
     }
 
     /// While the home relay runs: reads every Trusted contact's record and has the home relay

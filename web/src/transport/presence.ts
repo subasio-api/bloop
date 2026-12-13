@@ -7,7 +7,7 @@ import { dayOf, incomingSlot, openRecord, outgoingSlot, type Slot } from '../lib
 import { RENDEZVOUS_KIND, LIFETIME_S, sealedIn, slotEvent } from './nostr/rendezvousEvent.ts';
 import type { NostrEvent } from './nostr/event.ts';
 import { RelayPool } from './nostr/relays.ts';
-import { notify, seen } from './presenceStatus.ts';
+import { myKnock, notify, onKnockChange, seen } from './presenceStatus.ts';
 
 // Who of the people you know has bloop open right now, with no server: each device, while open, publishes a
 // sealed "I am here" record under a key only the contact can derive (`lib/rendezvous.ts`) to the public Nostr
@@ -94,7 +94,7 @@ async function run(): Promise<void> {
       const created = (e as { created_at: number }).created_at;
       const old = seen.get(w.contact.key);
       if (!record || (old && old.created >= created)) return;
-      seen.set(w.contact.key, { created, published: record.published });
+      seen.set(w.contact.key, { created, published: record.published, knock: record.knock });
       notify();
     });
   };
@@ -112,11 +112,17 @@ async function run(): Promise<void> {
     lastPublish = Date.now();
     // In the desktop app a hello is the record its Rust side seals (its endpoint, as the contact's trust
     // allows), so Rust's lookup finds it there; the goodbye says only "closed".
+    // A hello to someone this device waits for in your 1-on-1 says since when (item 27).
     const app = desktopPeople();
-    const appSealed = (w: Watched, published: number) =>
-      published && app ? app.sealRecord(w.contact.key, w.out.day, published).catch(() => null) : Promise.resolve(null);
+    const appSealed = (w: Watched, published: number, knock?: number) =>
+      published && app ? app.sealRecord(w.contact.key, w.out.day, published, knock).catch(() => null) : Promise.resolve(null);
     const make = (published: number, at: number) =>
-      Promise.all(watched.map(async (w) => slotEvent(w.out, published, at, (await appSealed(w, published)) ?? undefined)));
+      Promise.all(
+        watched.map(async (w) => {
+          const knock = published ? myKnock(w.contact.key) : undefined;
+          return slotEvent(w.out, published, at, { sealed: (await appSealed(w, published, knock)) ?? undefined, knock });
+        }),
+      );
     const [hellos, byes] = await Promise.all([make(now, created), make(0, created + 1)]);
     hellos.forEach((ev) => pool?.publish(ev));
     if (created + 1 > goodbyes.at) goodbyes = { at: created + 1, events: byes };
@@ -142,6 +148,7 @@ async function run(): Promise<void> {
 
   const reload = () => void listContacts().then((c) => (refresh(c), publish()));
   onContactsChange(reload);
+  onKnockChange(() => void publish());
   reload();
   setInterval(() => {
     const now = Date.now();

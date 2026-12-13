@@ -76,20 +76,22 @@ pub(crate) fn record_for(
 /// publisher outside the lookup: the app's webview, which already sends presence in that slot
 /// every few seconds, so a second publisher there would only overwrite it (item 26). `open` is
 /// the open endpoint and its addresses while it runs. With neither it nor a shield for an
-/// Untrusted contact, the record says only when it was made, as a browser's does.
+/// Untrusted contact, the record says only when it was made, as a browser's does. `knock` is
+/// since when this device has waited for them in your 1-on-1 (item 27).
 pub fn seal_for(
     slot: &Slot,
     trust: Trust,
     published: u64,
     open: Option<(EndpointId, &EndpointData)>,
     shield: Option<&Shield>,
+    knock: Option<u64>,
 ) -> Result<Vec<u8>, RecordError> {
     let record = match (open, trust, shield) {
         (Some((open, data)), _, _) => record_for(trust, false, published, open, data, None, shield),
         (None, Trust::Untrusted, Some(shield)) => Record::private(published, shield.endpoint, shield.onion.as_deref()),
-        (None, _, _) => Record { published, endpoint: None, relays: Vec::new(), direct: Vec::new(), onion: None },
+        (None, _, _) => Record::presence(published),
     };
-    seal_trimmed(slot, record)
+    seal_trimmed(slot, record.knocking(knock))
 }
 
 /// Seals `record` for `slot`; when its addresses don't fit, the last (worst) ones are dropped.
@@ -118,14 +120,16 @@ mod tests {
         data.add_ip_addrs(vec!["203.0.113.7:41641".parse().unwrap()]);
         let shield = Shield { endpoint: iroh::SecretKey::from_bytes(&[2; 32]).public(), onion: Some("shield.onion".into()) };
 
-        let trusted = read.open(&seal_for(&out, Trust::Trusted, 7, Some((open, &data)), Some(&shield)).unwrap()).unwrap();
+        let trusted = read.open(&seal_for(&out, Trust::Trusted, 7, Some((open, &data)), Some(&shield), None).unwrap()).unwrap();
         assert_eq!((trusted.published, trusted.endpoint, trusted.direct.len()), (7, Some(open), 1));
-        let untrusted = read.open(&seal_for(&out, Trust::Untrusted, 7, Some((open, &data)), Some(&shield)).unwrap()).unwrap();
+        let untrusted = read.open(&seal_for(&out, Trust::Untrusted, 7, Some((open, &data)), Some(&shield), None).unwrap()).unwrap();
         assert_eq!(untrusted, Record::private(7, shield.endpoint, Some("shield.onion")));
-        let not_running = read.open(&seal_for(&out, Trust::Untrusted, 7, None, Some(&shield)).unwrap()).unwrap();
+        let not_running = read.open(&seal_for(&out, Trust::Untrusted, 7, None, Some(&shield), None).unwrap()).unwrap();
         assert_eq!(not_running, untrusted, "the shield does not need the open endpoint");
-        let presence = read.open(&seal_for(&out, Trust::Trusted, 7, None, None).unwrap()).unwrap();
-        assert_eq!((presence.published, presence.endpoint, presence.direct.len()), (7, None, 0), "only the time");
+        let presence = read.open(&seal_for(&out, Trust::Trusted, 7, None, None, None).unwrap()).unwrap();
+        assert_eq!(presence, Record::presence(7), "only the time");
+        let knocking = read.open(&seal_for(&out, Trust::Untrusted, 7, Some((open, &data)), Some(&shield), Some(6)).unwrap()).unwrap();
+        assert_eq!(knocking, untrusted.knocking(Some(6)), "a knock goes with any record");
     }
 
     #[test]

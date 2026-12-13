@@ -54,11 +54,14 @@ async fn a_contact_found_by_lookup_is_admitted_and_tickets_name_the_home_relay()
         let bob_open = bob.outbox.get().unwrap().endpoint().id();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
         let day = day_of(SystemTime::now());
-        let sealed = bob.seal_record(&person(1), day, now).unwrap().expect("Alice is Bob's contact");
+        let knocked = bob.seal_record(&person(1), day, now, Some(now - 5)).unwrap().expect("Alice is Bob's contact");
+        let knocked = Slot::incoming(&PAIR, &key(1), &key(2), day).open(&knocked).expect("Alice opens it");
+        assert_eq!(knocked.knock, Some(now - 5), "a 1-on-1 knock goes in the app's record too");
+        let sealed = bob.seal_record(&person(1), day, now, None).unwrap().expect("Alice is Bob's contact");
         let record = Slot::incoming(&PAIR, &key(1), &key(2), day).open(&sealed).expect("Alice opens it");
-        assert_eq!((record.endpoint, record.published), (Some(bob_open), now));
+        assert_eq!((record.endpoint, record.published, record.knock), (Some(bob_open), now, None));
         assert!(!record.direct.is_empty(), "a Trusted contact's record has the addresses");
-        assert_eq!(bob.seal_record(&person(9), day, now).unwrap(), None, "not a contact: the webview seals its own");
+        assert_eq!(bob.seal_record(&person(9), day, now, None).unwrap(), None, "not a contact: the webview seals its own");
         assert!(board().put_one(Slot::outgoing(&PAIR, &key(2), &key(1), day), sealed, now).await);
 
         // Alice's home relay is off: nothing is looked up. On: Bob's endpoint is found and served.

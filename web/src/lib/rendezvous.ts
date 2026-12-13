@@ -22,7 +22,12 @@ export const SEALED_LEN = NONCE + PLAIN_LEN + TAG;
 export interface PresenceRecord {
   /** Seconds since 1970. 0 means "I have closed": a goodbye, older than any window. */
   published: number;
+  /** Since when (seconds) the device has waited for the reader in your 1-on-1 (item 27); absent when it isn't. */
+  knock?: number;
 }
+
+/** The tag before a knock time, after the onion address (`net/src/record.rs` `KNOCK`). */
+const KNOCK = 1;
 
 /** Days since 1970 (UTC): the slot a record is published under. */
 export const dayOf = (ms: number) => Math.floor(ms / 1000 / DAY_SECS);
@@ -78,25 +83,61 @@ const aesKey = (slot: Slot, use: KeyUsage) =>
 
 /** The padded plain bytes, always 860 long: 2 for the body length, the body, then zeros. */
 export function encodeRecord(r: PresenceRecord): Uint8Array {
-  const body = new Uint8Array(1 + 8 + 1 + 1 + 1 + 1);
+  const knock = r.knock === undefined ? 0 : 9;
+  const body = new Uint8Array(1 + 8 + 1 + 1 + 1 + 1 + knock);
   body[0] = FORMAT;
   new DataView(body.buffer).setBigUint64(1, BigInt(r.published));
   // no endpoint, no relays, no direct addresses, no onion address: all zero
+  if (r.knock !== undefined) {
+    body[13] = KNOCK;
+    new DataView(body.buffer).setBigUint64(14, BigInt(r.knock));
+  }
   const plain = new Uint8Array(PLAIN_LEN);
   new DataView(plain.buffer).setUint16(0, body.length);
   plain.set(body, 2);
   return plain;
 }
 
-/** Reads any record the Rust side writes (it may hold addresses; only the time matters here). Undefined if malformed. */
+/**
+ * Reads any record the Rust side writes, laid out as `net/src/record.rs` does. Its addresses are stepped over
+ * (only the time and a knock matter here). Undefined if malformed.
+ */
 export function decodeRecord(plain: Uint8Array): PresenceRecord | undefined {
   if (plain.length !== PLAIN_LEN) return undefined;
-  const len = new DataView(plain.buffer, plain.byteOffset).getUint16(0);
+  const view = new DataView(plain.buffer, plain.byteOffset, plain.length);
+  const len = view.getUint16(0);
   if (len < 13 || 2 + len > PLAIN_LEN) return undefined;
   if (plain.subarray(2 + len).some((b) => b !== 0)) return undefined;
   if (plain[2] !== FORMAT) return undefined;
-  const published = new DataView(plain.buffer, plain.byteOffset).getBigUint64(3);
-  return { published: Number(published) };
+  const end = 2 + len;
+  let at = 11;
+  const take = (n: number) => (at + n <= end ? ((at += n), at - n) : undefined);
+  const byte = () => {
+    const i = take(1);
+    return i === undefined ? undefined : plain[i];
+  };
+  const text = () => {
+    const n = byte();
+    return n !== undefined && take(n) !== undefined;
+  };
+  const endpoint = byte();
+  if (endpoint === undefined || endpoint > 1 || (endpoint === 1 && take(32) === undefined)) return undefined;
+  const relays = byte();
+  if (relays === undefined) return undefined;
+  for (let i = 0; i < relays; i++) if (!text()) return undefined;
+  const direct = byte();
+  if (direct === undefined) return undefined;
+  for (let i = 0; i < direct; i++) {
+    const family = byte();
+    if ((family !== 4 && family !== 6) || take(family === 4 ? 6 : 18) === undefined) return undefined;
+  }
+  if (!text()) return undefined;
+  const record: PresenceRecord = { published: Number(view.getBigUint64(3)) };
+  if (at === end) return record;
+  if (byte() !== KNOCK) return undefined;
+  const knock = take(8);
+  if (knock === undefined || at !== end) return undefined;
+  return { ...record, knock: Number(view.getBigUint64(knock)) };
 }
 
 /** Seals a record for the slot's reader; the result is always `SEALED_LEN` bytes. */

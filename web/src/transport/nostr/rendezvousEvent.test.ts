@@ -24,13 +24,14 @@ describe('presence as a Nostr event', () => {
 
   it('carries a record sealed by the app as it is, and never one of the wrong size', async () => {
     const fromApp = new Uint8Array(SEALED_LEN).fill(5);
-    const ev = await slotEvent(out, NOW, NOW, fromApp);
+    const ev = await slotEvent(out, NOW, NOW, { sealed: fromApp });
     expect(isValidEvent(ev)).toBe(true);
     expect(sealedIn(ev, NOW)?.sealed).toEqual(fromApp);
-    const short = await slotEvent(out, NOW, NOW, new Uint8Array(10));
+    const short = await slotEvent(out, NOW, NOW, { sealed: new Uint8Array(10), knock: NOW - 3 });
     const plain = sealedIn(short, NOW)?.sealed;
     expect(plain?.length).toBe(SEALED_LEN);
-    expect(await openRecord(incomingSlot(SECRET, hex(2), hex(1), 20_795), plain!)).toEqual({ published: NOW });
+    const read = incomingSlot(SECRET, hex(2), hex(1), 20_795);
+    expect(await openRecord(read, plain!)).toEqual({ published: NOW, knock: NOW - 3 });
   });
 
   it('has a d made with BLAKE3 from the author, as the app makes it', () => {

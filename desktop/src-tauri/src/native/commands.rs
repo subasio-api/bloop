@@ -50,11 +50,18 @@ pub fn contacts_sync(native: State<'_, Native>, me: String, contacts: Vec<Contac
     native.sync_contacts(&me, contacts)
 }
 
-/// This device's record for `contact`'s slot on `day`, sealed, for the webview to publish; `None`
-/// for someone who is not a contact. See [`Native::seal_record`].
+/// This device's record for `contact`'s slot on `day`, sealed, for the webview to publish (with
+/// `knock` while a 1-on-1 waits for them); `None` for someone who is not a contact. See
+/// [`Native::seal_record`].
 #[tauri::command]
-pub fn rendezvous_seal(native: State<'_, Native>, contact: String, day: u32, published: u64) -> Result<Option<Vec<u8>>, String> {
-    native.seal_record(&contact, day, published)
+pub fn rendezvous_seal(
+    native: State<'_, Native>,
+    contact: String,
+    day: u32,
+    published: u64,
+    knock: Option<u64>,
+) -> Result<Option<Vec<u8>>, String> {
+    native.seal_record(&contact, day, published, knock)
 }
 
 /// "Always hide Tor use": read when Tor next starts.
