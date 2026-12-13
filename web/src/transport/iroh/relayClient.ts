@@ -44,9 +44,9 @@ export class RelayClient {
     return this.ready;
   }
 
-  /** Bytes the browser hasn't sent yet. */
+  /** Bytes the browser hasn't sent yet (none while down: those are dropped, not waiting). */
   get backlog() {
-    return this.ws?.bufferedAmount ?? 0;
+    return this.ready ? (this.ws?.bufferedAmount ?? 0) : 0;
   }
 
   /** A datagram for endpoint `to`; dropped while not up (the stream above sends it again). */

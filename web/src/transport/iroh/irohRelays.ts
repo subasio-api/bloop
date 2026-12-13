@@ -19,6 +19,9 @@ export interface IrohRelayHooks {
   note(line: string): void;
 }
 
+/** Bytes the WebSocket may hold before the streams wait for it to drain. */
+const PACE_BYTES = 2 * 1024 * 1024;
+
 interface Remote {
   key: Uint8Array;
   url: string;
@@ -66,12 +69,22 @@ export class IrohRelays {
       this.hooks.note(`iroh relay: ignored a card for ${card.url}`);
       return;
     }
-    this.forget(peerId);
+    const was = this.remotes.get(peerId);
+    // The same card again (signaling can say a message twice): the stream carries on untouched.
+    // Starting it over would lose what is in flight, and the file it belonged to would arrive damaged.
+    if (was && equal(was.key, key) && was.url === card.url) {
+      if (connect) this.connect(peerId);
+      return;
+    }
     const stream = new ReliableStream(
       (d) => this.clients.get(card.url)?.send(key, d),
       (frame) => this.hooks.onFrame(peerId, frame),
+      { canSend: () => (this.clients.get(card.url)?.backlog ?? 0) < PACE_BYTES },
     );
     this.remotes.set(peerId, { key, url: card.url, stream });
+    // A new card: what the old stream had not delivered goes again on the new one, in order (the
+    // receiver skips any part of it that did arrive).
+    for (const m of was?.stream.takeUnacked() ?? []) stream.send(m);
     if (connect) this.connect(peerId);
   }
 

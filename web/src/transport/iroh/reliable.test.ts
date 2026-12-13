@@ -1,18 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ACK, DATA, ReliableStream } from './reliable.ts';
+import { ACK, DATA, ReliableStream, type StreamOptions } from './reliable.ts';
+
+type Side = 'a' | 'b';
+const seqOf = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset).getUint32(5);
 
 /** Two streams joined by a network that delivers in order (as the relay does) unless `drop` says no. */
-function pair(drop: (d: Uint8Array, from: 'a' | 'b') => boolean = () => false, options = {}) {
-  const got: Record<'a' | 'b', Uint8Array[]> = { a: [], b: [] };
-  const wire: Record<'a' | 'b', number> = { a: 0, b: 0 };
-  const queue: { to: 'a' | 'b'; d: Uint8Array }[] = [];
-  const link = (from: 'a' | 'b') => (d: Uint8Array) => {
+function pair(drop: (d: Uint8Array, from: Side) => boolean = () => false, options: Partial<StreamOptions> = {}) {
+  const got: Record<Side, Uint8Array[]> = { a: [], b: [] };
+  const wire: Record<Side, number> = { a: 0, b: 0 };
+  const queue: { to: Side; d: Uint8Array }[] = [];
+  const link = (from: Side) => (d: Uint8Array) => {
     wire[from]++;
     if (!drop(d, from)) queue.push({ to: from === 'a' ? 'b' : 'a', d: d.slice() });
   };
+  const o = { now: () => Date.now(), ...options };
   const s = {
-    a: new ReliableStream(link('a'), (m) => got.a.push(m), options),
-    b: new ReliableStream(link('b'), (m) => got.b.push(m), options),
+    a: new ReliableStream(link('a'), (m) => got.a.push(m), o),
+    b: new ReliableStream(link('b'), (m) => got.b.push(m), o),
   };
   /** Delivers everything in flight, including what that causes. */
   const flush = () => {
@@ -40,7 +44,7 @@ describe('ReliableStream', () => {
   });
 
   it('holds back what is beyond the window until acknowledgements come', () => {
-    const { s, queue, flush } = pair(undefined, { maxDatagram: 20, window: 3 });
+    const { s, queue, flush } = pair(undefined, { maxDatagram: 20, initial: 3 });
     s.a.send(bytes(100)); // 10 packets of 10 bytes
     expect(queue.length).toBe(3);
     expect(s.a.backlog).toBe(100);
@@ -63,9 +67,9 @@ describe('ReliableStream', () => {
     expect(got.b).toEqual([hello]);
   });
 
-  it('once acknowledged, waits the whole timeout before sending again', () => {
+  it('once a round trip was measured, waits the timeout it gives (never under the minimum)', () => {
     let lose = false;
-    const { s, got, flush } = pair((d, from) => from === 'a' && d[0] === DATA && lose);
+    const { s, got, flush } = pair((d, from) => from === 'a' && d[0] === DATA && lose, { minRtoMs: 300 });
     s.a.send(bytes(10));
     flush();
     lose = true;
@@ -73,7 +77,7 @@ describe('ReliableStream', () => {
     s.a.send(later);
     flush();
     lose = false;
-    vi.advanceTimersByTime(1499);
+    vi.advanceTimersByTime(299);
     flush();
     expect(got.b).toHaveLength(1);
     vi.advanceTimersByTime(1);
@@ -81,27 +85,33 @@ describe('ReliableStream', () => {
     expect(got.b).toEqual([bytes(10), later]);
   });
 
-  it('sends again from the first lost packet when nothing moves', () => {
+  it('sends again only the lost packets, as soon as later ones show the gap, with no timeout', () => {
     let dropped = 0;
-    const seq = (d: Uint8Array) => new DataView(d.buffer, d.byteOffset).getUint32(5);
+    const sent: number[] = [];
     // The relay drops the 2nd and 3rd data packets once (its queue was full).
     const { s, got, flush } = pair(
-      (d, from) => from === 'a' && d[0] === DATA && [1, 2].includes(seq(d)) && dropped++ < 2,
-      { maxDatagram: 20, window: 4, rtoMs: 100 },
+      (d, from) => {
+        if (from !== 'a' || d[0] !== DATA) return false;
+        sent.push(seqOf(d));
+        return [1, 2].includes(seqOf(d)) && dropped++ < 2;
+      },
+      { maxDatagram: 20 },
     );
-    const m = bytes(70);
+    const m = bytes(80); // 8 packets
     s.a.send(m);
     flush();
-    expect(got.b).toEqual([]);
-    vi.advanceTimersByTime(100);
-    flush();
     expect(got.b).toEqual([m]);
+    expect(sent).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 1, 2]);
     expect(s.a.backlog).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('gets through when acknowledgements are lost too, backing off while it waits', () => {
     let acksLost = 3;
-    const { s, got, flush, wire } = pair((d) => d[0] === ACK && acksLost-- > 0, { rtoMs: 100, maxRtoMs: 400 });
+    const { s, got, flush, wire } = pair((d) => d[0] === ACK && acksLost-- > 0, {
+      startRtoMs: 100,
+      maxRtoMs: 400,
+    });
     const m = bytes(50);
     s.a.send(m);
     flush();
@@ -120,7 +130,7 @@ describe('ReliableStream', () => {
 
   it('resends at once when the socket comes back', () => {
     let down = true;
-    const { s, got, flush } = pair((_, from) => from === 'a' && down, { rtoMs: 10_000 });
+    const { s, got, flush } = pair((_, from) => from === 'a' && down, { startRtoMs: 10_000 });
     s.a.send(bytes(10));
     flush();
     down = false;
@@ -147,6 +157,33 @@ describe('ReliableStream', () => {
     expect(got.b.length).toBe(2);
   });
 
+  it('keeps what follows a lost first packet, and hands it all on once that comes', () => {
+    let lostFirst = false;
+    const { s, got, flush } = pair(
+      (d, from) => from === 'a' && d[0] === DATA && seqOf(d) === 0 && !lostFirst && (lostFirst = true),
+      { maxDatagram: 20 },
+    );
+    const m = bytes(60); // 6 packets
+    s.a.send(m);
+    flush();
+    // The 5 that came after it showed the gap: packet 0 went again at once.
+    expect(got.b).toEqual([m]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('never goes back to a stream it left, even for a late first packet of it', () => {
+    const { s, got } = pair();
+    const old: Uint8Array[] = [];
+    const first = new ReliableStream((d) => old.push(d), () => {});
+    first.send(bytes(4, 1));
+    s.b.receive(old[0]);
+    const second = new ReliableStream((d) => s.b.receive(d), () => {});
+    second.send(bytes(4, 2));
+    s.b.receive(old[0]); // the old stream's first packet again, late
+    second.send(bytes(4, 3));
+    expect(got.b).toEqual([bytes(4, 1), bytes(4, 2), bytes(4, 3)]);
+  });
+
   it('ignores acknowledgements for another stream or beyond what was sent', () => {
     const sent: Uint8Array[] = [];
     const a = new ReliableStream((d) => sent.push(d), () => {});
@@ -166,14 +203,44 @@ describe('ReliableStream', () => {
     a.close();
   });
 
-  it('stops its timer and sends nothing after close', () => {
+  it('stops its timers and sends nothing after close', () => {
     const sent: Uint8Array[] = [];
-    const a = new ReliableStream((d) => sent.push(d), () => {}, { rtoMs: 10 });
+    const a = new ReliableStream((d) => sent.push(d), () => {}, { startRtoMs: 10 });
     a.send(bytes(10));
     a.close();
     vi.advanceTimersByTime(1000);
     a.send(bytes(10));
     expect(sent.length).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('waits while the socket is full and carries on once it drains', () => {
+    let full = true;
+    const { s, got, queue, flush } = pair(undefined, { canSend: () => !full });
+    s.a.send(bytes(10));
+    expect(queue.length).toBe(0);
+    vi.advanceTimersByTime(50);
+    expect(queue.length).toBe(0);
+    full = false;
+    vi.advanceTimersByTime(5);
+    flush();
+    expect(got.b).toEqual([bytes(10)]);
+  });
+
+  it('gives back what was not wholly acknowledged when taken apart', () => {
+    let lose = false;
+    const { s, flush } = pair((d, from) => from === 'b' && lose, { maxDatagram: 20 });
+    const one = bytes(10, 1);
+    s.a.send(one);
+    flush();
+    lose = true; // b's answers stop arriving
+    const two = bytes(30, 2); // 3 packets, all delivered, the first one's answer lost
+    const three = bytes(5, 3);
+    s.a.send(two);
+    s.a.send(three);
+    flush();
+    expect(s.a.takeUnacked()).toEqual([two, three]);
+    expect(s.a.backlog).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
