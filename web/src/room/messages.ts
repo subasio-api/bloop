@@ -1,7 +1,7 @@
-import { cleanDecor, type Decor } from '../lib/decor.ts';
 import { mentions } from '../lib/mention.ts';
 import { cleanName, linkDevices, LINK_PREFIX, parseLinkCode, type Device } from '../lib/people.ts';
 import { bloop } from '../lib/sound.ts';
+import { cleanDecor, type Decor } from '../lib/decor.ts';
 import { patch, patchPeer, useBloop } from '../store.ts';
 import type { Ctrl } from '../transport/ctrl.ts';
 import type { Peer } from '../transport/peer.ts';

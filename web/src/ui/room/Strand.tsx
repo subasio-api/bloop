@@ -4,9 +4,10 @@ import { useId } from 'react';
 const STOPS = ['1', '2', '3', '4', '5', '1'];
 
 /**
- * One glowing fiber strand: a gradient line that shifts colour slowly, with a bright tip that travels
- * from `a` to `b`. Colours and glow come from the `--strand-*` tokens. Both motions stop when `paused`
- * (the page is hidden), through CSS (`.strand-tip`) and the SVG clock (see `Cables`).
+ * One glowing fiber strand: a gradient line, and while `flow` is on a slow colour shift and a bright
+ * tip that travels from `from` to `to`. An idle strand (`flow` off) stands still. Colours and glow come
+ * from the `--strand-*` tokens. The motion stops when `paused` (the page is hidden), through CSS
+ * (`.strand-tip`) and the SVG clock (see `Fiber`).
  */
 export function Strand({
   path,
@@ -14,6 +15,7 @@ export function Strand({
   to,
   seed,
   paused,
+  flow = true,
 }: {
   path: string;
   from: { x: number; y: number };
@@ -21,6 +23,7 @@ export function Strand({
   /** Offsets each strand's tip and colours so strands don't pulse together. */
   seed: number;
   paused: boolean;
+  flow?: boolean;
 }) {
   const id = useId();
   const span = Math.max(40, Math.hypot(to.x - from.x, to.y - from.y));
@@ -40,14 +43,16 @@ export function Strand({
           {STOPS.map((n, i) => (
             <stop key={i} offset={i / (STOPS.length - 1)} style={{ stopColor: `var(--strand-${n})` }} />
           ))}
-          <animateTransform
-            attributeName="gradientTransform"
-            type="translate"
-            from="0 0"
-            to={`${span} 0`}
-            dur="14s"
-            repeatCount="indefinite"
-          />
+          {flow && (
+            <animateTransform
+              attributeName="gradientTransform"
+              type="translate"
+              from="0 0"
+              to={`${span} 0`}
+              dur="14s"
+              repeatCount="indefinite"
+            />
+          )}
         </linearGradient>
       </defs>
       <path
@@ -59,18 +64,20 @@ export function Strand({
         style={{ opacity: 'calc(var(--strand-glow) * 0.35)', filter: 'blur(3px)' }}
       />
       <path d={path} fill="none" stroke={`url(#${id})`} strokeWidth={2} strokeLinecap="round" />
-      <path
-        className="strand-tip"
-        data-paused={paused}
-        d={path}
-        pathLength={100}
-        fill="none"
-        stroke="var(--strand-tip)"
-        strokeWidth={3.5}
-        strokeLinecap="round"
-        strokeDasharray="2 98"
-        style={{ animationDelay: `${-(seed % 7) * 0.45}s` }}
-      />
+      {flow && (
+        <path
+          className="strand-tip"
+          data-paused={paused}
+          d={path}
+          pathLength={100}
+          fill="none"
+          stroke="var(--strand-tip)"
+          strokeWidth={3.5}
+          strokeLinecap="round"
+          strokeDasharray="2 98"
+          style={{ animationDelay: `${-(seed % 7) * 0.45}s` }}
+        />
+      )}
     </>
   );
 }
