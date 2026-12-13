@@ -76,6 +76,7 @@ export function apps() {
         }
         return api.withdraw(id);
       }),
+      list: vi.fn(async () => []),
       hash: vi.fn(async (path: string) => `hash-of-${path}`),
       read: vi.fn(async (path: string, offset: number, len: number) => disk.get(path)!.slice(offset, offset + len)),
       listen: async (h: (e: NativeEvent) => void) => {

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Undo2, UploadCloud } from 'lucide-react';
 import { watchNativeDrops } from '../platform/nativeFiles.ts';
-import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
+import { nativeTransfers } from '../platform/nativeTransfer.ts';
+import { nativeFilesAndFolders, type Outgoing } from '../transfer/outgoing.ts';
 import { current, useTargets } from './hooks.ts';
 import { filesOfDrop, hideNotice, notify, queueSend, sendFilesTo, useNotice } from './send.ts';
 
@@ -59,9 +60,11 @@ export function DropAnywhere() {
     void watchNativeDrops({
       hover: setDragging,
       drop: (entries) => {
-        const files = nativeFiles(entries);
-        if (files.length) queueDrop(files);
-        else if (entries.length) notify('To send a folder, use Choose folder.');
+        // A dropped folder goes as the files inside it, keeping their folders.
+        void nativeFilesAndFolders(entries, nativeTransfers()).then((files) => {
+          if (files.length) queueDrop(files);
+          else if (entries.length) notify('There is nothing to send in that.');
+        });
       },
     }).then((stop) => (gone ? stop?.() : (stopNative = stop)));
     window.addEventListener('dragenter', enter);

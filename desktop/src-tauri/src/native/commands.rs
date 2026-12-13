@@ -16,7 +16,7 @@ use super::save_commands::save_dir;
 use super::save_folder::SaveFolder;
 use super::shield::HideTor;
 use super::capsule_launch::PendingCapsule;
-use super::{Native, OfferView, capsule, read};
+use super::{Native, OfferView, capsule, folder_list, read};
 
 /// Opens the system picker for files (or folders) and returns the chosen paths, remembering them
 /// as offerable; an empty list if the person cancels.
@@ -142,8 +142,13 @@ pub async fn native_accept<R: Runtime>(
     save: State<'_, SaveFolder>,
     ticket: String,
     contact: Option<String>,
+    into: Option<String>,
 ) -> Result<String, String> {
-    let folder = save_dir(&app, &save)?;
+    let mut folder = save_dir(&app, &save)?;
+    // A file from a sent folder keeps its folders (a path that could leave the download folder is refused).
+    if let Some(into) = into {
+        folder = folder_list::below(&folder, &into)?;
+    }
     native.accept_from(&ticket, folder, contact.as_deref()).await
 }
 
@@ -169,6 +174,13 @@ pub fn native_cancel(native: State<'_, Native>, id: String) -> bool {
 #[tauri::command]
 pub async fn native_stat(native: State<'_, Native>, path: String) -> Result<read::PickedInfo, String> {
     read::stat_picked(native.picked(), &path)
+}
+
+/// The files inside a picked or dropped folder, now allowed like picked ones; see
+/// [`folder_list::list_picked`].
+#[tauri::command]
+pub async fn native_list(native: State<'_, Native>, path: String) -> Result<Vec<folder_list::Listed>, String> {
+    folder_list::list_picked(native.picked(), &path)
 }
 
 /// A picked file's BLAKE3 hash, for sending it the old way; see [`read::hash_file`].

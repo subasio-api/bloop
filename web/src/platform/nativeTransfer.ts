@@ -14,6 +14,14 @@ export interface NativeOffer {
   bytes: number;
 }
 
+/** A file inside a folder the person picked. */
+export interface ListedFile {
+  path: string;
+  /** From the picked folder's own name down, with `/`. */
+  relative: string;
+  size: number;
+}
+
 /** One update about one native transfer (see `desktop/src-tauri/src/native/event.rs`). */
 export interface NativeEvent {
   id: string;
@@ -35,7 +43,12 @@ export interface NativeTransfers {
   /** False if the other side already came for it (or it never existed). */
   withdraw(id: string): Promise<boolean>;
   /** Starts fetching into Downloads; returns the id its events carry. `contact` as for `offer`. */
-  accept(ticket: string, contact?: string): Promise<string>;
+  accept(ticket: string, contact?: string, into?: string): Promise<string>;
+  /**
+   * The files inside a picked or dropped folder, each with its path from the folder's own name
+   * down (`Trip/day 1/a.jpg`); they can then be offered, hashed and read like picked files.
+   */
+  list(folder: string): Promise<ListedFile[]>;
   /** Pauses a receive, keeping every full chunk that arrived; false if there is no such receive. */
   pause(id: string): Promise<boolean>;
   /** Resumes a paused receive from what it kept. */
@@ -58,7 +71,9 @@ const invoke = async <T>(cmd: string, args: Record<string, unknown>): Promise<T>
 const tauri: NativeTransfers = {
   offer: (paths, contact) => invoke('native_offer', { paths, contact: contact ?? null }),
   withdraw: (id) => invoke('native_withdraw', { id }),
-  accept: (ticket, contact) => invoke('native_accept', { ticket, contact: contact ?? null }),
+  accept: (ticket, contact, into) =>
+    invoke('native_accept', { ticket, contact: contact ?? null, into: into ?? null }),
+  list: (path) => invoke('native_list', { path }),
   pause: (id) => invoke('native_pause', { id }),
   resume: (id) => invoke('native_resume', { id }),
   cancel: (id) => invoke('native_cancel', { id }),

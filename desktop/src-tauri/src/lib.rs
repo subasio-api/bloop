@@ -123,6 +123,7 @@ pub fn run() {
             commands::native_resume,
             commands::native_cancel,
             commands::native_stat,
+            commands::native_list,
             commands::native_hash,
             commands::native_read,
             commands::contacts_sync,

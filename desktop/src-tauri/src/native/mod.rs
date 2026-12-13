@@ -21,6 +21,7 @@ pub mod contacts;
 mod control;
 mod endpoints;
 pub mod event;
+pub mod folder_list;
 pub mod home;
 pub mod home_relay;
 pub mod nearby;

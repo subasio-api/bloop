@@ -61,6 +61,8 @@ export interface IrohHooks {
   started?(id: string): void;
   /** The sender's key if they are one of your people (the app fetches as their trust allows). */
   contact?: string;
+  /** The folders the file sat in inside a sent folder, so it is saved in them (`Trip/day 1`). */
+  into?: string;
 }
 
 /**
@@ -107,7 +109,7 @@ export function receiveIroh(
       .then(async (unlisten) => {
         stop = unlisten;
         if (settled) return unlisten();
-        id = await api.accept(ticket, hooks.contact);
+        id = await (hooks.into ? api.accept(ticket, hooks.contact, hooks.into) : api.accept(ticket, hooks.contact));
         hooks.started?.(id);
         for (const e of early.splice(0)) on(e);
       })

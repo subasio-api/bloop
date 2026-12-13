@@ -1,4 +1,4 @@
-import { isNative, type Outgoing } from './outgoing.ts';
+import { folderOf, inFolder, isNative, type Outgoing } from './outgoing.ts';
 
 /**
  * Files waiting to go to someone who isn't here, kept on this device so they survive a reload.
@@ -21,6 +21,8 @@ export interface Parcel {
   type: string;
   added: number;
   kept: Kept;
+  /** The folders it sat in inside a sent folder (`Trip/day 1`), so it arrives in them. */
+  folder?: string;
 }
 
 /** Where the list of parcels is saved. */
@@ -83,6 +85,7 @@ export class Outbox {
       type: file.type,
       added: this.now(),
       kept,
+      ...(folderOf(file) ? { folder: folderOf(file) } : {}),
     };
     try {
       await this.db.put(p);
@@ -100,10 +103,11 @@ export class Outbox {
    * returned, so it can't block the ones behind it. A path is checked only when it is read.
    */
   async file(p: Parcel): Promise<Outgoing | undefined> {
-    if ('path' in p.kept) return { path: p.kept.path, name: p.name, size: p.size, type: '' };
+    const back = (f: Outgoing) => (p.folder ? inFolder(f, `${p.folder}/${p.name}`) : f);
+    if ('path' in p.kept) return back({ path: p.kept.path, name: p.name, size: p.size, type: '' });
     const f = await this.files.open(p.kept.copy, p.name, p.type).catch(() => undefined);
     if (!f) await this.remove(p.id);
-    return f;
+    return f && back(f);
   }
 
   /** Sent, refused or cancelled: it leaves the list and its copy is deleted. */

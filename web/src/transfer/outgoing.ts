@@ -1,6 +1,6 @@
 import { folderOfPath } from '../lib/relPath.ts';
 import { chunks } from '../lib/transfer.ts';
-import type { NativeEntry } from '../platform/nativeFiles.ts';
+import { baseName, type NativeEntry } from '../platform/nativeFiles.ts';
 import type { NativeTransfers } from '../platform/nativeTransfer.ts';
 
 /**
@@ -48,11 +48,30 @@ export function holdBack<F extends Outgoing>(file: F): F {
 
 export const isHeldBack = (f: Outgoing): boolean => heldBack.has(f);
 
-/** The files among picked or dropped entries (folders go only once folder sending exists). */
+/** The files among picked or dropped entries (a folder's files come from [`nativeFilesAndFolders`]). */
 export const nativeFiles = (entries: NativeEntry[]): NativeFile[] =>
   entries
     .filter((e) => !e.isDirectory)
     .map((e) => ({ path: e.path, name: e.name, size: e.size, type: '' }));
+
+/**
+ * Picked or dropped entries as files to send: a folder becomes the files inside it, each marked
+ * with the folders it sat in (as for a folder picked in a browser), so each goes app to app on its
+ * own and lands in the same folders. A folder that can't be listed is left out.
+ */
+export async function nativeFilesAndFolders(
+  entries: NativeEntry[],
+  api: Pick<NativeTransfers, 'list'> | null,
+): Promise<NativeFile[]> {
+  const out = nativeFiles(entries);
+  for (const folder of entries.filter((e) => e.isDirectory)) {
+    const listed = await api?.list(folder.path).catch(() => []);
+    for (const f of listed ?? []) {
+      out.push(inFolder({ path: f.path, name: baseName(f.relative), size: f.size, type: '' }, f.relative));
+    }
+  }
+  return out;
+}
 
 const need = (api: NativeTransfers | null): NativeTransfers => {
   if (!api) throw new Error('this device cannot read file paths');

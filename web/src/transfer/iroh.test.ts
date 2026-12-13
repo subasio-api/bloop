@@ -48,6 +48,7 @@ function network(opts: { blocked?: boolean; silent?: boolean; offerFails?: boole
       pause: vi.fn(async () => true),
       resume: vi.fn(async () => true),
       cancel: vi.fn(async () => true),
+      list: vi.fn(async () => []),
       hash: vi.fn(async (path: string) => `hash-of-${path}`),
       read: vi.fn(async (path: string, offset: number, len: number) =>
         disk.get(path)!.slice(offset, offset + len),

@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { FolderUp, Images, Paperclip, Send, ShieldCheck } from 'lucide-react';
 import { canPickFolder } from '../platform/dropFolders.ts';
 import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
-import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
+import { nativeTransfers } from '../platform/nativeTransfer.ts';
+import { nativeFiles, nativeFilesAndFolders, type Outgoing } from '../transfer/outgoing.ts';
 import { sendAnyway, usePacing } from '../transfer/pacing.ts';
 import { current, useDevices, useTargets } from './hooks.ts';
 import { queueLater, sendFilesTo } from './send.ts';
@@ -54,6 +55,12 @@ export function SendBox() {
     if (!hasNativeFiles()) return open();
     const entries = await pickNativeFiles();
     if (entries) sendFiles(nativeFiles(entries));
+  };
+  // The same for a folder: Rust lists what is inside, and each file keeps its folders.
+  const pickFolder = async () => {
+    if (!hasNativeFiles()) return folderInput.current?.click();
+    const entries = await pickNativeFiles({ directory: true });
+    if (entries?.length) sendFiles(await nativeFilesAndFolders(entries, nativeTransfers()));
   };
   const { getRootProps, getInputProps, open } = useDropzone({
     onDrop: sendFiles,
@@ -127,7 +134,7 @@ export function SendBox() {
         </button>
         {folders && (
           <button
-            onClick={() => folderInput.current?.click()}
+            onClick={() => void pickFolder()}
             disabled={none && !later.length}
             title={none && !later.length ? 'Pick someone first' : 'Choose a folder to send, with the folders inside it'}
             className="btn btn-quiet max-sm:flex-1"

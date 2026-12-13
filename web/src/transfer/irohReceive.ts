@@ -31,6 +31,7 @@ export async function takeViaIroh(
     },
     started,
     contact: contactFor(from),
+    into: m.path,
   });
   if ('fallback' in result) {
     console.info(`bloop: ${m.name} goes the old way: ${result.fallback}`);
