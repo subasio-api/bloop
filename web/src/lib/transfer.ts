@@ -20,6 +20,11 @@ export interface FileOffer {
   path?: string;
   /** Files of one folder sent together share this, so the receiver shows and saves them as one. */
   batch?: string;
+  /**
+   * An original behind a preview: the receiver asks first even when it would take files from this
+   * device at once, so the original only comes when they say so.
+   */
+  hold?: true;
 }
 
 /** Where incoming bytes go. In the app this is OPFS in a worker; in tests, memory. */

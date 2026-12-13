@@ -4,7 +4,7 @@ import type { FileOffer } from '../lib/transfer.ts';
 import { reasonFor, sayReason } from '../lib/transferErrors.ts';
 import type { NativeTransfers } from '../platform/nativeTransfer.ts';
 import { addTransferError, clearTransferError } from '../store.ts';
-import { folderOf, hashNative, isNative, type Outgoing } from './outgoing.ts';
+import { folderOf, hashNative, isHeldBack, isNative, type Outgoing } from './outgoing.ts';
 
 /**
  * The offer for a picked file, once it is read and hashed; in a folder it carries its path and the
@@ -44,5 +44,6 @@ export async function offerFor(
     hash,
   };
   const path = folderOf(file);
-  return path ? { ...offer, path, batch } : offer;
+  const held = isHeldBack(file) ? ({ hold: true } as const) : {};
+  return path ? { ...offer, ...held, path, batch } : { ...offer, ...held };
 }

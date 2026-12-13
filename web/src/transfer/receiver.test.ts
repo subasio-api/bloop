@@ -120,6 +120,18 @@ describe('Receiver: accept rules', () => {
       expect(p.sent).toEqual([{ t: 'accept', id: 'f1', offset: 0, ks: offer().ks }]);
     }
   });
+
+  it('asks about an original behind a preview even from your linked device or with asking off', async () => {
+    fresh();
+    saved.set('k-linked', { source: 'linked' });
+    for (const [key, askFirst] of [['k-linked', true], ['k-stranger', false]] as const) {
+      useBloop.setState({ inbox: [], askFirst });
+      const p = peer(key);
+      await new Receiver(host(p), null).offer(p, { ...offer(), hold: true });
+      expect(item()?.status).toBe('offered');
+      expect(p.sent).toEqual([]);
+    }
+  });
 });
 
 describe('Receiver: app to app', () => {

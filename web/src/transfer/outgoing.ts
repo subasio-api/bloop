@@ -37,6 +37,17 @@ export function folderOf(f: Outgoing): string | undefined {
   return f instanceof File && f.webkitRelativePath ? folderOfPath(f.webkitRelativePath) : undefined;
 }
 
+/** Files sent as originals behind a preview: offered with `hold`, so the receiver must say yes. */
+const heldBack = new WeakSet<Outgoing>();
+
+/** Marks a file as an original to send only on the receiver's request. */
+export function holdBack<F extends Outgoing>(file: F): F {
+  heldBack.add(file);
+  return file;
+}
+
+export const isHeldBack = (f: Outgoing): boolean => heldBack.has(f);
+
 /** The files among picked or dropped entries (folders go only once folder sending exists). */
 export const nativeFiles = (entries: NativeEntry[]): NativeFile[] =>
   entries

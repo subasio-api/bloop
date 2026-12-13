@@ -1,7 +1,7 @@
 import { lazy, Suspense, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { AnimatePresence, motion } from 'motion/react';
-import { FolderUp, Paperclip, Send, ShieldCheck } from 'lucide-react';
+import { FolderUp, Images, Paperclip, Send, ShieldCheck } from 'lucide-react';
 import { canPickFolder } from '../platform/dropFolders.ts';
 import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
 import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
@@ -12,9 +12,11 @@ import { useBloop } from '../store.ts';
 import { RecipientPicker } from './RecipientPicker.tsx';
 
 const PrivacyTools = lazy(() => import('./privacy/PrivacyTools.tsx'));
+const ShareTools = lazy(() => import('./share/ShareTools.tsx'));
 
 export function SendBox() {
   const [tools, setTools] = useState(false);
+  const [share, setShare] = useState(false);
   const holding = usePacing((s) => s.holding);
   const targets = useTargets();
   const folderInput = useRef<HTMLInputElement>(null);
@@ -140,6 +142,13 @@ export function SendBox() {
         >
           <ShieldCheck size={18} /> Privacy tools
         </button>
+        <button
+          onClick={() => setShare(true)}
+          title="Send previews before the originals, or pack files and a note as one handoff"
+          className="btn btn-quiet max-sm:flex-1"
+        >
+          <Images size={18} /> Previews and handoff
+        </button>
         {why && (
           <span
             data-testid="send-why"
@@ -169,6 +178,11 @@ export function SendBox() {
       {tools && (
         <Suspense fallback={null}>
           <PrivacyTools onClose={() => setTools(false)} />
+        </Suspense>
+      )}
+      {share && (
+        <Suspense fallback={null}>
+          <ShareTools onClose={() => setShare(false)} />
         </Suspense>
       )}
       <AnimatePresence>

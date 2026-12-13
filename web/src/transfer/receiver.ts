@@ -78,7 +78,8 @@ export class Receiver {
     const seen = itemOf(from, m.id)?.file;
     // Offered again after a route change: it was already accepted, so carry on.
     const accepted = seen?.status === 'receiving' || seen?.status === 'done';
-    if (accepted || folder || takesAtOnce(useBloop.getState(), from, contact)) {
+    // An original behind a preview (`hold`) is always asked about, whoever sent it.
+    if (accepted || (!m.hold && (folder || takesAtOnce(useBloop.getState(), from, contact)))) {
       await this.begin(p, m);
       return;
     }
