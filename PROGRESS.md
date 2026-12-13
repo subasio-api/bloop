@@ -145,7 +145,7 @@ M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
 - Item 19 (2026-12-12): `CLAUDE.md` stage list (see item 25 above). Also add `platform/leaving.ts` (goodbyes as the page leaves) to its folder list if wanted. Chrome isn't installed on this machine, so `real-chrome` never runs.
 - Item 98 (2026-12-10), human suite: RESOLVED in item 8. The guest that sometimes never rejoined after a reload (`room.spec` rename-reload, `secure.spec` host reload) was not seen in FINAL run #2: both passed in every browser stage; if it returns it is a bug to fix, not a known limit. `accept.spec` closes and reopens the tab.
 - Item 92 (2026-12-10), 1-on-1 limits: (1) knock record: RESOLVED in item 27; (2) RESOLVED in item 9; (3) a second browser tab runs as a throwaway device (by design: one device identity per browser profile); (4) RESOLVED in item 15.
-- Item 7 (2026-12-10), W-align leftovers: (1) RESOLVED in item 8. (2) spoken-join countdown: now item 30. (3) RESOLVED in item 9. (4) An attacker who records a lobby `ask` can guess the spoken code offline (65,536 × 99 tries) and ask the host too: the host's Allow and the safety code stay the guard, as the owner decided.
+- Item 7 (2026-12-10), W-align leftovers: (1) RESOLVED in item 8. (2) spoken-join countdown: RESOLVED in item 30. (3) RESOLVED in item 9. (4) An attacker who records a lobby `ask` can guess the spoken code offline (65,536 × 99 tries) and ask the host too: the host's Allow and the safety code stay the guard, as the owner decided.
 - Item 89 (2026-12-10), Nostr kind 30078 & 23571: RESOLVED in item 7 (own addressable kind 37571, BLAKE3 `d`, NIP-40 enforced by readers).
 - Item 88: RESOLVED in item 15.
 - Item 85 (2026-12-10), phone room layout: now item 32.
