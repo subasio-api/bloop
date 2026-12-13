@@ -93,6 +93,8 @@
 - 19. CORE v1 GATE (`test:full` #1): every stage passes on `f51beeb` (base, rust-big, chromium-1–3, firefox-1–6, webkit, real-msedge, real-brave, human, human-2, bench). Three fixes: (1) Firefox stages were too big for a 10-minute command (Firefox ~16 s a test against Chromium's ~7.5 s; firefox-1 timed out with nothing failed): now six shards (`scripts/test.mjs`). (2) `presence.spec` failed in Firefox every time: Firefox closes a page's WebSockets before `pagehide`, so neither the presence goodbye nor the room goodbye ever left (probed: a send in `beforeunload` arrives, one in `pagehide` doesn't; Chromium sends both). New `platform/leaving.ts` (unit-tested) sends them at the first of `beforeunload`/`pagehide` and says hello again if the page stays (2 s) or comes back from the back/forward cache; `presence.ts` and `nostr/socket.ts` use it. (3) WebKit self-test key step failed 4–5 of 12 runs (before the goodbye change too): the joiner's "peers" comes as its socket opens, maybe before the relay has its subscription, and room messages are live only, so the first PAKE message was lost; the self-test now starts once the first end hears "join", as a room does (12/12 after). real-msedge failed once to launch Edge (`browserType.launch: Target page, context or browser has been closed`, passed alone and on the stage rerun). real-chrome is skipped: Chrome is not installed here. Bench: direct and relay numbers as before (relay 200 MB 16.0 MB/s, 100 small files 5.0/4.8 files/s).
 
 ## In progress
+20. [hard] B3: folder send keeping structure, rejecting `..` and absolute paths, keeping both on name clash; plus "Send this first", "Saved" receipts, "Send again", and "Rename for this transfer".
+    Done when: e2e sends 500 files intact, unit tests reject unsafe paths, and queue/receipt/rename flows pass e2e.
 
 ## Next
 Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
@@ -106,8 +108,6 @@ Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions
 
 # ── PHASE 4: POLISH & EXTRAS (B, G, L) ─────────────────────────────────────
 B: extras (spec sections 5, 6, 8)
-20. [hard] B3: folder send keeping structure, rejecting `..` and absolute paths, keeping both on name clash; plus "Send this first", "Saved" receipts, "Send again", and "Rename for this transfer".
-    Done when: e2e sends 500 files intact, unit tests reject unsafe paths, and queue/receipt/rename flows pass e2e.
 21. B4: privacy tools — send a private copy (strip EXIF/GPS with preview), crop/cover with flattened solid blocks, and clean links (`utm_*`, `fbclid`, `gclid`, preserving signed/unknown params) with golden-file tests.
     Done when: unit/golden tests confirm GPS gone, pixels outside cover unchanged, and link cleaning accurate.
 22. B5: bandwidth cap and pause on metered connections, plus desktop save location with "Show in Explorer/Finder" and local clearable history.
