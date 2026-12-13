@@ -53,6 +53,14 @@ export function People() {
   useEffect(() => {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [geo?.H]);
+  // On a phone the whole room scrolls with the page: when a guest arrives, bring your own desk and the
+  // ones beside it into view (the wall and door are the least needed rows).
+  const guests = cards.length;
+  const seen = useRef(0);
+  useEffect(() => {
+    if (geo?.phone && guests > seen.current) scene?.scrollIntoView({ block: 'end' });
+    seen.current = guests;
+  }, [guests, geo?.phone, scene]);
   const [expanded, setExpanded] = useState<string>();
   const { host, decor, roomDecor, reduceDecor, decorating, gaming, game } = useSlice(
     'host',

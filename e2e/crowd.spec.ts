@@ -40,6 +40,21 @@ async function expectFull(a: Page, others: number) {
     }
 }
 
+/** On a phone the room scrolls with the page: your desk and the first guests must be readable, above the send bar. */
+async function expectReadable(a: Page, others: number) {
+  const bar = (await a.getByRole('region', { name: 'Send files or text' }).boundingBox())!;
+  const you = (await a.getByTestId('you-orb').boundingBox())!;
+  expect(you.y).toBeGreaterThanOrEqual(0);
+  expect(you.y + you.height).toBeLessThanOrEqual(bar.y + 1);
+  const desks = a.getByTestId('person-card');
+  let seen = 0;
+  for (let i = 0; i < others; i++) {
+    const b = (await desks.nth(i).boundingBox())!;
+    if (b.y >= 0 && b.y + b.height <= bar.y + 1) seen++;
+  }
+  expect(seen, 'guests fully visible above the send bar').toBeGreaterThanOrEqual(Math.min(others, 3));
+}
+
 for (const [name, viewport] of [
   ['desktop', { width: 1440, height: 900 }],
   ['phone', { width: 390, height: 844 }],
@@ -61,6 +76,7 @@ for (const [name, viewport] of [
       }
       await a.waitForTimeout(1200);
       await expectFull(a, target);
+      if (name === 'phone') await expectReadable(a, target);
       if (shots) {
         mkdirSync(`${shots}/crowd`, { recursive: true });
         await a.screenshot({ path: `${shots}/crowd/${name}-${target}.png` });

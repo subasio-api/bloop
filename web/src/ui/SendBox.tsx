@@ -128,34 +128,35 @@ export function SendBox() {
           onClick={() => void pick()}
           disabled={none && !later.length}
           title={none && !later.length ? 'Pick someone first' : 'Choose files to send'}
-          className="btn btn-quiet ml-auto max-sm:ml-0 max-sm:flex-1"
+          className="btn btn-quiet ml-auto max-sm:ml-0 max-sm:!px-3"
         >
-          <Paperclip size={18} /> Choose files
+          {/* On a phone the four tools are icons in one row, so the room keeps the screen. */}
+          <Paperclip size={18} /> <span className="max-sm:sr-only">Choose files</span>
         </button>
         {folders && (
           <button
             onClick={() => void pickFolder()}
             disabled={none && !later.length}
             title={none && !later.length ? 'Pick someone first' : 'Choose a folder to send, with the folders inside it'}
-            className="btn btn-quiet max-sm:flex-1"
+            className="btn btn-quiet max-sm:!px-3"
           >
-            <FolderUp size={18} /> Choose folder
+            <FolderUp size={18} /> <span className="max-sm:sr-only">Choose folder</span>
           </button>
         )}
         <button
           onClick={() => setTools(true)}
           title="Clean a link, strip photo details, cover or crop a picture"
-          className="btn btn-quiet max-sm:flex-1"
+          className="btn btn-quiet max-sm:!px-3"
         >
-          {/* Icon only on wider screens, so the row stays one line and the bar fits a laptop screen. */}
-          <ShieldCheck size={18} /> <span className="sm:sr-only">Privacy tools</span>
+          {/* Icon only, so the row stays one line and the bar fits a laptop or phone screen. */}
+          <ShieldCheck size={18} /> <span className="sr-only">Privacy tools</span>
         </button>
         <button
           onClick={() => setShare(true)}
           title="Send previews before the originals, or pack files and a note as one handoff"
-          className="btn btn-quiet max-sm:flex-1"
+          className="btn btn-quiet max-sm:!px-3"
         >
-          <Images size={18} /> <span className="sm:sr-only">Previews and handoff</span>
+          <Images size={18} /> <span className="sr-only">Previews and handoff</span>
         </button>
         {why && (
           <span
@@ -170,7 +171,7 @@ export function SendBox() {
           onClick={sendText}
           disabled={!!why}
           title={why || 'Send (Enter)'}
-          className="btn tone-pink px-6 text-lg"
+          className="btn tone-pink px-6 text-lg max-sm:ml-auto max-sm:!px-4"
         >
           <Send size={20} /> Send
         </button>
