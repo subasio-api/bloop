@@ -207,3 +207,43 @@ file to file, 1 file(s), 4 connection(s)          58 MB/s  (18.54 s)
 idle CPU      0.052% of all cores (0.83% of one core), 61 s
 idle memory   142 MiB in 8 processes (the app and WebView2)
 ```
+
+## H1 before: native loopback, 1024 MiB (2026-12-13)
+
+```
+disk write (with sync)                           116 MB/s  (9.28 s)
+disk read (likely from the OS cache)            5614 MB/s  (0.19 s)
+QUIC alone, 1 stream(s), memory to memory        193 MB/s  (5.58 s)
+QUIC alone, 4 stream(s), memory to memory        199 MB/s  (5.39 s)
+QUIC alone, 4 connection(s), memory to memory     429 MB/s  (2.50 s)
+file to file, 4 file(s), 1 connection(s)          63 MB/s  (17.11 s)
+file to file, 4 file(s), 4 streams of 1 connection      48 MB/s  (22.31 s)
+file to file, 4 file(s), 4 connection(s)          50 MB/s  (21.57 s)
+file to file, 1 file(s), 1 connection(s)          69 MB/s  (15.46 s)
+file to file, 1 file(s), 4 connection(s)          60 MB/s  (17.83 s)
+```
+
+## browser bench, Chromium on loopback (npm run bench) (2026-12-13)
+
+```
+direct, 200 MB: 12.6 MB/s (15.8 s, after 1.4 s to prepare)
+  CPU, sender: 30.2 s (browser 2.7, renderer 14.0, GPU 4.3, network.mojom.NetworkService 8.8)
+  CPU, receiver: 25.7 s (browser 1.9, renderer 12.2, GPU 3.7, network.mojom.NetworkService 7.9)
+  peak memory, sender: page 300 MB, whole browser 821 MB
+  peak memory, receiver: page 202 MB, whole browser 625 MB
+direct, 100 files of 100 KB: 7.4 s (13.5 files/s)
+  CPU, sender: 15.3 s (browser 0.6, renderer 11.1, GPU 2.9, network.mojom.NetworkService 0.5)
+  CPU, receiver: 14.0 s (browser 0.6, renderer 9.5, GPU 3.2)
+relay, 200 MB: 20.3 MB/s (9.8 s, after 1.9 s to prepare)
+  CPU, sender: 24.0 s (browser 11.6, renderer 8.5, GPU 3.0, network.mojom.NetworkService 0.8)
+  CPU, receiver: 19.2 s (browser 9.1, renderer 6.8, GPU 2.4, network.mojom.NetworkService 0.7)
+  peak memory, sender: page 292 MB, whole browser 801 MB
+  peak memory, receiver: page 214 MB, whole browser 652 MB
+relay, 100 files of 100 KB: 7.7 s (12.9 files/s)
+  CPU, sender: 17.4 s (browser 2.2, renderer 11.6, GPU 3.1)
+  CPU, receiver: 15.7 s (browser 1.7, renderer 10.2, GPU 3.4)
+raw: 1 connection(s) x 1 channel(s), 64 KB: 18.5 MB/s
+raw: 1 connection(s) x 1 channel(s), 256 KB: 20.8 MB/s
+raw: 1 connection(s) x 4 channel(s), 256 KB: 20.0 MB/s
+raw: 4 connection(s) x 1 channel(s), 256 KB: 20.5 MB/s
+```
