@@ -142,7 +142,8 @@ describe('Rust interop', () => {
   const read = (name: string) =>
     Object.fromEntries(
       readFileSync(resolve(fixtures, name), 'utf8')
-        .split('\n')
+        // A Windows checkout may have turned the line ends into CRLF.
+        .split(/\r?\n/)
         .filter((l) => l && !l.startsWith('#'))
         .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
     );
