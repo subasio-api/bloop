@@ -4,14 +4,17 @@ import * as Comlink from 'comlink';
 import { createBLAKE3 } from 'hash-wasm';
 import { Opener, Stream } from './appCrypto.ts';
 import { DAMAGED } from './transferErrors.ts';
-import type { Backend } from '../platform/stores/backend.ts';
+import { memoryChunks } from '../platform/stores/chunkDbs.ts';
+import { chunkStore } from '../platform/stores/chunkStore.ts';
 import { openBackend } from '../platform/stores/open.ts';
+import { withSmallFiles, type Storing } from '../platform/stores/small.ts';
 
 const hashers = new Map<string, Awaited<ReturnType<typeof createBLAKE3>>>();
 /** The key of each file arriving encrypted, by its name in the store. */
 const openers = new Map<string, Opener>();
-let backend: Promise<Backend> | undefined;
-const store = () => (backend ??= openBackend());
+let backend: Promise<Storing> | undefined;
+const store = () =>
+  (backend ??= openBackend().then((disk) => withSmallFiles(disk, chunkStore('memory', memoryChunks()))));
 
 async function digest(file: Blob) {
   const b3 = await createBLAKE3();
@@ -30,9 +33,10 @@ const api = {
   async write(name: string, offset: number, bytes: Uint8Array) {
     await (await store()).write(name, offset, bytes);
   },
-  /** `dir` is the sender's direction. */
-  openWith(name: string, key: CryptoKey, dir: 0 | 1) {
+  /** `dir` is the sender's direction; `size` is the file's (a small one is kept in memory, see `withSmallFiles`). */
+  async openWith(name: string, key: CryptoKey, dir: 0 | 1, size?: number) {
     openers.set(name, new Opener(key, dir, Stream.data));
+    if (size !== undefined) (await store()).expect(name, size);
   },
   /** Decrypts a chunk and writes it. A chunk that fails its check is refused and nothing is written. */
   async writeSealed(name: string, offset: number, frame: Uint8Array) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { MessageCircle, Send } from 'lucide-react';
-import { useBloop } from '../store.ts';
+import { useSlice } from './useSlice.ts';
 import { current, usePersonOf } from './hooks.ts';
 import { useNow } from './bits.tsx';
 import { tint } from '../lib/people.ts';
@@ -25,7 +25,7 @@ function TypingDots() {
 
 /** Side panel on desktop, its own tab on phones. Messages go peer to peer and vanish with the room. */
 export function Chat({ active }: { active: boolean }) {
-  const { chat, typing, me } = useBloop();
+  const { chat, typing, me } = useSlice('chat', 'typing', 'me');
   const personOf = usePersonOf();
   const now = useNow(1000);
   const [text, setText] = useState('');

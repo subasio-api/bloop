@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { formatCode, roomLink, type RoomCode } from '@bloop/shared';
 import { useBloop } from '../store.ts';
+import { useSlice } from './useSlice.ts';
 import { BloopToast } from './BloopToast.tsx';
 import { People } from './People.tsx';
 import { SendBox } from './SendBox.tsx';
@@ -35,7 +36,7 @@ export function Room({
   /** A 1-on-1 with a saved person: no code to show, and only they can come in. */
   oneOnOne?: { key: string; name: string };
 }) {
-  const { status, peers, waiting, joinRequests } = useBloop();
+  const { status, peers, waiting, joinRequests } = useSlice('status', 'peers', 'waiting', 'joinRequests');
   const hostName = useBloop((s) => s.hostName);
   const mesh = useMesh(code, create, offline, oneOnOne?.key);
   // Phones show one section at a time; desktop shows them all and ignores this.

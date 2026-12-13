@@ -1,5 +1,6 @@
 import { Check } from 'lucide-react';
 import { patch, useBloop } from '../store.ts';
+import { useSlice } from './useSlice.ts';
 import { buildCards, deviceName, effectiveExcluded, setSelected } from '../lib/people.ts';
 import { useDevices } from './hooks.ts';
 import { LaterChips } from './room/LaterChips.tsx';
@@ -12,7 +13,7 @@ const chip =
  * per-device chips for people with several, and an All chip. The choice is saved on this device.
  */
 export function RecipientPicker() {
-  const { groups, renames, excluded: saved } = useBloop();
+  const { groups, renames, excluded: saved } = useSlice('groups', 'renames', 'excluded');
   const open = useBloop((s) => s.status === 'open');
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);

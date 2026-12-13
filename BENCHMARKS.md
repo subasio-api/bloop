@@ -110,3 +110,42 @@ raw: 1 connection(s) x 1 channel(s), 256 KB: 19.0 MB/s
 raw: 1 connection(s) x 4 channel(s), 256 KB: 19.1 MB/s
 raw: 4 connection(s) x 1 channel(s), 256 KB: 19.9 MB/s
 ```
+
+## browser bench, Chromium on loopback (npm run bench) (2026-12-13)
+
+```
+direct, 200 MB: 12.2 MB/s (16.4 s, after 0.9 s to prepare)
+  CPU, sender: 28.9 s (browser 2.1, renderer 13.6, GPU 3.5, network.mojom.NetworkService 9.4)
+  CPU, receiver: 26.9 s (browser 1.9, renderer 12.8, GPU 3.1, network.mojom.NetworkService 9.0)
+  peak memory, sender: page 269 MB, whole browser 767 MB
+  peak memory, receiver: page 170 MB, whole browser 565 MB
+direct, 100 files of 100 KB: 8.0 s (12.5 files/s)
+  CPU, sender: 16.8 s (browser 1.5, renderer 11.7, GPU 2.8, network.mojom.NetworkService 0.7)
+  CPU, receiver: 16.4 s (browser 1.3, renderer 11.1, GPU 3.2, network.mojom.NetworkService 0.7)
+relay, 200 MB: 14.8 MB/s (13.5 s, after 1.0 s to prepare)
+  CPU, sender: 25.3 s (browser 12.9, renderer 8.3, GPU 3.0, network.mojom.NetworkService 1.0)
+  CPU, receiver: 22.8 s (browser 11.5, renderer 7.7, GPU 2.5, network.mojom.NetworkService 1.1)
+  peak memory, sender: page 238 MB, whole browser 732 MB
+  peak memory, receiver: page 202 MB, whole browser 631 MB
+relay, 100 files of 100 KB: 8.3 s (12.1 files/s)
+  CPU, sender: 17.4 s (browser 2.1, renderer 11.9, GPU 3.0)
+  CPU, receiver: 16.8 s (browser 1.9, renderer 10.9, GPU 3.6)
+raw: 1 connection(s) x 1 channel(s), 64 KB: 15.8 MB/s
+raw: 1 connection(s) x 1 channel(s), 256 KB: 19.0 MB/s
+raw: 1 connection(s) x 4 channel(s), 256 KB: 19.2 MB/s
+raw: 4 connection(s) x 1 channel(s), 256 KB: 19.8 MB/s
+```
+
+## 100 small files, before and after item 31 (2026-12-13)
+
+100 files of 100 KB picked at once, two tabs on this PC through the test relay (`npm run dev`, React in development mode, so slower than the built app), "ask first" off. Measured with a temporary spec (`record-bench.mjs` only drives Edge and Brave); Edge/Brave rows are from `npm run bench` before and after.
+
+```
+                         before                after
+Chromium (two tabs)      14.5 s  (6.9 files/s)  7.7 s  (12.9 files/s)
+Firefox  (two tabs)      66.8 s  (1.5 files/s)  11.2 s (8.9 files/s)
+Edge to Brave, direct    20.0 s  (5.0 files/s)  8.0 s  (12.5 files/s)
+Edge to Brave, relay     20.1 s  (5.0 files/s)  8.3 s  (12.1 files/s)
+```
+
+Causes, in the order they were found: (1) Firefox opens, closes and deletes a file in the browser file system in about 0.8 s each, however small (Chromium: 0.01 s), so files up to 8 MB (64 MB in all) now wait in the storage worker's memory (`platform/stores/small.ts`); (2) every card redrew on every change of anything (`useBloop()` with no selector in `usePersonOf` and eight screens), which cost 1.9 s of the receiver's 13 s in Chromium; (3) a file's offer held up every message behind it while it waited on storage (`transfer/control.ts`, now eight at once through `transfer/gate.ts`); (4) the storage estimate was asked for once per file (now once in 3 s). Large files did not change (12.2 MB/s direct, 14.8 MB/s relay).

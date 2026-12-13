@@ -2,6 +2,7 @@ import { DATA_OVERHEAD } from '../lib/appCrypto.ts';
 import { celebrate } from '../lib/confetti.ts';
 import type { Step } from '../lib/debugInfo.ts';
 import { bloop } from '../lib/sound.ts';
+import { cachedQuota } from '../lib/quotaCache.ts';
 import { sealedStorage, storage } from '../lib/storage.ts';
 import { definitelyTooBig } from '../lib/storageFit.ts';
 import { Incoming, displayName, type FileOffer } from '../lib/transfer.ts';
@@ -16,9 +17,15 @@ import { FolderAnswers, cardOf, showCard, unsafePath } from './inboxCard.ts';
 import { topFolder } from '../lib/relPath.ts';
 import type { Arriving } from './inbound.ts';
 import { receiveFailed, senderLostIt } from './receiveFail.ts';
+import { Gate } from './gate.ts';
+import { PerId } from './perId.ts';
 import { canFetch } from './iroh.ts';
 import { takeViaIroh } from './irohReceive.ts';
 
+/** The storage estimate, asked for once in a few seconds however many files arrive. */
+const quota = cachedQuota(() => storage.quota());
+/** Files started at once: enough to hide the storage worker's delay, few enough not to flood it. */
+const BEGIN_AT_ONCE = 8;
 const PROGRESS_STEP = 1024 * 1024;
 /** Progress is reported at most this often: every report redraws both screens. */
 const PROGRESS_MS = 150;
@@ -53,12 +60,28 @@ export class Receiver {
    */
   private owners = new Map<string, string>();
   private folders = new FolderAnswers();
+  /** Offers being taken in the background, by file id. */
+  private offering = new PerId();
+  private gate = new Gate(BEGIN_AT_ONCE);
 
   constructor(
     private readonly host: ReceiverHost,
     /** The desktop app's own transfers (iroh); null in a browser. */
     private readonly native = nativeTransfers(),
   ) {}
+
+  /**
+   * An offer from the wire: taken in the background, so the messages behind it (progress, other
+   * offers) are not held up while it waits on storage. Offers of one file stay in order.
+   */
+  offerInBackground(p: Peer, m: FileOffer) {
+    this.offering.start(m.id, () => this.offer(p, m), (e) => console.warn('bloop: an offer failed', String(e)));
+  }
+
+  /** Resolves once an offer still being taken for file `id` is dealt with (a cancel must not pass it). */
+  settled(id: string) {
+    return this.offering.settled(id);
+  }
 
   /** A device offers a file: take it now, or ask first. */
   async offer(p: Peer, m: FileOffer) {
@@ -232,8 +255,16 @@ export class Receiver {
     if (p.device) alertMe('file', p.device, displayName(inc.offer.name));
   }
 
-  /** Start taking a file: storage, quota check, then tell the sender to go ahead. */
-  private async begin(p: Peer, m: FileOffer) {
+  /**
+   * Start taking a file: storage, quota check, then tell the sender to go ahead. A few at once at
+   * most: each one waits on the storage worker, so a hundred small files must not queue behind one
+   * another, nor all start together.
+   */
+  private begin(p: Peer, m: FileOffer) {
+    return this.gate.run(() => this.beginNow(p, m));
+  }
+
+  private async beginNow(p: Peer, m: FileOffer) {
     const from = p.device!.key;
     // Offered again (the route changed) while the app fetches it: that carries on and says "ok".
     if (this.viaIroh.has(m.id)) return void this.viaIroh.set(m.id, { p, m });
@@ -253,8 +284,11 @@ export class Receiver {
     const file = cardOf(m, { store, received: 0, status: 'receiving', paused: before?.paused });
     const show = () => showCard(from, m.id, file);
     try {
+      // The key (which also tells the worker where the file will be kept) comes first; the size of
+      // what is stored already and the quota need nothing from each other.
+      const tag = await p.startReceive(m, store);
+      const [q] = await Promise.all([quota(), incoming.start()]);
       // Refuse up front, with a clear reason, a file the browser's storage can't hold.
-      const q = await storage.quota().catch(() => null);
       // Other files still arriving will take their share too.
       if (q && definitelyTooBig(m.size, q.quota, q.usage + p.inbound.stillToCome())) {
         const err = new Error(
@@ -263,8 +297,6 @@ export class Receiver {
         err.name = 'QuotaExceededError';
         throw err;
       }
-      const tag = await p.startReceive(m, store);
-      await incoming.start();
       arriving = p.inbound.add(tag, incoming);
     } catch (e) {
       show();

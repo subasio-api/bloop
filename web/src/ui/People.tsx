@@ -1,7 +1,8 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, useReducedMotion } from 'motion/react';
 import { DndContext } from '@dnd-kit/core';
-import { patch, useBloop } from '../store.ts';
+import { patch } from '../store.ts';
+import { useSlice } from './useSlice.ts';
 import { buildCards } from '../lib/people.ts';
 import { geometry, place, rectOf } from '../lib/scene.ts';
 import { isDefault } from '../lib/decor.ts';
@@ -26,7 +27,14 @@ const DecorEditor = lazy(() => import('./decor/Editor.tsx'));
 const Games = lazy(() => import('./games/Games.tsx'));
 
 export function People() {
-  const { peers, groups, renames, layout, sending, joinRequests } = useBloop();
+  const { peers, groups, renames, layout, sending, joinRequests } = useSlice(
+    'peers',
+    'groups',
+    'renames',
+    'layout',
+    'sending',
+    'joinRequests',
+  );
   const devices = useDevices();
   const cards = buildCards(devices, groups, renames);
   const pending = Object.values(peers).filter((p) => p.state !== 'connected' && !p.held);
@@ -46,7 +54,15 @@ export function People() {
     scroller.current?.scrollTo({ top: scroller.current.scrollHeight });
   }, [geo?.H]);
   const [expanded, setExpanded] = useState<string>();
-  const { host, decor, roomDecor, reduceDecor, decorating, gaming, game } = useBloop();
+  const { host, decor, roomDecor, reduceDecor, decorating, gaming, game } = useSlice(
+    'host',
+    'decor',
+    'roomDecor',
+    'reduceDecor',
+    'decorating',
+    'gaming',
+    'game',
+  );
   const calmMotion = useReducedMotion();
   const [stickerId, setStickerId] = useState<string>();
   // The host sees (and edits) their own style; everyone else sees what the host sent.

@@ -266,7 +266,7 @@ export class Peer {
     const salt = offer.ks ? unb64(offer.ks) : undefined;
     if (!salt || salt.length !== 16) throw new Error('the offer carries no transfer key');
     const key = await this.keys.transferKey(this.mesh.id.key, this.device!.key, salt);
-    await storage.openWith(store, key, this.keys.other);
+    await storage.openWith(store, key, this.keys.other, offer.size);
     return salt.slice(0, 4);
   }
 

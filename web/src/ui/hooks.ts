@@ -1,6 +1,7 @@
 import { useBloop } from '../store.ts';
 import { colorFor, effectiveExcluded, personName, type Device } from '../lib/people.ts';
 import type { Mesh } from '../mesh.ts';
+import { useSlice } from './useSlice.ts';
 
 export const current: { mesh?: Mesh } = {};
 
@@ -25,7 +26,7 @@ export function useTargets(): Device[] {
 
 /** Name and color for whoever owns a device key: their merged person if any, else the device. */
 export function usePersonOf() {
-  const { groups, renames, known, me } = useBloop();
+  const { groups, renames, known, me } = useSlice('groups', 'renames', 'known', 'me');
   return (key: string): { name: string; color: string } => {
     if (key === me?.key) return { name: 'You', color: 'var(--c-violet)' };
     const g = groups.find((x) => x.members.includes(key));

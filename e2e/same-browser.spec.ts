@@ -83,6 +83,25 @@ async function opfsFile(page: Page, size: number) {
   }, size);
 }
 
+/**
+ * The same check on what the app itself holds, wherever it keeps it: small files wait in the
+ * storage worker's memory (not in OPFS, where opening and deleting a file is slow in Firefox),
+ * bigger ones on disk.
+ */
+async function storedFile(page: Page, size: number) {
+  return page.evaluate(async (want) => {
+    const { storage } = await import('/src/lib/storage.ts');
+    for (const name of await storage.names()) {
+      const f = await storage.file(name);
+      if (f.size === want) {
+        const head = new Uint8Array(await f.slice(0, 8).arrayBuffer());
+        return { size: f.size, head: String.fromCharCode(...head.slice(0, 5)) };
+      }
+    }
+    return null;
+  }, size);
+}
+
 /** Fires a real drop or paste event carrying one file built in the page. */
 async function dropOrPaste(
   page: Page,
@@ -118,7 +137,7 @@ test('a PDF picked in one tab arrives intact in another tab of the same browser'
   await a.getByTestId('file-input').setInputFiles(fixture('report.pdf', pdf));
   await expect(b.getByTestId('save')).toBeVisible({ timeout: 30_000 });
   await expect(b.getByTestId('inbox-file')).toContainText('report.pdf');
-  expect(await opfsFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
+  expect(await storedFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
   expect(frames.join('\n')).not.toContain('report.pdf');
 });
 
@@ -128,7 +147,7 @@ test('a PDF dropped onto the drop box arrives', async ({ browser }) => {
   await dropOrPaste(a, 'drop', { name: 'dropped.pdf', type: 'application/pdf', bytes: [...pdf] });
   await expect(b.getByTestId('inbox-file')).toContainText('dropped.pdf');
   await expect(b.getByTestId('save')).toBeVisible({ timeout: 30_000 });
-  expect(await opfsFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
+  expect(await storedFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
 });
 
 test('a PDF pasted into the box arrives', async ({ browser }) => {
@@ -137,7 +156,7 @@ test('a PDF pasted into the box arrives', async ({ browser }) => {
   await dropOrPaste(a, 'paste', { name: 'pasted.pdf', type: 'application/pdf', bytes: [...pdf] });
   await expect(b.getByTestId('inbox-file')).toContainText('pasted.pdf');
   await expect(b.getByTestId('save')).toBeVisible({ timeout: 30_000 });
-  expect(await opfsFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
+  expect(await storedFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
 });
 
 test('a file name with spaces and unicode arrives, in both directions', async ({ browser }) => {
@@ -158,6 +177,22 @@ test('an empty (0 byte) file arrives', async ({ browser }) => {
   await a.getByTestId('file-input').setInputFiles(fixture('empty.txt', Buffer.alloc(0)));
   await expect(b.getByTestId('inbox-file')).toContainText('empty.txt');
   await expect(b.getByTestId('save')).toBeVisible({ timeout: 30_000 });
+});
+
+test('a file too big for memory is kept in the shared OPFS, intact, and the small one beside it is not', async ({
+  browser,
+}) => {
+  const { a, b } = await pair(browser);
+  const big = pdfBytes();
+  // Starts like a PDF, 9 MB long: over the 8 MB that small files may take in memory.
+  const size = 9 * 1024 * 1024;
+  const bytes = Buffer.concat([big, randomBytes(size - big.length)]);
+  await a.getByTestId('file-input').setInputFiles([fixture('big.pdf', bytes), fixture('small.pdf', big)]);
+  await expect(b.getByTestId('save')).toHaveCount(2, { timeout: 60_000 });
+  expect(await opfsFile(b, size)).toEqual({ size, head: '%PDF-' });
+  expect(await storedFile(b, size)).toEqual({ size, head: '%PDF-' });
+  expect(await storedFile(b, big.length)).toEqual({ size: big.length, head: '%PDF-' });
+  expect(await opfsFile(b, big.length)).toBeNull();
 });
 
 test('a 120 MB file arrives intact', async ({ browser }) => {
@@ -186,7 +221,7 @@ test('a failed transfer says why on both sides, and Retry recovers', async ({ br
   await expect(b.getByTestId('save')).toBeVisible({ timeout: 30_000 });
   await expect(sendErr).toHaveCount(0);
   await expect(recvErr).toHaveCount(0);
-  expect(await opfsFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
+  expect(await storedFile(b, pdf.length)).toEqual({ size: pdf.length, head: '%PDF-' });
 });
 
 test('the receiver can retry a failed transfer too', async ({ browser }) => {

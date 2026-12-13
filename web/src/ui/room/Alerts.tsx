@@ -2,7 +2,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Smartphone } from 'lucide-react';
 import { newCode } from '@bloop/shared';
 import { deviceKind, isIOS } from '../../platform/device.ts';
-import { patch, useBloop, type RoomError } from '../../store.ts';
+import { patch, type RoomError } from '../../store.ts';
+import { useSlice } from '../useSlice.ts';
 import { go, roomPath } from '../nav.ts';
 import { ServerStatus } from '../ServerStatus.tsx';
 import { SpokenPause } from './SpokenPause.tsx';
@@ -27,7 +28,7 @@ const ERRORS: Record<RoomError, string> = {
 
 /** What went wrong or needs attention, above the room. */
 export function Alerts() {
-  const { status, error, warning, sending, inbox } = useBloop();
+  const { status, error, warning, sending, inbox } = useSlice('status', 'error', 'warning', 'sending', 'inbox');
   const busy = Object.keys(sending).length > 0 || inbox.some((i) => i.file?.status === 'receiving');
   return (
     <AnimatePresence>

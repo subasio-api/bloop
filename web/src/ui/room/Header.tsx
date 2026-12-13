@@ -1,7 +1,7 @@
 import { Copy, Lock, LockOpen, LogOut, QrCode } from 'lucide-react';
 import { formatCode, type RoomCode } from '@bloop/shared';
 import type { Mesh } from '../../mesh.ts';
-import { useBloop } from '../../store.ts';
+import { useSlice } from '../useSlice.ts';
 import { Wordmark } from '../bits.tsx';
 import { CopyButton } from '../CopyButton.tsx';
 import { LinkDevice } from '../LinkDevice.tsx';
@@ -36,7 +36,7 @@ export function Header({
   withName?: string;
   hiddenOnPhone: boolean;
 }) {
-  const { host, locked, joinRequests } = useBloop();
+  const { host, locked, joinRequests } = useSlice('host', 'locked', 'joinRequests');
   const [w1, num, w2] = formatCode(code).split('-');
   return (
     <header

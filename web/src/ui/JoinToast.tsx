@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Pencil, X } from 'lucide-react';
-import { patch, useBloop } from '../store.ts';
+import { patch } from '../store.ts';
+import { useSlice } from './useSlice.ts';
 import { buildCards, personName, rename, tint } from '../lib/people.ts';
 import { Orb } from './Orb.tsx';
 import { useDevices } from './hooks.ts';
@@ -9,7 +10,7 @@ import { MergeMenu } from './people/menus.tsx';
 
 /** Springs in when a device joins, with Rename and Merge right there. */
 export function JoinToast() {
-  const { joined, known, groups, renames } = useBloop();
+  const { joined, known, groups, renames } = useSlice('joined', 'known', 'groups', 'renames');
   const devices = useDevices();
   const key = joined.at(-1);
   const device = key ? known[key] : undefined;

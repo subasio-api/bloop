@@ -16,12 +16,15 @@ export async function onTransferMsg(
   const from = p.device!.key;
   switch (m.t) {
     case 'file':
-      await receiver.offer(p, m);
+      // Not awaited: taking a file waits on storage, and the messages behind it must not.
+      receiver.offerInBackground(p, m);
       break;
     case 'retry':
       if (!sender.resend(from, m.id)) p.send({ t: 'nojob', id: m.id });
       break;
     case 'abort':
+      // After the offer it cancels, which may still be on its way in.
+      await receiver.settled(m.id);
       receiver.aborted(p, m.id);
       break;
     case 'pause':
@@ -38,6 +41,7 @@ export async function onTransferMsg(
       p.waits.resolve(m.id, 'accept', m);
       break;
     case 'rename':
+      await receiver.settled(m.id);
       receiver.renamed(from, m.id, m.name);
       break;
     case 'saved':

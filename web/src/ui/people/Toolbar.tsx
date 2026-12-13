@@ -1,9 +1,10 @@
 import { Gamepad2, Palette, Wand2 } from 'lucide-react';
-import { patch, useBloop } from '../../store.ts';
+import { patch } from '../../store.ts';
+import { useSlice } from '../useSlice.ts';
 
 /** Above the room: pick everyone or no one, games, decorating and tidying up. */
 export function Toolbar({ keys, many }: { keys: string[]; many: boolean }) {
-  const { excluded, gaming, decorating } = useBloop();
+  const { excluded, gaming, decorating } = useSlice('excluded', 'gaming', 'decorating');
   // On phones the room comes first and these tools sit under it.
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm text-muted max-lg:order-1">

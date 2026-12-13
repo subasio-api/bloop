@@ -2,7 +2,8 @@ import { lazy, useState } from 'react';
 import { useDraggable, useDroppable } from '@dnd-kit/core';
 import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
 import { Check } from 'lucide-react';
-import { patch, useBloop } from '../../store.ts';
+import { patch } from '../../store.ts';
+import { useSlice } from '../useSlice.ts';
 import {
   deviceName,
   effectiveExcluded,
@@ -58,7 +59,15 @@ export function PersonDesk({
   deviceDragging: boolean;
   onShove: (how: 'closer' | 'back') => void;
 }) {
-  const { peers, excluded: savedExcluded, sending, groups, renames, verified, game } = useBloop();
+  const { peers, excluded: savedExcluded, sending, groups, renames, verified, game } = useSlice(
+    'peers',
+    'excluded',
+    'sending',
+    'groups',
+    'renames',
+    'verified',
+    'game',
+  );
   const presentKeys = cards.flatMap((c) => c.devices.map((d) => d.key));
   const excluded = effectiveExcluded(presentKeys, savedExcluded);
   const calm = useReducedMotion();
