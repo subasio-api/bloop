@@ -101,6 +101,8 @@
 - 24. L: previews first and handoff (`web/src/preview/`: `layout.ts` pure grid, names and the note; `sheet.ts` draws the contact sheet in a canvas, a video shown by a frame a tenth of the way in, other files by a plain tile with their ending; `ui/share/`: a lazy "Previews and handoff" dialog from the send box, no dependency). **Previews first:** pick photos and videos, see the sheet, and Send previews first sends the one JPEG sheet (taken as usual) and then every original with a new offer flag `hold` (`FileOffer.hold`, `transfer/outgoing.ts` `holdBack`): the receiver always asks about a held original, even from its own linked device or with asking switched off (`receiver.ts`), so an original only comes when they press Accept; the sheet is new pixels (no Exif or GPS). **Handoff:** a name, an optional note and files go as one folder with a generated `START HERE.txt` (name, your words, the list), so it is one folder card and one Accept, encrypted like every other transfer. Checks: 6 unit tests (`preview/layout.test.ts`; the folder name passes `relPath` for hostile names), 1 receiver test for `hold`, `e2e/previews.spec.ts` (2: sheet arrives at once while both originals wait and accepting one brings only that one; handoff arrives as one folder of 3 files), `folders` e2e still pass, lint, `npm test` (580), `npm run budget` (initial 84.5 kB, room 88.3 kB of 90, CSS 11.9 kB, first screen 417 ms). Limits: the old iroh app-to-app path also honours `hold` only because the same receiver decides; a video's frame needs a browser that can play it (else a plain tile).
 
 ## In progress
+25. [hard] FINAL (`test:full` #2): run `npm run test:full` once across all stages, fix any failures, verify `BENCHMARKS.md` has all measured numbers via `record-bench.mjs`, review Known issues, and update `README.md`.
+    Done when: `test:full` passes and Known issues lists only human/hardware items. Then write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit.
 
 ## Next
 Note on execution order: read `OWNER_DECISIONS.md` first and treat all decisions there as settled. Do not modify the five core docs (`CLAUDE.md`, `DECISIONS.md`, `ARCHITECTURE.md`, `PRODUCT_SPEC.md`, `ROADMAP_STATUS.md`) unless explicitly instructed. Finish active `N4`–`N5` desktop items first, then run `W-align` + Cloudflare removal, then `C-wire` + `F` stabilization, then `CORE v1 GATE` (`test:full` #1), then `B`/`G`/`L` extras, then `FINAL` (`test:full` #2). Mobile (`M`) stays tracked post-v1 without blocking desktop/web ship.
@@ -118,8 +120,6 @@ B: extras (spec sections 5, 6, 8)
 L: the spec's "Later" extras (owner decision 2026-12-07)
 
 FINISH (Desktop & Web v1.0)
-25. [hard] FINAL (`test:full` #2): run `npm run test:full` once across all stages, fix any failures, verify `BENCHMARKS.md` has all measured numbers via `record-bench.mjs`, review Known issues, and update `README.md`.
-    Done when: `test:full` passes and Known issues lists only human/hardware items. Then write `ALL WORK COMPLETE` at the top of `PROGRESS.md` and commit.
 
 # ── PHASE 5: MOBILE (POST-DESKTOP-v1, NEEDS ANDROID SDK / MAC) ─────────────
 M: mobile native apps (tracked here so they never block Desktop/Web v1.0 ship)
