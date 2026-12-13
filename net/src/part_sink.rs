@@ -58,7 +58,7 @@ impl PartSink {
     /// [`PartSink::next_index`]. Nothing is deleted.
     pub fn pause(mut self) -> Result<u64, DiskError> {
         if let Some(file) = self.file.take() {
-            file.sync_all()?;
+            file.sync_data()?;
         }
         Ok(self.opener.next_index())
     }

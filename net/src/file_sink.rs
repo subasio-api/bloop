@@ -68,7 +68,8 @@ impl FileSink {
         let sink = self.sink.as_mut().ok_or(FileError::AfterEnd)?;
         let Some(file) = sink.write(frame)? else { return Ok(None) };
         self.sink = None;
-        file.sync_all()?;
+        // Once per file, data only: its times needn't reach the disk first.
+        file.sync_data()?;
         drop(file);
         put_in_place(&self.partial, &self.placement).map(Some)
     }

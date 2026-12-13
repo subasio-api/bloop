@@ -254,7 +254,8 @@ fn write_lane(mut rx: mpsc::Receiver<In>, files: &Mutex<IncomingFiles>, meter: &
                 current = None;
                 if lock(files).part_done(part)? {
                     // Every other part's writes have returned, so syncing any handle covers them.
-                    handle.sync_all()?;
+                    // Once per file, data only: its times needn't reach the disk first.
+                    handle.sync_data()?;
                     drop(handle);
                     lock(files).place(part.file)?;
                 }
