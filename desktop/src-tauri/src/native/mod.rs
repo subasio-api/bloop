@@ -23,6 +23,8 @@ pub mod nearby;
 pub mod picked;
 pub mod read;
 pub mod receiving;
+pub mod save_commands;
+pub mod save_folder;
 pub mod shield;
 
 use std::collections::HashMap;

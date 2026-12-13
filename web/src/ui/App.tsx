@@ -50,7 +50,8 @@ function Screens() {
   const loaded = useBloop((s) => s.prefsLoaded);
   const onboarded = useBloop((s) => s.onboarded);
   useEffect(() => {
-    loadPrefs();
+    // The kept list of what was sent and received starts after the settings it obeys are loaded.
+    void Promise.resolve(loadPrefs()).then(() => import('../lib/transferHistory.ts').then((m) => m.startHistory()));
     const f = () => setRoute(readRoute());
     addEventListener('popstate', f);
     return () => removeEventListener('popstate', f);

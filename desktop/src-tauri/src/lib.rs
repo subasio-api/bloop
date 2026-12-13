@@ -46,6 +46,8 @@ pub fn run() {
             let shield = shield::over_tor(data.clone(), hide.clone());
             app.manage(Native::new(Listen::Network, emit).with_shield(contacts.clone(), shield));
             app.manage(hide);
+            // Where received files go: the folder the person chose, else Downloads.
+            app.manage(native::save_folder::SaveFolder::load(&data));
             // Off until the person turns it on; on any free port, forwarded by the router.
             let admitted = contacts.admitted().clone();
             app.manage(HomeRelaySwitch::new(Vault::open(&data), ([0, 0, 0, 0], 0).into(), true, admitted));
@@ -103,7 +105,11 @@ pub fn run() {
             commands::nearby_stop,
             commands::nearby_status,
             commands::nearby_offer,
-            commands::nearby_accept
+            commands::nearby_accept,
+            native::save_commands::save_folder_get,
+            native::save_commands::save_folder_choose,
+            native::save_commands::save_folder_reset,
+            native::save_commands::reveal_saved
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bloop");

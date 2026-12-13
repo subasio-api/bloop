@@ -5,6 +5,7 @@ import { FolderUp, Paperclip, Send, ShieldCheck } from 'lucide-react';
 import { canPickFolder } from '../platform/dropFolders.ts';
 import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
 import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
+import { sendAnyway, usePacing } from '../transfer/pacing.ts';
 import { current, useDevices, useTargets } from './hooks.ts';
 import { queueLater, sendFilesTo } from './send.ts';
 import { useBloop } from '../store.ts';
@@ -14,6 +15,7 @@ const PrivacyTools = lazy(() => import('./privacy/PrivacyTools.tsx'));
 
 export function SendBox() {
   const [tools, setTools] = useState(false);
+  const holding = usePacing((s) => s.holding);
   const targets = useTargets();
   const folderInput = useRef<HTMLInputElement>(null);
   const [folders] = useState(canPickFolder);
@@ -156,6 +158,14 @@ export function SendBox() {
           <Send size={20} /> Send
         </button>
       </div>
+      {holding && (
+        <p data-testid="hold-note" role="status" className="mt-2 text-sm font-bold text-muted">
+          Sending is on hold: this looks like mobile data.{' '}
+          <button className="underline" onClick={() => sendAnyway()}>
+            Send anyway
+          </button>
+        </p>
+      )}
       {tools && (
         <Suspense fallback={null}>
           <PrivacyTools onClose={() => setTools(false)} />

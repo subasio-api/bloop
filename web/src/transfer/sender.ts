@@ -13,6 +13,7 @@ import { HIGH_WATER } from '../transport/routes.ts';
 import { cipher } from './cipher.ts';
 import { offerIroh, withdrawIroh } from './iroh.ts';
 import { folderOf, readChunks, type Outgoing } from './outgoing.ts';
+import { pace } from './pacing.ts';
 import { offerFor } from './prepare.ts';
 import { ahead } from './sealed.ts';
 import { SendQueue, type Queued } from './sendQueue.ts';
@@ -207,6 +208,10 @@ export class Sender {
           )
             await new Promise((r) => setTimeout(r, 100));
           if (p.waits.aborted.has(job.offer.id) || p.waits.hasEarly(job.offer.id, 'result')) break;
+          // Held on a metered connection, and kept under the speed cap (settings).
+          await pace(frame.byteLength, () => p.closed || moved() || p.waits.aborted.has(job.offer.id));
+          if (p.closed) throw new Error('peer gone');
+          if (p.waits.aborted.has(job.offer.id)) break;
           if ((p.link.data?.bufferedAmount ?? 0) > HIGH_WATER) await p.drained();
           if (moved()) throw new Error(REROUTED);
           p.link.sendData(frame);

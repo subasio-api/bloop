@@ -10,6 +10,8 @@ import { Diagnostics } from './Diagnostics.tsx';
 import { Onboarding } from './Onboarding.tsx';
 import { About } from './settings/About.tsx';
 import { Connections } from './settings/Connections.tsx';
+import { DataUse } from './settings/DataUse.tsx';
+import { TransferHistory } from './settings/TransferHistory.tsx';
 import { Section, Toggle } from './settings/parts.tsx';
 import { Privacy } from './settings/Privacy.tsx';
 import { Startup } from './settings/Startup.tsx';
@@ -75,6 +77,8 @@ export function Settings({
                 <Look />
                 <Privacy />
                 <Startup />
+                <DataUse />
+                <TransferHistory />
                 <Connections />
                 <Section title="Connection test">
                   <p className="text-[13px] text-muted">

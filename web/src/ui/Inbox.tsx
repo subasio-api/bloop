@@ -24,6 +24,7 @@ import { OfferButtons } from './OfferButtons.tsx';
 import { FolderCard } from './FolderCard.tsx';
 import { folderRows } from './folderRows.ts';
 import { Sent } from './Sent.tsx';
+import { ShowInFolder } from './ShowInFolder.tsx';
 
 /**
  * Cards slide to make room only up to this many: each slide measures every card, so with a hundred
@@ -240,9 +241,12 @@ const Item = memo(function Item({ item, slide }: { item: InboxItem; slide: boole
         </button>
       )}
       {f?.status === 'done' && f.saved && (
-        <span data-testid="saved-to" title={f.saved} className="self-center text-sm font-bold text-muted">
-          In Downloads
-        </span>
+        <>
+          <span data-testid="saved-to" title={f.saved} className="self-center text-sm font-bold text-muted">
+            Saved
+          </span>
+          <ShowInFolder path={f.saved} />
+        </>
       )}
       {f?.status === 'done' && !f.saved && (
         <button

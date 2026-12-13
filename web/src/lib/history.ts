@@ -1,5 +1,6 @@
 import { patch, useBloop } from '../store.ts';
 import { storage } from './storage.ts';
+import { clearTransferHistory } from './transferHistory.ts';
 import { COPY_PREFIX } from '../transfer/outbox.ts';
 
 /**
@@ -10,6 +11,7 @@ export async function clearHistory() {
   const live = (status?: string) => status === 'receiving' || status === 'offered';
   const keep = useBloop.getState().inbox.filter((i) => live(i.file?.status));
   patch({ inbox: keep, chat: [], transferErrors: [], toast: undefined });
+  await clearTransferHistory();
   const stores = new Set(keep.map((i) => i.file!.store));
   try {
     // Includes leftovers of earlier visits, which no list shows any more. Files waiting to be sent stay.

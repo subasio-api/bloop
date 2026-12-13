@@ -23,6 +23,9 @@ const PREF_KEYS = [
   'onboarded',
   'privateMode',
   'hideTorUse',
+  'capMBps',
+  'pauseMetered',
+  'keepHistory',
 ] as const;
 type PrefKey = (typeof PREF_KEYS)[number];
 const LS_PREFIX = 'bloop-pref:';
@@ -79,6 +82,9 @@ export async function loadPrefs() {
     onboarded,
     privateMode,
     hideTorUse,
+    capMBps,
+    pauseMetered,
+    keepHistory,
   ] = PREF_KEYS.map((k, i) => readBackup(k) ?? idb[i]) as [
     Group[]?,
     Renames?,
@@ -95,6 +101,9 @@ export async function loadPrefs() {
     unknown?,
     unknown?,
     boolean?,
+    boolean?,
+    boolean?,
+    unknown?,
     boolean?,
     boolean?,
   ];
@@ -117,6 +126,9 @@ export async function loadPrefs() {
     onboarded: onboarded === true,
     privateMode: privateMode === true,
     hideTorUse: hideTorUse === true,
+    capMBps: typeof capMBps === 'number' && capMBps > 0 && capMBps <= 1000 ? capMBps : 0,
+    pauseMetered: pauseMetered !== false,
+    keepHistory: keepHistory !== false,
     prefsLoaded: true,
   });
   applyReduce(useBloop.getState().reduceDecor);

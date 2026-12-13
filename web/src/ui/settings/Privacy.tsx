@@ -57,7 +57,8 @@ export function Privacy() {
         </ul>
       )}
       <p className="mt-2 text-[13px] text-muted">
-        Clear history removes the Files list, the chat, and received files you haven’t saved.
+        Clear history removes the Files list, the chat, the list of what you sent and received, and received files you
+        haven’t saved.
       </p>
       {clearing === 'ask' ? (
         <div className="flex flex-wrap gap-2">

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { autostartApi } from '../../platform/autostart.ts';
+import { SaveLocation } from './SaveLocation.tsx';
 import { Section, Toggle } from './parts.tsx';
 
 /** "Launch at login", in the desktop app only. The system keeps the answer. */
@@ -31,6 +32,7 @@ export function Startup() {
           Your system didn’t allow that change.
         </p>
       )}
+      <SaveLocation />
     </Section>
   );
 }

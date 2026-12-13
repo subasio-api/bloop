@@ -12,6 +12,8 @@ use tokio::sync::oneshot;
 use super::contacts::ContactEntry;
 use super::home_relay::{HomeRelaySwitch, HomeRelayView};
 use super::nearby::session::{LinkView, Nearby};
+use super::save_commands::save_dir;
+use super::save_folder::SaveFolder;
 use super::shield::HideTor;
 use super::{Native, OfferView, capsule, read};
 
@@ -79,8 +81,12 @@ pub async fn capsule_make<R: Runtime>(
 /// Asks for a `.beam` file and opens it into the download folder; `None` if the person cancels.
 /// See [`capsule::open`].
 #[tauri::command]
-pub async fn capsule_open<R: Runtime>(app: AppHandle<R>, native: State<'_, Native>) -> Result<Option<capsule::OpenedView>, String> {
-    let folder = app.path().download_dir().map_err(|e| format!("no download folder: {e}"))?;
+pub async fn capsule_open<R: Runtime>(
+    app: AppHandle<R>,
+    native: State<'_, Native>,
+    save: State<'_, SaveFolder>,
+) -> Result<Option<capsule::OpenedView>, String> {
+    let folder = save_dir(&app, &save)?;
     let (tx, rx) = oneshot::channel();
     app.dialog().file().add_filter("Bloop Capsule", &[capsule::EXTENSION]).pick_file(move |path| {
         let _ = tx.send(path);
@@ -103,10 +109,11 @@ pub async fn native_withdraw(native: State<'_, Native>, id: String) -> Result<bo
 pub async fn native_accept<R: Runtime>(
     app: AppHandle<R>,
     native: State<'_, Native>,
+    save: State<'_, SaveFolder>,
     ticket: String,
     contact: Option<String>,
 ) -> Result<String, String> {
-    let folder = app.path().download_dir().map_err(|e| format!("no download folder: {e}"))?;
+    let folder = save_dir(&app, &save)?;
     native.accept_from(&ticket, folder, contact.as_deref()).await
 }
 
@@ -215,9 +222,10 @@ pub async fn nearby_accept<R: Runtime>(
     app: AppHandle<R>,
     native: State<'_, Native>,
     nearby: State<'_, Arc<Nearby>>,
+    save: State<'_, SaveFolder>,
     ticket: String,
 ) -> Result<String, String> {
-    let folder = app.path().download_dir().map_err(|e| format!("no download folder: {e}"))?;
+    let folder = save_dir(&app, &save)?;
     let endpoint = nearby.endpoint().ok_or("no Nearby link")?;
     native.accept_on(endpoint, &ticket, folder)
 }

@@ -146,6 +146,12 @@ interface State {
   privateMode: boolean;
   /** Desktop app: reach Tor only through a bridge that hides it, never plainly. Saved on this device only. */
   hideTorUse: boolean;
+  /** Most MiB a second all sending may use; 0 is no limit. Saved on this device only. */
+  capMBps: number;
+  /** Hold files back while on mobile data or with the browser's data saver on. Saved on this device only. */
+  pauseMetered: boolean;
+  /** Keep a list of what was sent and received on this device, until cleared. Saved on this device only. */
+  keepHistory: boolean;
   /** The in-app "someone sent you something" popup. `tab` is where to find it on a phone. */
   toast?: { id: number; text: string; tab: 'files' | 'chat' };
   /** The decorate panel is open. */
@@ -202,6 +208,9 @@ export const useBloop = create<State>(() => ({
   discreet: true,
   privateMode: false,
   hideTorUse: false,
+  capMBps: 0,
+  pauseMetered: true,
+  keepHistory: true,
   decorating: false,
   gaming: false,
   host: false,
