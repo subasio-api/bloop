@@ -82,6 +82,16 @@ export function useMesh(
     if (!offline && !only && shown && shown.nameplate === code.nameplate) showPath(roomPath(shown));
   }, [shown, code, offline, only]);
 
+  // In the room (let in, with its secret): keep it in Rooms so the person can come back to it.
+  const waiting = useBloop((s) => s.waiting);
+  const inRoom = status === 'open' && !waiting && !!shown?.secret && shown.nameplate === code.nameplate;
+  useEffect(() => {
+    if (!inRoom || offline || only || !shown) return;
+    void import('../../lib/rooms.ts')
+      .then((r) => r.rememberRoom(shown))
+      .catch((e) => console.info('bloop: the room was not saved on this device:', String(e)));
+  }, [inRoom, shown, offline, only]);
+
   useEffect(() => {
     // Two creators drew the same number: quietly draw a new code. A 1-on-1's room is fixed; both make it.
     if (create && !only && error === 'taken') go(roomPath(newCode()), { create: true }, true);

@@ -10,7 +10,7 @@ import {
   Music,
   X,
 } from 'lucide-react';
-import { memo, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, memo, useEffect, useRef, useState } from 'react';
 import { addTransferError, clearTransferError, patch, useBloop, type InboxItem } from '../store.ts';
 import { detailOf } from '../lib/debugInfo.ts';
 import { reasonFor, sayReason } from '../lib/transferErrors.ts';
@@ -21,8 +21,10 @@ import { CopyButton } from './CopyButton.tsx';
 import { current, usePersonOf } from './hooks.ts';
 import { FoldedText } from './ShowMore.tsx';
 import { OfferButtons } from './OfferButtons.tsx';
-import { DropCard } from './DropCard.tsx';
-import { FolderCard } from './FolderCard.tsx';
+
+// Only a folder or a drop of several files needs these, so they come when one does.
+const DropCard = lazy(() => import('./DropCard.tsx').then((m) => ({ default: m.DropCard })));
+const FolderCard = lazy(() => import('./FolderCard.tsx').then((m) => ({ default: m.FolderCard })));
 import { folderRows } from './folderRows.ts';
 import { Sent } from './Sent.tsx';
 import { ShowInFolder } from './ShowInFolder.tsx';
@@ -46,13 +48,17 @@ export function Inbox() {
           r.kind === 'one' ? (
             <Item key={r.item.id} item={r.item} slide={inbox.length <= SLIDE_UP_TO} />
           ) : r.kind === 'folder' ? (
-            <FolderCard key={r.key} name={r.name} items={r.items} />
+            <Suspense key={r.key} fallback={null}>
+              <FolderCard name={r.name} items={r.items} />
+            </Suspense>
           ) : (
-            <DropCard key={r.key} items={r.items} count={r.count}>
-              {r.items.map((i) => (
-                <Item key={i.id} item={i} slide={false} />
-              ))}
-            </DropCard>
+            <Suspense key={r.key} fallback={null}>
+              <DropCard items={r.items} count={r.count}>
+                {r.items.map((i) => (
+                  <Item key={i.id} item={i} slide={false} />
+                ))}
+              </DropCard>
+            </Suspense>
           ),
         )}
       </AnimatePresence>

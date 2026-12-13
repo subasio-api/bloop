@@ -4,6 +4,11 @@
 - Bloop v0.1.0 baseline complete (Items 1–98, W-align, Cloudflare exit, C-wire, C6, C10-pack, F, B3–B5, L). Full archive: `docs/HISTORY_0_1_0.md`.
 - Hotfix audit and plan written: `HOTFIX_0_1_1.md` (read it before starting any item below).
 - H1-speed (2026-12-13): relay stream with selective ACKs, RTT timeout, AIMD window and socket pacing (`transport/iroh/sack.ts`, `window.ts`, `reliable.ts`); up to 3 relay lanes (`lanes.ts`); deflate-packed relay chunks for files that may shrink (`lib/deflate.ts`, `z` in hello and offer); strict chunk counters, repeats skipped; direct link retried for the whole session; native `sync_data`. Root cause of "damaged on the way" below. Checks: 652 unit tests, lint, `iroh-relay`/`relay`/`several-files` specs 25/25 (5x each), all `net/` tests incl. `rust-big`, benches in `BENCHMARKS.md` ("H1 before/after").
+- H2-modular-core (2026-12-13): `pages.dev` origin for links and QR codes; smart connect parser (`lib/connectCode.ts`); 888-byte sealed record with and without a knock (Rust and TS tests); people book (linked pinned, `shielded`/`direct` tier apart from auto-accept) and knocks shown as Incoming with a notification and tray dot; Drop bundles (`transfer/dropBundle.ts`, `ui/DropCard.tsx`: `bundleId` + `count`, Accept all / Decline / Always accept, later files follow the answer); saved rooms (`lib/rooms.ts`, `roomRules.ts`: name, pin, forget, at most 30, on Home and in a room's Rooms dialog) with a switch that waits for moving files (`ui/room/roomSwitch.ts`). Checks: 690 unit tests, lint, budget (room chunk 89.0 kB after making the folder and drop cards lazy), e2e `drop-bundle`, `rooms`, `folders`, `accept`, `several-files`, `outbox`, `connect`, `join`, `room`, `fits`, `design`, `empty`, `one-on-one` all passing.
+
+## H2 decisions (plain words)
+- **Switching rooms waits instead of running two rooms at once.** A room's session writes to the one app state (people, inbox, status), so a second session in the background would show its people and files in the new room. Switching therefore waits until no file is moving, shows "Going to … when the files moving here are done" with "Switch now (they stop)" and "Stay", and then goes. Running rooms side by side needs app state per room; that belongs with the H3 workspace shell.
+- **Desktop keeps saved rooms in its webview's IndexedDB**, like contacts; the Rust side has no use for them, so nothing is handed over.
 
 ## H1 findings (plain words)
 - **Why relay files arrived damaged:** the relay "card" (where a device listens on the iroh relay) comes through Nostr signaling, which can deliver a message twice. Each copy made `IrohRelays.meet` throw away the stream to that device and start a new one, losing every frame still in flight. The receiver then wrote the next chunks at the wrong place (its decryptor allowed gaps), and the final hash check failed. Reproduced in `irohRelays.test.ts` (27 of 50 frames arrived before the fix). Now the same card keeps the stream, a new card carries unsent frames over, chunks must come in counter order (a gap fails at once), and a repeated chunk is skipped.
@@ -15,13 +20,6 @@
 - Scratch folder `target-doc/` (rustdoc, generated to read noq's API) could not be deleted by the run (permission). It is untracked, and `npm run lint` fails on it until it is deleted.
 
 ## In progress
-2. [hard] H2-modular-core: Drop-First Core — Persistent Rooms, Unified People, 1-on-1 Knock, Drop Bundles & `pages.dev` QR.
-   - Persist Rooms locally (IndexedDB + desktop sync) as switchable, renameable spaces (`{ roomId, roomSecret, name, pinnedAt }`) without dropping active transfers on switch.
-   - Upgrade People store (linked devices pinned + saved contacts + explicit `shielded` vs `direct` privacy tier + separate `autoAccept` flag).
-   - 1-on-1 knock: the encrypted knock already exists inside the fixed 888-byte sealed presence record (`net/src/record.rs`, `web/src/lib/rendezvous.ts`). Wire it to an "Incoming" indicator + tray notification for waiting/queued 1-on-1 transfers, and add Rust + TS tests that the sealed length stays 888 with and without knock (zero metadata leak).
-   - Add unified smart code/URL parser (auto-detecting room code, pair code, or invite link) and multi-file Drop bundle protocol (`bundleId`, 1-click `Accept all` / `Decline` / `Always accept`).
-   - Route all QR codes and invite links to `VITE_PUBLIC_WEB_ORIGIN` (default `https://bloop-ed3.pages.dev`).
-   - Done when: Rust + TS unit tests and scoped e2e verify room persistence/switching, 1-on-1 knock & offline outbox, smart code parser, 4-file Drop bundle protocol, and `https://bloop-ed3.pages.dev` QR URLs.
 
 ## Next
 

@@ -22,6 +22,7 @@ import { Waiting } from './room/Waiting.tsx';
 import { OneOnOneWaiting } from './room/OneOnOneWaiting.tsx';
 import { Tabs, type Tab } from './room/Tabs.tsx';
 import { useMesh } from './room/useMesh.ts';
+import { SwitchWaiting } from './room/SwitchWaiting.tsx';
 
 export function Room({
   code,
@@ -73,6 +74,7 @@ export function Room({
               hiddenOnPhone={tab === 'chat'}
             />
             <Alerts />
+            <SwitchWaiting />
 
             {offline &&
               mesh &&

@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { Copy, Lock, LockOpen, LogOut, QrCode } from 'lucide-react';
 import { formatCode, type RoomCode } from '@bloop/shared';
 import type { Mesh } from '../../mesh.ts';
@@ -9,6 +10,9 @@ import { go } from '../nav.ts';
 import { QrDialog } from '../QrDialog.tsx';
 import { SettingsButton } from '../SettingsButton.tsx';
 import { CodeTile } from './CodeTile.tsx';
+
+// The saved rooms list is not needed to show the room: it comes after.
+const RoomsDialog = lazy(() => import('./RoomsDialog.tsx'));
 
 /** Header button words that make way for the icon on phones and laptop-width desktops. */
 const COMPACT = 'max-sm:sr-only lg:max-2xl:sr-only';
@@ -112,6 +116,11 @@ export function Header({
             {locked ? <LockOpen size={18} /> : <Lock size={18} />}{' '}
             <span className={COMPACT}>{locked ? 'Unlock room' : 'Lock room'}</span>
           </button>
+        )}
+        {!offline && withName === undefined && (
+          <Suspense fallback={null}>
+            <RoomsDialog current={code.nameplate} labelClass={COMPACT} />
+          </Suspense>
         )}
         <button onClick={() => go('/')} className="btn btn-quiet" title="Leave the room">
           <LogOut size={18} /> <span className={COMPACT}>Leave</span>

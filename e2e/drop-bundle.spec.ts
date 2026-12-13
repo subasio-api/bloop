@@ -1,7 +1,7 @@
 // Drop bundles (H2): files picked or dropped together are one drop. With "Ask me before receiving
 // files" on, the receiver sees one card for the four of them and answers them with one click.
 import { randomBytes } from 'node:crypto';
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Browser } from '@playwright/test';
 
 // The real default for accepting files: the suite's "askFirst off" is not set here.
 const DEFAULTS = {

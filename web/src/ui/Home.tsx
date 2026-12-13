@@ -7,8 +7,11 @@ import { SettingsButton } from './SettingsButton.tsx';
 import { InstallButton } from './InstallButton.tsx';
 import { nearbyLink } from '../platform/nearby.ts';
 import { preloadRoom } from './preload.ts';
+import { RoomList, useSavedRooms } from './RoomList.tsx';
+import { codeOf } from '../lib/roomRules.ts';
 
 export function Home() {
+  const rooms = useSavedRooms();
   // Both buttons lead to a key exchange: fetch the next screens and the wasm while the user decides.
   useEffect(() => {
     void import('./Join.tsx');
@@ -57,6 +60,14 @@ export function Home() {
           </button>
         )}
       </div>
+      {rooms && rooms.length > 0 && (
+        <section className="w-full" aria-labelledby="your-rooms">
+          <h2 id="your-rooms" className="mb-2 text-sm font-bold text-muted">
+            Your rooms
+          </h2>
+          <RoomList list={rooms} open={(r) => go(roomPath(codeOf(r)))} />
+        </section>
+      )}
       <InstallButton className="items-center" />
       <p className="flex items-center gap-2 text-center text-sm text-muted">
         <Lock size={14} aria-hidden /> Files and messages go straight between devices, end-to-end
