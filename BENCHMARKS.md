@@ -247,3 +247,93 @@ raw: 1 connection(s) x 1 channel(s), 256 KB: 20.8 MB/s
 raw: 1 connection(s) x 4 channel(s), 256 KB: 20.0 MB/s
 raw: 4 connection(s) x 1 channel(s), 256 KB: 20.5 MB/s
 ```
+
+## H1 after: native loopback (Cubic, default windows; sync_data), 1024 MiB (2026-12-13)
+
+```
+disk write (with sync)                            98 MB/s  (11.00 s)
+disk read (likely from the OS cache)            5402 MB/s  (0.20 s)
+QUIC alone, 1 stream(s), memory to memory        139 MB/s  (7.74 s)
+QUIC alone, 4 stream(s), memory to memory        145 MB/s  (7.41 s)
+QUIC alone, 4 connection(s), memory to memory     396 MB/s  (2.71 s)
+file to file, 4 file(s), 1 connection(s)          54 MB/s  (19.73 s)
+file to file, 4 file(s), 4 streams of 1 connection      43 MB/s  (25.05 s)
+file to file, 4 file(s), 4 connection(s)          39 MB/s  (27.19 s)
+file to file, 1 file(s), 1 connection(s)          61 MB/s  (17.48 s)
+file to file, 1 file(s), 4 connection(s)          55 MB/s  (19.40 s)
+```
+
+## browser bench, Chromium on loopback (npm run bench) (2026-12-13)
+
+```
+direct, 200 MB: 10.9 MB/s (18.4 s, after 0.9 s to prepare)
+  CPU, sender: 27.6 s (browser 2.5, renderer 12.9, GPU 4.9, network.mojom.NetworkService 7.1)
+  CPU, receiver: 26.2 s (browser 1.9, renderer 12.3, GPU 4.2, network.mojom.NetworkService 7.6)
+  peak memory, sender: page 313 MB, whole browser 807 MB
+  peak memory, receiver: page 179 MB, whole browser 565 MB
+direct, 100 files of 100 KB: 7.6 s (13.2 files/s)
+  CPU, sender: 16.3 s (browser 1.4, renderer 11.1, GPU 3.1, network.mojom.NetworkService 0.6)
+  CPU, receiver: 16.6 s (browser 1.1, renderer 11.0, GPU 3.8, network.mojom.NetworkService 0.7)
+relay, 200 MB: 15.5 MB/s (12.9 s, after 0.9 s to prepare)
+  CPU, sender: 27.2 s (browser 13.2, renderer 9.2, GPU 3.7, network.mojom.NetworkService 1.1)
+  CPU, receiver: 23.6 s (browser 11.6, renderer 7.8, GPU 3.0, network.mojom.NetworkService 1.0)
+  peak memory, sender: page 218 MB, whole browser 736 MB
+  peak memory, receiver: page 240 MB, whole browser 696 MB
+relay, 100 files of 100 KB: 8.9 s (11.2 files/s)
+  CPU, sender: 19.2 s (browser 2.2, renderer 13.1, GPU 3.6)
+  CPU, receiver: 18.3 s (browser 1.9, renderer 11.8, GPU 4.1)
+raw: 1 connection(s) x 1 channel(s), 64 KB: 18.8 MB/s
+raw: 1 connection(s) x 1 channel(s), 256 KB: 20.8 MB/s
+raw: 1 connection(s) x 4 channel(s), 256 KB: 20.7 MB/s
+raw: 4 connection(s) x 1 channel(s), 256 KB: 20.6 MB/s
+```
+
+## browser bench, Chromium on loopback (npm run bench) (2026-12-13)
+
+```
+direct, 200 MB: 12.2 MB/s (16.4 s, after 0.9 s to prepare)
+  CPU, sender: 24.3 s (browser 1.8, renderer 12.5, GPU 1.4, network.mojom.NetworkService 8.5)
+  CPU, receiver: 23.8 s (browser 1.7, renderer 11.2, GPU 3.3, network.mojom.NetworkService 7.5)
+  peak memory, sender: page 266 MB, whole browser 687 MB
+  peak memory, receiver: page 203 MB, whole browser 598 MB
+direct, 100 files of 100 KB: 7.5 s (13.3 files/s)
+  CPU, sender: 16.4 s (browser 1.2, renderer 11.5, GPU 3.0, network.mojom.NetworkService 0.6)
+  CPU, receiver: 14.5 s (browser 0.9, renderer 9.7, GPU 3.2, network.mojom.NetworkService 0.6)
+relay, 200 MB: 14.2 MB/s (14.1 s, after 0.9 s to prepare)
+  CPU, sender: 26.3 s (browser 12.6, renderer 9.0, GPU 3.6, network.mojom.NetworkService 1.0)
+  CPU, receiver: 21.3 s (browser 9.8, renderer 7.4, GPU 3.0, network.mojom.NetworkService 1.0)
+  peak memory, sender: page 219 MB, whole browser 728 MB
+  peak memory, receiver: page 225 MB, whole browser 623 MB
+relay, 100 files of 100 KB: 7.5 s (13.4 files/s)
+  CPU, sender: 16.4 s (browser 1.9, renderer 11.2, GPU 2.9)
+  CPU, receiver: 14.5 s (browser 1.4, renderer 9.6, GPU 3.2)
+raw: 1 connection(s) x 1 channel(s), 64 KB: 19.1 MB/s
+raw: 1 connection(s) x 1 channel(s), 256 KB: 20.4 MB/s
+raw: 1 connection(s) x 4 channel(s), 256 KB: 20.6 MB/s
+raw: 4 connection(s) x 1 channel(s), 256 KB: 22.7 MB/s
+```
+
+## browser bench, Chromium on loopback (npm run bench) (2026-12-13)
+
+```
+direct, 200 MB: 11.4 MB/s (17.5 s, after 0.9 s to prepare)
+  CPU, sender: 29.5 s (browser 2.2, renderer 13.8, GPU 4.5, network.mojom.NetworkService 8.8)
+  CPU, receiver: 25.3 s (browser 1.8, renderer 12.1, GPU 3.6, network.mojom.NetworkService 7.7)
+  peak memory, sender: page 271 MB, whole browser 773 MB
+  peak memory, receiver: page 192 MB, whole browser 596 MB
+direct, 100 files of 100 KB: 7.4 s (13.5 files/s)
+  CPU, sender: 15.7 s (browser 1.1, renderer 10.9, GPU 2.9, network.mojom.NetworkService 0.6)
+  CPU, receiver: 14.7 s (browser 1.0, renderer 9.8, GPU 3.2, network.mojom.NetworkService 0.7)
+relay, 200 MB: 15.3 MB/s (13.0 s, after 0.9 s to prepare)
+  CPU, sender: 26.0 s (browser 12.3, renderer 8.7, GPU 3.7, network.mojom.NetworkService 0.9)
+  CPU, receiver: 20.7 s (browser 9.7, renderer 7.2, GPU 2.9, network.mojom.NetworkService 0.9)
+  peak memory, sender: page 255 MB, whole browser 770 MB
+  peak memory, receiver: page 228 MB, whole browser 697 MB
+relay, 100 files of 100 KB: 9.6 s (10.4 files/s)
+  CPU, sender: 19.5 s (browser 2.4, renderer 13.2, GPU 3.5)
+  CPU, receiver: 17.7 s (browser 2.0, renderer 11.4, GPU 3.8)
+raw: 1 connection(s) x 1 channel(s), 64 KB: 20.1 MB/s
+raw: 1 connection(s) x 1 channel(s), 256 KB: 20.9 MB/s
+raw: 1 connection(s) x 4 channel(s), 256 KB: 18.7 MB/s
+raw: 4 connection(s) x 1 channel(s), 256 KB: 18.6 MB/s
+```

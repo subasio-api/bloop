@@ -3,13 +3,18 @@
 ## Done
 - Bloop v0.1.0 baseline complete (Items 1–98, W-align, Cloudflare exit, C-wire, C6, C10-pack, F, B3–B5, L). Full archive: `docs/HISTORY_0_1_0.md`.
 - Hotfix audit and plan written: `HOTFIX_0_1_1.md` (read it before starting any item below).
+- H1-speed (2026-12-13): relay stream with selective ACKs, RTT timeout, AIMD window and socket pacing (`transport/iroh/sack.ts`, `window.ts`, `reliable.ts`); up to 3 relay lanes (`lanes.ts`); deflate-packed relay chunks for files that may shrink (`lib/deflate.ts`, `z` in hello and offer); strict chunk counters, repeats skipped; direct link retried for the whole session; native `sync_data`. Root cause of "damaged on the way" below. Checks: 652 unit tests, lint, `iroh-relay`/`relay`/`several-files` specs 25/25 (5x each), all `net/` tests incl. `rust-big`, benches in `BENCHMARKS.md` ("H1 before/after").
+
+## H1 findings (plain words)
+- **Why relay files arrived damaged:** the relay "card" (where a device listens on the iroh relay) comes through Nostr signaling, which can deliver a message twice. Each copy made `IrohRelays.meet` throw away the stream to that device and start a new one, losing every frame still in flight. The receiver then wrote the next chunks at the wrong place (its decryptor allowed gaps), and the final hash check failed. Reproduced in `irohRelays.test.ts` (27 of 50 frames arrived before the fix). Now the same card keeps the stream, a new card carries unsent frames over, chunks must come in counter order (a gap fails at once), and a repeated chunk is skipped.
+- **Why the relay crawled on a bad network:** go-back-N with a fixed 64-packet window and a 1.5 s timeout doubling to 10 s; each drop idled the stream and resent the whole window. SACK now resends only holes, usually without waiting for a timeout (`reliable.net.test.ts`: 2,000 packets at 5% loss in under 30 s simulated; the old scheme needs over 150 s).
+- **Loopback numbers don't move:** on one PC the relay drops nothing, so the browser relay bench stays at 12.6-16.2 MB/s, with the pre-H1 code measured at 13.1 and 15.2 in the same session (A/B, `npx playwright test -c playwright.bench.config.ts -g "relay$"`). The 20.3 MB/s "before" row was a high outlier.
+
+## Known issues
+- **NEEDS HUMAN (native windows and BBR):** noq 1.6 has BBRv3 (`noq::congestion::Bbr3Config`) and iroh takes it through `Builder::transport_config`, but on loopback one connection moved 1 GiB in 292 s (4 MB/s) against 28-38 s with Cubic (two collapses in 6 runs), so Cubic stays. 8-16 MB stream windows (noq default 1.25 MB, which caps one stream at 12.5 MB/s on a 100 ms path) and deeper read-ahead (8 frames) both make the heap grow with transfer size in `one_gibibyte_arrives_with_flat_memory` (1 connection: +22 to +37 MiB with 8 MB windows) and pass the 48 MiB cap with 4 connections (HEAD already uses 43.5 MiB). The windows only fill because the disk is slower than loopback. Raising them needs the owner to decide on that test's memory budget. Striping (`MAX_LANES`) is unchanged: on loopback 4 connections are not faster than 1 (disk bound, 55 vs 61 MB/s).
+- Scratch folder `target-doc/` (rustdoc, generated to read noq's API) could not be deleted by the run (permission). It is untracked, and `npm run lint` fails on it until it is deleted.
 
 ## In progress
-
-1. [hard] H1-speed: Browser Relay & Native Desktop Speed Breakthrough + Corruption Fix.
-   - Browser (`reliable.ts`, `relayClient.ts`, `receiver.ts`, `sender.ts`): replace Go-Back-N with Selective ACK (SACK), adaptive sliding window, and `bufferedAmount` backpressure pacing; fix EOF/reordering corruption race; add 2–4 parallel relay lanes (>1 MB); stream compressible MIME types through `CompressionStream('deflate-raw')` (skip already-compressed formats); add background ICE upgrade retries.
-   - Native (`net/`): switch the iroh (noq) transport to BBR congestion control + 16–32 MB flow windows + multi-connection striping (striping already exists via `MAX_LANES`: tune and measure), and decouple disk I/O with double-buffered read-ahead/write-behind + single completion `sync_data()`.
-   - Done when: unit tests + `iroh-relay` & `transfer` Playwright specs pass 5/5 with zero corruption, native `net/` tests pass, and before/after browser relay + native file-to-file loopback MB/s are recorded via `record-bench.mjs`.
 
 ## Next
 
