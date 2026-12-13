@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { useDropzone } from 'react-dropzone';
 import { AnimatePresence, motion } from 'motion/react';
-import { FolderUp, Paperclip, Send } from 'lucide-react';
+import { FolderUp, Paperclip, Send, ShieldCheck } from 'lucide-react';
 import { canPickFolder } from '../platform/dropFolders.ts';
 import { hasNativeFiles, pickNativeFiles } from '../platform/nativeFiles.ts';
 import { nativeFiles, type Outgoing } from '../transfer/outgoing.ts';
@@ -10,7 +10,10 @@ import { queueLater, sendFilesTo } from './send.ts';
 import { useBloop } from '../store.ts';
 import { RecipientPicker } from './RecipientPicker.tsx';
 
+const PrivacyTools = lazy(() => import('./privacy/PrivacyTools.tsx'));
+
 export function SendBox() {
+  const [tools, setTools] = useState(false);
   const targets = useTargets();
   const folderInput = useRef<HTMLInputElement>(null);
   const [folders] = useState(canPickFolder);
@@ -128,6 +131,13 @@ export function SendBox() {
             <FolderUp size={18} /> Choose folder
           </button>
         )}
+        <button
+          onClick={() => setTools(true)}
+          title="Clean a link, strip photo details, cover or crop a picture"
+          className="btn btn-quiet max-sm:flex-1"
+        >
+          <ShieldCheck size={18} /> Privacy tools
+        </button>
         {why && (
           <span
             data-testid="send-why"
@@ -146,6 +156,11 @@ export function SendBox() {
           <Send size={20} /> Send
         </button>
       </div>
+      {tools && (
+        <Suspense fallback={null}>
+          <PrivacyTools onClose={() => setTools(false)} />
+        </Suspense>
+      )}
       <AnimatePresence>
         {whoosh > 0 && (
           <motion.div
