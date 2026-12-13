@@ -13,10 +13,10 @@ export const storage = Comlink.wrap<StorageApi>(
 /** Takes chunks as they come off the wire: the worker decrypts each one as it stores it. */
 export const sealedStorage: Sink = {
   size: (name) => storage.size(name),
-  write: (name, offset, frame) =>
+  write: (name, offset, frame, most) =>
     // An empty file has no chunks, so nothing to decrypt: the empty write just creates it.
     frame.length
-      ? storage.writeSealed(name, offset, Comlink.transfer(frame, [frame.buffer]))
+      ? storage.writeSealed(name, offset, Comlink.transfer(frame, [frame.buffer]), most ?? Infinity)
       : storage.write(name, offset, frame),
   hash: (name) => storage.hash(name),
   remove: (name) => storage.remove(name),

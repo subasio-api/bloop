@@ -195,7 +195,9 @@ export class Sender {
         setSent(job.offer.id, key, 'sending');
         // Taken the old way (the receiver couldn't fetch it over iroh): its ticket must not work now.
         withdrawIroh(this.native, viaIroh);
-        const pieces = readChunks(job.file, accepted.offset, p.chunkSize(), this.native);
+        // A packed chunk carries one flag byte on top (`lib/deflate.ts`).
+        const size = p.chunkSize() - (attempt.z ? 1 : 0);
+        const pieces = readChunks(job.file, accepted.offset, size, this.native);
         for await (const frame of ahead(pieces, (c) => cipher.seal(attempt.ks!, c))) {
           if (p.closed) throw new Error('peer gone');
           if (p.waits.aborted.has(job.offer.id)) break; // the sender cancelled this file

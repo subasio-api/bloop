@@ -25,12 +25,21 @@ export interface FileOffer {
    * device at once, so the original only comes when they say so.
    */
   hold?: true;
+  /**
+   * The chunks are packed (`lib/deflate.ts`): only offered to a device that said it takes them,
+   * over the relay, for files that may shrink.
+   */
+  z?: 1;
 }
 
 /** Where incoming bytes go. In the app this is OPFS in a worker; in tests, memory. */
 export interface Sink {
   size(name: string): Promise<number>;
-  write(name: string, offset: number, bytes: Uint8Array): Promise<void>;
+  /**
+   * Writes a piece at `offset`. A sink that opens pieces itself says how many bytes of the file the
+   * piece held (0 for one it had already), never more than `most`.
+   */
+  write(name: string, offset: number, bytes: Uint8Array, most?: number): Promise<number | void>;
   hash(name: string): Promise<string>;
   remove(name: string): Promise<void>;
 }
@@ -146,9 +155,13 @@ export class Incoming {
   async push(chunk: Uint8Array): Promise<'more' | 'done' | 'bad'> {
     // An empty file has no pieces at all, only the empty one that finishes it.
     const length = chunk.length ? chunk.length - this.overhead : 0;
-    if (length < 0 || this.received + length > this.offer.size) return this.fail();
-    await this.sink.write(this.store, this.received, chunk);
-    this.received += length;
+    const most = this.offer.size - this.received;
+    // A packed piece may hold more than it measures: the sink checks it against `most`.
+    if (length < 0 || (!this.offer.z && length > most)) return this.fail();
+    const wrote = await this.sink.write(this.store, this.received, chunk, most);
+    const n = typeof wrote === 'number' ? wrote : length;
+    if (n > most) return this.fail();
+    this.received += n;
     if (this.received < this.offer.size) return 'more';
     return (await this.sink.hash(this.store)) === this.offer.hash ? 'done' : this.fail();
   }

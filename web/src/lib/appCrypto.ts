@@ -75,7 +75,14 @@ export class Sealer {
   }
 }
 
-/** Decrypts the other side's direction of one stream. Counters must strictly increase: replays and reordering fail. */
+/** Thrown for a frame whose counter was seen already (said again after a route change). */
+export const REPLAYED = 'replayed frame';
+
+/**
+ * Decrypts the other side's direction of one stream. Counters must strictly increase: replays and
+ * reordering fail. `consecutive` (file chunks, written one after another): a skipped counter fails
+ * too, since a chunk went missing.
+ */
 export class Opener {
   private last = -1;
   constructor(
@@ -83,18 +90,21 @@ export class Opener {
     /** The direction of the SENDER. */
     private dir: 0 | 1,
     private stream: StreamId,
+    private consecutive = false,
   ) {}
 
   async open(frame: Uint8Array): Promise<Uint8Array> {
     if (frame.length < 8 + 16) throw new Error('short frame');
     const c = Number(new DataView(frame.buffer, frame.byteOffset, 8).getBigUint64(0));
-    if (c <= this.last) throw new Error('replayed frame');
+    if (c <= this.last) throw new Error(REPLAYED);
     const pt = await crypto.subtle.decrypt(
       { name: 'AES-GCM', iv: nonce(this.dir, this.stream, c) as BufferSource, additionalData: aad(this.dir, this.stream) as BufferSource },
       this.key,
       frame.subarray(8) as BufferSource,
     );
-    this.last = c; // only an authentic frame moves the counter forward
+    // Only an authentic frame says one went missing, or moves the counter forward.
+    if (this.consecutive && c !== this.last + 1) throw new Error('missing frame');
+    this.last = c;
     return new Uint8Array(pt);
   }
 }

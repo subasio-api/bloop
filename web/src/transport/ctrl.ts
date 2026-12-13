@@ -6,8 +6,11 @@ import type { FailReason } from '../lib/transferErrors.ts';
 
 /** Sent peer to peer on the encrypted control channel; the server never sees these. */
 export type Ctrl =
-  /** `iroh`: this device is the desktop app and can send and fetch files itself (`transfer/iroh.ts`). */
-  | { t: 'hi'; key: string; name: string; owner?: string; kind: Kind; sig: string; iroh?: boolean }
+  /**
+   * `iroh`: this device is the desktop app and can send and fetch files itself (`transfer/iroh.ts`).
+   * `z`: it takes packed file chunks (`lib/deflate.ts`).
+   */
+  | { t: 'hi'; key: string; name: string; owner?: string; kind: Kind; sig: string; iroh?: boolean; z?: boolean }
   /** The person changed their name or this device's name in Settings. */
   | { t: 'name'; name: string; owner?: string }
   /** Hang up: because the sender only accepts direct connections, or doesn't trust this one. */

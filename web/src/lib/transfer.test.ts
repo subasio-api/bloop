@@ -76,6 +76,37 @@ describe('transfer', () => {
     expect(r).toBe('bad');
     expect(sink.files.has('s')).toBe(false);
   });
+  it('counts what an opening sink says a piece held: packed pieces, and none for a repeat', async () => {
+    // Stands in for the storage worker: a piece is [flag][bytes], `0` says "had it already".
+    const sink = new MemSink();
+    const opening: Sink = {
+      ...sink,
+      size: (n) => sink.size(n),
+      hash: (n) => sink.hash(n),
+      remove: (n) => sink.remove(n),
+      write: async (n, off, piece, most) => {
+        if (piece[0] === 0) return 0;
+        const bytes = piece.subarray(1).length ? new Uint8Array(piece[1] * 1000).fill(piece[2]) : piece.subarray(1);
+        if (bytes.length > (most ?? Infinity)) throw new Error('too long');
+        await sink.write(n, off, bytes);
+        return bytes.length;
+      },
+    };
+    const whole = new Uint8Array(5000).fill(4);
+    const o = { ...(await offer()), size: 5000, hash: await blake3(whole), z: 1 as const };
+    const inc = new Incoming(o, opening, 's', 0);
+    await inc.start();
+    expect(await inc.push(Uint8Array.of(1, 3, 4))).toBe('more'); // 3 bytes in, 3000 out
+    expect(await inc.push(Uint8Array.of(0, 3, 4))).toBe('more'); // a repeat
+    expect(inc.received).toBe(3000);
+    expect(await inc.push(Uint8Array.of(1, 2, 4))).toBe('done');
+    expect(sink.files.get('s')).toEqual(whole);
+    // A piece that would run past the end fails the file.
+    const again = new Incoming(o, opening, 't', 0);
+    await again.start();
+    await again.push(Uint8Array.of(1, 4, 4));
+    await expect(again.push(Uint8Array.of(1, 2, 4))).rejects.toThrow('too long');
+  });
 });
 
 describe('safari-style files and names', () => {

@@ -6,15 +6,29 @@ import { Sealer, Stream } from '../lib/appCrypto.ts';
 
 export type DataSealer = (chunk: Uint8Array) => Promise<Uint8Array<ArrayBuffer>>;
 
-/** `dir` is the sender's direction. */
-export function dataSealer(key: CryptoKey, dir: 0 | 1, tag: Uint8Array): DataSealer {
+/**
+ * `dir` is the sender's direction. With `pack` (`deflate.ts`) each chunk is packed first; packing
+ * runs alongside, sealing strictly in the order the chunks came, as the counters must.
+ */
+export function dataSealer(
+  key: CryptoKey,
+  dir: 0 | 1,
+  tag: Uint8Array,
+  pack?: (chunk: Uint8Array) => Promise<Uint8Array>,
+): DataSealer {
   const sealer = new Sealer(key, dir, Stream.data);
-  return async (chunk) => {
-    const frame = await sealer.seal(chunk);
-    const out = new Uint8Array(4 + frame.length);
-    out.set(tag);
-    out.set(frame, 4);
-    return out;
+  let tail: Promise<unknown> = Promise.resolve();
+  return (chunk) => {
+    const packed = pack ? pack(chunk) : chunk;
+    const done = tail.then(async () => {
+      const frame = await sealer.seal(await packed);
+      const out = new Uint8Array(4 + frame.length);
+      out.set(tag);
+      out.set(frame, 4);
+      return out;
+    });
+    tail = done.catch(() => {});
+    return done;
   };
 }
 

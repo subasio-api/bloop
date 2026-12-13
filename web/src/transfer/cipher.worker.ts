@@ -3,15 +3,16 @@
 // by the storage worker, right where they are written.)
 import * as Comlink from 'comlink';
 import { openFrame, sealFrame, type ChannelId } from '../lib/relayChannel.ts';
+import { packer } from '../lib/deflate.ts';
 import { dataSealer, type DataSealer } from './sealed.ts';
 
 const sealers = new Map<string, DataSealer>();
 const give = (bytes: Uint8Array) => Comlink.transfer(bytes, [bytes.buffer]);
 
 const api = {
-  /** One per transfer attempt: its own key, its own nonce counter. */
-  start(id: string, key: CryptoKey, dir: 0 | 1, tag: Uint8Array) {
-    sealers.set(id, dataSealer(key, dir, tag));
+  /** One per transfer attempt: its own key, its own nonce counter; `z`: chunks are packed (`deflate.ts`). */
+  start(id: string, key: CryptoKey, dir: 0 | 1, tag: Uint8Array, z = false) {
+    sealers.set(id, dataSealer(key, dir, tag, z ? packer() : undefined));
   },
   async seal(id: string, chunk: Uint8Array) {
     const seal = sealers.get(id);

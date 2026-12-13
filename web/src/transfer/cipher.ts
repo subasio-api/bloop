@@ -12,8 +12,8 @@ const remote = () =>
 const give = (bytes: Uint8Array) => Comlink.transfer(bytes, [bytes.buffer]);
 
 export const cipher = {
-  start: (id: string, key: CryptoKey, dir: 0 | 1, tag: Uint8Array) =>
-    remote().start(id, key, dir, tag),
+  start: (id: string, key: CryptoKey, dir: 0 | 1, tag: Uint8Array, z?: boolean) =>
+    remote().start(id, key, dir, tag, z),
   seal: (id: string, chunk: Uint8Array) => remote().seal(id, give(chunk)),
   end: (id: string) => remote().end(id),
   sealRelay: (key: CryptoKey, ch: ChannelId, bytes: Uint8Array) =>

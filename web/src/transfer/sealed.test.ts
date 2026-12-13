@@ -18,6 +18,29 @@ describe('a sealed chunk', () => {
     expect(await opener.open(frames[1].subarray(4))).toEqual(Uint8Array.of(7));
     await expect(opener.open(frames[1].subarray(4))).rejects.toThrow('replayed');
   });
+
+  it('seals packed chunks in the order they came, however long each took to pack', async () => {
+    const k = await key();
+    // The first chunk takes longest to pack.
+    const pack = async (c: Uint8Array) => {
+      await new Promise((r) => setTimeout(r, c[0] === 0 ? 20 : 1));
+      return Uint8Array.of(9, ...c);
+    };
+    const seal = dataSealer(k, 0, Uint8Array.of(1, 2, 3, 4), pack);
+    const frames = await Promise.all([0, 1, 2].map((i) => seal(Uint8Array.of(i))));
+    const opener = new Opener(k, 0, Stream.data, true);
+    for (const [i, f] of frames.entries()) expect(await opener.open(f.subarray(4))).toEqual(Uint8Array.of(9, i));
+  });
+
+  it('as file chunks, refuses one that comes after a missing one', async () => {
+    const k = await key();
+    const seal = dataSealer(k, 0, Uint8Array.of(1, 2, 3, 4));
+    const frames = await Promise.all([0, 1, 2].map((i) => seal(Uint8Array.of(i))));
+    const opener = new Opener(k, 0, Stream.data, true);
+    await opener.open(frames[0].subarray(4));
+    await expect(opener.open(frames[2].subarray(4))).rejects.toThrow('missing');
+    expect(await opener.open(frames[1].subarray(4))).toEqual(Uint8Array.of(1));
+  });
 });
 
 async function* count(n: number) {

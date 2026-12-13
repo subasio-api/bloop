@@ -6,6 +6,8 @@ import { perf } from '../lib/perf.ts';
 import { storage } from '../lib/storage.ts';
 import type { FileOffer } from '../lib/transfer.ts';
 import { cleanName, type Device } from '../lib/people.ts';
+import { worthDeflating } from '../lib/deflate.ts';
+import { canDeflate } from '../platform/compression.ts';
 import { nativeTransfers } from '../platform/nativeTransfer.ts';
 import { hasWebRtc } from '../platform/webrtc.ts';
 import { patch, patchPeer } from '../store.ts';
@@ -33,6 +35,8 @@ export class Peer {
   device?: Device;
   /** It said it is the desktop app, so files can go to it over iroh (`transfer/iroh.ts`). */
   iroh = false;
+  /** It takes packed file chunks (`lib/deflate.ts`). */
+  deflate = false;
   /** The routes to this device: the encrypted relay, and a direct link when there is one. */
   readonly link: Link;
   /** Control messages that arrived while we were still waiting to be let in. */
@@ -171,7 +175,8 @@ export class Peer {
     const hash = this.keys.helloHash();
     const { key, secret } = this.mesh.id;
     const iroh = nativeTransfers() ? { iroh: true } : {};
-    this.send({ t: 'hi', key, ...this.mesh.me, ...iroh, sig: b64(sign(hash, secret)) });
+    const z = canDeflate() ? { z: true } : {};
+    this.send({ t: 'hi', key, ...this.mesh.me, ...iroh, ...z, sig: b64(sign(hash, secret)) });
   }
 
   /** The device proves it holds its key, over this exact connection. */
@@ -189,6 +194,7 @@ export class Peer {
       owner: cleanName(m.owner),
     };
     this.iroh = m.iroh === true;
+    this.deflate = m.z === true && canDeflate();
     this.connected = true;
     if (this.mesh.holds(this)) return this.mesh.hold(this);
     this.finishHi();
@@ -252,13 +258,18 @@ export class Peer {
     this.routes.cutDirect();
   }
 
-  /** Sender: a fresh key for this attempt. Returns the offer with the key's salt added. */
+  /**
+   * Sender: a fresh key for this attempt, and over the relay, packed chunks when they may shrink.
+   * Returns the offer with the key's salt (and `z`) added.
+   */
   async startSend(offer: FileOffer): Promise<FileOffer> {
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const key = await this.keys.transferKey(this.mesh.id.key, this.device!.key, salt);
     const ks = b64(salt);
-    await cipher.start(ks, key, this.keys.dir, salt.slice(0, 4));
-    return { ...offer, ks };
+    const z = this.deflate && this.link.route === 'relay' && worthDeflating(offer.mime, offer.name);
+    await cipher.start(ks, key, this.keys.dir, salt.slice(0, 4), z);
+    const { z: _, ...rest } = offer;
+    return z ? { ...rest, ks, z: 1 } : { ...rest, ks };
   }
 
   /** Receiver: the key for an incoming file, from the salt in its offer. Returns its chunks' tag. */
@@ -266,7 +277,7 @@ export class Peer {
     const salt = offer.ks ? unb64(offer.ks) : undefined;
     if (!salt || salt.length !== 16) throw new Error('the offer carries no transfer key');
     const key = await this.keys.transferKey(this.mesh.id.key, this.device!.key, salt);
-    await storage.openWith(store, key, this.keys.other, offer.size);
+    await storage.openWith(store, key, this.keys.other, offer.size, offer.z === 1);
     return salt.slice(0, 4);
   }
 

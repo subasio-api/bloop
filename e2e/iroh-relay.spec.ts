@@ -31,7 +31,9 @@ async function device(browser: Browser) {
   return page;
 }
 
-const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
+const bytesSent = (p: Page) => sent.get(p)!.reduce((n, f) => n + f.length, 0);
+
+const sha256 =(b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 async function send(from: Page, to: Page, name: string, bytes: Buffer) {
   await from.getByTestId('file-input').setInputFiles({ name, mimeType: 'application/octet-stream', buffer: bytes });
@@ -54,7 +56,10 @@ test('without WebRTC, files cross an iroh relay whole and sealed', async ({ brow
   // Several relay frames (each several datagrams) and a part of one; a readable one; an empty one.
   await send(a, b, 'there.bin', randomBytes(3 * 1024 * 1024 + 123));
   const plain = Buffer.from('meet me by the fountain at noon\n'.repeat(4000));
+  const before = bytesSent(b);
   await send(b, a, 'note.txt', plain);
+  // Text goes packed over the relay: far fewer bytes than the file (128 KB) crossed it.
+  expect(bytesSent(b) - before).toBeLessThan(plain.length / 4);
   await send(a, b, 'empty.bin', Buffer.alloc(0));
 
   // Both pages used the relay, and nothing readable went through it.
