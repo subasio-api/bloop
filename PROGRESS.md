@@ -6,12 +6,12 @@
 
 ## In progress
 
-## Next
-
 1. [hard] H1-speed: Browser Relay & Native Desktop Speed Breakthrough + Corruption Fix.
    - Browser (`reliable.ts`, `relayClient.ts`, `receiver.ts`, `sender.ts`): replace Go-Back-N with Selective ACK (SACK), adaptive sliding window, and `bufferedAmount` backpressure pacing; fix EOF/reordering corruption race; add 2–4 parallel relay lanes (>1 MB); stream compressible MIME types through `CompressionStream('deflate-raw')` (skip already-compressed formats); add background ICE upgrade retries.
    - Native (`net/`): switch the iroh (noq) transport to BBR congestion control + 16–32 MB flow windows + multi-connection striping (striping already exists via `MAX_LANES`: tune and measure), and decouple disk I/O with double-buffered read-ahead/write-behind + single completion `sync_data()`.
    - Done when: unit tests + `iroh-relay` & `transfer` Playwright specs pass 5/5 with zero corruption, native `net/` tests pass, and before/after browser relay + native file-to-file loopback MB/s are recorded via `record-bench.mjs`.
+
+## Next
 
 2. [hard] H2-modular-core: Drop-First Core — Persistent Rooms, Unified People, 1-on-1 Knock, Drop Bundles & `pages.dev` QR.
    - Persist Rooms locally (IndexedDB + desktop sync) as switchable, renameable spaces (`{ roomId, roomSecret, name, pinnedAt }`) without dropping active transfers on switch.
