@@ -55,6 +55,22 @@ describe('sealed records', () => {
     expect((await sealRecord(out, { published: 0 })).length).toBe(SEALED_LEN);
   });
 
+  it('are 888 bytes with or without a knock, so a knock leaks nothing (H2)', async () => {
+    expect(SEALED_LEN).toBe(888);
+    const out = outgoingSlot(SECRET, ME, YOU, DAY);
+    const reader = incomingSlot(SECRET, YOU, ME, DAY);
+    for (const record of [
+      { published: 1_796_700_000 },
+      { published: 1_796_700_000, knock: 0 },
+      { published: 1_796_700_000, knock: 1_796_700_123 },
+      { published: 0, knock: Number.MAX_SAFE_INTEGER },
+    ]) {
+      const sealed = await sealRecord(out, record);
+      expect(sealed.length, JSON.stringify(record)).toBe(888);
+      expect(await openRecord(reader, sealed)).toEqual(record);
+    }
+  });
+
   it('are different each time (a fresh nonce) but say the same', async () => {
     const out = outgoingSlot(SECRET, ME, YOU, DAY);
     const [a, b] = [await sealRecord(out, { published: 5 }), await sealRecord(out, { published: 5 })];

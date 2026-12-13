@@ -161,3 +161,23 @@ fn days_are_utc_days_since_1970() {
     // 2026-12-08 is day 20,795.
     assert_eq!(day_of(UNIX_EPOCH + Duration::from_secs(1_796_688_000)), 20_795);
 }
+
+/// H2: a knock leaks nothing. Every sealed record is exactly 888 bytes whether it knocks or not, for
+/// a browser's presence record and for a full record with addresses alike, and it still opens.
+#[test]
+fn a_knock_never_changes_the_sealed_length() {
+    assert_eq!(SEALED_LEN, 888);
+    let (alice, bob) = (identity(), identity());
+    let (a_secret, b_secret) = pair(&alice, &bob);
+    let (a, b) = (alice.public(), bob.public());
+    let day = day_of(std::time::SystemTime::now());
+    let (out, inn) = (Slot::outgoing(&a_secret, &a, &b, day), Slot::incoming(&b_secret, &b, &a, day));
+    for base in [Record::presence(1_765_000_000), record(0), record(4)] {
+        for knock in [None, Some(0), Some(1_765_000_123), Some(u64::MAX)] {
+            let sent = base.clone().knocking(knock);
+            let sealed = out.seal(&sent).expect("seal");
+            assert_eq!(sealed.len(), 888, "knock {knock:?}");
+            assert_eq!(inn.open(&sealed).expect("open"), sent);
+        }
+    }
+}
