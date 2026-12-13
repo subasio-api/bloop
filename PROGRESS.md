@@ -27,7 +27,7 @@
 
 ## Next
 
-3. H3-workspace-ux: Unified 3-Part Workspace, Contextual Staging Bar, Drop Cards, Security Clarity & Mobile 390x844 Fix.
+3. [blocked] H3-workspace-ux: Unified 3-Part Workspace, Contextual Staging Bar, Drop Cards, Security Clarity & Mobile 390x844 Fix.
    - Remove playroom/rug/desks/DoorCrowd, curved gradient header blobs, floating title circles, and all "someone's desk" / "bloop's server" / "everyone in the room" (in 1-on-1) copy.
    - Build 3-part shell (collapsible left rail on desktop, 3 bottom tabs on mobile): `Drop`, `People`, `Rooms`, plus unified `+ Connect` modal (smart input + Offline/Same Room + Air-Gap Capsule tabs) and desktop `Ctrl+K`/`Cmd+K` command palette.
    - Global drag-anywhere overlay reaching any target in <=2 taps without creating a room; quiet pulse orb when empty/connecting collapsing into compact peer bar (stagnant strand when idle, gentle directional fiber pulse ONLY while transferring, static under `prefers-reduced-motion`), giving >=70% desktop viewport to files.
