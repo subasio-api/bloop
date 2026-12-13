@@ -30,10 +30,19 @@ describe('a page opened from disk', () => {
     expect(pageLocation()).toEqual({ pathname: '/join', hash: '' });
   });
 
-  it('moves by changing only the hash, and its links carry only the code', () => {
+  it('moves by changing only the hash, and its links go to the public web app', () => {
     disk('');
     expect(pageUrl('/r/1234#tiger-moon')).toBe('#/r/1234#tiger-moon');
-    expect(pageOrigin()).toBe('bloop://');
+    expect(pageOrigin()).toBe('https://bloop-ed3.pages.dev');
     expect(new URL(`${pageOrigin()}/r/1234#tiger-moon`).pathname).toBe('/r/1234');
+  });
+});
+
+describe('the desktop app', () => {
+  it('links and QR codes go to the public web app, not the app’s own origin', () => {
+    at('http:', '/r/1234', '#tiger-moon', 'http://tauri.localhost');
+    vi.stubGlobal('window', { __TAURI_INTERNALS__: {} });
+    expect(pageOrigin()).toBe('https://bloop-ed3.pages.dev');
+    expect(pageLocation()).toEqual({ pathname: '/r/1234', hash: '#tiger-moon' });
   });
 });

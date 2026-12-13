@@ -28,3 +28,19 @@ function onThisHost(list: string): string {
     .map((u) => (u.trim().startsWith('/') ? `${scheme}://${location.host}${u.trim()}` : u))
     .join(',');
 }
+
+/** Where the public web app lives. Links and QR codes made by the desktop app or a copy opened from disk point here. */
+export const DEFAULT_WEB_ORIGIN = 'https://bloop-ed3.pages.dev';
+
+/** VITE_PUBLIC_WEB_ORIGIN if it is an http(s) URL (only its origin is kept), else the default. */
+export function publicWebOrigin(
+  configured: string | undefined = import.meta.env.VITE_PUBLIC_WEB_ORIGIN,
+): string {
+  try {
+    const url = new URL((configured ?? '').trim());
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.origin;
+  } catch {
+    // Not a URL: the default below.
+  }
+  return DEFAULT_WEB_ORIGIN;
+}
