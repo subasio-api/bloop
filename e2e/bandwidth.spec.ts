@@ -48,16 +48,19 @@ test('a 1 MB/s cap makes 5 MB take at least 4 seconds, and the file still arrive
   await expect(card).toContainText('5.0 MB');
 });
 
-test('without a cap the same file is not held back', async ({ browser }) => {
+// A bigger file than the capped one, so a few seconds of setting up (reading the file, loading the
+// file layer, the offer) can't hide a hold-back: at 1 MB/s 20 MB would take 20 s; it must take under
+// 10 s, at least 2 MB/s, which is stricter than the old 5 MB in 4 s.
+test('without a cap a file is not held back', async ({ browser }) => {
   const a = await device(browser, 'Sam');
   const b = await device(browser, 'Bea');
   await pair(a, b);
   const t0 = Date.now();
-  await a.getByTestId('file-input').setInputFiles({ name: 'fast.bin', mimeType: 'application/octet-stream', buffer: randomBytes(5 * MB) });
+  await a.getByTestId('file-input').setInputFiles({ name: 'fast.bin', mimeType: 'application/octet-stream', buffer: randomBytes(20 * MB) });
   await expect(b.getByTestId('inbox-file').filter({ hasText: 'fast.bin' }).getByTestId('save')).toBeVisible({
     timeout: 60_000,
   });
-  expect(Date.now() - t0).toBeLessThan(4000);
+  expect(Date.now() - t0).toBeLessThan(10_000);
 });
 
 test('on mobile data sending waits, and Send anyway lets it go', async ({ browser }) => {

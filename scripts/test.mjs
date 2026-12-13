@@ -36,10 +36,11 @@ const shards = (project, n) =>
 const FULL = {
   base: ['npm run -s lint', unit, fileLayer, rustRest, 'npm run -s build', 'npm run -s check:dev'],
   'rust-big': [rustBig],
-  // About 156 tests each. Chromium takes about 7.5 s a test, Firefox about 16 s, so Firefox needs
-  // more, smaller stages to stay under the 10-minute command. WebKit skips the WebRTC specs.
+  // About 170 tests each. Chromium takes about 7.5 s a test, Firefox about 28 s, so Firefox needs
+  // more, smaller stages to stay under the 10-minute command (6 stages ran out of time once the B
+  // and L specs were added). WebKit skips the WebRTC specs.
   ...shards('chromium', 3),
-  ...shards('firefox', 6),
+  ...shards('firefox', 10),
   webkit: [playwright('--project=webkit')],
   'real-msedge': [playwright('--project=real-msedge')],
   'real-brave': [playwright('--project=real-brave')],
