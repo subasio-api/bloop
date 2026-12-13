@@ -140,14 +140,15 @@ export function SendBox() {
           title="Clean a link, strip photo details, cover or crop a picture"
           className="btn btn-quiet max-sm:flex-1"
         >
-          <ShieldCheck size={18} /> Privacy tools
+          {/* Icon only on wider screens, so the row stays one line and the bar fits a laptop screen. */}
+          <ShieldCheck size={18} /> <span className="sm:sr-only">Privacy tools</span>
         </button>
         <button
           onClick={() => setShare(true)}
           title="Send previews before the originals, or pack files and a note as one handoff"
           className="btn btn-quiet max-sm:flex-1"
         >
-          <Images size={18} /> Previews and handoff
+          <Images size={18} /> <span className="sm:sr-only">Previews and handoff</span>
         </button>
         {why && (
           <span
