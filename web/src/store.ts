@@ -172,6 +172,8 @@ interface State {
   joinRequests: JoinRequest[];
   /** A plain-language warning to show above the room (for example after a code mismatch). */
   warning?: string;
+  /** Host: joining by the spoken words is paused until this time (ms since 1970); the room shows a countdown. */
+  spokenPausedUntil?: number;
   prefsLoaded: boolean;
   /** The first-launch introduction was finished or skipped. Saved on this device only. */
   onboarded: boolean;

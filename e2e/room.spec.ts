@@ -120,6 +120,27 @@ test('a wrong code is refused and never connects', async ({ browser }) => {
   await expect(cards(a.page)).toHaveCount(0);
 });
 
+test('the host sees a countdown while spoken joins are paused, and it goes when time is up', async ({ browser }) => {
+  const a = await device(browser);
+  await createRoom(a.page);
+  await expect(a.page.getByTestId('spoken-pause')).toHaveCount(0);
+  // What the room does after the third word change in ten minutes (the rule itself is unit tested
+  // in `hostRoom.test.ts`): hand the app the new words and when the pause ends.
+  const pause = (ms: number) =>
+    a.page.evaluate(async (ms) => {
+      const { takeNewWords } = await import('/src/room/newWords.ts');
+      const mesh = (window as unknown as { __bloop: { code: never } }).__bloop;
+      takeNewWords(mesh.code, 'moss-pearl', Date.now() + ms);
+    }, ms);
+  await pause(120_000);
+  await expect(a.page.getByTestId('spoken-pause')).toContainText(/opens again in [12]:\d\d/);
+  const first = await a.page.getByTestId('spoken-pause').innerText();
+  await expect.poll(() => a.page.getByTestId('spoken-pause').innerText()).not.toBe(first);
+  await pause(2500);
+  await expect(a.page.getByTestId('spoken-pause')).toContainText('0:0');
+  await expect(a.page.getByTestId('spoken-pause')).toHaveCount(0, { timeout: 6000 });
+});
+
 test('text, chat and typing go peer to peer, never through the server', async ({ browser }) => {
   const a = await device(browser);
   const b = await device(browser);

@@ -5,6 +5,7 @@ import { deviceKind, isIOS } from '../../platform/device.ts';
 import { patch, useBloop, type RoomError } from '../../store.ts';
 import { go, roomPath } from '../nav.ts';
 import { ServerStatus } from '../ServerStatus.tsx';
+import { SpokenPause } from './SpokenPause.tsx';
 
 const ERRORS: Record<RoomError, string> = {
   'no-room': 'There’s no room with that code. Check the number, or ask for a new code.',
@@ -70,6 +71,7 @@ export function Alerts() {
           </button>
         </motion.p>
       )}
+      <SpokenPause key="spoken-pause" />
       {status === 'connecting' && <ServerStatus />}
       {busy && isIOS(deviceKind()) && (
         <p className="flex items-center gap-2 rounded-xl bg-lime p-4 font-bold text-on-lime">

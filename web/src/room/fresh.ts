@@ -23,6 +23,7 @@ export function freshRoom(code: RoomCode, me: State['me']): Partial<State> {
     hostName: undefined,
     joinRequests: [],
     warning: undefined,
+    spokenPausedUntil: undefined,
     keyChanged: {},
     roomDecor: undefined,
     decorating: false,
