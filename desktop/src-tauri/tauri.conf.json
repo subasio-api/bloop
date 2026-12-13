@@ -40,6 +40,15 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Send files, text and chat between your devices",
+    "fileAssociations": [
+      {
+        "ext": ["beam"],
+        "name": "Bloop Capsule",
+        "description": "A Bloop Capsule: files for one of your people",
+        "mimeType": "application/x-bloop-capsule",
+        "role": "Viewer"
+      }
+    ],
     "windows": { "wix": { "language": "en-US" } }
   }
 }

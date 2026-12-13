@@ -26,7 +26,8 @@ export const forApp = (c: Contact): ContactForApp => ({
 
 /** Desktop app, at start: hands over your people, and "Always hide Tor use" now and on every change. */
 export function startDesktopPeople(api: DesktopPeople): void {
-  startContactSync(api);
+  const handedOver = new Promise<void>((done) => startContactSync(api, done));
+  void import('../platform/capsuleLaunch.ts').then((m) => m.startCapsuleLaunch(api, handedOver));
   const hide = (on: boolean) => void api.setHideTor(on).catch(() => {});
   if (useBloop.getState().prefsLoaded) hide(useBloop.getState().hideTorUse);
   useBloop.subscribe((s, prev) => {
@@ -34,14 +35,15 @@ export function startDesktopPeople(api: DesktopPeople): void {
   });
 }
 
-/** Hands the list over now and after every change. Returns a function that stops it. */
-export function startContactSync(api: DesktopPeople): () => void {
+/** Hands the list over now and after every change (`handedOver` is called after each). Returns a function that stops it. */
+export function startContactSync(api: DesktopPeople, handedOver?: () => void): () => void {
   let latest = Promise.resolve();
   const push = async () => {
     const [me, list] = await Promise.all([identity(), listContacts()]);
     // Known here first: until the app has the list too, it treats them as not Trusted (Tor only).
     saved = new Set(list.map((c) => c.key));
     await api.sync(me.key, list.map(forApp));
+    handedOver?.();
   };
   // One after another, so an older list never lands after a newer one.
   const run = () => {

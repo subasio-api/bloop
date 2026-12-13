@@ -15,6 +15,7 @@
 //! here from the contacts list (`contacts.rs`), never by the webview.
 
 pub mod capsule;
+pub mod capsule_launch;
 pub mod commands;
 pub mod contacts;
 mod control;

@@ -15,6 +15,7 @@ use super::nearby::session::{LinkView, Nearby};
 use super::save_commands::save_dir;
 use super::save_folder::SaveFolder;
 use super::shield::HideTor;
+use super::capsule_launch::PendingCapsule;
 use super::{Native, OfferView, capsule, read};
 
 /// Opens the system picker for files (or folders) and returns the chosen paths, remembering them
@@ -106,6 +107,21 @@ pub async fn capsule_open<R: Runtime>(
         let _ = tx.send(path);
     });
     let Some(path) = rx.await.ok().flatten().and_then(|path| path.into_path().ok()) else { return Ok(None) };
+    let contacts = native.contacts().clone();
+    let opened = tauri::async_runtime::spawn_blocking(move || capsule::open(&contacts, &path, &folder));
+    opened.await.map_err(|e| e.to_string())?.map(Some)
+}
+
+/// Opens the Capsule a double-click brought (see [`super::capsule_launch`]); `None` if none waits.
+#[tauri::command]
+pub async fn capsule_open_pending<R: Runtime>(
+    app: AppHandle<R>,
+    native: State<'_, Native>,
+    save: State<'_, SaveFolder>,
+    pending: State<'_, PendingCapsule>,
+) -> Result<Option<capsule::OpenedView>, String> {
+    let Some(path) = pending.take() else { return Ok(None) };
+    let folder = save_dir(&app, &save)?;
     let contacts = native.contacts().clone();
     let opened = tauri::async_runtime::spawn_blocking(move || capsule::open(&contacts, &path, &folder));
     opened.await.map_err(|e| e.to_string())?.map(Some)

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use tauri::{DragDropEvent, Emitter, Manager, WindowEvent};
 
 use bloop_net::{Admitted, IdentityKey, Vault};
+use native::capsule_launch::{self, PendingCapsule};
 use native::contacts::Contacts;
 use native::home_relay::HomeRelaySwitch;
 use native::shield::{self, HideTor};
@@ -28,7 +29,16 @@ pub fn run() {
     );
     tauri::Builder::default()
         // Registered first (its docs say so): a second launch shows the first copy's window.
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| tray::show_main(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // A Capsule double-clicked while the app runs: the page opens it.
+            if let Some(path) = capsule_launch::path_in(&args) {
+                if let Some(pending) = app.try_state::<PendingCapsule>() {
+                    pending.set(path);
+                    let _ = app.emit(capsule_launch::EVENT, ());
+                }
+            }
+            tray::show_main(app)
+        }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             Some(vec![autostart::HIDDEN_ARG]),
@@ -55,6 +65,12 @@ pub fn run() {
             app.manage(native.with_home(relay.at(), native::home::public_boards()));
             app.manage(relay);
             app.manage(hide);
+            // Started by a double-clicked Capsule: it opens once the page has handed over contacts.
+            let pending = PendingCapsule::default();
+            if let Some(path) = capsule_launch::path_in(std::env::args()) {
+                pending.set(path);
+            }
+            app.manage(pending);
             // Where received files go: the folder the person chose, else Downloads.
             app.manage(native::save_folder::SaveFolder::load(&data));
             // While the home relay runs, Trusted contacts' records are read again every so often
@@ -114,6 +130,7 @@ pub fn run() {
             commands::tor_hide_set,
             commands::capsule_make,
             commands::capsule_open,
+            commands::capsule_open_pending,
             commands::home_relay_start,
             commands::home_relay_stop,
             commands::home_relay_status,
