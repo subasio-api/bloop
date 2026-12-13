@@ -51,6 +51,12 @@ export interface InboxItem {
     native?: boolean;
     /** Where it was saved on this computer, when it came app to app. */
     saved?: string;
+    /** The folder it sits in (`Photos/2024`), when it came as part of a folder. */
+    folder?: string;
+    /** Shared by the files of one folder sent together: they are shown and saved as one. */
+    batch?: string;
+    /** The person saved it (the sender got a receipt); a rename no longer applies. */
+    kept?: boolean;
   };
 }
 /** A send, receive or save that failed. Shown on the side it happened with a Retry button. */

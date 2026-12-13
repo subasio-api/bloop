@@ -3,7 +3,6 @@ import { contactFor } from '../lib/contactSync.ts';
 import { detailOf, type FailDetail } from '../lib/debugInfo.ts';
 import { perf } from '../lib/perf.ts';
 import { bloop } from '../lib/sound.ts';
-import { hashFile } from '../lib/storage.ts';
 import type { FileOffer } from '../lib/transfer.ts';
 import { reasonFor, sayReason, type FailReason } from '../lib/transferErrors.ts';
 import { addTransferError, clearTransferError, patch } from '../store.ts';
@@ -13,9 +12,11 @@ import { nativeTransfers, type NativeOffer } from '../platform/nativeTransfer.ts
 import { HIGH_WATER } from '../transport/routes.ts';
 import { cipher } from './cipher.ts';
 import { offerIroh, withdrawIroh } from './iroh.ts';
-import { hashNative, isNative, readChunks, type Outgoing } from './outgoing.ts';
+import { folderOf, readChunks, type Outgoing } from './outgoing.ts';
+import { offerFor } from './prepare.ts';
 import { ahead } from './sealed.ts';
 import { SendQueue, type Queued } from './sendQueue.ts';
+import { canRename, logSent, renameSent, setSent, useSent } from './sentLog.ts';
 
 interface Job {
   offer: FileOffer;
@@ -49,42 +50,53 @@ export class Sender {
 
   async sendFiles(files: Outgoing[], keys: string[], settled?: (key: string) => void) {
     if (keys.length) patch({ sentOnce: true });
+    // The files of a folder picked or dropped together are shown and saved together.
+    const batch = files.some(folderOf) ? crypto.randomUUID() : undefined;
     for (const file of files) {
-      let hash: string;
       this.preparing++;
-      try {
-        hash = await (isNative(file) ? hashNative(file, this.native) : hashFile(file));
-      } catch (e) {
-        const id = crypto.randomUUID();
-        const why = reasonFor(e);
-        addTransferError({
-          id,
-          dir: 'send',
-          name: file.name,
-          reason: sayReason(why === 'other' ? 'read' : why, 'send'),
-          detail: detailOf(e, 'hash', file),
-          retry: () => {
-            clearTransferError(id, 'send');
-            void this.sendFiles([file], keys, settled);
-          },
-        });
+      const offer = await offerFor(file, this.native, batch, () => void this.sendFiles([file], keys, settled)).finally(
+        () => this.preparing--,
+      );
+      if (!offer) {
         for (const k of keys) settled?.(k);
         continue;
-      } finally {
-        this.preparing--;
       }
-      const offer: FileOffer = {
-        t: 'file',
-        id: crypto.randomUUID(),
-        name: file.name,
-        size: file.size,
-        mime: file.type,
-        hash,
-      };
       this.sent.set(offer.id, { offer, file });
       this.sentTo.set(offer.id, new Set(keys));
+      const to = Object.fromEntries(keys.map((k) => [k, 'queued' as const]));
+      const { id, name, size, path: folder } = offer;
+      logSent([{ id, name, size, folder, batch: folder && batch, at: Date.now(), file, to }]);
       for (const k of keys) this.enqueue(k, { offer, file, settled });
     }
+  }
+
+  /** "Send this first": these files go ahead of every other file waiting for each device. */
+  first(ids: string[]) {
+    const set = new Set(ids);
+    for (const key of this.outbox.keys()) {
+      this.outbox.first(key, set);
+      this.pump(key);
+    }
+  }
+
+  /**
+   * "Rename for this transfer": the name the receivers get, not the one on this device's disk.
+   * Devices it was offered to already are told; the rest get it with the offer. False if too late.
+   */
+  rename(id: string, name: string): boolean {
+    const job = this.sent.get(id);
+    const item = useSent.getState().items.find((i) => i.id === id);
+    const clean = name.trim();
+    if (!job || !item || !clean || clean.length > 255 || !canRename(item)) return false;
+    job.offer.name = clean;
+    renameSent(id, clean);
+    for (const key of this.sentTo.get(id) ?? []) this.peerFor(key)?.send({ t: 'rename', id, name: clean });
+    return true;
+  }
+
+  /** A receiver's receipt: it saved the file. Only a device the file went to can say so. */
+  receipt(key: string, id: string) {
+    if (this.sentTo.get(id)?.has(key)) setSent(id, key, 'saved');
   }
 
   /** A file is being prepared, or is on its way to a device that is here. */
@@ -118,6 +130,9 @@ export class Sender {
 
   /** The receiver says how much of a file it has stored. */
   progress(key: string, id: string, bytes: number) {
+    // App to app there is no "accept": the first progress says it is on its way.
+    const item = useSent.getState().items.find((i) => i.id === id);
+    if (item?.to[key] === 'offered') setSent(id, key, 'sending');
     this.outbox.progress(key, id, bytes);
     this.setSending(key, this.outbox.fraction(key));
   }
@@ -137,6 +152,7 @@ export class Sender {
   }
 
   private enqueue(key: string, job: Job) {
+    setSent(job.offer.id, key, 'queued');
     this.outbox.add(key, job);
     this.pump(key);
   }
@@ -165,13 +181,17 @@ export class Sender {
       // App to app: the receiving app may fetch it itself over iroh, or still accept the old way.
       viaIroh = await offerIroh(this.native, job.file, p.iroh, contactFor(p.device?.key));
       if (viaIroh) this.viaIroh.set(`${key}:${job.offer.id}`, viaIroh);
-      p.offer(viaIroh ? { ...attempt, ticket: viaIroh.ticket } : attempt);
+      // Under the name it has now: it may have been renamed while it waited.
+      const named = { ...attempt, name: job.offer.name };
+      p.offer(viaIroh ? { ...named, ticket: viaIroh.ticket } : named);
+      setSent(job.offer.id, key, 'offered');
       let accepted = await p.waits.wait(job.offer.id, 'accept');
       // An answer to an earlier attempt, still on its way when the route changed: not ours.
       while (accepted.t === 'accept' && accepted.ks !== attempt.ks)
         accepted = await p.waits.wait(job.offer.id, 'accept');
       let result = accepted;
       if (accepted.t === 'accept') {
+        setSent(job.offer.id, key, 'sending');
         // Taken the old way (the receiver couldn't fetch it over iroh): its ticket must not work now.
         withdrawIroh(this.native, viaIroh);
         const pieces = readChunks(job.file, accepted.offset, p.chunkSize(), this.native);
@@ -197,9 +217,11 @@ export class Sender {
       job.settled?.(key);
       if (p.waits.aborted.delete(job.offer.id)) {
         // The sender cancelled: not an error, so nothing is shown.
+        setSent(job.offer.id, key, 'declined');
         this.setSending(key, this.outbox.fraction(key));
       } else if (result.t === 'bad' && result.reason === 'cancelled') {
         // The receiver chose not to take this file: that's not an error, so nothing is shown.
+        setSent(job.offer.id, key, 'declined');
         this.setSending(key, this.outbox.fraction(key));
       } else if (result.t === 'bad') {
         this.sendFailed(key, job, result.reason ?? 'other', {
@@ -211,6 +233,7 @@ export class Sender {
         });
       } else {
         if (result.t === 'ok') {
+          setSent(job.offer.id, key, 'done');
           perf.transfer(job.offer.size, performance.now() - startedAt);
           bloop('finished');
           celebrate();
@@ -224,7 +247,10 @@ export class Sender {
       // Connection dropped or route changed: the file stays queued, and starts again from the last
       // chunk the receiver stored.
       const why = (e as Error)?.message ?? '';
-      if (p.closed || why === 'closed' || why === 'peer gone' || why === REROUTED) return;
+      if (p.closed || why === 'closed' || why === 'peer gone' || why === REROUTED) {
+        setSent(job.offer.id, key, 'queued');
+        return;
+      }
       // Anything else is a real failure (the file can't be read): say so instead of retrying forever.
       this.outbox.finish(key, entry);
       job.settled?.(key);
@@ -246,6 +272,7 @@ export class Sender {
 
   private sendFailed(key: string, job: Job, reason: FailReason, detail?: FailDetail) {
     const id = `${job.offer.id}:${key}`;
+    setSent(job.offer.id, key, 'failed');
     this.setSending(key, this.outbox.fraction(key));
     addTransferError({
       id,

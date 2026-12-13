@@ -1,5 +1,5 @@
 /** Why a file transfer failed, in terms a person can act on. */
-export type FailReason = 'storage' | 'damaged' | 'read' | 'other' | 'cancelled';
+export type FailReason = 'storage' | 'damaged' | 'read' | 'other' | 'cancelled' | 'unsafe';
 
 /** The error name of a chunk that failed its integrity check. */
 export const DAMAGED = 'DamagedChunkError';
@@ -19,6 +19,7 @@ export function reasonFor(e: unknown): FailReason {
 export function sayReason(r: FailReason, side: 'send' | 'receive' | 'save'): string {
   if (r === 'cancelled') return 'it was cancelled';
   if (r === 'read') return 'the file couldn’t be read, maybe it was moved or deleted';
+  if (r === 'unsafe') return 'its folder path could reach outside the folder it is saved in, so it was refused';
   if (side === 'send') {
     if (r === 'storage') return 'the other device is out of storage space';
     if (r === 'damaged') return 'the file got damaged on the way';

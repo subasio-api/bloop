@@ -1,18 +1,20 @@
 import { DATA_OVERHEAD } from '../lib/appCrypto.ts';
 import { celebrate } from '../lib/confetti.ts';
-import { detailOf, type Step } from '../lib/debugInfo.ts';
+import type { Step } from '../lib/debugInfo.ts';
 import { bloop } from '../lib/sound.ts';
 import { sealedStorage, storage } from '../lib/storage.ts';
 import { definitelyTooBig } from '../lib/storageFit.ts';
 import { Incoming, displayName, type FileOffer } from '../lib/transfer.ts';
-import { reasonFor, sayReason, type FailReason } from '../lib/transferErrors.ts';
+import { reasonFor, type FailReason } from '../lib/transferErrors.ts';
 import { alertMe } from '../room/alert.ts';
 import { askedAbout } from '../room/approval.ts';
-import { addTransferError, clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
+import { clearTransferError, patch, updateInbox, useBloop } from '../store.ts';
 import type { Peer } from '../transport/peer.ts';
 import { nativeTransfers } from '../platform/nativeTransfer.ts';
 import { contactFor, takesAtOnce } from './acceptRule.ts';
+import { cardOf, showCard, unsafePath } from './inboxCard.ts';
 import type { Arriving } from './inbound.ts';
+import { receiveFailed, senderLostIt } from './receiveFail.ts';
 import { canFetch } from './iroh.ts';
 import { takeViaIroh } from './irohReceive.ts';
 
@@ -62,6 +64,11 @@ export class Receiver {
     const owner = this.owners.get(m.id) ?? useBloop.getState().inbox.find((i) => i.id === m.id)?.from;
     if (owner && owner !== from) return;
     this.owners.set(m.id, from);
+    if (unsafePath(m)) {
+      console.warn('bloop: refused a file whose folder path is not safe');
+      p.send({ t: 'bad', id: m.id, reason: 'unsafe' });
+      return;
+    }
     const contact = await contactFor(from);
     const seen = itemOf(from, m.id)?.file;
     // Offered again after a route change: it was already accepted, so carry on.
@@ -72,19 +79,8 @@ export class Receiver {
     }
     // Ask first: the receiver sees the name and size and picks. Nothing is stored or sent until Accept.
     this.offered.set(m.id, { p, m });
-    const file = {
-      name: displayName(m.name),
-      size: m.size,
-      mime: m.mime,
-      store: '',
-      received: 0,
-      status: 'offered' as const,
-    };
-    patch((s) =>
-      s.inbox.some((i) => i.id === m.id)
-        ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
-        : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
-    );
+    const file = cardOf(m, { store: '', received: 0, status: 'offered' });
+    showCard(from, m.id, file);
     if (seen?.status === 'offered') return;
     bloop('file');
     askedAbout(p.device!, file.name);
@@ -149,19 +145,31 @@ export class Receiver {
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== id) }));
   }
 
+  /**
+   * "Rename for this transfer" from the device that offered it: the card takes the new name,
+   * unless the file was saved already or the app is writing it to disk under its own name.
+   */
+  renamed(from: string, id: string, name: unknown) {
+    const f = itemOf(from, id)?.file;
+    const clean = typeof name === 'string' ? displayName(name.trim()).slice(0, 255) : '';
+    if (!f || f.native || f.kept || !clean) return;
+    const o = this.offered.get(id);
+    if (o) o.m = { ...o.m, name: clean };
+    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, name: clean } }));
+  }
+
+  /** The person saved a file: the sender gets a receipt ("Saved"), once. */
+  kept(id: string) {
+    const item = useBloop.getState().inbox.find((i) => i.id === id);
+    if (!item?.file || item.file.kept) return;
+    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, kept: true } }));
+    this.host.peerFor(item.from)?.send({ t: 'saved', id });
+  }
+
   /** Our Retry reached a sender that no longer has the file. */
   noJob(from: string, id: string) {
     const item = itemOf(from, id);
-    if (!item?.file) return;
-    const { name } = item.file;
-    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, status: 'bad' } }));
-    addTransferError({
-      id,
-      dir: 'receive',
-      name,
-      reason: 'that device no longer has the file. Ask them to send it again',
-      retry: () => this.retry(from, id, name),
-    });
+    if (item?.file) senderLostIt(this.host.peerFor, from, id, item.file.name);
   }
 
   /** Test hook: the next incoming file chunk fails to store, as if this device's storage were full. */
@@ -224,21 +232,8 @@ export class Receiver {
     if (before?.status === 'done') return p.send({ t: 'ok', id: m.id });
     const incoming = new Incoming(m, sealedStorage, store, DATA_OVERHEAD);
     let arriving: Arriving;
-    const file = {
-      name: displayName(m.name),
-      size: m.size,
-      mime: m.mime,
-      store,
-      received: 0,
-      status: 'receiving' as const,
-      paused: before?.paused,
-    };
-    const show = () =>
-      patch((s) =>
-        s.inbox.some((i) => i.id === m.id)
-          ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
-          : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
-      );
+    const file = cardOf(m, { store, received: 0, status: 'receiving', paused: before?.paused });
+    const show = () => showCard(from, m.id, file);
     try {
       // Refuse up front, with a clear reason, a file the browser's storage can't hold.
       const q = await storage.quota().catch(() => null);
@@ -289,47 +284,7 @@ export class Receiver {
     });
   }
 
-  /** The receiver's own Retry: ask the sender to offer the file again. */
-  private retry(key: string, id: string, name: string) {
-    const p = this.host.peerFor(key);
-    if (!p) {
-      addTransferError({
-        id,
-        dir: 'receive',
-        name,
-        reason: 'that device isn’t connected any more. Ask them to send it again',
-        retry: () => this.retry(key, id, name),
-      });
-      return;
-    }
-    clearTransferError(id, 'receive');
-    updateInbox(id, (i) => ({ ...i, file: { ...i.file!, received: 0, status: 'receiving' } }));
-    p.send({ t: 'retry', id });
-  }
-
-  private failed(
-    p: Peer,
-    offer: FileOffer,
-    store: string,
-    reason: FailReason,
-    cause?: unknown,
-    step: Step = 'write',
-  ) {
-    p.inbound.drop(offer.id);
-    void storage.remove(store).catch(() => {});
-    p.send({ t: 'bad', id: offer.id, reason });
-    const key = p.device?.key;
-    updateInbox(offer.id, (i) => (i.file ? { ...i, file: { ...i.file, status: 'bad' } } : i));
-    addTransferError({
-      id: offer.id,
-      dir: 'receive',
-      name: offer.name,
-      reason: sayReason(reason, 'receive'),
-      detail: detailOf(cause ?? new Error(`transfer failed: ${reason}`), step, {
-        size: offer.size,
-        type: offer.mime,
-      }),
-      retry: () => key && this.retry(key, offer.id, offer.name),
-    });
+  private failed(p: Peer, offer: FileOffer, store: string, reason: FailReason, cause?: unknown, step?: Step) {
+    receiveFailed(this.host.peerFor, p, offer, store, reason, cause, step);
   }
 }

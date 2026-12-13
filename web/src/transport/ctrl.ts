@@ -38,4 +38,8 @@ export type Ctrl =
   /** The receiver pauses or resumes a file that is still arriving; the sender holds its chunks while paused. */
   | { t: 'pause'; id: string; on: boolean }
   /** The sender cancels a file that is still being sent; the receiver drops the partial file. */
-  | { t: 'abort'; id: string };
+  | { t: 'abort'; id: string }
+  /** "Rename for this transfer": the name the receiver gets, before it has saved the file. */
+  | { t: 'rename'; id: string; name: string }
+  /** Receipt: the receiver saved the file (to a folder, Downloads, or the share sheet). */
+  | { t: 'saved'; id: string };

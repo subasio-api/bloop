@@ -6,6 +6,7 @@ import type { NativeTransfers } from '../platform/nativeTransfer.ts';
 import { alertMe } from '../room/alert.ts';
 import { patch, updateInbox } from '../store.ts';
 import type { Peer } from '../transport/peer.ts';
+import { cardOf, showCard } from './inboxCard.ts';
 import { receiveIroh } from './iroh.ts';
 
 /**
@@ -21,20 +22,7 @@ export async function takeViaIroh(
   peerFor: (key: string) => Peer | undefined,
   started: (id: string) => void,
 ): Promise<'saved' | 'cancelled' | 'old way'> {
-  const file = {
-    name: displayName(m.name),
-    size: m.size,
-    mime: m.mime,
-    store: '',
-    received: 0,
-    status: 'receiving' as const,
-    native: true,
-  };
-  patch((s) =>
-    s.inbox.some((i) => i.id === m.id)
-      ? { inbox: s.inbox.map((i) => (i.id === m.id ? { ...i, file } : i)) }
-      : { inbox: [{ id: m.id, from, at: Date.now(), file }, ...s.inbox] },
-  );
+  showCard(from, m.id, cardOf(m, { store: '', received: 0, status: 'receiving', native: true }));
   const result = await receiveIroh(api, m.ticket, {
     progress: (bytes) => {
       // The connection to the sender may have been replaced meanwhile: whoever is there now hears it.
@@ -53,10 +41,12 @@ export async function takeViaIroh(
     patch((s) => ({ inbox: s.inbox.filter((i) => i.id !== m.id) }));
     return 'cancelled';
   }
+  // In Downloads already: that is saved, so the receipt goes with the "ok".
   peerFor(from)?.send({ t: 'ok', id: m.id });
+  peerFor(from)?.send({ t: 'saved', id: m.id });
   updateInbox(m.id, (i) => ({
     ...i,
-    file: { ...i.file!, received: m.size, status: 'done', saved: result.saved[0] },
+    file: { ...i.file!, received: m.size, status: 'done', saved: result.saved[0], kept: true },
   }));
   bloop('file');
   celebrate();

@@ -13,6 +13,13 @@ export interface FileOffer {
    * receiver may ignore it and accept the old way instead (`transfer/iroh.ts`).
    */
   ticket?: string;
+  /**
+   * The folder the file sits in, inside a sent folder (`Photos/2024`). The receiver refuses a file
+   * whose folder isn't a safe relative path (`lib/relPath.ts`).
+   */
+  path?: string;
+  /** Files of one folder sent together share this, so the receiver shows and saves them as one. */
+  batch?: string;
 }
 
 /** Where incoming bytes go. In the app this is OPFS in a worker; in tests, memory. */

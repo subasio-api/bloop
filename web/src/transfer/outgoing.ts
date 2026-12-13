@@ -1,3 +1,4 @@
+import { folderOfPath } from '../lib/relPath.ts';
 import { chunks } from '../lib/transfer.ts';
 import type { NativeEntry } from '../platform/nativeFiles.ts';
 import type { NativeTransfers } from '../platform/nativeTransfer.ts';
@@ -18,6 +19,23 @@ export interface NativeFile {
 export type Outgoing = File | NativeFile;
 
 export const isNative = (f: Outgoing): f is NativeFile => !(f instanceof Blob);
+
+/** Folders of files found by walking a dropped folder (a `File` read that way has no relative path). */
+const folders = new WeakMap<Outgoing, string>();
+
+/** Marks a file as sitting at `folder` inside a sent folder (an unsafe path is ignored). */
+export function inFolder<F extends Outgoing>(file: F, relativePath: string): F {
+  const folder = folderOfPath(relativePath);
+  if (folder) folders.set(file, folder);
+  return file;
+}
+
+/** The folder a file sits in inside a picked or dropped folder, if it came in one. */
+export function folderOf(f: Outgoing): string | undefined {
+  const marked = folders.get(f);
+  if (marked) return marked;
+  return f instanceof File && f.webkitRelativePath ? folderOfPath(f.webkitRelativePath) : undefined;
+}
 
 /** The files among picked or dropped entries (folders go only once folder sending exists). */
 export const nativeFiles = (entries: NativeEntry[]): NativeFile[] =>

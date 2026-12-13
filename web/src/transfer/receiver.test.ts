@@ -123,16 +123,18 @@ describe('Receiver: accept rules', () => {
 });
 
 describe('Receiver: app to app', () => {
-  it('fetches over iroh, reports progress and "ok", and never asks for chunks', async () => {
+  it('fetches over iroh, reports progress, "ok" and the "saved" receipt, and never asks for chunks', async () => {
     const p = peer();
     const native = app('saves');
     await new Receiver(host(p), native).offer(p, offer({ ticket: 'T' }));
     await until(() => item()?.status === 'done');
     expect(native.accept).toHaveBeenCalledWith('T', undefined);
-    expect(item()).toMatchObject({ native: true, saved: 'C:/Users/me/Downloads/a.txt', received: 5 });
+    expect(item()).toMatchObject({ native: true, saved: 'C:/Users/me/Downloads/a.txt', received: 5, kept: true });
+    // In Downloads already, so it is saved: the receipt follows the "ok".
     expect(p.sent).toEqual([
       { t: 'prog', id: 'f1', bytes: 2 },
       { t: 'ok', id: 'f1' },
+      { t: 'saved', id: 'f1' },
     ]);
   });
 

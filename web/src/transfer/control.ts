@@ -5,7 +5,7 @@ import type { Sender } from './sender.ts';
 
 /**
  * A file transfer's control message from a device that is let in and trusted: offers, answers,
- * progress, pause, abort and retry. False if it isn't one of these.
+ * progress, pause, abort, retry, renames and receipts. False if it isn't one of these.
  */
 export async function onTransferMsg(
   p: Peer,
@@ -36,6 +36,12 @@ export async function onTransferMsg(
       break;
     case 'accept':
       p.waits.resolve(m.id, 'accept', m);
+      break;
+    case 'rename':
+      receiver.renamed(from, m.id, m.name);
+      break;
+    case 'saved':
+      sender.receipt(from, m.id);
       break;
     case 'ok':
     case 'bad':

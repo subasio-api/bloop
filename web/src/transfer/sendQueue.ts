@@ -56,6 +56,20 @@ export class SendQueue<J extends Job> {
     return next;
   }
 
+  /**
+   * "Send this first": these files move ahead of every other waiting file, in their order, so the
+   * next free place goes to them. Files already on their way stay in front and carry on.
+   */
+  first(key: string, ids: ReadonlySet<string>) {
+    const list = this.lists.get(key);
+    if (!list) return;
+    const picked = (e: Queued<J>) => !going(e) && ids.has(e.job.offer.id);
+    const rest = list.filter((e) => !picked(e));
+    const at = rest.findIndex((e) => !going(e));
+    const cut = at < 0 ? rest.length : at;
+    this.lists.set(key, [...rest.slice(0, cut), ...list.filter(picked), ...rest.slice(cut)]);
+  }
+
   /** The attempt stopped without an answer: the file stays queued. */
   release(e: Queued<J>, by: Carrier) {
     if (e.by === by) e.by = undefined;

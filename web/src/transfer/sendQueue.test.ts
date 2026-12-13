@@ -10,6 +10,22 @@ const filled = (n: number) => {
 };
 
 describe('SendQueue', () => {
+  it('"Send this first" moves files to the front, in order, and the next free place goes to them', () => {
+    const q = filled(AT_ONCE + 3);
+    const link = { closed: false };
+    const going = Array.from({ length: AT_ONCE }, () => q.take('them', link)!);
+    q.first('them', new Set([`f${AT_ONCE + 2}`, `f${AT_ONCE + 1}`]));
+    // Files on their way keep going (the first one's progress is still the one shown); the moved
+    // ones are next, in the order they were in.
+    expect(q.head('them')?.offer.id).toBe('f0');
+    expect(q.take('them', link)).toBeUndefined();
+    q.finish('them', going[0]);
+    const next = q.take('them', link);
+    expect(next?.job.offer.id).toBe(`f${AT_ONCE + 1}`);
+    q.first('nobody', new Set(['f0']));
+    expect(q.keys()).toEqual(['them']);
+  });
+
   it('lets small files go many at once', () => {
     const q = new SendQueue<ReturnType<typeof job>>();
     const link = { closed: false };
