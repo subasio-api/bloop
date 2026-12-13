@@ -27,8 +27,10 @@ Open two browser windows (or a normal and a private window) on http://localhost:
 npm test             # unit tests: room codes, crypto, merges, chunking, resume, hash checks
 npm run lint         # TypeScript typecheck of all packages
 npm run test:quick   # unit tests and chromium browser tests, failures only (about 5 minutes)
-npm run test:full    # every suite; `-- <stage>` runs one stage
+npm run test:full    # every suite; `-- <stage>` runs one stage (base, rust-big, chromium-1..3, firefox-1..10, webkit, real-msedge, real-brave, human, human-2, bench)
 npm run build        # production PWA build
+npm run budget       # fails if initial JS, the room chunk or CSS is over budget, or the first screen takes 1 s or more
+npm run bench:record -- browser|budget|idle <exe>|<MiB>   # run a benchmark and append its numbers to BENCHMARKS.md
 npm run check:dev    # Ctrl+C and `npm run stop` leave no dev processes behind
 npm run clean:temp   # delete bloop-* folders left in the OS temp folder
 npm run e2e:human    # real Edge and Brave with default settings, against the real `npm run dev`
@@ -36,6 +38,9 @@ npm run bench        # MB/s, CPU and memory for Edge to Brave (direct, relay, an
 npm run e2e          # Playwright: 2- and 3-device rooms, wrong code, 50 MB transfer, resume, merge, chat
 npm run pake         # rebuild the SPAKE2 WebAssembly (needs Rust + wasm-pack)
 cd pake && cargo test
+cargo test --manifest-path net/Cargo.toml                 # connectivity, pairing, transfers, Tor, home relay
+cargo test --manifest-path filelayer/Cargo.toml           # sealed chunks and manifests
+cargo test --manifest-path desktop/src-tauri/Cargo.toml --lib   # the desktop app's offer, accept and contact commands
 ```
 
 ## How the security works
@@ -46,6 +51,7 @@ cd pake && cargo test
 - **Device keys.** Each browser makes an Ed25519 key once and signs the session with it, so renames and merges stay tied to the right devices. They're stored only on your device.
 - **Transfers.** WebRTC data channels (DTLS-encrypted, including through a relay). Chunks of up to 256 KB with flow control, encrypted and decrypted in background workers. Files are written to the browser's private file storage (OPFS) and checked with BLAKE3 before "Save" appears. Interrupted transfers resume from the last byte stored.
 - **Pair offline (no server).** On the home screen, "Pair offline" connects two devices on the same Wi-Fi with no internet. They trade three QR codes (or paste the text): the first device shows its PAKE message, the second answers with its PAKE message and an offer, the first replies with the answer. The offer and answer are shrunk to what a data-channel connection needs, deflated, then encrypted under the PAKE key, so pairing still needs the code words. Local network addresses only (no STUN or relay). The app shell is cached by the service worker, so it loads offline once it has been opened once.
+- **App to app.** Two desktop apps send files over iroh (QUIC with post-quantum TLS) in sealed chunks from the file layer, falling back to the browser path. People you add are contacts, paired with a short code and a safety check; each connection proves the contact's identity again. Contacts find each other through sealed records on public Nostr relays (and the DHT and the local network). An Untrusted contact only ever reaches a Tor onion service that lists them, never this device's IP address. A Capsule (`.beam` file) carries files for one contact, opened by double-clicking it. The optional home relay (off by default) serves only your Trusted contacts, and apps pin its certificate.
 - **Nothing on servers.** There are no servers of bloop's own. The devices keep the room themselves (the host lets people in); public Nostr relays carry its sealed messages, which expire, and public iroh relays carry sealed frames only while a session needs them.
 
 ## Layout
@@ -56,12 +62,13 @@ cd pake && cargo test
 | `shared/` | Room codes, word list and signaling protocol                                  |
 | `desktop/`| Tauri desktop app                                                             |
 | `net/`    | Rust connectivity (iroh, Tor, pairing, transfers) used by the desktop app     |
+| `filelayer/` | Rust file layer (sealed chunks, manifests), also built to WebAssembly for browsers |
 | `pake/`   | Rust SPAKE2 (the `spake2` crate) compiled to WebAssembly                      |
 | `e2e/`    | Playwright tests                                                              |
 
 ## Windows desktop app
 
-`desktop/` wraps the web app with Tauri 2 (native save dialog, transfer-finished notifications, no service worker).
+`desktop/` wraps the web app with Tauri 2 (native save dialog, transfer-finished notifications, no service worker), and adds app-to-app transfers through `net/`, the tray (close to tray, launch at login), Nearby, contacts, Capsules and the home relay. Hidden in the tray it idles at about 0.05% CPU and 140 MiB (see `BENCHMARKS.md`).
 
 Build (needs Rust and the MSVC build tools; WiX and NSIS are downloaded automatically):
 
@@ -69,7 +76,7 @@ Build (needs Rust and the MSVC build tools; WiX and NSIS are downloaded automati
 npm run desktop:build
 ```
 
-Installers appear in `desktop/src-tauri/target/release/bundle/` (`msi/Bloop_0.1.0_x64_en-US.msi` and `nsis/Bloop_0.1.0_x64-setup.exe`). Note that this build overwrites `web/dist` with a no-service-worker build, so run `npm run build` again for the web app.
+Installers appear in `desktop/src-tauri/target/release/bundle/` (or under `$CARGO_TARGET_DIR/release/bundle/` if that is set; about 9.7 MiB for the setup and 13.1 MiB for the MSI) (`msi/Bloop_0.1.0_x64_en-US.msi` and `nsis/Bloop_0.1.0_x64-setup.exe`). Note that this build overwrites `web/dist` with a no-service-worker build, so run `npm run build` again for the web app.
 
 Install steps:
 

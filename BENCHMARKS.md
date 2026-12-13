@@ -149,3 +149,61 @@ Edge to Brave, relay     20.1 s  (5.0 files/s)  8.3 s  (12.1 files/s)
 ```
 
 Causes, in the order they were found: (1) Firefox opens, closes and deletes a file in the browser file system in about 0.8 s each, however small (Chromium: 0.01 s), so files up to 8 MB (64 MB in all) now wait in the storage worker's memory (`platform/stores/small.ts`); (2) every card redrew on every change of anything (`useBloop()` with no selector in `usePersonOf` and eight screens), which cost 1.9 s of the receiver's 13 s in Chromium; (3) a file's offer held up every message behind it while it waited on storage (`transfer/control.ts`, now eight at once through `transfer/gate.ts`); (4) the storage estimate was asked for once per file (now once in 3 s). Large files did not change (12.2 MB/s direct, 14.8 MB/s relay).
+
+## browser bench, Chromium on loopback (npm run bench) (2026-12-13)
+
+```
+direct, 200 MB: 9.7 MB/s (20.5 s, after 0.9 s to prepare)
+  CPU, sender: 30.4 s (browser 2.4, renderer 14.0, GPU 4.3, network.mojom.NetworkService 9.5)
+  CPU, receiver: 27.4 s (browser 1.9, renderer 13.0, GPU 3.4, network.mojom.NetworkService 8.9)
+  peak memory, sender: page 261 MB, whole browser 768 MB
+  peak memory, receiver: page 143 MB, whole browser 535 MB
+direct, 100 files of 100 KB: 8.4 s (11.9 files/s)
+  CPU, sender: 15.5 s (browser 1.3, renderer 11.6, GPU 1.8, network.mojom.NetworkService 0.7)
+  CPU, receiver: 16.7 s (browser 1.3, renderer 11.2, GPU 3.5, network.mojom.NetworkService 0.7)
+relay, 200 MB: 12.6 MB/s (15.9 s, after 0.9 s to prepare)
+  CPU, sender: 25.3 s (browser 12.7, renderer 8.4, GPU 3.2, network.mojom.NetworkService 0.9)
+  CPU, receiver: 22.6 s (browser 11.0, renderer 7.8, GPU 2.7, network.mojom.NetworkService 1.0)
+  peak memory, sender: page 207 MB, whole browser 710 MB
+  peak memory, receiver: page 214 MB, whole browser 640 MB
+relay, 100 files of 100 KB: 8.7 s (11.5 files/s)
+  CPU, sender: 17.6 s (browser 2.0, renderer 12.0, GPU 3.1)
+  CPU, receiver: 17.3 s (browser 2.0, renderer 11.2, GPU 3.7)
+raw: 1 connection(s) x 1 channel(s), 64 KB: 18.3 MB/s
+raw: 1 connection(s) x 1 channel(s), 256 KB: 19.0 MB/s
+raw: 1 connection(s) x 4 channel(s), 256 KB: 17.6 MB/s
+raw: 4 connection(s) x 1 channel(s), 256 KB: 20.7 MB/s
+```
+
+## budgets, gzipped, and first screen (npm run budget) (2026-12-13)
+
+```
+ok   Initial JS    84.5 kB  (limit 100 kB)
+ok   Room chunk    89.4 kB  (limit 90 kB)
+ok   CSS           11.9 kB  (limit 25 kB)
+     Opening a room downloads 191.2 kB beyond the first screen.
+ok   First visit      417 ms  (slowest 459 ms, limit 1000 ms)
+ok   Returning visit  99 ms  (slowest 2789 ms, limit 1000 ms)
+```
+
+## native loopback, 1024 MiB (2026-12-13)
+
+```
+disk write (with sync)                           105 MB/s  (10.19 s)
+disk read (likely from the OS cache)            5912 MB/s  (0.18 s)
+QUIC alone, 1 stream(s), memory to memory        143 MB/s  (7.49 s)
+QUIC alone, 4 stream(s), memory to memory        157 MB/s  (6.84 s)
+QUIC alone, 4 connection(s), memory to memory     406 MB/s  (2.65 s)
+file to file, 4 file(s), 1 connection(s)          55 MB/s  (19.69 s)
+file to file, 4 file(s), 4 streams of 1 connection      48 MB/s  (22.32 s)
+file to file, 4 file(s), 4 connection(s)          53 MB/s  (20.44 s)
+file to file, 1 file(s), 1 connection(s)          59 MB/s  (18.12 s)
+file to file, 1 file(s), 4 connection(s)          58 MB/s  (18.54 s)
+```
+
+## desktop app hidden in the tray, release build (npm run bench:idle) (2026-12-13)
+
+```
+idle CPU      0.052% of all cores (0.83% of one core), 61 s
+idle memory   142 MiB in 8 processes (the app and WebView2)
+```
