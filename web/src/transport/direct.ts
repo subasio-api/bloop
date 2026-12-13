@@ -1,8 +1,15 @@
 /** The direct WebRTC link of one session: the connection, its two channels, and trying again. */
 import type { Pipes } from './link.ts';
 
-/** While there is no direct path, the offering side looks again after these waits. */
-const RESTART_AFTER_MS = [8000, 20_000, 45_000];
+/**
+ * While there is no direct path (the relay carries the session), the offering side looks again after
+ * these waits, and then every 3 minutes for as long as the session lasts: a network that blocked
+ * the direct path may stop doing so (another Wi-Fi, a VPN switched off).
+ */
+const RESTART_AFTER_MS = [8000, 20_000, 45_000, 90_000, 180_000];
+
+/** The wait before the `tries`th look for a direct path. */
+export const restartWait = (tries: number) => RESTART_AFTER_MS[Math.min(tries, RESTART_AFTER_MS.length - 1)];
 
 export interface DirectHooks {
   /** This side makes the offer (and restarts ICE). */
@@ -81,10 +88,15 @@ export class Direct {
     this.hooks.onUp(up ? this.pipes : undefined);
   }
 
-  /** Looks for a fresh path later, a few times. */
+  /** Closed: a new link is needed for the next try. */
+  get isClosed() {
+    return this.closed;
+  }
+
+  /** Looks for a fresh path later, again and again, less and less often. */
   private schedule() {
-    const wait = RESTART_AFTER_MS[this.tries];
-    if (!this.hooks.offers || !this.canRestart || this.timer || wait === undefined) return;
+    const wait = restartWait(this.tries);
+    if (!this.hooks.offers || !this.canRestart || this.timer || this.closed) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       if (this.up || this.closed) return;

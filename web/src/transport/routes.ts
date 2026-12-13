@@ -4,7 +4,8 @@ import { relayRoute, routeOf } from '../lib/route.ts';
 import { chunkSize } from '../lib/transfer.ts';
 import { patchPeer } from '../store.ts';
 import { cipher } from '../transfer/cipher.ts';
-import { Direct } from './direct.ts';
+import { hasWebRtc } from '../platform/webrtc.ts';
+import { Direct, restartWait } from './direct.ts';
 import { Link, type RouteName } from './link.ts';
 import { selectedPair } from './pair.ts';
 import type { PeerHost } from './peerHost.ts';
@@ -50,6 +51,8 @@ export class Routes {
   /** The direct path was lost for good, so the relay is all there is: shown as a slow route. */
   private directFailed = false;
   private timers: ReturnType<typeof setTimeout>[] = [];
+  /** New direct links made after one was lost for good. */
+  private redials = 0;
 
   constructor(
     private readonly host: PeerHost,
@@ -64,9 +67,9 @@ export class Routes {
     );
   }
 
-  /** The direct link, if one was made. */
+  /** The direct link, if one was made and is not closed (a closed one is replaced by the next offer). */
   get current() {
-    return this.webrtc;
+    return this.webrtc?.isClosed ? undefined : this.webrtc;
   }
 
   /** A direct link that is working now. */
@@ -144,7 +147,10 @@ export class Routes {
       this.directFailed = true;
       patchPeer(this.peerId, { via: relayRoute(true) });
     }
-    if (this.link.hasRelay && this.host.here(this.peerId)) return;
+    if (this.link.hasRelay && this.host.here(this.peerId)) {
+      if (lost) this.redial();
+      return;
+    }
     const pc = this.webrtc!.pc;
     if (!lost && pc.connectionState === 'disconnected') {
       this.timers.push(
@@ -153,6 +159,23 @@ export class Routes {
       return;
     }
     this.hooks.gone();
+  }
+
+  /**
+   * The direct link is gone for good but the relay carries on: the offering side makes a new one
+   * later (and again, less and less often), so the session moves back to direct when it can.
+   */
+  private redial() {
+    if (!this.initiator || this.host.offline || !hasWebRtc()) return;
+    this.timers.push(
+      setTimeout(() => {
+        if (this.hooks.closed() || this.direct || this.current) return;
+        this.hooks.note('looking for a direct path again');
+        void this.makeDirect()
+          .then((d) => d.offer())
+          .catch((e) => this.hooks.note(`no direct link: ${String(e)}`));
+      }, restartWait(this.redials++)),
+    );
   }
 
   private async updateVia() {
