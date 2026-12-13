@@ -53,7 +53,10 @@ export function selfTest() {
     a = new End(code, 'create');
     await a.next('peers');
     b = new End(code, 'join');
-    await b.next('peers');
+    // As in a room, the one who was there first starts the handshake once it hears the newcomer: the
+    // newcomer subscribes before it says hello, so it is listening then. Its own "peers" comes as its
+    // socket opens, maybe before a relay has its subscription, and room messages are live only.
+    await Promise.all([b.next('peers'), a.next('join')]);
     return 'Both ends are in a private test room.';
   }
 
