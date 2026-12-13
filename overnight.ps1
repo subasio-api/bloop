@@ -189,7 +189,7 @@ for ($i = 1; $i -le $MaxRuns; $i++) {
     $topLine = Get-TopItem
     $itemNum = 0
     if ($topLine -match '^(\d+)[a-z]?\.') { $itemNum = [int]$Matches[1] }
-    $uiMode = ($itemNum -ge 81) -or ($topLine -match '(C-wire|F1|F2|B1|B3|B4|B5|G:|L:|screenshot|UI|ui)')
+    $uiMode = ($topLine -match '(H3-workspace-ux|H4-brand-system)')
     $altSettings = "$env:USERPROFILE\.claude-alt\settings.json"
     if (Test-Path $altSettings) {
         try {
