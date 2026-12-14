@@ -27,6 +27,12 @@
 
 ## In progress
 
+5. [hard] H5-eduroam-boost: Browser-Safe Local Wi-Fi Direct LAN Boost (iOS Safari Compatible).
+   - Extend desktop `nearby_start` to serve a minimal embedded LAN Boost micro-app at `http://<ap-ip>:<port>/#<128-bit-secret>` strictly bound to the Wi-Fi Direct AP interface (plus quick LAN probe on non-isolated Wi-Fi).
+   - SAFARI CONSTRAINT: ZERO `crypto.subtle` and ZERO self-signed HTTPS certs. Authenticate `#secret` via pure-JS/WASM HKDF/SPAKE2 + `crypto.getRandomValues()` and seal streams with `bloop-file-layer` WASM (XChaCha20-Poly1305) over parallel HTTP chunked streams.
+   - Replace the dead-end "Slow route / Nearby is faster" tooltip with an actionable "Boost speed" button showing the 2-step Wi-Fi QR + LAN Boost link.
+   - Done when: Rust + TS tests (including `crypto.subtle = undefined` non-secure context test) and desktop build pass, loopback LAN Boost MB/s is recorded via `record-bench.mjs`, and eduroam->iPhone hand-test steps are logged in `TESTING.md`.
+
 ## Next
 
 3. [blocked] H3-workspace-ux: Unified 3-Part Workspace, Contextual Staging Bar, Drop Cards, Security Clarity & Mobile 390x844 Fix.
@@ -37,12 +43,6 @@
    - Overhaul file list into Pending / Active / Completed with grouped Drop cards (`Accept all`, expandable files, unified progress + live MB/s + ETA, auto-folder save on desktop, expandable route + BLAKE3 receipt), one top-bar Posture pill (`Standard E2E` / `Strict Tor-Only` / `Air-Gap`), and clear `Shielded` vs `Direct-Allowed` contact indicators.
    - Fix all mobile bugs (`env(safe-area-inset-top)` onboarding overlap, single `E2E` badge, stacked non-overlapping card actions) and add a Playwright `390x844` test asserting zero bounding-box overlap and >=45% viewport height for files.
    - Done when: scoped e2e (incl. 4-file Drop card, 2-tap non-room send, and `390x844` zero-overlap gate) and `npm test` pass.
-
-5. [hard] H5-eduroam-boost: Browser-Safe Local Wi-Fi Direct LAN Boost (iOS Safari Compatible).
-   - Extend desktop `nearby_start` to serve a minimal embedded LAN Boost micro-app at `http://<ap-ip>:<port>/#<128-bit-secret>` strictly bound to the Wi-Fi Direct AP interface (plus quick LAN probe on non-isolated Wi-Fi).
-   - SAFARI CONSTRAINT: ZERO `crypto.subtle` and ZERO self-signed HTTPS certs. Authenticate `#secret` via pure-JS/WASM HKDF/SPAKE2 + `crypto.getRandomValues()` and seal streams with `bloop-file-layer` WASM (XChaCha20-Poly1305) over parallel HTTP chunked streams.
-   - Replace the dead-end "Slow route / Nearby is faster" tooltip with an actionable "Boost speed" button showing the 2-step Wi-Fi QR + LAN Boost link.
-   - Done when: Rust + TS tests (including `crypto.subtle = undefined` non-secure context test) and desktop build pass, loopback LAN Boost MB/s is recorded via `record-bench.mjs`, and eduroam->iPhone hand-test steps are logged in `TESTING.md`.
 
 6. H6-verify: Full Hotfix Verification Gate (v0.1.1).
    - Run `npm run lint`, `npm test`, `npm run budget`, `npm run contrast`, desktop release build (do NOT touch updater/signing config), and `npm run test:full`.
