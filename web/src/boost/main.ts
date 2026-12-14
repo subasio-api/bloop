@@ -21,10 +21,15 @@ const say = (text: string, bad = false) => {
 };
 
 const size = (n: number) =>
-  n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} KB` : n < 1e9 ? `${(n / 1e6).toFixed(1)} MB` : `${(n / 1e9).toFixed(2)} GB`;
+  n < 1e6
+    ? `${Math.max(1, Math.round(n / 1e3))} KB`
+    : n < 1e9
+      ? `${(n / 1e6).toFixed(1)} MB`
+      : `${(n / 1e9).toFixed(2)} GB`;
 
 /** "12.3 MB/s" since `start`. */
-const speed = (bytes: number, start: number) => `${(bytes / 1e6 / Math.max(0.001, (performance.now() - start) / 1000)).toFixed(1)} MB/s`;
+const speed = (bytes: number, start: number) =>
+  `${(bytes / 1e6 / Math.max(0.001, (performance.now() - start) / 1000)).toFixed(1)} MB/s`;
 
 function row(list: HTMLElement, text: string): HTMLLIElement {
   const li = document.createElement('li');
@@ -35,7 +40,11 @@ function row(list: HTMLElement, text: string): HTMLLIElement {
 
 async function main() {
   const secret = parseSecret(location.hash);
-  if (!secret) return say('This page needs the link from the bloop app’s Boost screen. Scan its code again.', true);
+  if (!secret)
+    return say(
+      'This page needs the link from the bloop app’s Boost screen. Scan its code again.',
+      true,
+    );
   const api = new BoostApi(boostToken(secret));
   try {
     await api.hello();
@@ -54,7 +63,10 @@ async function main() {
     input.value = '';
     if (!files.length) return;
     const total = files.reduce((n, f) => n + f.size, 0);
-    const li = row($('sent'), `Sending ${files.length === 1 ? files[0]!.name : `${files.length} files`}…`);
+    const li = row(
+      $('sent'),
+      `Sending ${files.length === 1 ? files[0]!.name : `${files.length} files`}…`,
+    );
     const start = performance.now();
     let done = 0;
     input.disabled = true;
@@ -62,7 +74,10 @@ async function main() {
       done += n;
       li.textContent = `Sending ${size(done)} of ${size(total)} · ${speed(done, start)}`;
     })
-      .then(() => (li.textContent = `Sent ${files.length === 1 ? files[0]!.name : `${files.length} files`} (${size(total)}) · ${speed(total, start)}`))
+      .then(
+        () =>
+          (li.textContent = `Sent ${files.length === 1 ? files[0]!.name : `${files.length} files`} (${size(total)}) · ${speed(total, start)}`),
+      )
       .catch((e: unknown) => {
         li.textContent = `Not sent: ${e instanceof Error ? e.message : String(e)}`;
         li.classList.add('bad');
@@ -88,7 +103,10 @@ async function main() {
     const list = $('offer');
     list.replaceChildren();
     const total = offer.files.reduce((n, f) => n + f.size, 0);
-    const li = row(list, `${offer.files.length} ${offer.files.length === 1 ? 'file' : 'files'}, ${size(total)} `);
+    const li = row(
+      list,
+      `${offer.files.length} ${offer.files.length === 1 ? 'file' : 'files'}, ${size(total)} `,
+    );
     const get = document.createElement('button');
     get.textContent = 'Download';
     li.append(get);

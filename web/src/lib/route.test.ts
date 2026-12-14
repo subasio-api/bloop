@@ -38,4 +38,8 @@ describe('route labels', () => {
   it('no longer offers a "Direct only" switch', () => {
     for (const r of Object.keys(labels) as Route[]) expect(ROUTE_EXPLAIN[r]).not.toContain('Direct only');
   });
+  it('points a slow route to Boost speed, the button beside it, not to a dead end', () => {
+    expect(ROUTE_EXPLAIN.slow).toContain('Boost speed');
+    expect(ROUTE_EXPLAIN.slow).not.toContain('Nearby is faster');
+  });
 });

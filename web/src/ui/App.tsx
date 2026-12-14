@@ -19,6 +19,7 @@ const Pair = lazyAnimated(() => import('./pair/Pair.tsx').then((m) => m.Pair));
 const MyPeople = lazyAnimated(() => import('./MyPeople.tsx').then((m) => m.MyPeople));
 const OneOnOne = lazyAnimated(() => import('./OneOnOne.tsx').then((m) => m.OneOnOne));
 const Nearby = lazyAnimated(() => import('./nearby/Nearby.tsx').then((m) => m.Nearby));
+const Boost = lazyAnimated(() => import('./nearby/Boost.tsx').then((m) => m.Boost));
 const UpdateToast = lazyAnimated(() => import('./Update.tsx').then((m) => m.UpdateToast));
 
 const StartupNote = lazyAnimated(() => import('./StartupNote.tsx').then((m) => m.StartupNote));
@@ -88,6 +89,7 @@ function Screens() {
   if (route.page === 'pair') return <Pair start={route.start} />;
   if (route.page === 'people') return <MyPeople />;
   if (route.page === 'nearby') return <Nearby />;
+  if (route.page === 'boost') return <Boost />;
   if (route.page === 'with') return <OneOnOne key={route.key} contactKey={route.key} />;
   return <Home />;
 }

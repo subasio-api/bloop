@@ -108,6 +108,28 @@ test('with no direct path the relay connects at once, and a file moves to direct
   expect(resumed.length).toBeGreaterThan(0);
 });
 
+test('a relay route offers Boost speed, which opens over the room without leaving it', async ({
+  browser,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'blocking candidates only works where they trickle');
+  const a = await page(browser);
+  const b = await page(browser);
+  for (const p of [a, b]) await blockIce(p);
+  await b.goto((await createRoom(a)).href);
+  await expect(cards(a)).toHaveCount(1, { timeout: 10_000 });
+  await expect(via(a)).toHaveText(/^(Relay|Slow route)$/);
+  await via(a).click();
+  await a.getByTestId('boost-speed').click();
+  const dialog = a.getByTestId('boost-dialog');
+  // A browser can't serve the page itself: it says where Boost lives.
+  await expect(dialog).toContainText('Boost needs the bloop app on a computer');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(cards(a)).toHaveCount(1);
+  await expect(cards(b)).toHaveCount(1);
+});
+
 test('when the direct link drops mid-file, the relay carries on without reconnecting', async ({
   browser,
 }) => {

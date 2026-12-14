@@ -30,7 +30,11 @@ export interface Offer {
 }
 
 /** Opens an offer's manifest; null if nothing is offered. */
-export async function readOffer(api: BoostApi, layer: FileLayer, secret: Uint8Array): Promise<Offer | null> {
+export async function readOffer(
+  api: BoostApi,
+  layer: FileLayer,
+  secret: Uint8Array,
+): Promise<Offer | null> {
   const got = await api.offer();
   if (!got) return null;
   const key = transferKey(secret, hexToBytes(got.id));
@@ -41,11 +45,13 @@ export async function readOffer(api: BoostApi, layer: FileLayer, secret: Uint8Ar
     for (const frame of frames) {
       reader.open(frame);
       for (let e = reader.nextEntry(); e; e = reader.nextEntry()) {
-        if (!e.isFolder) files.push({ number: Number(e.number), path: e.path, size: Number(e.size) });
+        if (!e.isFolder)
+          files.push({ number: Number(e.number), path: e.path, size: Number(e.size) });
         e.free();
       }
     }
-    if (!reader.isComplete()) throw new BoostError('The computer’s list of files didn’t check out.');
+    if (!reader.isComplete())
+      throw new BoostError('The computer’s list of files didn’t check out.');
   } finally {
     reader.free();
   }
@@ -78,7 +84,9 @@ export async function downloadFile(
         try {
           plain = opener.open(frame);
         } catch {
-          throw new BoostError(`A piece of ${file.path.at(-1)} didn’t check out, so it was not kept.`);
+          throw new BoostError(
+            `A piece of ${file.path.at(-1)} didn’t check out, so it was not kept.`,
+          );
         }
         if (plain === undefined) {
           ended = true;
@@ -88,11 +96,13 @@ export async function downloadFile(
         onBytes(plain.length);
       }
     }
-    if (!ended || !frames.empty) throw new BoostError(`${file.path.at(-1)} arrived cut short. Try again.`);
+    if (!ended || !frames.empty)
+      throw new BoostError(`${file.path.at(-1)} arrived cut short. Try again.`);
     const summary = opener.finish();
     const len = Number(summary.len);
     summary.free();
-    if (len !== file.size) throw new BoostError(`${file.path.at(-1)} isn’t the size the computer listed.`);
+    if (len !== file.size)
+      throw new BoostError(`${file.path.at(-1)} isn’t the size the computer listed.`);
     return await store.blob(name, chunks);
   } finally {
     reader.releaseLock();

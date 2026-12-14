@@ -27,7 +27,11 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 17px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font:
+    17px/1.45 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
 }
 main {
   max-width: 34rem;

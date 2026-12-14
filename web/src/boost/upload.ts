@@ -37,7 +37,8 @@ export async function upload(
   for (let f = writer.nextFrame(); f; f = writer.nextFrame()) frames.push(f);
   writer.free();
   await api.putManifest(id, prefixed(frames));
-  for (const [number, file] of files.entries()) await sendFile(api, layer, key, id, number, file, onBytes);
+  for (const [number, file] of files.entries())
+    await sendFile(api, layer, key, id, number, file, onBytes);
 }
 
 async function sendFile(
@@ -49,12 +50,19 @@ async function sendFile(
   file: Picked,
   onBytes: (n: number) => void,
 ): Promise<void> {
-  const sealer = new layer.FileSealer(key, BigInt(number), Suite.xchacha20Poly1305, new Uint8Array());
+  const sealer = new layer.FileSealer(
+    key,
+    BigInt(number),
+    Suite.xchacha20Poly1305,
+    new Uint8Array(),
+  );
   const flying = new Set<Promise<void>>();
   let failed: unknown;
   // The next chunk is read from disk while this one is sealed and sent.
   const read = (at: number) =>
-    at < file.size ? file.slice(at, Math.min(file.size, at + CHUNK_LEN)).arrayBuffer() : Promise.resolve(null);
+    at < file.size
+      ? file.slice(at, Math.min(file.size, at + CHUNK_LEN)).arrayBuffer()
+      : Promise.resolve(null);
   let ahead = read(0);
   try {
     for (let index = 0, at = 0; ; index++) {

@@ -27,12 +27,23 @@ function bytes(n: number, seed: number): Uint8Array {
 /** A computer that takes uploads and serves one offer, as `native/boost/server.rs` does. */
 function computer(offered: { name: string; data: Uint8Array }[]) {
   const saved = new Map<string, Uint8Array>();
-  const uploads = new Map<string, { key: Uint8Array; names: string[]; next: Map<number, number>; early: Map<string, Uint8Array>; parts: Map<number, Uint8Array[]>; openers: Map<number, wasm.FileOpener> }>();
+  const uploads = new Map<
+    string,
+    {
+      key: Uint8Array;
+      names: string[];
+      next: Map<number, number>;
+      early: Map<string, Uint8Array>;
+      parts: Map<number, Uint8Array[]>;
+      openers: Map<number, wasm.FileOpener>;
+    }
+  >();
   const offerId = '00112233445566778899aabbccddeeff';
   const offerKey = transferKey(SECRET, hexToBytes(offerId));
   let busyOnce = true;
   const fetcher: Fetch = async (url, init) => {
-    if ((init?.headers as Record<string, string>)['x-bloop-boost'] !== TOKEN) return new Response(null, { status: 401 });
+    if ((init?.headers as Record<string, string>)['x-bloop-boost'] !== TOKEN)
+      return new Response(null, { status: 401 });
     const parts = url.split('/').slice(2);
     const body = init?.body ? new Uint8Array(init.body as Uint8Array) : new Uint8Array();
     if (parts[0] === 'up' && parts[2] === 'manifest') {
@@ -42,7 +53,14 @@ function computer(offered: { name: string; data: Uint8Array }[]) {
       for (const f of new FrameReader(1 << 22).push(body)) reader.open(f);
       for (let e = reader.nextEntry(); e; e = reader.nextEntry()) names.push(e.path.join('/'));
       expect(reader.isComplete()).toBe(true);
-      uploads.set(parts[1]!, { key, names, next: new Map(), early: new Map(), parts: new Map(), openers: new Map() });
+      uploads.set(parts[1]!, {
+        key,
+        names,
+        next: new Map(),
+        early: new Map(),
+        parts: new Map(),
+        openers: new Map(),
+      });
       return new Response(null, { status: 204 });
     }
     if (parts[0] === 'up') {
@@ -53,7 +71,8 @@ function computer(offered: { name: string; data: Uint8Array }[]) {
         return new Response(null, { status: 503 });
       }
       up.early.set(`${file}/${index}`, body);
-      const opener = up.openers.get(file) ?? new wasm.FileOpener(up.key, BigInt(file), new Uint8Array());
+      const opener =
+        up.openers.get(file) ?? new wasm.FileOpener(up.key, BigInt(file), new Uint8Array());
       up.openers.set(file, opener);
       for (let i = up.next.get(file) ?? 0; up.early.has(`${file}/${i}`); i++) {
         const plain = opener.open(up.early.get(`${file}/${i}`)!);
@@ -70,14 +89,22 @@ function computer(offered: { name: string; data: Uint8Array }[]) {
       writer.finish();
       const frames = [];
       for (let f = writer.nextFrame(); f; f = writer.nextFrame()) frames.push(f);
-      return new Response(prefixed(frames) as BodyInit, { headers: { 'x-bloop-transfer': offerId } });
+      return new Response(prefixed(frames) as BodyInit, {
+        headers: { 'x-bloop-transfer': offerId },
+      });
     }
     if (parts[0] === 'down') {
       const n = Number(parts[2]);
-      const sealer = new wasm.FileSealer(offerKey, BigInt(n), Suite.xchacha20Poly1305, new Uint8Array());
+      const sealer = new wasm.FileSealer(
+        offerKey,
+        BigInt(n),
+        Suite.xchacha20Poly1305,
+        new Uint8Array(),
+      );
       const data = offered[n]!.data;
       const frames = [];
-      for (let at = 0; at < data.length; at += CHUNK_LEN) frames.push(sealer.sealChunk(data.subarray(at, at + CHUNK_LEN)));
+      for (let at = 0; at < data.length; at += CHUNK_LEN)
+        frames.push(sealer.sealChunk(data.subarray(at, at + CHUNK_LEN)));
       frames.push(sealer.finish());
       const whole = prefixed(frames);
       // Split where frames don't end, as a network would.
@@ -107,9 +134,13 @@ function concat(parts: Uint8Array[]): Uint8Array {
 
 describe('LAN Boost micro-app on an insecure page', () => {
   beforeAll(() => {
-    wasm.initSync({ module: readFileSync(resolve(__dirname, '../filelayer/pkg/bloop_file_layer_wasm_bg.wasm')) });
+    wasm.initSync({
+      module: readFileSync(resolve(__dirname, '../filelayer/pkg/bloop_file_layer_wasm_bg.wasm')),
+    });
     // What Safari gives a plain http:// page: random numbers, but no crypto.subtle.
-    vi.stubGlobal('crypto', { getRandomValues: <T extends ArrayBufferView>(a: T) => webcrypto.getRandomValues(a) });
+    vi.stubGlobal('crypto', {
+      getRandomValues: (a: Uint8Array<ArrayBuffer>) => webcrypto.getRandomValues(a),
+    });
   });
   afterAll(() => vi.unstubAllGlobals());
 
@@ -123,7 +154,9 @@ describe('LAN Boost micro-app on an insecure page', () => {
     expect(parseSecret('#AAECAwQFBgcICQoLDA0OD+')).toBeNull();
     expect(TOKEN).toBe('b6c07a8064c714ae81a64195f8ac0e469ff54b5e4db58795e4835627a3bc9bd1');
     const id = Uint8Array.from({ length: 16 }, (_, i) => 0xa0 + i);
-    expect(bytesToHex(transferKey(SECRET, id))).toBe('4ccc1ed439605feb47f8fb80a1eee82126c009abe9fbb8f922d91f120b507c11');
+    expect(bytesToHex(transferKey(SECRET, id))).toBe(
+      '4ccc1ed439605feb47f8fb80a1eee82126c009abe9fbb8f922d91f120b507c11',
+    );
   });
 
   it('uploads several files sealed, through a busy answer, and they open whole', async () => {
@@ -133,7 +166,11 @@ describe('LAN Boost micro-app on an insecure page', () => {
       { name: 'empty.txt', data: new Uint8Array() },
       { name: 'note.md', data: bytes(42, 2) },
     ];
-    const picked = files.map((f) => ({ name: f.name, size: f.data.length, slice: (a: number, b: number) => new Blob([f.data.slice(a, b)]) }));
+    const picked = files.map((f) => ({
+      name: f.name,
+      size: f.data.length,
+      slice: (a: number, b: number) => new Blob([f.data.slice(a, b)]),
+    }));
     let sent = 0;
     await upload(new BoostApi(TOKEN, pc.fetcher), wasm, SECRET, picked, (n) => (sent += n));
     for (const f of files) expect(pc.saved.get(f.name)).toEqual(f.data);
@@ -148,7 +185,9 @@ describe('LAN Boost micro-app on an insecure page', () => {
     const pc = computer(offered);
     const api = new BoostApi(TOKEN, pc.fetcher);
     const offer = (await readOffer(api, wasm, SECRET))!;
-    expect(offer.files.map((f) => [f.path, f.size])).toEqual(offered.map((o) => [[o.name], o.data.length]));
+    expect(offer.files.map((f) => [f.path, f.size])).toEqual(
+      offered.map((o) => [[o.name], o.data.length]),
+    );
     for (const [i, f] of offer.files.entries()) {
       const blob = await downloadFile(api, wasm, offer, f, memoryStore(), () => {});
       expect(new Uint8Array(await blob.arrayBuffer())).toEqual(offered[i]!.data);
@@ -160,11 +199,15 @@ describe('LAN Boost micro-app on an insecure page', () => {
     const api = new BoostApi(TOKEN, pc.fetcher);
     const offer = (await readOffer(api, wasm, SECRET))!;
     const wrong = { ...offer, key: transferKey(SECRET, new Uint8Array(16)) };
-    await expect(downloadFile(api, wasm, wrong, offer.files[0]!, memoryStore(), () => {})).rejects.toThrow(/didn’t check out/);
+    await expect(
+      downloadFile(api, wasm, wrong, offer.files[0]!, memoryStore(), () => {}),
+    ).rejects.toThrow(/didn’t check out/);
   });
 
   it('says plainly when the link is for another session', async () => {
     const pc = computer([]);
-    await expect(new BoostApi('0'.repeat(64), pc.fetcher).hello()).rejects.toThrow(/not for this computer/);
+    await expect(new BoostApi('0'.repeat(64), pc.fetcher).hello()).rejects.toThrow(
+      /not for this computer/,
+    );
   });
 });

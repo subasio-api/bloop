@@ -12,6 +12,8 @@ export type Route =
   | { page: 'people' }
   /** Nearby (desktop app): a Wi-Fi link this device makes or joins, for two devices with no shared network. */
   | { page: 'nearby' }
+  /** Boost speed: a phone gets a page on this computer's own Wi-Fi (the page there needs the app). */
+  | { page: 'boost' }
   /** A 1-on-1 with a saved person. Their key lives only in history state, never in the URL. */
   | { page: 'with'; key?: string }
   /** Offline pairing. The code lives only in history state: it never goes into a URL. */
@@ -41,6 +43,7 @@ export function readRoute(): Route {
   }
   if (pathname === '/people') return { page: 'people' };
   if (pathname === '/nearby') return { page: 'nearby' };
+  if (pathname === '/boost') return { page: 'boost' };
   if (pathname === '/with') {
     const key: unknown = history.state?.with;
     return { page: 'with', ...(typeof key === 'string' ? { key } : {}) };

@@ -15,7 +15,8 @@ export interface ChunkStore {
 export function memoryStore(): ChunkStore {
   const held = new Map<string, Blob>();
   return {
-    put: async (file, index, chunk) => void held.set(`${file}/${index}`, new Blob([chunk as BlobPart])),
+    put: async (file, index, chunk) =>
+      void held.set(`${file}/${index}`, new Blob([chunk as BlobPart])),
     async blob(file, chunks, type) {
       const parts = Array.from({ length: chunks }, (_, i) => held.get(`${file}/${i}`)!);
       for (let i = 0; i < chunks; i++) held.delete(`${file}/${i}`);
@@ -56,10 +57,12 @@ export async function openStore(): Promise<ChunkStore> {
     return memoryStore();
   }
   return {
-    put: async (file, index, chunk) => void (await done(store('readwrite').put(new Blob([chunk as BlobPart]), `${file}/${index}`))),
+    put: async (file, index, chunk) =>
+      void (await done(store('readwrite').put(new Blob([chunk as BlobPart]), `${file}/${index}`))),
     async blob(file, chunks, type) {
       const parts: Blob[] = [];
-      for (let i = 0; i < chunks; i++) parts.push(await done(store('readonly').get(`${file}/${i}`) as IDBRequest<Blob>));
+      for (let i = 0; i < chunks; i++)
+        parts.push(await done(store('readonly').get(`${file}/${i}`) as IDBRequest<Blob>));
       // The stored chunks stay until the next visit clears them: the blob is read from them
       // when the person saves it, which may be long after this.
       return new Blob(parts, { type });

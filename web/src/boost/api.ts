@@ -45,12 +45,17 @@ export class BoostApi {
         continue;
       }
       if (res.status === 503) {
-        if (Date.now() - started > BUSY_GIVE_UP_MS) throw new BoostError('The computer stayed busy for too long.', 503);
+        if (Date.now() - started > BUSY_GIVE_UP_MS)
+          throw new BoostError('The computer stayed busy for too long.', 503);
         await sleep(BUSY_WAIT_MS);
         attempt = 0;
         continue;
       }
-      if (res.status === 401) throw new BoostError('This link is not for this computer’s Boost, or Boost was restarted. Scan the new code.', 401);
+      if (res.status === 401)
+        throw new BoostError(
+          'This link is not for this computer’s Boost, or Boost was restarted. Scan the new code.',
+          401,
+        );
       return res;
     }
   }
@@ -70,7 +75,10 @@ export class BoostApi {
   }
 
   async putFrame(id: Uint8Array, file: number, index: number, frame: Uint8Array): Promise<void> {
-    await this.ok(`/api/up/${bytesToHex(id)}/${file}/${index}`, { method: 'PUT', body: frame as BodyInit });
+    await this.ok(`/api/up/${bytesToHex(id)}/${file}/${index}`, {
+      method: 'PUT',
+      body: frame as BodyInit,
+    });
   }
 
   /** The current offer: its id (hex) and sealed manifest, or null if nothing is offered. */
@@ -91,8 +99,10 @@ export class BoostApi {
 }
 
 function failure(status: number): string {
-  if (status === 410) return 'A piece didn’t check out, so the computer threw the file away. Try again.';
+  if (status === 410)
+    return 'A piece didn’t check out, so the computer threw the file away. Try again.';
   if (status === 400) return 'A piece didn’t check out, so the computer refused it.';
-  if (status === 404) return 'The computer doesn’t have that any more. Boost may have been restarted.';
+  if (status === 404)
+    return 'The computer doesn’t have that any more. Boost may have been restarted.';
   return `The computer answered ${status}.`;
 }

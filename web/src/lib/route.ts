@@ -31,5 +31,5 @@ export const ROUTE_EXPLAIN: Record<Route, string> = {
   relay:
     'Encrypted data is passing through a relay: bloop starts there and moves to a direct path as soon as one opens. The relay only sees scrambled bytes and cannot read your files.',
   tor: 'Your files travel over Tor, which hides both your addresses. It is slower, and it is all end-to-end encrypted.',
-  slow: 'No direct path opened, so encrypted data keeps going through a relay. It works, but it is slower. If you are in the same place, Nearby is faster. The relay only sees scrambled bytes.',
+  slow: 'No direct path opened, so encrypted data keeps going through a relay. It works, but it is slower, and the relay only sees scrambled bytes. In the same place as a computer with the bloop app? Boost speed links a phone straight to it over the computer’s own Wi-Fi.',
 };
