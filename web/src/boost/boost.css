@@ -1,0 +1,109 @@
+/* The Boost page: system fonts, no images, readable in sunlight, light and dark. */
+:root {
+  --bg: #f6f5fb;
+  --card: #ffffff;
+  --text: #16133a;
+  --muted: #55526e;
+  --brand: #5b3df5;
+  --on-brand: #ffffff;
+  --bad: #b3261e;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b0b10;
+    --card: #17161f;
+    --text: #f2f1f8;
+    --muted: #b4b1c8;
+    --brand: #8f7bff;
+    --on-brand: #0b0b10;
+    --bad: #ff8a80;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+main {
+  max-width: 34rem;
+  margin: 0 auto;
+  padding: max(1.25rem, env(safe-area-inset-top)) 1.25rem max(1.5rem, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+h1 {
+  margin: 0;
+  font-size: 2rem;
+}
+h1 span {
+  color: var(--brand);
+}
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.1rem;
+}
+section {
+  background: var(--card);
+  border-radius: 1rem;
+  padding: 1rem;
+}
+.pick,
+button,
+.save {
+  display: inline-block;
+  border: 0;
+  border-radius: 0.75rem;
+  background: var(--brand);
+  color: var(--on-brand);
+  font: inherit;
+  font-weight: 700;
+  padding: 0.8rem 1.1rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+.pick {
+  display: block;
+  text-align: center;
+  font-size: 1.15rem;
+  padding: 1rem;
+}
+.pick input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+.pick:focus-within {
+  outline: 3px solid var(--text);
+  outline-offset: 2px;
+}
+ul {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+li {
+  overflow-wrap: anywhere;
+}
+li button,
+li .save {
+  margin-left: 0.5rem;
+  padding: 0.45rem 0.9rem;
+}
+.bad {
+  color: var(--bad);
+  font-weight: 700;
+}
+.fine {
+  color: var(--muted);
+  font-size: 0.9rem;
+}

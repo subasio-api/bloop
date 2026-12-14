@@ -2,6 +2,7 @@
 // Usage (or: npm run bench:record -- <args>):
 //   node scripts/record-bench.mjs [MiB] [label]        native transfer (net/examples/native_bench)
 //   node scripts/record-bench.mjs browser              browser speed, CPU and memory (npm run bench)
+//   node scripts/record-bench.mjs boost                LAN Boost page, up and down (npm run bench:boost)
 //   node scripts/record-bench.mjs budget               bundle sizes and first screen (npm run budget)
 //   node scripts/record-bench.mjs idle <exe> [seconds] the built Windows app idle in the tray
 import { spawnSync } from 'node:child_process'
@@ -33,6 +34,10 @@ const SOURCES = {
     const keep = /MB\/s|files\/s|CPU,|peak memory/
     const rows = run('bench').split('\n').filter((l) => keep.test(l))
     return { title: 'browser bench, Chromium on loopback (npm run bench)', rows }
+  },
+  boost() {
+    const rows = run('bench:boost').split('\n').filter((l) => /^boost (up|down)/.test(l))
+    return { title: 'LAN Boost page on loopback, Chromium and WebKit, no crypto.subtle (npm run bench:boost)', rows }
   },
   budget() {
     const lines = run('budget').split('\n')

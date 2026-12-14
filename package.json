@@ -35,6 +35,7 @@
     "bench": "playwright test -c playwright.bench.config.ts",
     "bench:native": "cargo run --release --manifest-path net/Cargo.toml --example native_bench --",
     "bench:record": "node scripts/record-bench.mjs",
+    "bench:boost": "playwright test -c playwright.bench.config.ts boost",
     "audit": "node scripts/audit.mjs",
     "bench:idle": "node scripts/idle-measure.mjs"
   },

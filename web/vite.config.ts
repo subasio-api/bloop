@@ -129,6 +129,15 @@ export default defineConfig(({ mode }) => {
     ...(single && { publicDir: false }),
     build: {
       target: 'es2022',
+      // The desktop app also serves the LAN Boost page to phones (native/boost/), from its bundle.
+      ...(desktop && {
+        rollupOptions: {
+          input: {
+            index: fileURLToPath(new URL('./index.html', import.meta.url)),
+            boost: fileURLToPath(new URL('./boost.html', import.meta.url)),
+          },
+        },
+      }),
       ...(single && {
         assetsInlineLimit: Number.MAX_SAFE_INTEGER,
         cssCodeSplit: false,

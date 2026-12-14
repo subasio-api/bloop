@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>bloop Boost</title>
+  </head>
+  <body>
+    <main id="boost">
+      <h1>bloop <span>Boost</span></h1>
+      <p id="status" role="status">Starting…</p>
+      <section id="send" hidden>
+        <label class="pick">
+          Send files to the computer
+          <input id="files" type="file" multiple />
+        </label>
+        <ul id="sent"></ul>
+      </section>
+      <section id="get" hidden>
+        <h2>From the computer</h2>
+        <ul id="offer"></ul>
+      </section>
+      <p class="fine">
+        Files are end-to-end encrypted with a key from this link’s code, which never leaves this phone.
+        Keep this page open until they’re done.
+      </p>
+    </main>
+    <script type="module" src="/src/boost/main.ts"></script>
+  </body>
+</html>
