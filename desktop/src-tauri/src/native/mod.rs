@@ -14,6 +14,7 @@
 //! (`shield.rs`, Tor only) for every other contact. Which one deals with a contact is decided
 //! here from the contacts list (`contacts.rs`), never by the webview.
 
+pub mod boost;
 pub mod capsule;
 pub mod capsule_launch;
 pub mod commands;

@@ -9,6 +9,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tokio::sync::oneshot;
 
+use super::boost::{Boost, BoostOffer, BoostView};
 use super::contacts::ContactEntry;
 use super::home_relay::{HomeRelaySwitch, HomeRelayView};
 use super::nearby::session::{LinkView, Nearby};
@@ -273,6 +274,33 @@ pub async fn nearby_accept<R: Runtime>(
     let folder = save_dir(&app, &save)?;
     let endpoint = nearby.endpoint().ok_or("no Nearby link")?;
     native.accept_on(endpoint, &ticket, folder)
+}
+
+/// Starts LAN Boost (the access point and the micro-app's server); see [`Boost::start`].
+#[tauri::command]
+pub async fn boost_start(boost: State<'_, Arc<Boost>>) -> Result<BoostView, String> {
+    boost.start().await
+}
+
+/// Stops LAN Boost; unfinished uploads are deleted.
+#[tauri::command]
+pub async fn boost_stop(boost: State<'_, Arc<Boost>>) -> Result<BoostView, String> {
+    boost.stop().await
+}
+
+#[tauri::command]
+pub async fn boost_status(boost: State<'_, Arc<Boost>>) -> Result<BoostView, String> {
+    Ok(boost.view().await)
+}
+
+/// Offers paths the person picked (only those) to the phone on the Boost page.
+#[tauri::command]
+pub async fn boost_offer(native: State<'_, Native>, boost: State<'_, Arc<Boost>>, paths: Vec<String>) -> Result<BoostOffer, String> {
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    if paths.is_empty() || !paths.iter().all(|p| native.picked().contains(p)) {
+        return Err("only picked files can be offered".into());
+    }
+    boost.offer(paths).await
 }
 
 /// One piece of a picked file, as raw bytes (an `ArrayBuffer` in the webview); see

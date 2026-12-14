@@ -15,6 +15,9 @@ use native::home_relay::HomeRelaySwitch;
 use native::shield::{self, HideTor};
 use native::nearby::session::{self, Nearby, NearbyEmit};
 use native::nearby::{self, NearbySwitch};
+use native::boost::{Boost, server};
+use native::save_commands::save_dir;
+use native::save_folder::SaveFolder;
 use native::{Listen, Native, commands, event};
 
 /// How often Trusted contacts' records are read while the home relay runs.
@@ -91,7 +94,9 @@ pub fn run() {
             let identity = Box::new(move || IdentityKey::load_or_create(&Vault::open(&data)).map_err(|e| e.to_string()));
             let switch = Arc::new(NearbySwitch::new(nearby::system_access_point()));
             let station = Box::new(nearby::station::system_station);
-            app.manage(Nearby::new(switch, station, identity, Listen::Network, emit));
+            app.manage(Nearby::new(switch.clone(), station, identity, Listen::Network, emit));
+            // LAN Boost shares the access point with Nearby; off until the person starts it.
+            app.manage(Arc::new(boost(app.handle(), switch)));
             autostart::apply_default(app.handle());
             tray::setup(app.handle())?;
             // Started by the login entry: sit in the tray; the window opens from there.
@@ -142,6 +147,10 @@ pub fn run() {
             commands::nearby_status,
             commands::nearby_offer,
             commands::nearby_accept,
+            commands::boost_start,
+            commands::boost_stop,
+            commands::boost_status,
+            commands::boost_offer,
             native::save_commands::save_folder_get,
             native::save_commands::save_folder_choose,
             native::save_commands::save_folder_reset,
@@ -149,4 +158,17 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Bloop");
+}
+
+/// LAN Boost: serves the micro-app from the app's own bundle (`web/boost.html`, built into the
+/// frontend) and saves uploads to the person's save folder.
+fn boost(app: &tauri::AppHandle, switch: Arc<NearbySwitch>) -> Boost {
+    let (assets_app, save_app, emit_app, nearby_app) = (app.clone(), app.clone(), app.clone(), app.clone());
+    let assets: server::Assets = Arc::new(move |name| assets_app.asset_resolver().get(name.to_owned()).map(|asset| asset.bytes));
+    let save_dir: server::SaveDir = Arc::new(move || save_dir(&save_app, &save_app.state::<SaveFolder>()));
+    let emit: server::BoostEmit = Arc::new(move |update| {
+        let _ = emit_app.emit(server::EVENT, update);
+    });
+    let in_use = Box::new(move || nearby_app.state::<Arc<Nearby>>().view().role == "hosting");
+    Boost::new(switch, in_use, assets, save_dir, emit, Listen::Network)
 }

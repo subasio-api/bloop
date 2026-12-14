@@ -784,6 +784,8 @@ dependencies = [
  "futures",
  "futures-util",
  "getrandom 0.4.3",
+ "hkdf 0.13.0",
+ "httparse",
  "iroh",
  "k256",
  "serde",

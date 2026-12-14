@@ -24,7 +24,8 @@ tauri-plugin-updater = "2"
 # `poll!` checks a fetch without waiting (`src/native/event.rs`).
 futures = "0.3"
 # `sync`: the endpoint starts once, on first use (OnceCell), and the picker answers on a channel.
-tokio = { version = "1", features = ["time", "macros", "sync"] }
+# `net`, `io-util`, `rt`: LAN Boost's HTTP listeners and connections (`src/native/boost/`).
+tokio = { version = "1", features = ["time", "macros", "sync", "net", "io-util", "rt"] }
 # Offers and fetches (`src/native/`): the endpoint's relay and port mapping settings. Same version
 # as `bloop-net`'s, whose features it takes.
 iroh = { version = "1.6", default-features = false }
@@ -39,13 +40,19 @@ zeroize = "1"
 
 # Nearby link (`src/native/nearby/`): the access point's one-time name and password.
 getrandom = "0.4"
+# LAN Boost (`src/native/boost/`): request heads (`httparse`) for its HTTP server, and keys from
+# the link's secret (HKDF-SHA256, base64url). All already in the tree through iroh and `bloop-net`.
+httparse = "1"
+hkdf = "0.13"
+sha2 = "0.11"
+data-encoding = "2"
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 
 # Windows Wi-Fi Direct legacy access point (item 53) and joining another device's Nearby network
 # with the Native Wifi API (item 54); other systems get "not supported here".
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61", features = ["Devices_WiFiDirect", "Security_Credentials", "Foundation", "Win32_Foundation", "Win32_NetworkManagement_WiFi", "Win32_NetworkManagement_Ndis"] }
+windows = { version = "0.61", features = ["Devices_WiFiDirect", "Security_Credentials", "Foundation", "Win32_Foundation", "Win32_NetworkManagement_WiFi", "Win32_NetworkManagement_Ndis", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock"] }
 # Asking WebView2 to trim its memory while the window sits hidden in the tray (`webview_memory.rs`).
 # The same versions Tauri's WebView2 layer (wry) already builds, so nothing new is compiled.
 webview2-com = "0.39"
