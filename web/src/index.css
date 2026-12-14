@@ -264,41 +264,69 @@ body {
   letter-spacing: -0.04em;
   color: var(--word-from);
 }
+/* The flow is two static gradients (the same colours, shifted along the strand) with the top one fading in
+   and out: opacity only, so it runs on the compositor. About 45% slower than before (26 s, was 14 s). */
 @supports (background-clip: text) or (-webkit-background-clip: text) {
   .wordmark {
+    position: relative;
+    display: inline-block;
     background: linear-gradient(
-        90deg,
-        var(--strand-1),
-        var(--strand-2),
-        var(--strand-3),
-        var(--strand-4),
-        var(--strand-5),
-        var(--strand-1)
-      )
-      0 0 / 200% 100%;
+      90deg,
+      var(--strand-1),
+      var(--strand-2),
+      var(--strand-3),
+      var(--strand-4),
+      var(--strand-5)
+    );
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
     color: transparent;
-    animation: wordmark-shift 14s linear infinite;
+  }
+  .wordmark::after {
+    content: attr(data-text);
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      var(--strand-5),
+      var(--strand-4),
+      var(--strand-3),
+      var(--strand-2),
+      var(--strand-1)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    opacity: 0;
+    animation: wordmark-flow 26s ease-in-out infinite alternate;
+    will-change: opacity;
   }
 }
-@keyframes wordmark-shift {
+@keyframes wordmark-flow {
   to {
-    background-position: -200% 0;
+    opacity: 1;
   }
+}
+/* Paused while the window is not in front (the page sets data-blur on <html>). */
+:root[data-blur='true'] .wordmark::after {
+  animation-play-state: paused;
 }
 @media (forced-colors: active) {
   .wordmark {
     background: none;
     -webkit-text-fill-color: currentcolor;
     color: LinkText;
-    animation: none;
+  }
+  .wordmark::after {
+    display: none;
   }
 }
 
-/* Buttons: flat, 12-px radius, 44-px touch target. Violet-toned buttons are the primary action
-   and take the brand gradient; the other tones are plain surfaces with a coloured edge. */
+/* Buttons: flat, 12-px radius, 44-px touch target. Every tone class (violet, pink, coral, sunny, lime,
+   cyan, mint) is the same one calm primary: the brand gradient, white text, a soft glowing edge.
+   Colour lives in the room, strands, avatars and progress, not in a wall of coloured buttons. */
 .tone-violet,
 .tone-pink,
 .tone-coral,
@@ -306,38 +334,10 @@ body {
 .tone-lime,
 .tone-cyan,
 .tone-mint {
-  --tone: var(--card);
-  --on: var(--text);
-}
-.tone-violet {
   --tone: var(--brand-from);
   --on: var(--on-brand);
   --fill: var(--brand);
   --glow: var(--btn-glow);
-}
-.tone-pink {
-  --tone: var(--c-pink);
-  --on: var(--on-pink);
-}
-.tone-coral {
-  --tone: var(--c-coral);
-  --on: var(--on-coral);
-}
-.tone-sunny {
-  --tone: var(--c-sunny);
-  --on: var(--on-sunny);
-}
-.tone-lime {
-  --tone: var(--c-lime);
-  --on: var(--on-lime);
-}
-.tone-cyan {
-  --tone: var(--c-cyan);
-  --on: var(--on-cyan);
-}
-.tone-mint {
-  --tone: var(--c-mint);
-  --on: var(--on-mint);
 }
 
 .btn {
@@ -474,8 +474,9 @@ body {
   --strand-glow: 0;
   --btn-glow: 0 0 0 transparent;
 }
-:root[data-reduce='true'] .wordmark {
+:root[data-reduce='true'] .wordmark::after {
   animation: none;
+  opacity: 0;
 }
 :root[data-reduce='true'] .bloom,
 :root[data-reduce='true'] .strand-tip {
@@ -499,8 +500,9 @@ body {
     --strand-glow: 0;
     --btn-glow: 0 0 0 transparent;
   }
-  .wordmark {
+  .wordmark::after {
     animation: none;
+    opacity: 0;
   }
   .bloom,
   .strand-tip {

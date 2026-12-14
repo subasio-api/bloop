@@ -1,19 +1,23 @@
-// Draws the bloop app icon (a lowercase "b" lettermark on the brand gradient) and writes the favicon,
-// PWA icons and the 1024px source for the desktop icons. The wordmark in the app is plain type, not an image.
+// Every app icon comes from ONE master: web/public/icon.svg (ink tile, fiber-prism edge, geometric lowercase "b").
+// This writes the PWA and touch icons, the 1024px source, and then the desktop set (.ico, .icns, sizes, tray)
+// with `tauri icon`. The wordmark in the app is type, not an image.
 // Run (sharp is not a dependency of the project): npm i --no-save sharp && node scripts/make-icons.mjs
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 
-const defs = `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a35f0"/><stop offset="1" stop-color="#2563eb"/></linearGradient></defs>`;
-// A rounded "b": a stem and a bowl, drawn as strokes so no font is needed. Centred in the 64 grid for maskable safe zones.
-const b = `<g fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"><path d="M24 14V50"/><circle cx="34" cy="38" r="12"/></g>`;
-const icon = (round) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${defs}<rect width="64" height="64" rx="${round ? 14 : 0}" fill="url(#g)"/>${b}</svg>`;
-
-fs.writeFileSync('web/public/icon.svg', icon(true));
+const master = fs.readFileSync('web/public/icon.svg', 'utf8');
+// Maskable and square variants: the platform rounds them, so the tile goes edge to edge.
+const square = master.replace('rx="14"', 'rx="0"').replace('rx="12.5"', 'rx="0"');
 const png = (svg, size, out) =>
   sharp(Buffer.from(svg), { density: 384 }).resize(size, size).png().toFile(out);
-await png(icon(true), 192, 'web/public/icon-192.png');
-await png(icon(false), 512, 'web/public/icon-512.png');
-await png(icon(true), 1024, 'desktop/src-tauri/icons/source.png');
-console.log('icons written');
+
+await png(master, 192, 'web/public/icon-192.png');
+await png(square, 512, 'web/public/icon-512.png');
+await png(master, 1024, 'desktop/src-tauri/icons/source.png');
+execFileSync('npx', ['tauri', 'icon', 'src-tauri/icons/source.png', '--output', 'src-tauri/icons'], {
+  cwd: 'desktop',
+  stdio: 'inherit',
+  shell: true,
+});
+console.log('icons written from web/public/icon.svg');

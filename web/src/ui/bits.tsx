@@ -6,7 +6,7 @@ import { useTheme } from '../lib/theme.ts';
 /** The brand: the word "bloop" set in type. No logo art. */
 export function Wordmark({ className = 'text-2xl' }: { className?: string }) {
   return (
-    <span className={`wordmark ${className}`} data-testid="wordmark">
+    <span className={`wordmark ${className}`} data-testid="wordmark" data-text="bloop">
       bloop
     </span>
   );

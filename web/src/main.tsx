@@ -7,12 +7,14 @@ import { App } from './ui/App.tsx';
 import { initSound } from './lib/sound.ts';
 import { initNotify } from './lib/notify.ts';
 import { initTray } from './platform/tray.ts';
+import { initBlur } from './platform/blur.ts';
 import { initUpdates } from './lib/updates.ts';
 import { initInstall } from './lib/install.ts';
 
 initSound();
 initNotify();
 void initTray();
+initBlur();
 initInstall();
 void initUpdates();
 // Who of your people has bloop open: loads after the first screen, and does nothing until someone is saved.
