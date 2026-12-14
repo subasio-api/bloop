@@ -337,3 +337,12 @@ raw: 1 connection(s) x 1 channel(s), 256 KB: 20.9 MB/s
 raw: 1 connection(s) x 4 channel(s), 256 KB: 18.7 MB/s
 raw: 4 connection(s) x 1 channel(s), 256 KB: 18.6 MB/s
 ```
+
+## LAN Boost page on loopback, Chromium and WebKit, no crypto.subtle (npm run bench:boost) (2026-12-14)
+
+```
+boost up    chromium 256 MiB  17.9 MB/s (page to computer, loopback, no crypto.subtle)
+boost down  chromium 256 MiB  126.5 MB/s (computer to page, loopback, no crypto.subtle)
+boost up    webkit   256 MiB  23.6 MB/s (page to computer, loopback, no crypto.subtle)
+boost down  webkit   256 MiB  137.4 MB/s (computer to page, loopback, no crypto.subtle)
+```

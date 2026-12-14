@@ -158,6 +158,8 @@ The phone apps get every path the desktop has; the browser version is a lighter 
 
 Beam's file layer runs in the browser too, so the browser path keeps the same double encryption. Expect it to be slower than the native app.
 
+**LAN Boost (a browser on a phone, H5).** When a phone has only a browser and the route is a slow relay, the desktop app makes its Nearby network (the Wi-Fi Direct access point above) and serves a small page on it over plain HTTP. It listens only on the access point's address, plus the shared Wi-Fi's in case that network lets devices see each other. The person scans two codes on the phone: one to join the network, one to open `http://<address>:<port>/#<secret>`. The 128-bit secret stays in the fragment, which browsers never send. From it the page derives the API token and a file-layer key per transfer with HKDF-SHA256 in plain JS. A plain `http://` page has no `crypto.subtle`, and Safari refuses self-signed certificates, so the page uses no TLS. Every frame is sealed with the file layer's WebAssembly (XChaCha20-Poly1305), so the network only sees sizes. Uploads go as parallel requests of sealed 1 MiB frames, because Safari can't stream a request body. Downloads come as one stream of sealed frames per file, a few files at once. Weak spot: someone who controls the access point's network could swap the page itself (no TLS). Only the phone has that network's one-time password, and the session ends when Boost stops.
+
 **Hosting the web page.** Every web host needs an account of some kind. To stay account-free, the browser client should ship as a single self-contained HTML file that people can open from a download or a USB stick, with an optional mirror on IPFS public gateways.
 
 ## Scaling from 2 users to 2 million
