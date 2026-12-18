@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+notify="8.2"
 tokio.workspace=true
 anyhow.workspace=true
 transfer-core.workspace=true

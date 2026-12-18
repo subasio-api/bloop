@@ -17,7 +17,7 @@ async fn main() -> Result<()> {
             if p.state == "Request" {
                 eprintln!(
                     "{} offers {:?} ({} files, {} bytes). Accept into {:?}? [y/N]",
-                    p.peer[..6].to_uppercase(),
+                    p.peer.parse().map(fingerprint).unwrap_or_default(),
                     p.file,
                     p.count,
                     p.total,
@@ -39,7 +39,19 @@ async fn main() -> Result<()> {
         }
     });
     let job: Arc<Job> = match args.first().map(String::as_str) {
-        Some("send") if args.len() > 1 => {
+        Some("watch") if args.len() == 4 && args[2] == "--to" => {
+            return watch_folder(
+                node,
+                std::path::Path::new(&args[1]),
+                parse_device(&args[3])?,
+            )
+            .await;
+        }
+        Some("send") if args.get(1).is_some_and(|a| a == "--to") && args.len() >= 4 => node.push(
+            parse_device(&args[2])?,
+            prepare(args[3..].iter().map(Into::into).collect())?,
+        )?,
+        Some("send") if args.len() > 1 && args[1] != "--to" => {
             let share = prepare(args[1..].iter().map(Into::into).collect())?;
             if !offline {
                 let _ = timeout(Duration::from_secs(6), node.endpoint.online()).await;
@@ -67,7 +79,9 @@ async fn main() -> Result<()> {
                 sleep(Duration::from_secs(2)).await;
             }
         }
-        _ => bail!("Usage: bloop [--offline] send <path...> | receive <ticket> | nearby"),
+        _ => bail!(
+            "Usage: bloop [--offline] send [--to DEVICE] <path...> | watch DIR --to DEVICE | receive <ticket> | nearby"
+        ),
     };
     let result = loop {
         tokio::select! {r=job.wait()=>break r,_=sleep(Duration::from_secs(1))=>{
@@ -77,4 +91,77 @@ async fn main() -> Result<()> {
     };
     node.endpoint.close().await;
     result
+}
+
+// Treat the directory as a durable queue. Coalesce OS events while a job is active.
+async fn watch_folder(
+    node: Arc<Node>,
+    dir: &std::path::Path,
+    destination: EndpointAddr,
+) -> Result<()> {
+    use notify::{RecursiveMode, Watcher};
+    let dir = dir.canonicalize()?;
+    anyhow::ensure!(
+        dir.is_dir()
+            && dir.parent().is_some()
+            && dir != downloads().canonicalize().unwrap_or_else(|_| downloads()),
+        "Choose a dedicated outbox"
+    );
+    anyhow::ensure!(
+        destination.id != node.endpoint.id(),
+        "Choose a different device"
+    );
+    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if !matches!(&event,Ok(e) if e.kind.is_access()) {
+            let _ = tx.try_send(event.map(|_| ()));
+        }
+    })?;
+    watcher.watch(&dir, RecursiveMode::NonRecursive)?;
+    let receipts = home()
+        .join("cli")
+        .join("sent")
+        .join(destination.id.to_string());
+    std::fs::create_dir_all(&receipts)?;
+    eprintln!(
+        "Watching for completed files for {}. Press Ctrl+C to stop.",
+        fingerprint(destination.id)
+    );
+    let mut previous = std::collections::HashMap::new();
+    loop {
+        let mut scanned = std::collections::HashMap::new();
+        for item in std::fs::read_dir(&dir)? {
+            let item = item?;
+            let name = item.file_name();
+            let name = name.to_string_lossy();
+            if !item.file_type()?.is_file()
+                || name.starts_with('.')
+                || [".part", ".tmp", ".crdownload", ".download", ".bloop"]
+                    .iter()
+                    .any(|ext| name.to_ascii_lowercase().ends_with(ext))
+            {
+                continue;
+            }
+            let path = item.path();
+            let m = item.metadata()?;
+            let stamp = (m.len(), m.modified()?);
+            if scanned.len() < 10000 {
+                scanned.insert(path.clone(), stamp);
+            }
+            if previous.get(&path) == Some(&stamp) {
+                continue;
+            }
+            let share = tokio::task::spawn_blocking(move || prepare(vec![path])).await??;
+            let receipt = receipts.join(share.manifest.id());
+            if receipt.try_exists()? {
+                continue;
+            }
+            node.push(destination.clone(), share)?.wait().await?;
+            atomic(&receipt, b"verified")?;
+        }
+        previous = scanned;
+        rx.recv()
+            .await
+            .ok_or_else(|| anyhow::anyhow!("Watcher stopped"))??;
+    }
 }
