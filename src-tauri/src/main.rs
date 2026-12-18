@@ -202,9 +202,15 @@ async fn execute(
                 .cloned()
                 .collect::<Vec<_>>();
             let prefs = d.prefs.lock().unwrap().clone();
+            let sharing = d
+                .bridge
+                .lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|b| b.active());
             let args = std::mem::take(&mut *d.args.lock().unwrap());
             return Ok(
-                json!({"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args}),
+                json!({"sharing":sharing,"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args}),
             );
         }
         "pick" => {
@@ -357,6 +363,14 @@ async fn execute(
             }
         }
         "phone" => {
+            let _guard = d.mutations.lock().await;
+            if let Some(bridge) = d.bridge.lock().unwrap().as_ref().filter(|b| b.active()) {
+                return code(bridge.url.clone());
+            }
+            anyhow::ensure!(
+                value != "existing",
+                "Session ended. Start a new phone session."
+            );
             let folder = n.folder.lock().unwrap().clone();
             let bridge = web_bridge::Bridge::lan(folder, paths).await?;
             let qr = code(bridge.url.clone())?;
@@ -364,6 +378,7 @@ async fn execute(
             return Ok(qr);
         }
         "stop" => {
+            let _guard = d.mutations.lock().await;
             d.bridge.lock().unwrap().take();
         }
         "receive" => {
@@ -526,6 +541,7 @@ fn main() {
             let menu = MenuBuilder::new(app)
                 .text("show", "Open Bloop")
                 .text("shelf", "Drop files…")
+                .text("stop-phone", "Stop phone sharing")
                 .text("quit", "Quit Bloop")
                 .build()?;
             TrayIconBuilder::new()
@@ -552,6 +568,9 @@ fn main() {
                         }
                     }
                     "show" => show(app),
+                    "stop-phone" => {
+                        app.state::<Desktop>().bridge.lock().unwrap().take();
+                    }
                     "quit" => quit(app),
                     _ => {}
                 })
@@ -585,7 +604,7 @@ fn main() {
             }
             if let tauri::WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
-                w.state::<Desktop>().bridge.lock().unwrap().take();
+
                 if w.hide().is_ok() {
                     #[cfg(target_os = "macos")]
                     let _ = w
@@ -735,7 +754,12 @@ fn quit(app: &AppHandle) {
     });
     if idle
         && !d.prefs.lock().unwrap().offline
-        && d.bridge.lock().unwrap().is_none()
+        && !d
+            .bridge
+            .lock()
+            .unwrap()
+            .as_ref()
+            .is_some_and(|b| b.active())
         && let Some((update, bytes)) = d.update.lock().unwrap().take()
         && update.install(bytes).is_err()
     {

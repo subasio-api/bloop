@@ -512,3 +512,85 @@ code {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.filters input {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.group-filter {
+  border: none;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--muted);
+  max-width: 100%;
+}
+.group-filter select {
+  appearance: auto;
+  background: var(--control);
+  color: var(--ink);
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-height: 44px;
+  padding: 0 12px;
+  max-width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+.contact textarea {
+  min-height: 68px;
+  margin: 0;
+  line-height: 1.4;
+  field-sizing: content;
+}
+.filters .group-filter {
+  width: auto;
+  justify-content: flex-start;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.filters .group-filter select {
+  min-width: 140px;
+  max-width: calc(100% - 60px);
+}
+.filters input {
+  min-height: 44px;
+}
+.peers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
+  gap: 12px;
+  overflow: visible;
+}
+.peers .peer {
+  max-width: none;
+  min-width: 0;
+  height: auto;
+  padding: 16px;
+  white-space: normal;
+}
+.peer-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.peer-info strong,
+.peer-info small {
+  display: block;
+}
+.peer-info code {
+  white-space: nowrap;
+}
+.field-hint {
+  flex-basis: 100%;
+}
+.heading,
+.heading .actions,
+.device-tools {
+  flex-wrap: wrap;
+}

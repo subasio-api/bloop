@@ -43,6 +43,7 @@ type Job = {
   sending: boolean;
 };
 type Snapshot = {
+  sharing: boolean;
   version: string;
   name: string;
   key: string;
@@ -204,7 +205,8 @@ function App() {
   async function phone() {
     work("Starting local server…");
     try {
-      code(await cmd<QR>("phone", "", files));
+      code(await cmd<QR>("phone", snap?.sharing ? "existing" : "", files));
+      await refresh();
       open("Phone & browser");
     } catch (e) {
       report(e);
@@ -224,7 +226,6 @@ function App() {
     }
   }
   function close() {
-    if (modal === "Phone & browser") void act("stop");
     open("");
     code(undefined);
     copy(false);
@@ -335,12 +336,12 @@ function App() {
     ),
     jobs = snap?.jobs ?? [];
   const groups = [
-    ...new Set(
+    ...new Map(
       Object.values(prefs?.groups ?? {})
         .flat()
-        .map((g) => g.toLowerCase()),
-    ),
-  ].sort();
+        .map((g) => [g.toLowerCase(), g]),
+    ).values(),
+  ].sort((a, b) => a.localeCompare(b));
   const visible = orderedPeers.filter((p) => {
     const tags = prefs?.groups?.[p.id] ?? [];
     return (
@@ -354,12 +355,11 @@ function App() {
   const last = prefs?.last;
 
   useEffect(() => {
-    const hide = () => {
-      if (document.hidden && modal === "Phone & browser") close();
-    };
-    document.addEventListener("visibilitychange", hide);
-    return () => document.removeEventListener("visibilitychange", hide);
-  }, [modal]);
+    if (modal === "Phone & browser" && snap?.sharing === false) {
+      open("");
+      code(undefined);
+    }
+  }, [modal, snap?.sharing]);
   const warning = error && (
     <aside role="alert">
       <div>
@@ -437,11 +437,11 @@ function App() {
           </button>
           <span className="divider" />
           <button
-            onClick={() => open("Browser access")}
+            onClick={() => (snap?.sharing ? phone() : open("Browser access"))}
             disabled={!snap || !!busy}
           >
             <Smartphone />
-            Phone & browser
+            {snap?.sharing ? "Sharing with phone" : "Phone & browser"}
           </button>
           <IconButton label="Settings" onClick={() => open("Settings")}>
             <Settings />
@@ -526,8 +526,10 @@ function App() {
         </section>
         <section>
           <div className="line heading">
-            <h2>Send to</h2>
-            <button onClick={() => open("Devices")}>Devices</button>{" "}
+            <div className="actions">
+              <h2>Send to</h2>
+              <button onClick={() => open("Devices")}>Manage devices</button>
+            </div>
             <div className="actions">
               <button disabled={!!busy} onClick={() => send()}>
                 <Ticket />
@@ -540,7 +542,7 @@ function App() {
             </div>
           </div>
           {(peers.length > 3 || groups.length > 0 || query || group) && (
-            <div className="line device-tools">
+            <div className="filters">
               <input
                 type="search"
                 placeholder="Find a device or group"
@@ -548,16 +550,21 @@ function App() {
                 value={query}
                 onChange={(e) => search(e.target.value)}
               />
-              <select
-                aria-label="Filter by group"
-                value={group}
-                onChange={(e) => filter(e.target.value)}
-              >
-                <option value="">All groups</option>
-                {groups.map((g) => (
-                  <option key={g}>{g}</option>
-                ))}
-              </select>
+              <label className="group-filter">
+                Group
+                <select
+                  aria-label="Filter by group"
+                  value={group}
+                  onChange={(e) => filter(e.target.value)}
+                >
+                  <option value="">All groups</option>
+                  {groups.map((g) => (
+                    <option key={g} value={g.toLowerCase()}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
           )}
           {peers.length && !visible.length ? (
@@ -581,11 +588,16 @@ function App() {
                   onClick={() => send(p.id)}
                 >
                   {pinned.has(p.id) ? <Star /> : <Monitor />}
-                  <span className="clip">
-                    {prefs?.labels?.[p.id] || p.name}
+                  <span className="peer-info">
+                    <strong>{prefs?.labels?.[p.id] || p.name}</strong>
+                    {!!prefs?.groups?.[p.id]?.length && (
+                      <small>{prefs.groups[p.id].join(" · ")}</small>
+                    )}
                     <small>
                       <code>{safety(p.id)}</code>
-                      {nearbyIds.has(p.id) ? " · Nearby" : " · Queue send"}
+                      {nearbyIds.has(p.id)
+                        ? " · Nearby"
+                        : " · Away · Send later"}
                     </small>
                   </span>
                 </button>
@@ -797,7 +809,8 @@ function App() {
               <p>
                 This connection uses unencrypted HTTP. Anyone with the link can
                 upload files and download your staged files. Only start on
-                trusted private Wi-Fi. Close the window to stop sharing.
+                trusted private Wi-Fi. Sharing stays on in the tray until you
+                stop it, quit Bloop or reach 12 hours.
               </p>
               <button className="wide" disabled={!!busy} onClick={phone}>
                 {busy || "Start local session"}
@@ -954,13 +967,17 @@ function App() {
                       maxLength={48}
                       defaultValue={prefs?.labels?.[p.id]}
                     />
-                    <input
+                    <small className="field-hint">
+                      Groups filter the device list. Separate names with commas.
+                    </small>
+                    <textarea
+                      rows={2}
                       name="groups"
                       aria-label={`Groups for ${p.name}`}
-                      placeholder="Groups, comma separated"
+                      placeholder="Studio, Home"
                       defaultValue={prefs?.groups?.[p.id]?.join(", ")}
                     />
-                    <button>Apply</button>
+                    <button>Apply changes</button>
                   </form>
                 </div>
               ))}
@@ -1069,9 +1086,14 @@ function App() {
             <>
               <p>
                 {modal === "Phone & browser"
-                  ? "Scan on the same trusted Wi-Fi to upload or download staged files. HTTP is unencrypted. Close this window to stop sharing."
+                  ? "Scan on the same Wi-Fi. This unencrypted session shares the original selection, even with this window closed. Keep the computer awake. Stop sharing to change files."
                   : "Paste this private ticket into Receive ticket in Bloop on a computer. Never search it. For iPhone or Android, use Phone & browser instead."}
               </p>
+              {modal === "Phone & browser" && (
+                <button className="wide" onClick={() => act("stop")}>
+                  Stop sharing
+                </button>
+              )}
               {modal === "Phone & browser" && (
                 <div
                   className="qr"
