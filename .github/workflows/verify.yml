@@ -7,7 +7,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        # Mac desktop builds are packaged locally; GitHub's hosted macOS arm64
+        # runners repeatedly failed to acquire a runner for this repository.
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

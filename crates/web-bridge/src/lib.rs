@@ -9,7 +9,11 @@ use axum::{
 };
 use futures_util::{StreamExt, TryStreamExt};
 use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
-use std::{net::IpAddr, path::PathBuf, sync::Arc};
+use std::{
+    net::IpAddr,
+    path::{Path as FsPath, PathBuf},
+    sync::Arc,
+};
 use tokio::{
     fs::File,
     io::{AsyncWriteExt, BufWriter},
@@ -125,7 +129,7 @@ async fn index(State(session): Shared) -> Html<String> {
         .collect::<String>();
     Html(include_str!("phone.html").replace("<!--links-->", &links))
 }
-fn is_photo(path: &PathBuf) -> bool {
+fn is_photo(path: &FsPath) -> bool {
     matches!(
         path.extension()
             .and_then(|x| x.to_str())
@@ -135,7 +139,7 @@ fn is_photo(path: &PathBuf) -> bool {
         "jpg" | "jpeg" | "png" | "gif" | "heic" | "webp" | "tif" | "tiff"
     )
 }
-fn photo_type(path: &PathBuf) -> &'static str {
+fn photo_type(path: &FsPath) -> &'static str {
     match path
         .extension()
         .and_then(|x| x.to_str())
