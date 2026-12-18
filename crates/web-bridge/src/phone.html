@@ -161,13 +161,16 @@
       }
       .download,
       .preview {
-        min-height: 36px;
+        min-height: 44px;
       }
     }
   </style>
   <main>
     <h1>Bloop</h1>
-    <p class="intro">Files ready for your phone</p>
+    <p class="intro">Local HTTP session · Unencrypted</p>
+    <input type="file" id="uploads" multiple hidden />
+    <button class="button" id="send">Send files to computer</button>
+    <p id="upload-status" role="status"></p>
     <div class="toolbar">
       <button class="button primary" id="all">Download all</button>
       <button class="button" id="select">Select all</button>
@@ -192,6 +195,41 @@
     <p id="status" role="status" aria-live="polite" class="section-caption"></p>
   </main>
   <script>
+    const chooser = document.querySelector("#uploads"),
+      send = document.querySelector("#send"),
+      message = document.querySelector("#upload-status");
+    send.onclick = () => chooser.click();
+    chooser.onchange = async () => {
+      const files = Array.from(chooser.files);
+      send.disabled = true;
+      let count = 0;
+      try {
+        for (const file of files) {
+          message.textContent =
+            "Sending " + (count + 1) + " of " + files.length;
+          const response = await fetch(
+            "upload/" + encodeURIComponent(file.name),
+            { method: "PUT", body: file, redirect: "error" },
+          );
+          if (response.status === 409) {
+            message.textContent =
+              "A file with that name already exists. Rename your file and select it again.";
+            return;
+          }
+          if (response.status !== 201) throw Error();
+          count++;
+        }
+        message.textContent =
+          count + " of " + files.length + " saved on the computer.";
+      } catch {
+        message.textContent =
+          count +
+          " confirmed. Check the computer, reconnect and select any missing files again.";
+      } finally {
+        chooser.value = "";
+        send.disabled = false;
+      }
+    };
     const items = [...document.querySelectorAll(".item")],
       checks = () => items.map((x) => x.querySelector(".pick"));
     const photoList = document.querySelector("#photos"),
@@ -205,13 +243,8 @@
     const fileHeading = document.createElement("h2");
     fileHeading.textContent = "Files";
     fileList.before(fileHeading);
-    const status = document.querySelector("#status"),
-      key = "bloop-downloads:" + location.pathname,
-      started = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+    const status = document.querySelector("#status");
     function markStarted(item) {
-      const i = item.querySelector(".pick").value;
-      started.add(i);
-      localStorage.setItem(key, JSON.stringify([...started]));
       item.querySelector(".state")?.remove();
       const s = document.createElement("small");
       s.className = "state";
@@ -220,11 +253,11 @@
     }
     items.forEach((item) => {
       const link = item.querySelector(".download");
-      if (started.has(item.querySelector(".pick").value)) markStarted(item);
+
       link.addEventListener("click", () => {
         markStarted(item);
         status.textContent =
-          "Download requested in Safari. Check Safari Downloads to confirm it finished.";
+          "Check your browser downloads to confirm the file was saved.";
       });
     });
     document.querySelector("#all").addEventListener("click", async () => {
@@ -240,7 +273,7 @@
           await new Promise((r) => setTimeout(r, 900));
       }
       document.querySelector("#all").disabled = false;
-      status.textContent = `Started ${selected.length} download${selected.length === 1 ? "" : "s"} in Safari.`;
+      status.textContent = `Started ${selected.length} download${selected.length === 1 ? "" : "s"} in the browser.`;
     });
     document.querySelector("#select").addEventListener("click", () => {
       const all = checks();
@@ -263,9 +296,13 @@
       }),
     );
     document.querySelector("#no-files").hidden = items.length > 0;
-    document.querySelector("h2").hidden = !items.some(
-      (x) => x.dataset.kind === "photo",
-    );
+    const hasPhoto = items.some((x) => x.dataset.kind === "photo");
+    document.querySelector("h2").hidden = !hasPhoto;
+    document.querySelector("h2 + .section-caption").hidden = !hasPhoto;
+    if (!items.length) {
+      document.querySelector(".toolbar").style.display = "none";
+      document.querySelector(".hint").hidden = true;
+    }
     fileHeading.hidden = !items.some((x) => x.dataset.kind === "file");
   </script>
 </html>

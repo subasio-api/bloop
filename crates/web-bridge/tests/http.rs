@@ -12,6 +12,45 @@ async fn browser() -> anyhow::Result<()> {
         web_bridge::Bridge::start([127, 0, 0, 1].into(), root.path().into(), vec![source]).await?;
     let client = reqwest::Client::new();
     let base = &bridge.url;
+    let file = format!("{base}file/0");
+    let partial = client
+        .get(&file)
+        .header("range", "bytes=1000-1999")
+        .send()
+        .await?;
+    assert_eq!(partial.status(), 206);
+    assert_eq!(
+        partial.headers()["content-range"],
+        "bytes 1000-1999/5000010"
+    );
+    let tag = partial.headers()["etag"].clone();
+    assert_eq!(partial.bytes().await?, &data[1000..2000]);
+    let tail = client
+        .get(&file)
+        .header("range", "bytes=-10")
+        .header("if-range", tag)
+        .send()
+        .await?;
+    assert_eq!(tail.bytes().await?, &data[data.len() - 10..]);
+    assert_eq!(
+        client
+            .get(&file)
+            .header("range", "bytes=9000000-")
+            .send()
+            .await?
+            .status(),
+        416
+    );
+    assert_eq!(
+        client
+            .get(&file)
+            .header("range", "bytes=1-")
+            .header("if-range", "old")
+            .send()
+            .await?
+            .status(),
+        200
+    );
     let origin = base.trim_end_matches('/').rsplit_once('/').unwrap().0;
     for path in ["", "wrong/"] {
         assert_eq!(

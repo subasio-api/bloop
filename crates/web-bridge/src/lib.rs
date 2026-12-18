@@ -3,7 +3,7 @@ use axum::{
     Router,
     body::Body,
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{Html, IntoResponse, Response},
     routing::{get, put},
 };
@@ -16,7 +16,7 @@ use std::{
 };
 use tokio::{
     fs::File,
-    io::{AsyncWriteExt, BufWriter},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt, BufWriter},
     net::TcpListener,
 };
 use tokio_util::io::ReaderStream;
@@ -35,6 +35,7 @@ struct Session {
     stop: CancellationToken,
     folder: PathBuf,
     files: Vec<PathBuf>,
+    versions: Vec<(u64, std::time::SystemTime, String)>,
 }
 impl Bridge {
     pub async fn lan(folder: PathBuf, files: Vec<PathBuf>) -> Result<Self> {
@@ -57,11 +58,18 @@ impl Bridge {
         );
         tokio::fs::create_dir_all(&folder).await?;
         let mut paths = vec![];
+        let mut versions = vec![];
         for f in files {
             ensure!(
                 f.is_file() && !f.is_symlink(),
                 "Stage individual files for the browser"
             );
+            let info = tokio::fs::metadata(&f).await?;
+            versions.push((
+                info.len(),
+                info.modified()?,
+                format!("\"{:032x}\"", rand::random::<u128>()),
+            ));
             paths.push(f.canonicalize()?);
         }
         let listener = TcpListener::bind((ip, 0)).await?;
@@ -77,6 +85,7 @@ impl Bridge {
                 stop: stop.clone(),
                 folder,
                 files: paths,
+                versions,
             }));
         let app = Router::new()
             .nest(&format!("/{token}/"), routes)
@@ -175,18 +184,66 @@ async fn preview(State(session): Shared, Path(i): Path<usize>) -> Result<Respons
     )
         .into_response())
 }
-async fn download(State(session): Shared, Path(i): Path<usize>) -> Result<Response, StatusCode> {
+// Return a half-open range, including suffix requests from media clients.
+fn byte_range(raw: &str, len: u64) -> Option<(u64, u64)> {
+    let (a, b) = raw.strip_prefix("bytes=")?.split_once('-')?;
+    let (start, end) = if a.is_empty() {
+        (len.saturating_sub(b.parse().ok()?), len)
+    } else {
+        (
+            a.parse().ok()?,
+            if b.is_empty() {
+                len
+            } else {
+                b.parse::<u64>().ok()?.saturating_add(1).min(len)
+            },
+        )
+    };
+    (start < end).then_some((start, end))
+}
+async fn download(
+    State(session): Shared,
+    Path(i): Path<usize>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
     let p = session.files.get(i).ok_or(StatusCode::NOT_FOUND)?;
     if p.canonicalize().as_ref().ok() != Some(p) {
         return Err(StatusCode::FORBIDDEN);
     }
-    let f = File::open(p).await.map_err(|_| StatusCode::NOT_FOUND)?;
-    let len = f.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?.len();
+    let mut f = File::open(p).await.map_err(|_| StatusCode::NOT_FOUND)?;
+    let info = f.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?;
+    let (len, modified, tag) = &session.versions[i];
+    if info.len() != *len || info.modified().ok() != Some(*modified) {
+        return Err(StatusCode::PRECONDITION_FAILED);
+    }
+    let len = *len;
+    let range = headers.get("range").filter(|_| {
+        headers
+            .get("if-range")
+            .is_none_or(|v| v.as_bytes() == tag.as_bytes())
+    });
+    let (start, end) = if let Some(raw) = range {
+        let Some(pair) = raw.to_str().ok().and_then(|s| byte_range(s, len)) else {
+            return Ok((
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [("content-range", format!("bytes */{len}"))],
+            )
+                .into_response());
+        };
+        pair
+    } else {
+        (0, len)
+    };
+    f.seek(std::io::SeekFrom::Start(start))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let name = p.file_name().unwrap().to_string_lossy();
-    Ok((
+    let mut response = (
         [
             ("content-type", "application/octet-stream".to_string()),
-            ("content-length", len.to_string()),
+            ("content-length", (end - start).to_string()),
+            ("accept-ranges", "bytes".to_owned()),
+            ("etag", tag.clone()),
             (
                 "content-disposition",
                 format!(
@@ -196,11 +253,19 @@ async fn download(State(session): Shared, Path(i): Path<usize>) -> Result<Respon
             ),
         ],
         Body::from_stream(
-            ReaderStream::with_capacity(f, 256 * 1024)
+            ReaderStream::with_capacity(f.take(end - start), 256 * 1024)
                 .take_until(session.stop.clone().cancelled_owned()),
         ),
     )
-        .into_response())
+        .into_response();
+    if range.is_some() {
+        *response.status_mut() = StatusCode::PARTIAL_CONTENT;
+        response.headers_mut().insert(
+            "content-range",
+            format!("bytes {start}-{}/{len}", end - 1).parse().unwrap(),
+        );
+    }
+    Ok(response)
 }
 async fn upload(
     State(session): Shared,
