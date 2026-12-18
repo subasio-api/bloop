@@ -594,3 +594,61 @@ code {
 .device-tools {
   flex-wrap: wrap;
 }
+
+/* Connection information uses the same restrained device and transfer surfaces. */
+.status-pending {
+  background: var(--muted);
+}
+.reachable {
+  color: var(--ok);
+}
+.connection-hint {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.device-empty-action {
+  margin-top: 10px;
+}
+.network-status,
+.pair-panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 14px;
+  display: grid;
+  gap: 12px;
+  margin: 12px 0;
+}
+.network-status > div + div {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.pair-panel form {
+  display: grid;
+  gap: 10px;
+}
+.verify-device {
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: var(--radius);
+}
+.verify-device code {
+  display: block;
+  font-size: 18px;
+  margin-top: 4px;
+}
+.phone-interface {
+  flex-wrap: wrap;
+}
+.phone-interface select {
+  min-width: 0;
+  max-width: 100%;
+}
+.sheet .actions {
+  flex-wrap: wrap;
+}
+.identity small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

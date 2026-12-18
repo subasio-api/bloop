@@ -63,6 +63,7 @@ impl Node {
                 match *j.action.borrow() {
                     Action::Cancel => "Canceled",
                     Action::Decline => "Declined",
+                    _ if e.to_string() == "Declined" => "Declined",
                     _ => "Failed",
                 }
             }
@@ -84,24 +85,34 @@ impl Node {
         };
         let mut discovered = self.discovered.subscribe();
         let mut delay = 1;
+        let mut refresh_route = false;
         let result = loop {
             if self.endpoint.is_closed() {
                 return;
             }
             let attempt = async {
                 j.ready().await?;
-                let mut a = match &task {
+                let hint = match &task {
                     Task::Push(a, _) => a.clone(),
                     Task::Pull(t) => t.addr.clone(),
                     _ => unreachable!(),
                 };
-                if let Some(peer) = self.peers.lock().unwrap().get(&a.id.to_string()) {
-                    a.addrs.extend(parse_device(&peer.route)?.addrs);
+                // A saved relay or IP can become stale when the peer roams.
+                // Alternate fresh lookup with the supplied hints, allowing a
+                // cached code to work without DNS as well as after a move.
+                let a = if refresh_route {
+                    self.fresh_route(hint.id).await
+                } else {
+                    self.route_to(hint)
+                };
+                let c = timeout(Duration::from_secs(25), self.endpoint.connect(a, ALPN)).await??;
+                {
+                    let (route, rtt) = presence::connection_path(&c);
+                    let mut info = j.info.lock().unwrap();
+                    info.error.clear();
+                    info.route = route;
+                    info.rtt = rtt;
                 }
-                if self.offline {
-                    a.addrs.retain(|a| a.is_ip())
-                }
-                let c = timeout(Duration::from_secs(30), self.endpoint.connect(a, ALPN)).await??;
                 *j.conn.lock().unwrap() = Some(c.clone());
                 let (mut s, mut r) = c.open_bi().await?;
                 match &task {
@@ -141,6 +152,17 @@ impl Node {
                 "Declined" | "Canceled" | "Share unavailable"
             ) {
                 break res;
+            }
+            refresh_route = !refresh_route;
+            {
+                let mut info = j.info.lock().unwrap();
+                info.error = if self.offline {
+                    "No direct connection yet. Check local network access or use internet mode."
+                        .into()
+                } else {
+                    "Connection interrupted or peer unreachable. Retrying automatically.".into()
+                };
+                info.speed = 0.;
             }
             j.state(if matches!(task, Task::Push(..)) {
                 "Queued"
@@ -207,10 +229,16 @@ impl Node {
                     {
                         bail!("Already receiving")
                     }
-                    if *old.action.borrow() == Action::Accept {
+                    if *old.action.borrow() == Action::Accept
+                        && !matches!(
+                            old.snapshot().state.as_str(),
+                            "Complete" | "Canceled" | "Declined"
+                        )
+                    {
                         j.action.send_replace(Action::Accept);
                     }
                 }
+                *j.conn.lock().unwrap() = Some(c.clone());
                 jobs.insert(id, j.clone());
                 (j, None, m)
             }
@@ -249,6 +277,10 @@ impl Node {
         m.validate()?;
         let peer = c.remote_id().to_string();
         j.describe(&m, false, peer.clone());
+        {
+            let mut p = j.info.lock().unwrap();
+            (p.route, p.rtt) = presence::connection_path(&c);
+        }
         let id = m.id();
         let root = self.folder.lock().unwrap().clone();
         let approval = self.store.join(format!("{peer}-{id}.approved"));

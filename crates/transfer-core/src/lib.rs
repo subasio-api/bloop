@@ -1,4 +1,5 @@
 mod files;
+mod presence;
 mod wire;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -10,6 +11,7 @@ use iroh::{
 };
 pub use iroh::{EndpointAddr, EndpointId};
 use iroh_mdns_address_lookup::{DiscoveryEvent, MdnsAddressLookup};
+pub use presence::Presence;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -23,6 +25,7 @@ use tokio::{
     time::{sleep, timeout},
 };
 const ALPN: &[u8] = b"bloop/1";
+const PRESENCE_ALPN: &[u8] = b"bloop/presence/1";
 pub fn home() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
@@ -143,28 +146,8 @@ impl Job {
         if t >= 0.25 {
             p.speed = p.done.saturating_sub(s.1) as f64 / t / 1e6;
             *s = (Instant::now(), p.done);
-            if let Some(c) = self.conn.lock().unwrap().as_ref()
-                && let Some(path) = c.paths().iter().find(|x| x.is_selected())
-            {
-                p.rtt = path.rtt().as_millis() as u64;
-                p.route = match path.remote_addr() {
-                    TransportAddr::Ip(a) => {
-                        if match a.ip() {
-                            std::net::IpAddr::V4(v) => {
-                                v.is_private() || v.is_loopback() || v.is_link_local()
-                            }
-                            std::net::IpAddr::V6(v) => {
-                                v.is_unique_local() || v.is_loopback() || v.is_unicast_link_local()
-                            }
-                        } {
-                            "Direct LAN"
-                        } else {
-                            "Direct P2P"
-                        }
-                    }
-                    _ => "Encrypted Relay",
-                }
-                .into()
+            if let Some(c) = self.conn.lock().unwrap().as_ref() {
+                (p.route, p.rtt) = presence::connection_path(c);
             }
         }
     }
@@ -185,6 +168,9 @@ pub struct Node {
     pub endpoint: Endpoint,
     pub peers: Map<Peer>,
     discovered: watch::Sender<EndpointId>,
+    presence: Map<presence::Entry>,
+    pub discovery_available: bool,
+    pub restore_warnings: Mutex<Vec<String>>,
     pub jobs: Map<Arc<Job>>,
     pub folder: Mutex<PathBuf>,
     pub trusted: Mutex<Vec<String>>,
@@ -239,20 +225,35 @@ impl Node {
         };
         let endpoint = builder
             .secret_key(secret)
-            .alpns(vec![ALPN.to_vec()])
+            .alpns(vec![PRESENCE_ALPN.to_vec(), ALPN.to_vec()])
             .transport_config(config)
             .bind()
             .await?;
+        // Multicast can be unavailable on restricted networks. It must not
+        // prevent the internet transport or manually paired devices from working.
         let mdns = MdnsAddressLookup::builder()
             .service_name("bloop")
-            .build(endpoint.id())?;
-        let mut stream = mdns.subscribe().await;
-        endpoint.address_lookup()?.add(LocalName(mdns, advertised));
+            .build(endpoint.id());
+        let discovery_available = mdns.is_ok();
+        let stream = match mdns {
+            Ok(mdns) => {
+                let stream = mdns.subscribe().await;
+                endpoint.address_lookup()?.add(LocalName(mdns, advertised));
+                Some(stream)
+            }
+            Err(e) => {
+                eprintln!("Local discovery unavailable: {e}");
+                None
+            }
+        };
         let (events, rx) = mpsc::unbounded_channel();
         let node = Arc::new(Self {
             discovered: watch::channel(endpoint.id()).0,
             endpoint,
             peers: Default::default(),
+            presence: Default::default(),
+            discovery_available,
+            restore_warnings: Default::default(),
             jobs: Default::default(),
             folder: Mutex::new(folder),
             trusted: Default::default(),
@@ -261,21 +262,35 @@ impl Node {
             shares: Default::default(),
             events,
         });
-        let n = node.clone();
-        tokio::spawn(async move {
-            loop {
-                tokio::select! {
-                    Some(event) = stream.next() => n.discovery(event),
-                    incoming = n.endpoint.accept() => {
-                        let Some(incoming) = incoming else { break };
-                        let n = n.clone();
-                        tokio::spawn(async move {
-                            if let Ok(c) = incoming.await && n.handle(c).await.is_err() {
-                                eprintln!("Incoming transfer interrupted");
-                            }
-                        });
+        if let Some(mut stream) = stream {
+            let n = node.clone();
+            tokio::spawn(async move {
+                loop {
+                    tokio::select! {
+                        event = stream.next() => match event {
+                            Some(event) => n.discovery(event),
+                            None => break,
+                        },
+                        _ = n.endpoint.closed() => break,
                     }
                 }
+            });
+        }
+        let n = node.clone();
+        tokio::spawn(async move {
+            while let Some(incoming) = n.endpoint.accept().await {
+                let n = n.clone();
+                tokio::spawn(async move {
+                    if let Ok(c) = incoming.await {
+                        if c.alpn() == PRESENCE_ALPN {
+                            // The authenticated handshake is the presence proof.
+                            let _ = timeout(Duration::from_secs(5), c.closed()).await;
+                            c.close(0u32.into(), b"presence");
+                        } else if let Err(e) = n.handle(c).await {
+                            eprintln!("Incoming transfer interrupted: {e}");
+                        }
+                    }
+                });
             }
         });
         Ok((node, rx))
@@ -301,6 +316,16 @@ impl Node {
                 let mut addr = EndpointAddr::new(id);
                 for ip in endpoint_info.data.ip_addrs().take(16) {
                     addr = addr.with_ip_addr(*ip);
+                }
+                if !self.offline {
+                    for relay in endpoint_info
+                        .data
+                        .relay_urls()
+                        .filter(|r| allowed_relay(r))
+                        .take(4)
+                    {
+                        addr = addr.with_relay_url(relay.clone());
+                    }
                 }
                 let route = device_code(&addr);
                 let mut peers = self.peers.lock().unwrap();
@@ -331,10 +356,30 @@ impl Node {
             .token;
         Ok((ticket.text()?, j))
     }
+    /// Regenerate the route for an existing share without changing its token.
+    pub fn ticket_for(&self, job_id: &str) -> Result<String> {
+        let share = self
+            .shares
+            .lock()
+            .unwrap()
+            .get(job_id)
+            .cloned()
+            .context("This ticket is no longer available")?;
+        Ticket {
+            addr: self.endpoint.addr(),
+            token: share.token,
+        }
+        .text()
+    }
     pub fn pull(self: &Arc<Self>, t: Ticket) -> Result<Arc<Job>> {
+        ensure!(
+            t.addr.id != self.endpoint.id(),
+            "Open this ticket on the other computer"
+        );
         self.launch(Task::Pull(t))
     }
     pub fn push(self: &Arc<Self>, addr: EndpointAddr, s: Share) -> Result<Arc<Job>> {
+        ensure!(addr.id != self.endpoint.id(), "Choose a different computer");
         self.launch(Task::Push(addr, Box::new(s)))
     }
     fn revoke(&self, j: &Job) {
@@ -346,12 +391,38 @@ impl Node {
         for e in fs::read_dir(&self.store)? {
             let path = e?.path();
             if path.extension().is_some_and(|x| x == "job") {
-                self.launch(serde_json::from_slice(&fs::read(path)?)?)?;
+                let result = (|| -> Result<()> {
+                    let task: Task = serde_json::from_slice(&fs::read(&path)?)?;
+                    self.launch(task)?;
+                    Ok(())
+                })();
+                if let Err(e) = result {
+                    eprintln!("Could not restore pending job {}: {e:#}", path.display());
+                    self.restore_warnings.lock().unwrap().push("A pending transfer could not be restored. Its source files and saved job are preserved.".into());
+                }
             }
         }
         Ok(())
     }
     fn launch(self: &Arc<Self>, task: Task) -> Result<Arc<Job>> {
+        ensure!(
+            !self.endpoint.is_closed(),
+            "Connection mode changed. Retry the transfer."
+        );
+        match &task {
+            Task::Serve(s) | Task::Push(_, s) => {
+                s.manifest.validate()?;
+                ensure!(
+                    s.sources.len() == s.manifest.0.len(),
+                    "Invalid saved source list"
+                );
+                ensure!(
+                    s.chunks.is_empty() || s.chunks.len() == s.sources.len(),
+                    "Invalid saved chunk list"
+                );
+            }
+            Task::Pull(_) => {}
+        }
         let id = match &task {
             Task::Serve(s) => s.manifest.id(),
             Task::Push(a, s) => format!("{}-{}", a.id, s.manifest.id()),
@@ -443,34 +514,81 @@ impl Node {
             .iter()
             .any(|x| x.is_connected())
     }
+    pub fn relay_diagnostic(&self) -> &'static str {
+        if self.offline {
+            return "Disabled";
+        }
+        let relays = self.endpoint.home_relay_status().get();
+        if relays.iter().any(|r| r.is_connected()) {
+            "Connected"
+        } else if relays.iter().any(|r| r.is_protocol_incompatible()) {
+            "Relay protocol incompatible — update Bloop"
+        } else if relays.iter().any(|r| r.auth_denied_reason().is_some()) {
+            "Relay access denied"
+        } else if relays.iter().any(|r| r.last_error().is_some()) {
+            "Relay connection failed — retrying"
+        } else {
+            "Connecting to relay"
+        }
+    }
 }
 
-/// Public identity and current LAN candidates, never a file capability.
+/// Public identity, direct candidates and approved relay hints, never a file capability.
+fn allowed_relay(relay: &iroh::RelayUrl) -> bool {
+    iroh::endpoint::default_relay_mode()
+        .relay_map()
+        .contains(relay)
+}
 pub fn device_code(addr: &EndpointAddr) -> String {
     std::iter::once(addr.id.to_string())
         .chain(
             addr.ip_addrs()
-                .filter(|a| local_candidate(a))
+                .filter(|a| direct_candidate(a))
+                .take(16)
                 .map(ToString::to_string),
+        )
+        .chain(
+            addr.relay_urls()
+                .filter(|r| allowed_relay(r))
+                .take(4)
+                .map(|r| format!("relay={r}")),
         )
         .collect::<Vec<_>>()
         .join("@")
 }
-fn local_candidate(a: &std::net::SocketAddr) -> bool {
+fn direct_candidate(a: &std::net::SocketAddr) -> bool {
     a.port() != 0
+        && !a.ip().is_unspecified()
+        && !a.ip().is_loopback()
+        && !a.ip().is_multicast()
         && match a.ip() {
-            std::net::IpAddr::V4(v) => v.is_private() || v.is_link_local(),
-            std::net::IpAddr::V6(v) => v.is_unique_local(),
+            std::net::IpAddr::V4(v) => !v.is_broadcast(),
+            std::net::IpAddr::V6(v) => {
+                !v.is_unicast_link_local()
+                    && v.to_ipv4_mapped().is_none_or(|v| {
+                        !v.is_loopback()
+                            && !v.is_unspecified()
+                            && !v.is_multicast()
+                            && !v.is_broadcast()
+                    })
+            }
         }
 }
 pub fn parse_device(code: &str) -> Result<EndpointAddr> {
     ensure!(code.len() < 4096, "Device code too long");
     let mut parts = code.trim().split('@');
     let mut addr = EndpointAddr::new(parts.next().unwrap_or_default().parse()?);
-    for value in parts {
-        let candidate = value.parse()?;
-        ensure!(local_candidate(&candidate), "Invalid local address");
-        addr = addr.with_ip_addr(candidate);
+    for (i, value) in parts.enumerate() {
+        ensure!(i < 20, "Too many device addresses");
+        if let Some(value) = value.strip_prefix("relay=") {
+            let relay = value.parse()?;
+            ensure!(allowed_relay(&relay), "Unknown Bloop relay");
+            addr = addr.with_relay_url(relay);
+        } else {
+            let candidate = value.parse()?;
+            ensure!(direct_candidate(&candidate), "Invalid direct address");
+            addr = addr.with_ip_addr(candidate);
+        }
     }
     Ok(addr)
 }

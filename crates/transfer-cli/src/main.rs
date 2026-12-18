@@ -61,6 +61,43 @@ async fn main() -> Result<()> {
             j
         }
         Some("receive") if args.len() == 2 => node.pull(Ticket::parse(&args[1])?)?,
+        Some("doctor") if args.len() <= 2 => {
+            if !offline {
+                let _ = timeout(Duration::from_secs(6), node.endpoint.online()).await;
+            }
+            println!(
+                "Mode: {}",
+                if offline { "direct only" } else { "automatic" }
+            );
+            println!(
+                "Internet relay: {}",
+                if node.online() {
+                    "connected"
+                } else if offline {
+                    "disabled"
+                } else {
+                    "unavailable"
+                }
+            );
+            println!(
+                "Local discovery: {}",
+                if node.discovery_available {
+                    "listening"
+                } else {
+                    "unavailable"
+                }
+            );
+            println!("Device code: {}", device_code(&node.endpoint.addr()));
+            let result = if let Some(code) = args.get(1) {
+                let p = node.probe(parse_device(code)?).await?;
+                println!("Peer: {} · {} · {} ms", p.state, p.route, p.rtt);
+                Ok(())
+            } else {
+                Ok(())
+            };
+            node.endpoint.close().await;
+            return result;
+        }
         Some("nearby") => {
             let mut last = vec![];
             eprintln!("Listening for nearby devices. Ctrl+C to exit.");
@@ -80,7 +117,7 @@ async fn main() -> Result<()> {
             }
         }
         _ => bail!(
-            "Usage: bloop [--offline] send [--to DEVICE] <path...> | watch DIR --to DEVICE | receive <ticket> | nearby"
+            "Usage: bloop [--offline] send [--to DEVICE] <path...> | watch DIR --to DEVICE | receive <ticket> | nearby | doctor [DEVICE]"
         ),
     };
     let result = loop {

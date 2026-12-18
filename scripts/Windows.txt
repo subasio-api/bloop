@@ -5,8 +5,9 @@ Bloop.exe. Run Bloop.exe on Windows 10 or 11 with Microsoft Edge WebView2
 Runtime installed. This locally built preview is unsigned.
 
 1. Open Bloop on both computers. Allow local networking on your private
-   network. In Devices, save the other computer on both sides. If discovery
-   fails, copy its device code and paste it into the other computer's Devices panel.
+   network. Choose Add device and exchange current codes on both sides.
+   Review and compare the safety ID before saving. For different networks
+   or eduroam, keep Direct only disabled and check the relay status.
 2. Compare safety IDs directly. On the PC, enable Trusted devices for your
    own Mac only if you want automatic acceptance. Pick a save folder.
 3. Enable Start in tray at login on the PC. Close the window to leave
@@ -16,5 +17,7 @@ Runtime installed. This locally built preview is unsigned.
    awake and running Bloop after sign-in.
 
 Bloop.exe uses encrypted QUIC. Use Receive ticket for private Bloop tickets.
-Never paste a ticket into a search engine. Phone & browser uses plain HTTP
+Never paste a ticket into a search engine. The connection badge shows
+actual peer reachability, relay availability and local discovery. Use
+bloop-cli.exe doctor DEVICE_CODE for a separate CLI identity check. Phone & browser uses plain HTTP
 on trusted local networks only. The separate CLI is bloop-cli.exe.

@@ -28,6 +28,11 @@ import {
 } from "lucide-react";
 import "./tokens.css";
 type Peer = { name: string; id: string };
+type Presence = {
+  state: "Checking" | "Reachable" | "Unreachable";
+  route: string;
+  rtt: number;
+};
 type Job = {
   id: string;
   file: string;
@@ -50,6 +55,10 @@ type Snapshot = {
   key: string;
   id: string;
   online: boolean;
+  relayStatus: string;
+  discovery: boolean;
+  presence: Record<string, Presence>;
+  warnings: string[];
   folder: string;
   peers: Peer[];
   args: string[];
@@ -147,6 +156,19 @@ function App() {
   const [textDraft, setTextDraft] = useState(""),
     [historyOpen, setHistoryOpen] = useState(false),
     [copiedText, setCopiedText] = useState("");
+  const seenFailures = useRef(new Set<string>());
+  useEffect(() => {
+    for (const j of snap?.jobs ?? []) {
+      if (["Failed", "Declined"].includes(j.state)) {
+        if (!seenFailures.current.has(j.id)) {
+          seenFailures.current.add(j.id);
+          setHistoryOpen(true);
+        }
+      } else {
+        seenFailures.current.delete(j.id);
+      }
+    }
+  }, [snap?.jobs]);
   const latest = useRef(files);
   latest.current = files;
   const add = (paths: string[]) =>
@@ -168,11 +190,14 @@ function App() {
     return s;
   }
   async function act(op: string, value = "") {
+    fail("");
     try {
       await cmd(op, value);
       await refresh();
+      return true;
     } catch (e) {
       report(e);
+      return false;
     }
   }
   async function pick(kind: string) {
@@ -203,10 +228,34 @@ function App() {
       work("");
     }
   }
+  const [phoneInterfaces, setPhoneInterfaces] = useState<[string, string][]>(
+    [],
+  );
+  const [phoneInterface, setPhoneInterface] = useState("");
+  async function openPhone() {
+    if (snap?.sharing) {
+      await phone();
+      return;
+    }
+    setPhoneInterface("");
+    setPhoneInterfaces([]);
+    open("Browser access");
+    try {
+      setPhoneInterfaces(await cmd<[string, string][]>("phone-interfaces"));
+    } catch (e) {
+      report(e);
+    }
+  }
   async function phone() {
     work("Starting local server…");
     try {
-      code(await cmd<QR>("phone", snap?.sharing ? "existing" : "", files));
+      code(
+        await cmd<QR>(
+          "phone",
+          snap?.sharing ? "existing" : phoneInterface,
+          files,
+        ),
+      );
       await refresh();
       open("Phone & browser");
     } catch (e) {
@@ -235,10 +284,16 @@ function App() {
   useEffect(() => {
     if (!native) return;
     let timer: number,
-      done = false;
+      done = false,
+      initialized = false;
     const poll = async () => {
       let delay = 1600;
       try {
+        if (!initialized) {
+          await cmd("init");
+          initialized = true;
+          fail("");
+        }
         if (!document.hidden) {
           const s = await refresh();
           if (
@@ -255,22 +310,18 @@ function App() {
             delay = 350;
         }
       } catch (e) {
+        initialized = false;
         report(e);
       }
-      if (!done && !document.hidden) timer = window.setTimeout(poll, delay);
+      if (!done && (!document.hidden || !initialized))
+        timer = window.setTimeout(poll, delay);
     };
     const visibility = () => {
       clearTimeout(timer);
       if (!document.hidden) void poll();
     };
-    cmd("init")
-      .then(() => {
-        if (!done) {
-          document.addEventListener("visibilitychange", visibility);
-          void poll();
-        }
-      })
-      .catch(report);
+    document.addEventListener("visibilitychange", visibility);
+    void poll();
     const listener = getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
       if (p.type === "leave") {
@@ -322,6 +373,51 @@ function App() {
     localStorage.setItem("installedVersion", snap.version);
   }, [snap?.version]);
   const [deviceKey, setDeviceKey] = useState("");
+  const [deviceReview, setDeviceReview] = useState<{
+    id: string;
+    safety: string;
+  }>();
+  const [copyingCode, setCopyingCode] = useState(false);
+  async function copyDeviceCode() {
+    setCopyingCode(true);
+    try {
+      const fresh = await cmd<string>("device-code");
+      await cmd("copy", fresh);
+      copy(true);
+      await refresh();
+    } catch (e) {
+      report(e);
+    } finally {
+      setCopyingCode(false);
+    }
+  }
+  async function reviewDevice() {
+    fail("");
+    try {
+      setDeviceReview(
+        await cmd<{ id: string; safety: string }>(
+          "review-device",
+          deviceKey.trim(),
+        ),
+      );
+    } catch (e) {
+      report(e);
+    }
+  }
+  async function saveReviewedDevice() {
+    if (await act("save", deviceKey.trim())) {
+      setDeviceKey("");
+      setDeviceReview(undefined);
+    }
+  }
+  async function refreshNetwork() {
+    try {
+      await cmd("refresh-network");
+      await refresh();
+    } catch (e) {
+      report(e);
+    }
+  }
   const prefs = snap?.prefs,
     nearby = snap?.peers ?? [],
     nearbyIds = new Set(nearby.map((p) => p.id)),
@@ -336,6 +432,14 @@ function App() {
       (a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)),
     ),
     jobs = snap?.jobs ?? [];
+  const presenceLabel = (id: string) => {
+    const status = snap?.presence?.[id];
+    if (status?.state === "Reachable")
+      return "Reachable" + (status.route ? " · " + status.route : "");
+    if (status?.state === "Unreachable") return "Not reachable · Can queue";
+    if (status?.state === "Checking") return "Checking connection…";
+    return nearbyIds.has(id) ? "Discovered · Checking…" : "Not checked yet";
+  };
   const groups = [
     ...new Map(
       Object.values(prefs?.groups ?? {})
@@ -426,24 +530,24 @@ function App() {
           </div>
           <button
             className="plain"
-            title="Toggle offline-only mode"
-            aria-pressed={prefs?.offline}
-            onClick={() => act("offline")}
+            title="View network status and connection options"
+            onClick={() => open("Connection")}
           >
-            {prefs?.offline ? <WifiOff /> : <i />}
+            {prefs?.offline ? (
+              <WifiOff />
+            ) : (
+              <i className={snap?.online ? "" : "status-pending"} />
+            )}
             {prefs?.offline
-              ? "Offline only"
+              ? "Direct only"
               : snap?.online
-                ? "Online"
+                ? "Relay ready"
                 : snap
-                  ? "LAN ready"
-                  : "Disconnected"}
+                  ? "Relay unavailable"
+                  : "Starting"}
           </button>
           <span className="divider" />
-          <button
-            onClick={() => (snap?.sharing ? phone() : open("Browser access"))}
-            disabled={!snap || !!busy}
-          >
+          <button onClick={openPhone} disabled={!snap || !!busy}>
             <Smartphone />
             {snap?.sharing ? "Sharing with phone" : "Phone & browser"}
           </button>
@@ -454,6 +558,21 @@ function App() {
       </header>
       <main>
         {!modal && warning}
+        {!snap && native && error && (
+          <button
+            onClick={() =>
+              cmd("init")
+                .then(refresh)
+                .then(() => fail(""))
+                .catch(report)
+            }
+          >
+            Retry network startup
+          </button>
+        )}
+        {snap?.warnings?.length ? (
+          <aside role="status">{snap.warnings[0]}</aside>
+        ) : null}
         {jobs
           .filter((j) => j.state === "Request")
           .map((j) => (
@@ -532,7 +651,9 @@ function App() {
           <div className="line heading">
             <div className="actions">
               <h2>Send to</h2>
-              <button onClick={() => open("Devices")}>Manage devices</button>
+              <button onClick={() => open("Devices")}>
+                <Plus /> Add device
+              </button>
             </div>
             <div className="actions">
               <button disabled={!!busy} onClick={() => send()}>
@@ -599,9 +720,15 @@ function App() {
                     )}
                     <small>
                       <code>{safety(p.id)}</code>
-                      {nearbyIds.has(p.id)
-                        ? " · Nearby"
-                        : " · Away · Send later"}
+                    </small>
+                    <small
+                      className={
+                        snap?.presence?.[p.id]?.state === "Reachable"
+                          ? "reachable"
+                          : ""
+                      }
+                    >
+                      {presenceLabel(p.id)}
                     </small>
                   </span>
                 </button>
@@ -611,8 +738,17 @@ function App() {
             <div className="empty">
               <Radio />
               <div>
-                <strong>No nearby devices</strong>
-                <small>Open Bloop on another device on this network.</small>
+                <strong>No devices discovered yet</strong>
+                <small>
+                  Same Wi-Fi? Open Bloop on both computers. Different Wi-Fi or
+                  campus network? Add a device code.
+                </small>
+                <button
+                  className="device-empty-action"
+                  onClick={() => open("Devices")}
+                >
+                  Add by device code
+                </button>
               </div>
             </div>
           )}
@@ -666,7 +802,7 @@ function App() {
                       </strong>
                       <small>
                         {j.state === "Queued"
-                          ? "Queued for " +
+                          ? (j.error ? "Queued for " : "Connecting to ") +
                             (prefs?.labels?.[j.peer] ||
                               prefs?.saved[j.peer] ||
                               safety(j.peer)) +
@@ -677,13 +813,17 @@ function App() {
                             {size(j.done)} / {size(j.total)}
                           </code>
                         )}{" "}
-                        {active && j.route && (
-                          <>
-                            {" "}
-                            · {j.route} · {j.rtt} ms
-                          </>
-                        )}
+                        {(active || j.state === "Awaiting acceptance") &&
+                          j.route && (
+                            <>
+                              {" "}
+                              · {j.route} · {j.rtt} ms
+                            </>
+                          )}
                       </small>
+                      {j.error && (
+                        <small className="connection-hint">{j.error}</small>
+                      )}
                     </div>
                     {active && j.state !== "Paused" && (
                       <div>
@@ -712,6 +852,20 @@ function App() {
                           <Pause />
                         </IconButton>
                       ))}
+                    {j.state === "Sharing" && (
+                      <button
+                        onClick={() =>
+                          cmd<QR>("share-ticket", j.id)
+                            .then((q) => {
+                              code(q);
+                              open("Share ticket");
+                            })
+                            .catch(report)
+                        }
+                      >
+                        <Ticket /> View ticket
+                      </button>
+                    )}
                     {!end && (
                       <IconButton
                         label="Cancel"
@@ -775,9 +929,12 @@ function App() {
                         {j.count > 1 ? ` · ${j.count} files` : ""}
                       </strong>
                       <small>
-                        {j.state} · {j.sending ? "Sent" : "Received"}{" "}
+                        {j.state} · {j.sending ? "Outgoing" : "Incoming"}{" "}
                         {j.total > 0 && <code>{size(j.total)}</code>}
                       </small>
+                      {j.error && (
+                        <small className="connection-hint">{j.error}</small>
+                      )}
                     </div>
                     {j.path && j.state === "Complete" && (
                       <button onClick={() => act("reveal", j.id)}>
@@ -816,9 +973,121 @@ function App() {
                 trusted private Wi-Fi. Sharing stays on in the tray until you
                 stop it, quit Bloop or reach 12 hours.
               </p>
+              {phoneInterfaces.length > 0 && (
+                <label className="phone-interface">
+                  Network interface
+                  <select
+                    aria-label="Phone network interface"
+                    value={phoneInterface}
+                    onChange={(e) => setPhoneInterface(e.target.value)}
+                  >
+                    <option value="">
+                      Automatic · {phoneInterfaces[0][1]}
+                    </option>
+                    {phoneInterfaces.map(([label, ip]) => (
+                      <option key={ip} value={ip}>
+                        {label} · {ip}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <small>
+                Phone and computer must be on the same reachable private
+                network. If the QR code cannot open, stop sharing and choose the
+                hotspot or Wi-Fi interface.
+              </small>
               <button className="wide" disabled={!!busy} onClick={phone}>
                 {busy || "Start local session"}
               </button>
+            </>
+          )}
+          {modal === "Connection" && (
+            <>
+              <div className="network-status">
+                <div>
+                  <strong>Internet relay</strong>
+                  <small>
+                    {prefs?.offline
+                      ? "Disabled in direct-only mode"
+                      : snap?.online
+                        ? "Connected · encrypted fallback available"
+                        : snap?.relayStatus ||
+                          "Not connected · internet transfers may be unavailable"}
+                  </small>
+                </div>
+                <div>
+                  <strong>Nearby discovery</strong>
+                  <small>
+                    {snap?.discovery
+                      ? "Listening on local networks"
+                      : "Unavailable · use a device code"}
+                  </small>
+                </div>
+                <div>
+                  <strong>Devices</strong>
+                  <small>
+                    {
+                      peers.filter(
+                        (p) => snap?.presence?.[p.id]?.state === "Reachable",
+                      ).length
+                    }{" "}
+                    reachable · {nearby.length} discovered locally
+                  </small>
+                </div>
+              </div>
+              <label>
+                Direct only (no internet relays)
+                <input
+                  type="checkbox"
+                  checked={!!prefs?.offline}
+                  onChange={() => act("offline")}
+                />
+              </label>
+              <p>
+                Keep direct only off for eduroam, campus Wi-Fi and different
+                networks. Some networks block discovery or direct connections;
+                adding a device code lets Bloop use an encrypted relay when
+                available.
+              </p>
+              <div className="actions">
+                <button onClick={refreshNetwork}>Check connections</button>
+                <button
+                  onClick={() =>
+                    cmd(
+                      "copy",
+                      JSON.stringify(
+                        {
+                          version: snap?.version,
+                          platform: navigator.platform,
+                          mode: prefs?.offline ? "direct only" : "automatic",
+                          relay: snap?.relayStatus,
+                          discoveryListening: snap?.discovery,
+                          devices: peers.map((p) => ({
+                            nearby: nearbyIds.has(p.id),
+                            status: snap?.presence?.[p.id]?.state,
+                            route: snap?.presence?.[p.id]?.route,
+                          })),
+                        },
+                        null,
+                        2,
+                      ),
+                    )
+                      .then(() => copy(true))
+                      .catch(report)
+                  }
+                >
+                  {copied ? "Diagnostics copied" : "Copy diagnostics"}
+                </button>
+                <button className="primary" onClick={() => open("Devices")}>
+                  Add or manage devices
+                </button>
+              </div>
+              <small>
+                Nearby discovery uses your local IP network, not Bluetooth. If
+                no relay is available and the network blocks peer traffic,
+                switch to a private hotspot or another network.
+              </small>
             </>
           )}
           {modal === "Settings" && (
@@ -837,12 +1106,10 @@ function App() {
                 />
               </label>
               <label>
-                Offline only
-                <input
-                  type="checkbox"
-                  checked={!!prefs?.offline}
-                  onChange={() => act("offline")}
-                />
+                Connection mode
+                <button onClick={() => open("Connection")}>
+                  {prefs?.offline ? "Direct only" : "Automatic"}
+                </button>
               </label>
               <label>
                 Start in tray at login
@@ -896,25 +1163,73 @@ function App() {
           {modal === "Devices" && (
             <>
               <p>
-                Open Bloop on both computers on the same network. Match all four
-                groups of the other computer’s safety ID, then save it here.
-                Repeat there for two-way sending.
+                Open Bloop on both computers. For another Wi-Fi network or
+                campus Wi-Fi, exchange device codes. Match the other computer’s
+                safety ID before saving. Repeat on the other computer for
+                two-way sending.
               </p>
               <small>
                 This computer · <code>{snap?.id}</code>
               </small>
+              <div className="pair-panel">
+                <button
+                  className="wide"
+                  disabled={!snap || copyingCode}
+                  onClick={copyDeviceCode}
+                >
+                  <Copy />{" "}
+                  {copyingCode
+                    ? "Getting current device code…"
+                    : copied
+                      ? "Device code copied"
+                      : "Copy my device code"}
+                </button>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void (deviceReview ? saveReviewedDevice() : reviewDevice());
+                  }}
+                >
+                  <input
+                    className="wide"
+                    aria-label="Other computer’s device code"
+                    placeholder="Paste the other computer’s device code"
+                    value={deviceKey}
+                    onChange={(e) => {
+                      setDeviceKey(e.target.value);
+                      setDeviceReview(undefined);
+                    }}
+                  />
+                  {deviceReview && (
+                    <div className="verify-device">
+                      <strong>Compare on the other computer</strong>
+                      <code>{deviceReview.safety}</code>
+                      <small>Only save if all four groups match.</small>
+                    </div>
+                  )}
+                  <button className="wide primary" disabled={!deviceKey.trim()}>
+                    {deviceReview
+                      ? "Safety ID matches · save"
+                      : "Review device code"}
+                  </button>
+                </form>
+              </div>
+              <div className="line">
+                <h3>Discovered and saved devices</h3>
+                <button onClick={refreshNetwork}>Check connections</button>
+              </div>
               {!peers.length && (
-                <p>
-                  No devices nearby. Check that both computers allow local
-                  network access.
-                </p>
+                <small>
+                  No devices yet. Add a code above, or allow local network
+                  access on both computers.
+                </small>
               )}
               {orderedPeers.map((p) => (
                 <div className="contact" key={p.id}>
                   <strong>{prefs?.labels?.[p.id] || p.name}</strong>
                   <small>
-                    <code>{safety(p.id)}</code> ·{" "}
-                    {nearbyIds.has(p.id) ? "Nearby" : "Away"}
+                    <code>{safety(p.id)}</code> · {presenceLabel(p.id)}
+                    {nearbyIds.has(p.id) ? " · Nearby discovery" : ""}
                   </small>
                   <div className="device-tools">
                     <button
@@ -985,40 +1300,6 @@ function App() {
                   </form>
                 </div>
               ))}
-              <details>
-                <summary>Can’t find a computer? Use a device code</summary>
-                <button
-                  className="wide"
-                  onClick={() =>
-                    cmd("copy", snap?.key)
-                      .then(() => copy(true))
-                      .catch(report)
-                  }
-                >
-                  <Copy />
-                  {copied ? "Device code copied" : "Copy my device code"}
-                </button>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    void act("save", deviceKey.trim());
-                    setDeviceKey("");
-                  }}
-                >
-                  <input
-                    className="wide"
-                    aria-label="Other computer’s device code"
-                    placeholder="Paste the other computer’s device code"
-                    value={deviceKey}
-                    onChange={(e) => setDeviceKey(e.target.value)}
-                  />
-                  <button className="wide" disabled={!deviceKey.trim()}>
-                    {prefs?.saved[deviceKey.trim().split("@")[0]]
-                      ? "Update route"
-                      : "Save computer"}
-                  </button>
-                </form>
-              </details>
               <h3>Trusted devices</h3>
               <p>
                 Automatically accept files from selected devices. Compare the

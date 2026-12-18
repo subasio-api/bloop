@@ -244,3 +244,67 @@ fn device_code_retains_cable_addresses_only() -> anyhow::Result<()> {
     assert!(parse_device(&format!("{id}@127.0.0.1:80")).is_err());
     Ok(())
 }
+
+#[test]
+fn device_codes_preserve_relay_and_public_campus_ip() -> anyhow::Result<()> {
+    let id = iroh::SecretKey::generate().public();
+    let relay = iroh::endpoint::default_relay_mode()
+        .relay_map()
+        .urls::<Vec<_>>()[0]
+        .clone();
+    let original = EndpointAddr::new(id)
+        .with_relay_url(relay.clone())
+        .with_ip_addr("128.119.10.20:4567".parse()?);
+    let code = device_code(&original);
+    let decoded = parse_device(&code)?;
+    assert_eq!(decoded, original);
+    assert_eq!(parse_device(&id.to_string())?.id, id);
+    assert!(parse_device(&format!("{id}@relay=https://example.org")).is_err());
+    assert!(parse_device(&format!("{id}@224.0.0.1:4567")).is_err());
+    assert!(parse_device(&format!("{id}@[::ffff:127.0.0.1]:4567")).is_err());
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn authenticated_presence_does_not_create_transfer() -> anyhow::Result<()> {
+    let d = tempfile::tempdir()?;
+    let (a, _) = Node::bind(d.path().join("a"), d.path().join("out"), true).await?;
+    let (b, mut events) = Node::bind(d.path().join("b"), d.path().join("out"), true).await?;
+    let result = a.probe(local(&b)).await?;
+    assert_eq!(result.state, "Reachable");
+    assert!(a.jobs.lock().unwrap().is_empty());
+    assert!(b.jobs.lock().unwrap().is_empty());
+    assert!(events.try_recv().is_err());
+    a.endpoint.close().await;
+    b.endpoint.close().await;
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires access to public iroh relay infrastructure"]
+async fn internet_relay_hint_round_trip() -> anyhow::Result<()> {
+    timeout(Duration::from_secs(90), async {
+        let d = tempfile::tempdir()?;
+        let out = d.path().join("out");
+        let (a, _) = Node::bind(d.path().join("a"), out.clone(), false).await?;
+        let (b, _) = Node::bind(d.path().join("b"), out.clone(), false).await?;
+        tokio::join!(a.endpoint.online(), b.endpoint.online());
+        assert!(a.online() && b.online());
+        let mut route = b.endpoint.addr();
+        route.addrs.retain(|a| !a.is_ip());
+        assert!(route.relay_urls().next().is_some());
+        let route = parse_device(&device_code(&route))?;
+        let p = a.probe(route.clone()).await?;
+        assert_eq!(p.state, "Reachable");
+        b.trusted.lock().unwrap().push(a.endpoint.id().to_string());
+        let file = d.path().join("relay-test.txt");
+        fs::write(&file, b"authenticated over relay-capable route")?;
+        a.push(route, prepare(vec![file.clone()])?)?.wait().await?;
+        assert_eq!(hash(&file)?, hash(&out.join("relay-test.txt"))?);
+        a.endpoint.close().await;
+        b.endpoint.close().await;
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    Ok(())
+}

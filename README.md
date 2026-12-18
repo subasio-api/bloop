@@ -48,6 +48,8 @@ Installers land under `target/release/bundle/{dmg,nsis,msi}`. Give a friend the 
 bloop send ./movie.mov ./photos
 bloop receive 'bloop1-…'
 bloop nearby
+bloop doctor
+bloop doctor 'DEVICE_CODE'
 bloop --offline send ./movie.mov
 ```
 
@@ -56,8 +58,8 @@ Keep the sender running. Copy its entire ticket to the receiver privately. Compa
 ## Sharing and storage
 
 - Drop files on a nearby peer or stage them first. Paste copied files, images or text with Cmd/Ctrl+V. A ticket grants access to its selection until completion or cancellation. Never put a ticket into a browser or search engine. Use **Phone & browser** for a browser URL.
-- Desktop and CLI use iroh's authenticated QUIC transport, including on relays. Normal mode uses n0 discovery and relays. Offline mode uses direct IP addresses and local mDNS. Private and link-local IP paths are labeled LAN by address range. An access point can block local discovery or direct traffic. Use a ticket in normal mode when that happens.
-- **The phone bridge uses unencrypted HTTP.** Use a trusted private Wi-Fi network or hotspot. Anyone who obtains the URL can upload and download staged files until you choose Stop sharing, quit Bloop or reach 12 hours. Hiding the window leaves the session active. Stage individual files for downloads. Leave the selection empty for uploads only. The browser cannot bypass Wi-Fi client isolation.
+- Desktop and CLI use iroh's authenticated QUIC transport, including on relays. Normal mode uses n0 discovery and relays. Offline mode uses direct IP addresses and local mDNS. Direct IP paths are labeled Direct, not assumed to be on the same LAN. The connection badge opens diagnostics for the relay and local discovery. Saved devices are checked using an authenticated handshake, independently of mDNS. An access point can block local discovery or direct traffic. Use a device code or ticket in automatic mode when that happens.
+- **The phone bridge uses unencrypted HTTP.** Use a trusted private Wi-Fi network or hotspot. Anyone who obtains the URL can upload and download staged files until you choose Stop sharing, quit Bloop or reach 12 hours. Hiding the window leaves the session active. Stage individual files for downloads. Leave the selection empty for uploads only. The browser cannot bypass Wi-Fi client isolation. Choose the hotspot/Wi-Fi interface in Phone & browser when the computer has several adapters.
 - Trusted devices are matched by full public key. Verify both devices before enabling automatic acceptance. Compare all four groups of the 16-character safety ID independently on both screens. Names are unverified. State resides under `~/Library/Application Support/Bloop` or `%LOCALAPPDATA%\Bloop`. Protect this directory. It holds the identity, settings, clipboard exports, pending job credentials and checkpoints.
 - Bloop hashes sources before sharing. Keep them unchanged until completion. Incoming files use adjacent `.part` files and are published individually after verification. Existing different files are preserved. Resolve a conflict by moving the existing file aside and retrying. Cancel leaves partial data for later resume. Symlinks, path traversal, reserved `.part` names and duplicate sanitized names are rejected.
 
@@ -74,11 +76,11 @@ On Windows run `./scripts/install-send-to.ps1 -Executable 'C:\path\to\bloop-desk
 
 ## Queuing to an offline computer
 
-Open Devices on the sender. Match the ID on the receiving screen and choose Save. Repeat on the other computer for two-way sending. Use Apply to set a private local name and comma-separated groups. Filter groups on the send screen. The nearby name in Settings takes effect on restart. If discovery is blocked, use Copy my device code on the destination and paste it under Devices → Can’t find a computer?. Device codes carry the public key and current local IP candidates. Exchange them privately. Use a fresh code if the network changes and discovery is unavailable. Forgetting a saved computer also revokes its auto-accept setting. Cancel outstanding jobs separately.
+Open Devices on the sender. Match the ID on the receiving screen and choose Save. Repeat on the other computer for two-way sending. Use Apply to set a private local name and comma-separated groups. Filter groups on the send screen. The nearby name in Settings takes effect on restart. If discovery is blocked, use Copy my device code on the destination and paste it under Devices → Can’t find a computer?. Device codes carry the public key, current direct IP candidates (including public campus IPs), and available default relay hints. Exchange them privately. Older versions understand identity-only codes and tickets but not the new relay-bearing device code; upgrade both computers for the full workflow. Save after comparing the displayed safety ID. Bloop refreshes address lookup after failed attempts; copying a fresh code can help when infrastructure lookup is unavailable. Forgetting a saved computer also revokes its auto-accept setting. Cancel outstanding jobs separately.
 
 On the destination, compare safety IDs before trusting the sender and opt into Start in tray at login. Drag files onto the saved computer even when it is offline. The sender persists the job and retries when Bloop runs. Leave originals unchanged. There is no cloud spool and both computers must be awake, signed in and running Bloop at the same time. Close hides the window. Quit stops delivery until relaunch.
 
-Ethernet, Thunderbolt networking, USB network adapters and OS-provided Bluetooth PAN can carry QUIC when configured as reachable IP networks. A charging cable or pairing over Bluetooth alone does not establish an IP route. Use Offline only on both computers for a local link. Iroh prefers direct routes and uses biased round-trip time to choose among them. This does not measure bandwidth. Browser QR codes only appear in Phone & browser. Native tickets are private text for Bloop.
+Ethernet, Thunderbolt networking, USB network adapters and OS-provided Bluetooth PAN can carry QUIC when configured as reachable IP networks. Bloop does not implement hardware-level Bluetooth discovery, Wi-Fi Direct or Apple Wireless Direct Link (AWDL). Nearby means local IP multicast discovery, not physical proximity. A charging cable or pairing over Bluetooth alone does not establish an IP route. Use Offline only on both computers for a local link. Iroh prefers direct routes and uses biased round-trip time to choose among them. This does not measure bandwidth. Browser QR codes only appear in Phone & browser. Native tickets are private text for Bloop.
 
 The portable x64 Windows ZIP includes Bloop.exe, bloop-cli.exe and WebView2Loader.dll. Extract together before launching. The included PowerShell shortcut helper takes the full path to Bloop.exe.
 
@@ -104,3 +106,5 @@ Browser access uses HTTP on a private network. A browser can request byte ranges
 Select **Photos only** or choose individual files. Prepare one ZIP, then download it once. In iPhone Files, uncompress it, select all images inside, then use Share → Save Images when available. Bloop retains one prepared batch and needs temporary disk space on the computer. Sent items are unchecked on the same browser session. Recheck any item to retry. A sent label cannot confirm Photos or Files saved it.
 
 [Phone flow screenshots, tests and limitations](docs/audit/phone/README.md)
+
+[Connectivity audit, architecture and two-computer release test matrix](docs/audit/connectivity.md)

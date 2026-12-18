@@ -186,7 +186,7 @@ async fn execute(
         .context("Network unavailable. Restart Bloop.")?
         .clone();
     match op.as_str() {
-        "snapshot" => {
+        "snapshot" | "refresh-network" => {
             let jobs: Vec<_> = n
                 .jobs
                 .lock()
@@ -202,6 +202,32 @@ async fn execute(
                 .cloned()
                 .collect::<Vec<_>>();
             let prefs = d.prefs.lock().unwrap().clone();
+            let mut targets = std::collections::BTreeMap::new();
+            for id in prefs.saved.keys() {
+                let route = prefs.routes.get(id).map(String::as_str).unwrap_or(id);
+                if let Ok(addr) = parse_device(route)
+                    .and_then(|a| {
+                        anyhow::ensure!(a.id.to_string() == *id, "Saved route identity mismatch");
+                        Ok(a)
+                    })
+                    .or_else(|_| parse_device(id))
+                {
+                    targets.insert(id.clone(), addr);
+                }
+            }
+            for peer in &peers {
+                if let Ok(addr) = parse_device(&peer.route) {
+                    targets
+                        .entry(peer.id.to_string())
+                        .and_modify(|a| a.addrs.extend(addr.addrs.clone()))
+                        .or_insert(addr);
+                }
+            }
+            let presence =
+                n.check_devices(targets.into_values().collect(), op == "refresh-network");
+            if op == "refresh-network" {
+                return Ok(Value::Null);
+            }
             let sharing = d
                 .bridge
                 .lock()
@@ -210,8 +236,26 @@ async fn execute(
                 .is_some_and(|b| b.active());
             let args = std::mem::take(&mut *d.args.lock().unwrap());
             return Ok(
-                json!({"sharing":sharing,"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args}),
+                json!({"sharing":sharing,"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"relayStatus":n.relay_diagnostic(),"discovery":n.discovery_available,"presence":presence,"warnings":*n.restore_warnings.lock().unwrap(),"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args}),
             );
+        }
+        "device-code" => {
+            // Give a newly started relay time to register. Local-only use
+            // must never wait for external infrastructure.
+            if !n.offline && !n.online() {
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_secs(6), n.endpoint.online())
+                        .await;
+            }
+            return Ok(json!(device_code(&n.endpoint.addr())));
+        }
+        "review-device" => {
+            let addr = parse_device(&value)?;
+            anyhow::ensure!(
+                addr.id != n.endpoint.id(),
+                "Enter the other computer's device code"
+            );
+            return Ok(json!({"id":addr.id.to_string(),"safety":fingerprint(addr.id)}));
         }
         "pick" => {
             let dialog = rfd::AsyncFileDialog::new();
@@ -274,7 +318,7 @@ async fn execute(
                         id != n.endpoint.id().to_string(),
                         "Enter the other computer's device key"
                     );
-                    let route = if addr.ip_addrs().next().is_none() {
+                    let route = if addr.is_empty() {
                         n.peers
                             .lock()
                             .unwrap()
@@ -305,7 +349,21 @@ async fn execute(
                     p.beam = !p.beam;
                 }
                 "theme" => p.light = !p.light,
-                "offline" => p.offline = !p.offline,
+                "offline" => {
+                    anyhow::ensure!(
+                        n.jobs.lock().unwrap().values().all(|j| matches!(
+                            j.snapshot().state.as_str(),
+                            "Queued"
+                                | "Reconnecting"
+                                | "Complete"
+                                | "Failed"
+                                | "Canceled"
+                                | "Declined"
+                        )),
+                        "Finish or cancel active transfers and tickets before changing connection mode."
+                    );
+                    p.offline = !p.offline;
+                }
                 "label" | "pin" | "color" => {
                     let data: serde_json::Value = serde_json::from_str(&value)?;
                     let id = data["id"].as_str().context("Missing device ID")?.to_owned();
@@ -362,6 +420,9 @@ async fn execute(
                 start(&app, d).await?;
             }
         }
+        "phone-interfaces" => {
+            return Ok(json!(web_bridge::Bridge::local_addresses()?));
+        }
         "phone" => {
             let _guard = d.mutations.lock().await;
             if let Some(bridge) = d.bridge.lock().unwrap().as_ref().filter(|b| b.active()) {
@@ -372,7 +433,18 @@ async fn execute(
                 "Session ended. Start a new phone session."
             );
             let folder = n.folder.lock().unwrap().clone();
-            let bridge = web_bridge::Bridge::lan(folder, paths).await?;
+            let bridge = if value.is_empty() {
+                web_bridge::Bridge::lan(folder, paths).await?
+            } else {
+                let ip = value.parse()?;
+                anyhow::ensure!(
+                    web_bridge::Bridge::local_addresses()?
+                        .iter()
+                        .any(|(_, candidate)| *candidate == ip),
+                    "Network interface changed. Reopen phone sharing and choose a current network."
+                );
+                web_bridge::Bridge::start(ip, folder, paths).await?
+            };
             let qr = code(bridge.url.clone())?;
             *d.bridge.lock().unwrap() = Some(bridge);
             return Ok(qr);
@@ -381,23 +453,45 @@ async fn execute(
             let _guard = d.mutations.lock().await;
             d.bridge.lock().unwrap().take();
         }
+        "share-ticket" => {
+            if !n.offline && !n.online() {
+                let _ =
+                    tokio::time::timeout(std::time::Duration::from_secs(6), n.endpoint.online())
+                        .await;
+            }
+            return Ok(json!({"text": n.ticket_for(&value)?}));
+        }
         "receive" => {
             n.pull(Ticket::parse(&value)?)?;
         }
         "send" => {
+            let addr = if value.is_empty() {
+                None
+            } else {
+                let saved = d.prefs.lock().unwrap().routes.get(&value).cloned();
+                let mut addr = saved
+                    .as_deref()
+                    .and_then(|route| parse_device(route).ok())
+                    .map(Ok)
+                    .unwrap_or_else(|| parse_device(&value))?;
+                if let Some(peer) = n.peers.lock().unwrap().get(&addr.id.to_string())
+                    && let Ok(fresh) = parse_device(&peer.route)
+                {
+                    addr.addrs.extend(fresh.addrs);
+                }
+                Some(addr)
+            };
             let share = tokio::task::spawn_blocking(move || prepare(paths)).await??;
-            if value.is_empty() {
+            let Some(addr) = addr else {
+                if !n.offline && !n.online() {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(6),
+                        n.endpoint.online(),
+                    )
+                    .await;
+                }
                 return Ok(json!({"text":n.share(share)?.0}));
-            }
-            let route = d
-                .prefs
-                .lock()
-                .unwrap()
-                .routes
-                .get(&value)
-                .cloned()
-                .unwrap_or(value);
-            let addr = parse_device(&route)?;
+            };
             let id = addr.id.to_string();
             n.push(addr, share)?;
             let _guard = d.mutations.lock().await;
@@ -531,6 +625,23 @@ fn main() {
             if !std::env::args().any(|s| s == "--background") {
                 show(app.handle());
             }
+            // The receiver must be listening even when the WebView is hidden
+            // or suspended at login. The UI's init call is only a guarded retry.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let d = handle.state::<Desktop>();
+                if let Err(e) =
+                    execute(handle.clone(), &d, "init".into(), String::new(), vec![]).await
+                {
+                    eprintln!("Bloop network startup failed: {e:#}");
+                    let _ = handle
+                        .notification()
+                        .builder()
+                        .title("Bloop could not start networking")
+                        .body("Open Bloop to retry. Your files are unchanged.")
+                        .show();
+                }
+            });
             let mut pixels =
                 image::load_from_memory(include_bytes!("../icons/tray.png"))?.into_rgba8();
             if cfg!(windows) {

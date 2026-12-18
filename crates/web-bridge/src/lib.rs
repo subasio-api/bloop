@@ -43,14 +43,38 @@ impl Bridge {
     pub fn active(&self) -> bool {
         !self.stop.is_cancelled()
     }
+    /// Offer real private network interfaces; do not accidentally choose a
+    /// public campus address, loopback or a stale interface as the phone URL.
+    pub fn local_addresses() -> Result<Vec<(String, IpAddr)>> {
+        let mut candidates: Vec<_> = local_ip_address::list_afinet_netifas()?
+            .into_iter()
+            .filter(|(_, ip)| match ip {
+                IpAddr::V4(v) => v.is_private() || v.is_link_local(),
+                IpAddr::V6(v) => v.is_unique_local(),
+            })
+            .collect();
+        let preferred = local_ip_address::local_ip().ok();
+        candidates.sort_by_key(|(interface, ip)| {
+            (
+                Some(*ip) != preferred,
+                !ip.is_ipv4(),
+                interface.clone(),
+                *ip,
+            )
+        });
+        let mut seen = std::collections::HashSet::new();
+        candidates.retain(|(_, ip)| seen.insert(*ip));
+        Ok(candidates)
+    }
     pub async fn lan(folder: PathBuf, files: Vec<PathBuf>) -> Result<Self> {
-        let ip = local_ip_address::local_ip().or_else(|_| {
-            local_ip_address::list_afinet_netifas()?
-                .into_iter()
-                .map(|(_, ip)| ip)
-                .find(|ip| matches!(ip,IpAddr::V4(v) if v.is_private()))
-                .ok_or(local_ip_address::Error::LocalIpAddressNotFound)
-        })?;
+        let ip = Self::local_addresses()?
+            .first()
+            .map(|(_, ip)| *ip)
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "No private network interface. Connect to a private Wi-Fi network or hotspot."
+                )
+            })?;
         Self::start(ip, folder, files).await
     }
     pub async fn start(ip: IpAddr, folder: PathBuf, files: Vec<PathBuf>) -> Result<Self> {
@@ -102,10 +126,12 @@ impl Bridge {
             tokio::select! {_=expiry.cancelled()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(12*3600))=>expiry.cancel()}
         });
         let shutdown = stop.clone().cancelled_owned();
+        let server_stop = stop.clone();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
                 .with_graceful_shutdown(shutdown)
                 .await;
+            server_stop.cancel();
         });
         Ok(Self { url, stop })
     }
