@@ -44,7 +44,7 @@ Keep the sender running. Copy its entire ticket to the receiver privately. Compa
 
 - Drop files on a nearby peer or stage them first. Paste copied files, images or text with Cmd/Ctrl+V. A ticket grants access to its selection until completion or cancellation. Never put a ticket into a browser or search engine. Use **Phone & browser** for a browser URL.
 - Desktop and CLI use iroh's authenticated QUIC transport, including on relays. Normal mode uses n0 discovery and relays. Offline mode uses direct IP addresses and local mDNS. Private and link-local IP paths are labeled LAN by address range. An access point can block local discovery or direct traffic. Use a ticket in normal mode when that happens.
-- **The phone bridge uses unencrypted HTTP.** Use a trusted private Wi-Fi network or hotspot. Anyone who obtains the URL can upload and download staged files until you close the session. Stage individual files for downloads. Leave the selection empty for uploads only. The browser cannot bypass Wi-Fi client isolation.
+- **The phone bridge uses unencrypted HTTP.** Use a trusted private Wi-Fi network or hotspot. Anyone who obtains the URL can upload and download staged files until you choose Stop sharing, quit Bloop or reach 12 hours. Hiding the window leaves the session active. Stage individual files for downloads. Leave the selection empty for uploads only. The browser cannot bypass Wi-Fi client isolation.
 - Trusted devices are matched by full public key. Verify both devices before enabling automatic acceptance. Compare all four groups of the 16-character safety ID independently on both screens. Names are unverified. State resides under `~/Library/Application Support/Bloop` or `%LOCALAPPDATA%\Bloop`. Protect this directory. It holds the identity, settings, clipboard exports, pending job credentials and checkpoints.
 - Bloop hashes sources before sharing. Keep them unchanged until completion. Incoming files use adjacent `.part` files and are published individually after verification. Existing different files are preserved. Resolve a conflict by moving the existing file aside and retrying. Cancel leaves partial data for later resume. Symlinks, path traversal, reserved `.part` names and duplicate sanitized names are rejected.
 
@@ -55,7 +55,7 @@ On Windows run `./scripts/install-send-to.ps1 -Executable 'C:\path\to\bloop-desk
 ## Four-device checks before release
 
 1. Disconnect the home router’s WAN. Enable Offline only on both computers. Drop a nested folder on a peer, interrupt Wi-Fi mid-file, reconnect and compare hashes.
-2. Connect the computer to an iPhone hotspot. Scan Phone & browser, send a large video both ways in Safari, compare sizes and hashes and confirm closing the modal revokes the URL.
+2. Connect the computer to an iPhone hotspot. Scan Phone & browser, send a large video both ways in Safari, compare sizes and hashes and confirm closing to tray keeps the URL active and Stop sharing revokes it.
 3. On eduroam, use normal mode and exchange a ticket between Mac and Windows. Check the reported path, RTT, acceptance and completion, including after switching access points.
 4. On a friend’s computer run `bloop receive '<ticket>'` against a new desktop share. Compare the ID, approve and verify the file in Downloads. Retry the completed ticket and confirm it is unavailable.
 
@@ -84,3 +84,10 @@ bloop watch ./Outbox --to 'DEVICE_CODE'
 Use a dedicated folder. Watch sends existing and new top-level regular files to the specified computer. Finish files outside the folder, then move them in atomically. Hidden files, links and common temporary extensions are skipped. Watch records successful per-recipient manifest IDs in the CLI data directory. Originals remain in place. Stop with Ctrl+C. The CLI has its own identity. Confirm its safety ID before enabling auto-accept. Avoid watching Downloads or any shared incoming folder.
 
 Browser access uses HTTP on a private network. A browser can request byte ranges while the same session stays open. Changed files are rejected when size or modification time changes. HTTP does not authenticate the sender or guarantee recovery after a reload. Use the desktop app for sensitive files.
+
+
+## Phone batches
+
+Select **Photos only** or choose individual files. Prepare one ZIP, then download it once. In iPhone Files, uncompress it, select all images inside, then use Share → Save Images when available. Bloop retains one prepared batch and needs temporary disk space on the computer. Sent items are unchecked on the same browser session. Recheck any item to retry. A sent label cannot confirm Photos or Files saved it.
+
+[Phone flow screenshots, tests and limitations](docs/audit/phone/README.md)

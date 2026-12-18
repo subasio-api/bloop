@@ -1,5 +1,7 @@
 # Bloop desktop audit
 
+See the [follow-up phone and groups audit](phone/README.md) for the current transfer workflow, including explicit session shutdown.
+
 Reviewed the remote default branch codex/desktop-preview at a63a0ab, two commits after v0.3.0. The older overnight-4 project has a different data model. Its mobile client and rooms are outside this build.
 
 ## 1. Find a computer — improved
