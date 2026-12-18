@@ -1,6 +1,6 @@
 [package]
 name = "bloop-desktop"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 
 [dependencies]
@@ -26,3 +26,5 @@ tauri-build= { version = "2", features = [] }
 
 [dev-dependencies]
 tempfile="3"
+base64="0.22"
+minisign-verify="0.3.2"

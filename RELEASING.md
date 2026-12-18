@@ -1,34 +1,20 @@
-# Releasing Bloop
+# Publish a Bloop release
 
-GitHub Actions builds the Windows installers when a `v*` tag is pushed and
-creates a draft GitHub Release. Build the Apple silicon Mac DMG locally and add
-it to that draft before publishing.
+Use the Apple silicon Mac with Rust, Node 22, Xcode tools and GitHub CLI signed in with repo and workflow access. Keep the private signing key and password in GitHub Actions secrets. The Mac only needs the public key in src-tauri/tauri.conf.json.
 
-Release builds check GitHub at startup and every six hours outside offline-only mode. Tauri verifies the downloaded installer against the public key configured for this repository. The app holds it in memory and attempts installation on idle tray Quit. Existing v0.3.0 clients have no updater and require a manual installation first.
+1. Finish and commit your changes on codex/desktop-preview. Edit ui/changes.json with this release's short user-facing changes. Both the app and GitHub use that list.
+2. From the project root, run the following with a new higher version.
 
-Before tagging, verify ownership of the pinned key from origin/overnight-4. Configure TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD as GitHub Actions secrets and in the local release environment. Never add private keys to this repository. Stop the release if the signing key does not match. See [Tauri signing](https://v2.tauri.app/plugin/updater/).
+```sh
+git add ui/changes.json
+git commit -m "Update Bloop release notes"
+npm run ship -- 0.4.1
+```
 
-## Make a release
+3. Follow [Release Bloop](https://github.com/subasio-api/bloop/actions/workflows/release.yml). The command queues publication. Wait for the release job to finish and confirm the [latest release](https://github.com/subasio-api/bloop/releases/latest) and [updater feed](https://github.com/subasio-api/bloop/releases/latest/download/latest.json).
 
-1. Commit your app changes and push them to `codex/desktop-preview`.
-2. Run the release helper with a new version, for example:
+The command creates a version commit and tag, checks the Mac build, packages a DMG and updater archive, pushes the branch and tag together and uploads a draft. The Windows runner verifies the Mac hashes, builds the Windows installers and signs the updater downloads. It checks the embedded public key, version binding and GitHub upload digests before making the draft public. The separate Verify Bloop workflow tests branch pushes. Never publish a failed draft by hand.
 
-   ```sh
-   npm run release -- 0.3.1
-   ```
+For transient runner failures, rerun the failed release job on GitHub. If the local command stops before dispatch, retry the same command at the same tagged commit. Never move a pushed tag. Fix code failures in a new version. Do not replace the signing key without a migration plan for installed clients.
 
-   It updates the app versions, commits them and creates tag `v0.3.1`.
-3. Copy and run the two `git push` commands it prints.
-4. Wait for the **Release Bloop** workflow to finish. It builds the Windows
-   installers and creates a draft release.
-5. On a Mac, build and upload the matching DMG. For example:
-
-   ```sh
-   npm run tauri build -- --config src-tauri/updater.conf.json --bundles app,dmg
-   gh release upload v0.3.1 target/release/bundle/dmg/*.dmg target/release/bundle/macos/*.app.tar.gz target/release/bundle/macos/*.app.tar.gz.sig
-   ```
-
-6. Download the draft latest.json. Preserve the Windows records and add platforms.darwin-aarch64 with the archive's exact GitHub asset URL in url and the contents of its .sig in signature. Replace the draft latest.json. Verify the manifest version and every target URL.
-7. Test a valid upgrade and a tampered archive on disposable Windows and Apple silicon installations. Verify contacts, identity, groups, pending jobs, partial files, clipboard data and downloads. Test active-transfer deferral, offline mode, dismissal and rollback from backups. Only then publish the draft. OS code signing and notarization remain separate steps.
-
-The helper requires a clean working tree. Do not reuse a published tag.
+Bloop through v0.3.0 requires one manual installation. v0.4.0 and later check on startup and every six hours outside offline-only mode. Updates install on idle tray Quit. App data stays outside the bundle. Test migrations on disposable profiles before shipping. Tauri signatures do not provide macOS notarization or Windows Authenticode signing.

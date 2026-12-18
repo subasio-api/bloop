@@ -53,4 +53,4 @@ execFileSync("git", ["add", configPath, cargoPath, lockPath], { stdio: "inherit"
 execFileSync("git", ["commit", "-m", `Release Bloop v${version}`], { stdio: "inherit" });
 execFileSync("git", ["tag", "-a", `v${version}`, "-m", `Bloop v${version}`], { stdio: "inherit" });
 
-console.log(`\nNext run:\ngit push origin codex/desktop-preview\ngit push origin v${version}`);
+if (!process.env.npm_lifecycle_event || process.env.npm_lifecycle_event !== "ship") console.log(`\nNext run:\ngit push origin codex/desktop-preview\ngit push origin v${version}`);

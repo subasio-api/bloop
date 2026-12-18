@@ -1,3 +1,4 @@
+import changes from "./changes.json";
 import { useState, useEffect, useRef, ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke, isTauri } from "@tauri-apps/api/core";
@@ -388,11 +389,14 @@ function App() {
       {release && (
         <div className="updated">
           <details>
-            <summary>Updated to v{release} · 3 changes</summary>
+            <summary>
+              Updated to v{release} · {changes.length}{" "}
+              {changes.length === 1 ? "change" : "changes"}
+            </summary>
             <ul>
-              <li>Save nearby computers without copying a key</li>
-              <li>Search devices by name or group</li>
-              <li>Drop files on the tray shelf</li>
+              {changes.map((change) => (
+                <li key={change}>{change}</li>
+              ))}
             </ul>
           </details>
           <button

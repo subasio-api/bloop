@@ -1,42 +1,81 @@
 name: Release Bloop
-
+run-name: Release Bloop ${{ github.ref_name }}
 on:
-  push:
-    tags: ['v*']
-
+  workflow_dispatch:
+    inputs:
+      mac_sha256:
+        description: SHA256 of the Mac updater archive in this draft
+        required: true
+      dmg_sha256:
+        description: SHA256 of the Mac disk image in this draft
+        required: true
 permissions:
   contents: write
-
+concurrency:
+  group: bloop-release
+  cancel-in-progress: false
 jobs:
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
+    timeout-minutes: 55
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
+      - run: npm ci
+      - name: Check tag and local Mac builds
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAC_HASH: ${{ inputs.mac_sha256 }}
+          DMG_HASH: ${{ inputs.dmg_sha256 }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+          test "v$version" = "$GITHUB_REF_NAME"
+          test "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft)" = true
+          mkdir dist-release
+          cd dist-release
+          gh release download "$GITHUB_REF_NAME" -p Bloop.app.tar.gz -p "Bloop_${version}_aarch64.dmg"
+          test "$(sha256sum Bloop.app.tar.gz | cut -d' ' -f1)" = "$MAC_HASH"
+          test "$(sha256sum "Bloop_${version}_aarch64.dmg" | cut -d' ' -f1)" = "$DMG_HASH"
+      - name: Sign Mac archive
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "${GITHUB_REF_NAME#v}" dist-release/Bloop.app.tar.gz
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: x86_64-pc-windows-msvc
+          components: rustfmt,clippy
       - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: npm ci
       - run: npm run build
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
-      - uses: tauri-apps/tauri-action@v1
+      - name: Build Windows installers
+        run: |
+          set -eu
+          npm run tauri build -- --bundles msi,nsis
+          cp target/release/bundle/nsis/*-setup.exe target/release/bundle/msi/*.msi dist-release/
+      - name: Sign Windows installers
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tauriScript: npm run tauri
-          tagName: ${{ github.ref_name }}
-          releaseName: Bloop ${{ github.ref_name }}
-          releaseBody: Bloop desktop transfer app release.
-          releaseDraft: true
-          prerelease: false
-          args: --config src-tauri/updater.conf.json --target x86_64-pc-windows-msvc --bundles msi,nsis
+        run: |
+          set -eu
+          for file in dist-release/*.exe dist-release/*.msi; do
+            node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "${GITHUB_REF_NAME#v}" "$file"
+          done
+      - name: Verify signed versions against embedded key
+        run: cargo run --locked -p bloop-desktop --example verify_update -- dist-release/Bloop.app.tar.gz dist-release/*.exe dist-release/*.msi
+      - name: Generate feed and publish verified draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/publish-feed.mjs
