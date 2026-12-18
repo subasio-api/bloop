@@ -2,6 +2,19 @@
 
 Transfer files and folders between macOS and Windows with a Tauri desktop app or the standalone Rust CLI. The desktop also offers temporary browser access for phones. No account or blob store is required.
 
+## Install and update
+
+[Download the latest desktop release](https://github.com/subasio-api/bloop/releases/latest)
+
+- **Mac with Apple silicon** — Choose the aarch64 DMG and drag Bloop into Applications.
+- **Windows x64** — Choose the setup EXE for a standard installation or the MSI for managed installation.
+
+Quit Bloop from the tray before manually replacing an older version. Versions through 0.3.0 need one manual upgrade. Starting with 0.4.0, Bloop checks for updates at launch and every six hours outside offline-only mode. A ready, verified update installs when you choose **Quit Bloop** from the tray with transfers and phone sharing stopped. Closing the window keeps Bloop running.
+
+The updater verifies signatures and version numbers. These builds lack Apple notarization and Windows publisher certificates, so your OS may warn or block installation. Only download installers from this repository. The archive, signatures and latest.json are for the updater.
+
+Maintainers can follow the [one-command release guide](RELEASING.md).
+
 ## Develop
 
 Install stable Rust with Cargo, Clippy and rustfmt, plus Node 22.12+ and npm. On macOS install Xcode Command Line Tools. On Windows use the MSVC Rust toolchain, Visual Studio C++ Build Tools with a Windows SDK, and WebView2. Run from the repository root. If rustup is missing from your shell path on macOS, run `source "$HOME/.cargo/env"`.
