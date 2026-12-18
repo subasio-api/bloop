@@ -311,7 +311,7 @@ label {
 }
 .peer {
   text-align: left;
-  max-width: 260px;
+  max-width: 324px;
   flex: none;
   justify-content: flex-start;
 }
@@ -465,4 +465,50 @@ textarea {
 }
 .sheet .line {
   margin-bottom: 8px;
+}
+.contact {
+  padding-block: 16px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.contact form,
+.contact .device-tools,
+.sheet form.line {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.contact input,
+.line input:not([type="checkbox"]) {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+.contact input:first-child {
+  flex-basis: 100%;
+}
+summary {
+  cursor: pointer;
+  padding-block: 16px;
+}
+.updated {
+  display: flex;
+  gap: 8px;
+  align-items: start;
+  padding: 8px 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  max-width: min(420px, 95vw);
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 5;
+}
+code {
+  font-variant-numeric: tabular-nums;
+}
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }

@@ -43,6 +43,7 @@ type Job = {
   sending: boolean;
 };
 type Snapshot = {
+  version: string;
   name: string;
   key: string;
   id: string;
@@ -52,6 +53,10 @@ type Snapshot = {
   args: string[];
   jobs: Job[];
   prefs: {
+    groups?: Record<string, string[]>;
+    alias?: string;
+    last?: string;
+    beam?: boolean;
     light: boolean;
     offline: boolean;
     trusted: string[];
@@ -71,7 +76,12 @@ const size = (n: number) => {
     (n / 1000 ** i).toFixed(i ? 1 : 0) + " " + ["B", "KB", "MB", "GB", "TB"][i]
   );
 };
-const safety = (id: string) => id.slice(0, 6).toUpperCase();
+const safety = (id: string) =>
+  id
+    .slice(0, 16)
+    .toUpperCase()
+    .match(/.{1,4}/g)
+    ?.join(" ") ?? "";
 const basename = (s: string) => s.split(/[\\/]/).pop();
 function IconButton({
   label,
@@ -144,7 +154,15 @@ function App() {
   async function refresh() {
     const s = await cmd<Snapshot>("snapshot");
     set(s);
-    if (s.args.length) add(s.args);
+    if (s.args.length) {
+      const tickets = s.args.filter((x) => /\.bloop$/i.test(x));
+      add(s.args.filter((x) => !tickets.includes(x)));
+      if (tickets.length === 1) {
+        edit(await cmd<string>("ticket-file", tickets[0]));
+        open("Receive ticket");
+      } else if (tickets.length > 1)
+        fail("Open one transfer ticket at a time.");
+    }
     return s;
   }
   async function act(op: string, value = "") {
@@ -273,6 +291,10 @@ function App() {
       if (
         (e.ctrlKey || e.metaKey) &&
         e.key.toLowerCase() === "v" &&
+        !(
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement
+        ) &&
         !document.querySelector("dialog[open]")
       ) {
         e.preventDefault();
@@ -288,21 +310,49 @@ function App() {
       window.removeEventListener("keydown", paste);
     };
   }, []);
+  const [query, search] = useState(""),
+    [group, filter] = useState(""),
+    [release, announce] = useState("");
+  useEffect(() => {
+    if (!snap?.version) return;
+    const old = localStorage.getItem("installedVersion");
+    if (old && old !== snap.version) announce(snap.version);
+    localStorage.setItem("installedVersion", snap.version);
+  }, [snap?.version]);
   const [deviceKey, setDeviceKey] = useState("");
   const prefs = snap?.prefs,
     nearby = snap?.peers ?? [],
+    nearbyIds = new Set(nearby.map((p) => p.id)),
     peers = [
       ...nearby,
       ...Object.entries(prefs?.saved ?? {})
-        .filter(([id]) => !nearby.some((p) => p.id === id))
+        .filter(([id]) => !nearbyIds.has(id))
         .map(([id, name]) => ({ id, name })),
     ],
+    pinned = new Set(prefs?.pinned),
     orderedPeers = [...peers].sort(
-      (a, b) =>
-        Number(!!prefs?.pinned?.includes(b.id)) -
-        Number(!!prefs?.pinned?.includes(a.id)),
+      (a, b) => Number(pinned.has(b.id)) - Number(pinned.has(a.id)),
     ),
     jobs = snap?.jobs ?? [];
+  const groups = [
+    ...new Set(
+      Object.values(prefs?.groups ?? {})
+        .flat()
+        .map((g) => g.toLowerCase()),
+    ),
+  ].sort();
+  const visible = orderedPeers.filter((p) => {
+    const tags = prefs?.groups?.[p.id] ?? [];
+    return (
+      (!group || tags.some((g) => g.toLowerCase() === group)) &&
+      [p.name, prefs?.labels?.[p.id], p.id, ...tags]
+        .join(" ")
+        .toLowerCase()
+        .includes(query.trim().toLowerCase())
+    );
+  });
+  const last = prefs?.last;
+
   useEffect(() => {
     const hide = () => {
       if (document.hidden && modal === "Phone & browser") close();
@@ -335,6 +385,24 @@ function App() {
   };
   return (
     <div className={prefs?.light ? "app light" : "app"}>
+      {release && (
+        <div className="updated">
+          <details>
+            <summary>Updated to v{release} · 3 changes</summary>
+            <ul>
+              <li>Save nearby computers without copying a key</li>
+              <li>Search devices by name or group</li>
+              <li>Drop files on the tray shelf</li>
+            </ul>
+          </details>
+          <button
+            onClick={() => announce("")}
+            aria-label={`Dismiss update to ${release}`}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
       <header>
         <div className="bar">
           <span className="wordmark">bloop</span>
@@ -368,7 +436,10 @@ function App() {
                   : "Disconnected"}
           </button>
           <span className="divider" />
-          <button onClick={phone} disabled={!snap || !!busy}>
+          <button
+            onClick={() => open("Browser access")}
+            disabled={!snap || !!busy}
+          >
             <Smartphone />
             Phone & browser
           </button>
@@ -456,6 +527,7 @@ function App() {
         <section>
           <div className="line heading">
             <h2>Send to</h2>
+            <button onClick={() => open("Devices")}>Devices</button>{" "}
             <div className="actions">
               <button disabled={!!busy} onClick={() => send()}>
                 <Ticket />
@@ -467,23 +539,53 @@ function App() {
               </button>
             </div>
           </div>
+          {(peers.length > 3 || groups.length > 0 || query || group) && (
+            <div className="line device-tools">
+              <input
+                type="search"
+                placeholder="Find a device or group"
+                aria-label="Find a device or group"
+                value={query}
+                onChange={(e) => search(e.target.value)}
+              />
+              <select
+                aria-label="Filter by group"
+                value={group}
+                onChange={(e) => filter(e.target.value)}
+              >
+                <option value="">All groups</option>
+                {groups.map((g) => (
+                  <option key={g}>{g}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          {peers.length && !visible.length ? (
+            <button
+              onClick={() => {
+                search("");
+                filter("");
+              }}
+            >
+              No matches · Clear filters
+            </button>
+          ) : null}
           {peers.length ? (
             <div className="peers">
-              {orderedPeers.map((p) => (
+              {visible.map((p) => (
                 <button
                   key={p.id}
                   className={`peer ${drag === p.id ? "over" : ""} ${prefs?.colors?.[p.id] ? `tone-${prefs.colors[p.id]}` : ""}`}
                   data-peer={p.id}
+                  disabled={!!busy}
                   onClick={() => send(p.id)}
                 >
-                  {prefs?.pinned?.includes(p.id) ? <Star /> : <Monitor />}
+                  {pinned.has(p.id) ? <Star /> : <Monitor />}
                   <span className="clip">
                     {prefs?.labels?.[p.id] || p.name}
                     <small>
                       <code>{safety(p.id)}</code>
-                      {nearby.some((n) => n.id === p.id)
-                        ? " · Nearby"
-                        : " · Queue send"}
+                      {nearbyIds.has(p.id) ? " · Nearby" : " · Queue send"}
                     </small>
                   </span>
                 </button>
@@ -549,7 +651,9 @@ function App() {
                       <small>
                         {j.state === "Queued"
                           ? "Queued for " +
-                            (prefs?.saved[j.peer] || safety(j.peer)) +
+                            (prefs?.labels?.[j.peer] ||
+                              prefs?.saved[j.peer] ||
+                              safety(j.peer)) +
                             " · Keep the original in place"
                           : j.state}{" "}
                         {j.total > 0 && (
@@ -686,8 +790,20 @@ function App() {
         </section>
       </main>
       {modal && (
-        <Modal title={modal} close={close}>
+        <Modal key={modal} title={modal} close={close}>
           {warning}
+          {modal === "Browser access" && (
+            <>
+              <p>
+                This connection uses unencrypted HTTP. Anyone with the link can
+                upload files and download your staged files. Only start on
+                trusted private Wi-Fi. Close the window to stop sharing.
+              </p>
+              <button className="wide" disabled={!!busy} onClick={phone}>
+                {busy || "Start local session"}
+              </button>
+            </>
+          )}
           {modal === "Settings" && (
             <>
               <p>Save incoming files to</p>
@@ -719,68 +835,76 @@ function App() {
                   onChange={() => act("login")}
                 />
               </label>
-              <h3>Saved computers</h3>
-              <p>
-                Save a computer to queue files while it’s away. Both computers
-                need to run Bloop for delivery.
-              </p>
-              <button
-                className="wide"
-                onClick={() =>
-                  cmd("copy", snap?.key)
-                    .then(() => copy(true))
-                    .catch(report)
-                }
-              >
-                <Copy />
-                {copied ? "Device code copied" : "Copy my device code"}
-              </button>
               <form
+                className="line"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void act("save", deviceKey.trim());
-                  setDeviceKey("");
+                  void act(
+                    "alias",
+                    String(new FormData(e.currentTarget).get("alias")),
+                  );
                 }}
               >
                 <input
-                  className="wide"
-                  aria-label="Other computer’s device code"
-                  placeholder="Paste the other computer’s device code"
-                  value={deviceKey}
-                  onChange={(e) => setDeviceKey(e.target.value)}
+                  name="alias"
+                  aria-label="This computer’s nearby name"
+                  maxLength={40}
+                  defaultValue={prefs?.alias}
+                  placeholder={snap?.name}
                 />
-                <button
-                  className="wide"
-                  disabled={
-                    !deviceKey.trim() ||
-                    !!prefs?.saved[deviceKey.trim().split("@")[0]]
-                  }
-                >
-                  Save computer
-                </button>
+                <button>Set nearby name</button>
               </form>
-              {peers.map((p) => (
-                <div className="line" key={p.id}>
-                  <span className="clip">
-                    {prefs?.labels?.[p.id] || p.name}{" "}
-                    <code>{safety(p.id)}</code>
-                  </span>
+              <small>Shown on this network after restarting Bloop.</small>
+              <label>
+                Clipboard shortcut ·{" "}
+                {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} + Shift + B
+                <input
+                  type="checkbox"
+                  checked={!!prefs?.beam}
+                  onChange={() => act("beam")}
+                />
+              </label>
+              <small>
+                On shortcut, send copied files, screenshots or text to{" "}
+                {last
+                  ? prefs?.labels?.[last] || prefs?.saved[last]
+                  : "the last saved device you sent to"}
+                . Images and text are saved locally first.
+              </small>
+              <button className="wide" onClick={() => open("Devices")}>
+                Manage devices and groups
+              </button>
+            </>
+          )}
+          {modal === "Devices" && (
+            <>
+              <p>
+                Open Bloop on both computers on the same network. Match all four
+                groups of the other computer’s safety ID, then save it here.
+                Repeat there for two-way sending.
+              </p>
+              <small>
+                This computer · <code>{snap?.id}</code>
+              </small>
+              {!peers.length && (
+                <p>
+                  No devices nearby. Check that both computers allow local
+                  network access.
+                </p>
+              )}
+              {orderedPeers.map((p) => (
+                <div className="contact" key={p.id}>
+                  <strong>{prefs?.labels?.[p.id] || p.name}</strong>
+                  <small>
+                    <code>{safety(p.id)}</code> ·{" "}
+                    {nearbyIds.has(p.id) ? "Nearby" : "Away"}
+                  </small>
                   <div className="device-tools">
                     <button
-                      title={
-                        prefs?.pinned?.includes(p.id)
-                          ? "Unpin device"
-                          : "Pin device"
-                      }
+                      title={pinned.has(p.id) ? "Unpin device" : "Pin device"}
                       onClick={() => act("pin", JSON.stringify({ id: p.id }))}
                     >
-                      <Star
-                        fill={
-                          prefs?.pinned?.includes(p.id)
-                            ? "currentColor"
-                            : "none"
-                        }
-                      />
+                      <Star fill={pinned.has(p.id) ? "currentColor" : "none"} />
                     </button>
                     <select
                       aria-label={`Color for ${p.name}`}
@@ -798,26 +922,82 @@ function App() {
                       <option value="orange">Orange</option>
                     </select>
                     <button
-                      onClick={() => {
-                        const label = window.prompt(
-                          "Name this device",
-                          prefs?.labels?.[p.id] || p.name,
-                        );
-                        if (label !== null)
-                          void act(
-                            "label",
-                            JSON.stringify({ id: p.id, label }),
-                          );
-                      }}
+                      onClick={() =>
+                        act(prefs?.saved[p.id] ? "forget" : "save", p.id)
+                      }
                     >
-                      {prefs?.labels?.[p.id] ? "Rename" : "Name"}
-                    </button>
-                    <button onClick={() => act("save", p.id)}>
                       {prefs?.saved[p.id] ? "Forget" : "Save"}
                     </button>
                   </div>
+                  <form
+                    key={JSON.stringify([
+                      prefs?.labels?.[p.id],
+                      prefs?.groups?.[p.id],
+                    ])}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const data = new FormData(e.currentTarget);
+                      void act(
+                        "label",
+                        JSON.stringify({
+                          id: p.id,
+                          label: data.get("label"),
+                          groups: data.get("groups"),
+                        }),
+                      );
+                    }}
+                  >
+                    <input
+                      name="label"
+                      aria-label={`Name for ${p.name}`}
+                      placeholder="Local name"
+                      maxLength={48}
+                      defaultValue={prefs?.labels?.[p.id]}
+                    />
+                    <input
+                      name="groups"
+                      aria-label={`Groups for ${p.name}`}
+                      placeholder="Groups, comma separated"
+                      defaultValue={prefs?.groups?.[p.id]?.join(", ")}
+                    />
+                    <button>Apply</button>
+                  </form>
                 </div>
               ))}
+              <details>
+                <summary>Can’t find a computer? Use a device code</summary>
+                <button
+                  className="wide"
+                  onClick={() =>
+                    cmd("copy", snap?.key)
+                      .then(() => copy(true))
+                      .catch(report)
+                  }
+                >
+                  <Copy />
+                  {copied ? "Device code copied" : "Copy my device code"}
+                </button>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void act("save", deviceKey.trim());
+                    setDeviceKey("");
+                  }}
+                >
+                  <input
+                    className="wide"
+                    aria-label="Other computer’s device code"
+                    placeholder="Paste the other computer’s device code"
+                    value={deviceKey}
+                    onChange={(e) => setDeviceKey(e.target.value)}
+                  />
+                  <button className="wide" disabled={!deviceKey.trim()}>
+                    {prefs?.saved[deviceKey.trim().split("@")[0]]
+                      ? "Update route"
+                      : "Save computer"}
+                  </button>
+                </form>
+              </details>
               <h3>Trusted devices</h3>
               <p>
                 Automatically accept files from selected devices. Compare the
@@ -827,7 +1007,7 @@ function App() {
                 new Set([...peers.map((p) => p.id), ...(prefs?.trusted ?? [])]),
               ).map((id) => (
                 <label key={id} title={id}>
-                  {peers.find((p) => p.id === id)?.name}{" "}
+                  {prefs?.labels?.[id] || peers.find((p) => p.id === id)?.name}{" "}
                   <code>{safety(id)}</code>
                   <input
                     type="checkbox"

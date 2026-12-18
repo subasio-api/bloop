@@ -14,7 +14,7 @@
       {
         "title": "Bloop",
         "visible": false,
-        "skipTaskbar": true,
+        "skipTaskbar": false,
         "width": 900,
         "height": 760,
         "minWidth": 660,
@@ -27,8 +27,12 @@
       "capabilities": [
         {
           "identifier": "main",
-          "windows": ["main"],
-          "permissions": ["core:default"]
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:default"
+          ]
         }
       ]
     }
@@ -41,6 +45,23 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
+    ],
+    "fileAssociations": [
+      {
+        "ext": [
+          "bloop"
+        ],
+        "name": "Bloop transfer ticket",
+        "role": "Viewer"
+      }
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVENzM5QTcwQjc4NzM2RTYKUldUbU5vZTNjSnB6N2RzRzhQZTUrTEVSZGdlM2xUZkprcERCRjRkaDhDc1MxbmJNMHB6TFNLWVQK",
+      "endpoints": [
+        "https://github.com/subasio-api/bloop/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

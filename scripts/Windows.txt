@@ -5,8 +5,8 @@ Bloop.exe. Run Bloop.exe on Windows 10 or 11 with Microsoft Edge WebView2
 Runtime installed. This locally built preview is unsigned.
 
 1. Open Bloop on both computers. Allow local networking on your private
-   network. In Settings, save the other computer on both sides. If discovery
-   fails, copy its device code and paste it into the other computer's Settings.
+   network. In Devices, save the other computer on both sides. If discovery
+   fails, copy its device code and paste it into the other computer's Devices panel.
 2. Compare safety IDs directly. On the PC, enable Trusted devices for your
    own Mac only if you want automatic acceptance. Pick a save folder.
 3. Enable Start in tray at login on the PC. Close the window to leave
