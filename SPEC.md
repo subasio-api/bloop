@@ -5,3 +5,6 @@
 - Clipboard beam is opt-in, limited to a saved last recipient. Watch automation requires explicit destination and atomic file delivery.
 - Native transfer checkpoints are hints. Recheck disk bytes on resume and verify the complete file before publication. Preserve authenticated iroh paths.
 - Signed desktop releases download in normal mode, install on explicit idle quit only. Preserve application storage. Never display remote release text as HTML.
+
+## Phone session
+Desktop sharing is explicit and survives minimizing and closing to the tray. Stop, Quit or expiry revokes access. Browser selection is a list of unique staged indices. POST batch returns an opaque job id. GET progress reports preparing, ready, sending, sent or failed. One cached batch per session. A single item keeps its name, multiple items use a stored ZIP with unique flat names. Ranges refer to that same snapshot. Sent means all bytes streamed from the bridge, never proof that iOS saved to Photos. Keep retry and manual reselection available. Upload success requires a committed file on disk.

@@ -1,308 +1,513 @@
 <!doctype html>
 <html lang="en">
   <meta charset="utf-8" />
-  <meta
-    name="viewport"
-    content="width=device-width,initial-scale=1,viewport-fit=cover"
-  />
-  <meta name="theme-color" content="#0b0d10" />
-  <title>Bloop · Phone transfer</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bloop · Local transfer</title>
   <style>
     :root {
-      color-scheme: dark;
-      background: #0b0d10;
-      color: #f5f6fa;
-      font:
-        16px/1.45 system-ui,
-        sans-serif;
+      color-scheme: light dark;
+      --bg: #f6f7f9;
+      --ink: #19212a;
+      --muted: #505e6b;
+      --edge: #ced5de;
+      --action: #185ac4;
+      --link: #1454b2;
+      font: 16px/1.45 system-ui;
+      background: var(--bg);
+      color: var(--ink);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #101419;
+        --ink: #edf1f6;
+        --muted: #aab6c4;
+        --edge: #343e49;
+        --action: #225ec2;
+        --link: #96beff;
+      }
     }
     * {
       box-sizing: border-box;
     }
     body {
-      margin: 0 auto;
-      max-width: 600px;
-      padding: 28px 20px 60px;
+      margin: auto;
+      max-width: 620px;
+      padding: 24px 20px 60px;
+    }
+    header,
+    .row,
+    li,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header,
+    .row {
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    h1,
+    h2,
+    p,
+    ul {
+      margin: 0;
     }
     h1 {
-      font-size: 28px;
+      font-size: 26px;
       letter-spacing: -0.04em;
-      margin: 0;
     }
     h2 {
-      font-size: 16px;
-      margin: 24px 0 8px;
+      font-size: 19px;
+      letter-spacing: -0.02em;
     }
+    section {
+      margin-top: 28px;
+    }
+    small,
     p,
-    .hint {
-      color: #aeb7c3;
-    }
-    .intro {
-      margin: 4px 0 22px;
-    }
-    .toolbar {
-      display: flex;
-      gap: 8px;
-      position: sticky;
-      top: 0;
-      padding: 10px 0;
-      background: #0b0d10;
-    }
-    .button,
-    .download,
-    .preview {
-      display: inline-flex;
-      min-height: 44px;
-      align-items: center;
-      justify-content: center;
-      padding: 0 14px;
-      border-radius: 10px;
-      border: 1px solid #303843;
-      background: #171c23;
-      color: inherit;
-      text-decoration: none;
-      font: 600 14px system-ui;
-      cursor: pointer;
-    }
-    .primary {
-      background: #2869da;
-      border-color: #2869da;
-    }
-    .button:focus-visible,
-    a:focus-visible,
-    input:focus-visible {
-      outline: 3px solid #85b7ff;
-      outline-offset: 2px;
-    }
-    .group {
-      padding: 0;
-      margin: 0;
-      list-style: none;
-    }
-    .item {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      padding: 12px 0;
-      border-bottom: 1px solid #252b33;
-    }
-    .item > label {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      min-width: 0;
-      flex: 1;
-    }
-    .item label span {
-      min-width: 0;
-    }
-    .item strong {
-      display: block;
-      overflow-wrap: anywhere;
+    summary {
+      color: var(--muted);
       font-size: 14px;
     }
-    .item small {
+    small {
       display: block;
-      color: #aeb7c3;
-      font-size: 12px;
-      margin-top: 3px;
     }
-    .pick {
-      width: 20px;
-      height: 20px;
-      accent-color: #3980f4;
-      flex: none;
+    button,
+    a,
+    summary {
+      font: inherit;
+      color: var(--link);
+      background: transparent;
+      border: 0;
+      padding: 10px 0;
+      min-height: 44px;
+      cursor: pointer;
+      text-decoration: none;
     }
-    .item-actions {
-      display: flex;
-      gap: 6px;
-      flex: none;
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
     }
-    .download,
-    .preview {
-      font-size: 12px;
-      padding: 0 10px;
-      min-height: 38px;
-    }
-    .state {
+    .primary,
+    #send {
       display: block;
-      color: #79d2a0;
-      font-size: 12px;
-      padding-top: 4px;
-    }
-    .empty {
-      padding: 22px 0;
-      color: #aeb7c3;
-    }
-    .hint {
-      font-size: 13px;
-      margin: 20px 0;
-      padding: 14px;
-      border: 1px solid #303843;
+      width: 100%;
       border-radius: 12px;
+      padding: 12px;
+      text-align: center;
+      font-weight: 600;
+      margin: 12px 0;
     }
-    .hint strong {
-      color: #f5f6fa;
+    .primary {
+      background: var(--action);
+      color: #fff;
     }
-    .section-caption {
-      color: #aeb7c3;
-      font-size: 13px;
-      margin: 0 0 8px;
+    #send {
+      border: 1px solid var(--edge);
     }
-    @media (max-width: 430px) {
-      body {
-        padding-inline: 16px;
-      }
-      .item {
-        align-items: flex-start;
-      }
-      .item-actions {
-        flex-direction: column;
-      }
-      .download,
-      .preview {
-        min-height: 44px;
-      }
+    [hidden] {
+      display: none !important;
+    }
+    ul {
+      padding: 0;
+    }
+    li {
+      border-bottom: 1px solid var(--edge);
+    }
+    label {
+      flex: 1;
+      min-width: 0;
+      padding: 14px 0;
+      overflow-wrap: anywhere;
+    }
+    strong {
+      font-weight: 550;
+    }
+    input {
+      width: 22px;
+      height: 22px;
+      flex: none;
+      accent-color: var(--action);
+      margin: 0;
+    }
+    details {
+      margin: 4px 0 12px;
+    }
+    #tools {
+      position: sticky;
+      top: 0;
+      background: var(--bg);
+      padding: 8px 0;
+      border-bottom: 1px solid var(--edge);
+      font-variant-numeric: tabular-nums;
+    }
+    #result,
+    #up {
+      overflow-wrap: anywhere;
+    }
+    :focus-visible {
+      outline: 2px solid var(--link);
+      outline-offset: 3px;
     }
   </style>
-  <main>
+  <header>
     <h1>Bloop</h1>
-    <p class="intro">Local HTTP session · Unencrypted</p>
-    <input type="file" id="uploads" multiple hidden />
-    <button class="button" id="send">Send files to computer</button>
-    <p id="upload-status" role="status"></p>
-    <div class="toolbar">
-      <button class="button primary" id="all">Download all</button>
-      <button class="button" id="select">Select all</button>
+    <small>Local HTTP · Unencrypted</small>
+  </header>
+  <section id="receive">
+    <div class="row">
+      <h2>From computer</h2>
+      <a href="#upload" id="jump">Send files to computer</a>
     </div>
-    <h2>Photos</h2>
-    <p class="section-caption">
-      To save a photo to your camera roll, open it, then use Share → Save Image.
-    </p>
-    <ul class="group" id="photos">
+    <details id="tips">
+      <summary>Save multiple photos on iPhone</summary>
+      <p>
+        Choose Photos only and prepare one ZIP. Download it, then open Files →
+        Downloads. Tap the ZIP to unpack it. Open the folder, tap More → Select
+        → Select All, then Share → Save Images. If needed, select only supported
+        photos.
+      </p>
+    </details>
+    <div id="tools">
+      <div class="row">
+        <strong id="count"></strong><button id="select">Select all</button>
+      </div>
+      <div class="row">
+        <button id="photos">Photos only</button
+        ><button id="remaining">Select unsent</button>
+      </div>
+      <button class="primary" id="prepare"></button>
+      <a class="primary" id="get" hidden download>Download</a>
+      <p id="result" role="status"></p>
+      <button id="reconnect" hidden>Check connection</button>
+    </div>
+    <ul id="list">
       <!--links-->
     </ul>
-    <p id="no-files" class="empty" hidden>
-      No files staged. Add files on your computer and reopen Phone &amp;
-      browser.
-    </p>
-    <p class="hint">
-      <strong>On iPhone:</strong> Files go through Safari. Use the share button
-      to save a file to Files. For photos, choose <em>View photo</em> and use
-      Share → Save Image. If Safari asks whether to allow multiple downloads,
-      choose Allow. iOS controls these save destinations.
-    </p>
-    <p id="status" role="status" aria-live="polite" class="section-caption"></p>
-  </main>
+  </section>
+  <section id="upload">
+    <h2>To computer</h2>
+    <input type="file" id="uploads" multiple hidden />
+    <button id="send">Choose photos or files</button>
+    <p id="up" role="status"></p>
+    <button id="retry" hidden>Retry unsent files</button>
+  </section>
   <script>
-    const chooser = document.querySelector("#uploads"),
-      send = document.querySelector("#send"),
-      message = document.querySelector("#upload-status");
-    send.onclick = () => chooser.click();
-    chooser.onchange = async () => {
-      const files = Array.from(chooser.files);
-      send.disabled = true;
-      let count = 0;
+    const el = (id) => document.getElementById(id),
+      rows = [...el("list").children],
+      picks = rows.map((r) => r.querySelector("input")),
+      photo = (i) => rows[i].dataset.kind === "photo",
+      size = (n) =>
+        n < 1024
+          ? n + " B"
+          : n < 1048576
+            ? Math.ceil(n / 1024) + " KB"
+            : n < 1073741824
+              ? (n / 1048576).toFixed(1) + " MB"
+              : (n / 1073741824).toFixed(2) + " GB";
+    const selected = () => picks.flatMap((p, i) => (p.checked ? [i] : []));
+    const prepare = el("prepare"),
+      get = el("get"),
+      result = el("result");
+    let historyData = { done: [], job: null },
+      timer,
+      epoch = 0;
+    try {
+      const data = JSON.parse(localStorage.getItem("bloop-session"));
+      if (
+        data?.session === location.pathname.split("/")[1].slice(-12) &&
+        Array.isArray(data.done)
+      )
+        historyData = data;
+    } catch {}
+    const done = new Set(historyData.done);
+    let job = historyData.job;
+    function save() {
       try {
-        for (const file of files) {
-          message.textContent =
-            "Sending " + (count + 1) + " of " + files.length;
-          const response = await fetch(
-            "upload/" + encodeURIComponent(file.name),
-            { method: "PUT", body: file, redirect: "error" },
-          );
-          if (response.status === 409) {
-            message.textContent =
-              "A file with that name already exists. Rename your file and select it again.";
-            return;
-          }
-          if (response.status !== 201) throw Error();
-          count++;
-        }
-        message.textContent =
-          count + " of " + files.length + " saved on the computer.";
-      } catch {
-        message.textContent =
-          count +
-          " confirmed. Check the computer, reconnect and select any missing files again.";
+        localStorage.setItem(
+          "bloop-session",
+          JSON.stringify({
+            session: location.pathname.split("/")[1].slice(-12),
+            done: [...done],
+            job,
+          }),
+        );
+      } catch {}
+    }
+    el("receive").hidden = !rows.length;
+    el("jump").hidden = rows.length <= 5;
+    el("reconnect").onclick = () => resume();
+    el("photos").hidden =
+      !rows.some((_, i) => photo(i)) || rows.every((_, i) => photo(i));
+    el("tips").hidden = !rows.some((_, i) => photo(i));
+    function render() {
+      const ids = selected();
+      el("count").textContent =
+        ids.length +
+        " of " +
+        rows.length +
+        " · " +
+        size(ids.reduce((n, i) => n + Number(rows[i].dataset.size), 0));
+      el("select").textContent =
+        ids.length === rows.length ? "Clear all" : "Select all";
+      el("remaining").hidden = !done.size;
+      prepare.disabled = !ids.length;
+      prepare.textContent =
+        ids.length > 1 ? "Prepare one ZIP" : "Prepare download";
+      rows.forEach(
+        (r, i) =>
+          (r.querySelector("small").textContent =
+            (done.has(i) ? "Sent · " : "") +
+            (photo(i) ? "Photo" : "File") +
+            " · " +
+            size(+r.dataset.size)),
+      );
+    }
+    function reset() {
+      clearTimeout(timer);
+      epoch++;
+      job = null;
+      save();
+      get.hidden = true;
+      prepare.hidden = false;
+      el("reconnect").hidden = true;
+      result.textContent = "";
+      render();
+    }
+    function select(predicate) {
+      picks.forEach((p, i) => (p.checked = predicate(i)));
+      reset();
+    }
+    el("select").onclick = () => {
+      const all = selected().length === rows.length;
+      select(() => !all);
+    };
+    el("remaining").onclick = () => select((i) => !done.has(i));
+    el("photos").onclick = () => select((i) => photo(i) && !done.has(i));
+    picks.forEach((p, i) => {
+      p.checked = job ? job.ids.includes(i) : !done.has(i);
+      p.onchange = reset;
+    });
+    render();
+    function problem(message) {
+      reset();
+      result.textContent = message;
+    }
+    async function request(path, options = {}) {
+      const control = new AbortController(),
+        limit = setTimeout(() => control.abort(), 12000);
+      try {
+        return await fetch(path, {
+          ...options,
+          signal: control.signal,
+          redirect: "error",
+        });
       } finally {
-        chooser.value = "";
-        send.disabled = false;
+        clearTimeout(limit);
+      }
+    }
+    async function check(attempt = 0, previous = -1, unchanged = 0) {
+      const round = epoch;
+      if (!job) return;
+      try {
+        const response = await request("progress/" + job.token);
+        if (round !== epoch) return;
+        if (response.status === 410)
+          return problem(
+            "Batch expired. Your files are still on the computer. Prepare the selection again.",
+          );
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (round !== epoch) return;
+        el("reconnect").hidden = true;
+        if (data.state === "failed")
+          return problem(
+            "Couldn’t prepare these files. Check disk space and the originals on the computer, then try again.",
+          );
+        if (data.state === "sent" && job.started) {
+          job.ids.forEach((i) => {
+            done.add(i);
+            picks[i].checked = false;
+          });
+          reset();
+          result.textContent =
+            "Sent to the browser. Check Downloads before deleting originals. Select any file again to retry.";
+          return;
+        }
+        if (data.state !== "preparing") {
+          get.href = "get/" + job.token;
+          get.hidden = false;
+          prepare.hidden = true;
+          get.textContent =
+            (job.started
+              ? "Retry download"
+              : "Download " + (job.ids.length > 1 ? "ZIP" : "file")) +
+            " · " +
+            size(data.total);
+          result.textContent = job.started
+            ? size(data.bytes) +
+              " of " +
+              size(data.total) +
+              " sent. Check Downloads if the transfer stops."
+            : "Ready to download.";
+          if (!job.started) return;
+        }
+        const still = data.bytes === previous ? unchanged + 1 : 0;
+        if (still >= 30 && data.state !== "preparing") {
+          result.textContent =
+            "No recent progress. Resume in Downloads or retry above.";
+          return;
+        }
+        timer = setTimeout(
+          () => check(0, data.bytes, still),
+          data.state === "preparing" ? 800 : 1500,
+        );
+      } catch {
+        if (round !== epoch) return;
+        if (attempt >= 5) {
+          result.textContent =
+            "Computer unreachable. Rejoin the same Wi-Fi or scan the current code. Your selection is still here.";
+          el("reconnect").hidden = false;
+          get.hidden = true;
+          return;
+        }
+        result.textContent = "Reconnecting to the computer…";
+        timer = setTimeout(
+          () => check(attempt + 1),
+          Math.min(8000, 1000 * 2 ** attempt),
+        );
+      }
+    }
+    prepare.onclick = async () => {
+      const ids = selected();
+      if (!ids.length) return;
+      const round = ++epoch;
+      prepare.disabled = true;
+      result.textContent = "Preparing on the computer…";
+      try {
+        const response = await request("batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(ids),
+        });
+        const token = await response.text();
+        if (round !== epoch) return;
+        if (response.status === 409)
+          return problem(
+            "Another batch is in progress. Wait for it to finish and try again.",
+          );
+        if (!response.ok || !/^[0-9a-f]{32}$/.test(token)) throw Error();
+        job = { ids, token, started: false };
+        save();
+        check();
+      } catch {
+        if (round === epoch)
+          problem(
+            "Couldn’t reach the computer. Check Wi-Fi and retry or scan a new code.",
+          );
       }
     };
-    const items = [...document.querySelectorAll(".item")],
-      checks = () => items.map((x) => x.querySelector(".pick"));
-    const photoList = document.querySelector("#photos"),
-      fileList = document.createElement("ul");
-    fileList.className = "group";
-    fileList.id = "files";
-    photoList.after(fileList);
-    document.querySelectorAll(".item").forEach((x) => {
-      if (x.dataset.kind === "file") fileList.append(x);
-    });
-    const fileHeading = document.createElement("h2");
-    fileHeading.textContent = "Files";
-    fileList.before(fileHeading);
-    const status = document.querySelector("#status");
-    function markStarted(item) {
-      item.querySelector(".state")?.remove();
-      const s = document.createElement("small");
-      s.className = "state";
-      s.textContent = "Download started";
-      item.querySelector(".item-actions").append(s);
+    get.onclick = () => {
+      job.started = true;
+      save();
+      clearTimeout(timer);
+      epoch++;
+      timer = setTimeout(() => check(), 600);
+    };
+    function resume() {
+      if (job) {
+        clearTimeout(timer);
+        epoch++;
+        prepare.hidden = true;
+        check();
+      }
     }
-    items.forEach((item) => {
-      const link = item.querySelector(".download");
-
-      link.addEventListener("click", () => {
-        markStarted(item);
-        status.textContent =
-          "Check your browser downloads to confirm the file was saved.";
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) resume();
+    });
+    resume();
+    const chooser = el("uploads"),
+      send = el("send"),
+      up = el("up"),
+      retry = el("retry");
+    let pending = [],
+      total = 0;
+    send.onclick = () => chooser.click();
+    chooser.onchange = () => {
+      pending = Array.from(chooser.files);
+      total = pending.length;
+      chooser.value = "";
+      upload();
+    };
+    retry.onclick = upload;
+    function sendFile(file, saved) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("PUT", "upload/" + encodeURIComponent(file.name));
+        let watchdog;
+        const resetTimer = () => {
+          clearTimeout(watchdog);
+          watchdog = setTimeout(() => xhr.abort(), 60000);
+        };
+        xhr.upload.onprogress = (e) => {
+          resetTimer();
+          up.textContent =
+            "Sending " +
+            file.name +
+            " · " +
+            size(e.loaded) +
+            " of " +
+            size(file.size) +
+            " · " +
+            saved +
+            " saved";
+        };
+        xhr.onload = () => resolve(xhr);
+        xhr.onabort = xhr.onerror = () =>
+          reject(new Error("Upload interrupted"));
+        xhr.onloadend = () => clearTimeout(watchdog);
+        resetTimer();
+        xhr.send(file);
       });
-    });
-    document.querySelector("#all").addEventListener("click", async () => {
-      const selected = checks().filter((x) => x.checked);
-      if (!selected.length) {
-        status.textContent = "Select at least one file.";
-        return;
-      }
-      document.querySelector("#all").disabled = true;
-      for (const [i, c] of selected.entries()) {
-        c.closest(".item").querySelector(".download").click();
-        if (i < selected.length - 1)
-          await new Promise((r) => setTimeout(r, 900));
-      }
-      document.querySelector("#all").disabled = false;
-      status.textContent = `Started ${selected.length} download${selected.length === 1 ? "" : "s"} in the browser.`;
-    });
-    document.querySelector("#select").addEventListener("click", () => {
-      const all = checks();
-      const next = all.some((x) => !x.checked);
-      all.forEach((x) => (x.checked = next));
-      document.querySelector("#select").textContent = next
-        ? "Deselect all"
-        : "Select all";
-      document.querySelector("#all").textContent = next
-        ? "Download all"
-        : "Download selected";
-    });
-    checks().forEach((x) =>
-      x.addEventListener("change", () => {
-        document.querySelector("#all").textContent = checks().every(
-          (y) => y.checked,
-        )
-          ? "Download all"
-          : "Download selected";
-      }),
-    );
-    document.querySelector("#no-files").hidden = items.length > 0;
-    const hasPhoto = items.some((x) => x.dataset.kind === "photo");
-    document.querySelector("h2").hidden = !hasPhoto;
-    document.querySelector("h2 + .section-caption").hidden = !hasPhoto;
-    if (!items.length) {
-      document.querySelector(".toolbar").style.display = "none";
-      document.querySelector(".hint").hidden = true;
     }
-    fileHeading.hidden = !items.some((x) => x.dataset.kind === "file");
+    async function upload() {
+      send.disabled = true;
+      retry.hidden = true;
+      const failed = [];
+      let saved = total - pending.length;
+      for (const [index, file] of pending.entries()) {
+        up.textContent =
+          "Sending " + file.name + " · " + saved + " of " + total + " saved";
+        try {
+          const response = await sendFile(file, saved);
+          if (response.status === 201 || response.status === 204) {
+            saved++;
+            continue;
+          }
+          failed.push({ file, conflict: response.status === 409 });
+        } catch {
+          failed.push(...pending.slice(index).map((file) => ({ file })));
+          break;
+        }
+      }
+      pending = failed.map((x) => x.file);
+      up.textContent =
+        saved +
+        " of " +
+        total +
+        " saved on the computer." +
+        (failed.length
+          ? " Unsent: " +
+            pending.map((f) => f.name).join(", ") +
+            ". " +
+            (failed.some((x) => x.conflict)
+              ? "A different file has the same name. Rename it before selecting again."
+              : "Check Wi-Fi and retry.")
+          : "");
+      send.disabled = false;
+      retry.hidden = !pending.length;
+    }
   </script>
 </html>

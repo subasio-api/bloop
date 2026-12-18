@@ -1,3 +1,4 @@
+mod batch;
 use anyhow::{Result, ensure};
 use axum::{
     Router,
@@ -32,12 +33,16 @@ impl Drop for Bridge {
     }
 }
 struct Session {
+    batch: std::sync::Mutex<Option<Arc<batch::Batch>>>,
     stop: CancellationToken,
     folder: PathBuf,
     files: Vec<PathBuf>,
     versions: Vec<(u64, std::time::SystemTime, String)>,
 }
 impl Bridge {
+    pub fn active(&self) -> bool {
+        !self.stop.is_cancelled()
+    }
     pub async fn lan(folder: PathBuf, files: Vec<PathBuf>) -> Result<Self> {
         let ip = local_ip_address::local_ip().or_else(|_| {
             local_ip_address::list_afinet_netifas()?
@@ -77,12 +82,14 @@ impl Bridge {
         let url = format!("http://{}/{token}/", listener.local_addr()?);
         let stop = CancellationToken::new();
         let routes = Router::new()
+            .merge(batch::routes())
             .route("/", get(index))
             .route("/file/{i}", get(download))
             .route("/preview/{i}", get(preview))
             .route("/upload/{name}", put(upload))
             .with_state(Arc::new(Session {
                 stop: stop.clone(),
+                batch: Default::default(),
                 folder,
                 files: paths,
                 versions,
@@ -90,6 +97,10 @@ impl Bridge {
         let app = Router::new()
             .nest(&format!("/{token}/"), routes)
             .layer(axum::middleware::map_response(headers));
+        let expiry = stop.clone();
+        tokio::spawn(async move {
+            tokio::select! {_=expiry.cancelled()=>{},_=tokio::time::sleep(std::time::Duration::from_secs(12*3600))=>expiry.cancel()}
+        });
         let shutdown = stop.clone().cancelled_owned();
         tokio::spawn(async move {
             let _ = axum::serve(listener, app)
@@ -130,10 +141,8 @@ async fn index(State(session): Shared) -> Html<String> {
                 .replace('"', "&quot;");
             let photo = is_photo(p);
             let kind = if photo { "photo" } else { "file" };
-            format!(r#"<li class="item" data-kind="{kind}"><label><input type="checkbox" class="pick" checked value="{i}"><span><strong>{name}</strong><small>{}</small></span></label><div class="item-actions">{}<a class="download" href="file/{i}" download>Download</a></div></li>"#,
-                if photo { "Photo · preview to save to Photos" } else { "File" },
-                if photo { format!(r#"<a class="preview" href="preview/{i}" target="_blank" rel="noopener">View photo</a>"#) } else { String::new() }
-            )
+            format!(r#"<li data-kind="{kind}" data-size="{}"><label><input type="checkbox" value="{i}" checked><span><strong>{name}</strong><small></small></span></label>{}</li>"#,session.versions[i].0,
+                if photo { format!(r#"<a href="preview/{i}" target="_blank" rel="noopener">View</a>"#) } else { String::new() })
         })
         .collect::<String>();
     Html(include_str!("phone.html").replace("<!--links-->", &links))
@@ -145,7 +154,7 @@ fn is_photo(path: &FsPath) -> bool {
             .unwrap_or("")
             .to_ascii_lowercase()
             .as_str(),
-        "jpg" | "jpeg" | "png" | "gif" | "heic" | "webp" | "tif" | "tiff"
+        "jpg" | "jpeg" | "png" | "gif" | "heic" | "heif" | "avif" | "webp" | "tif" | "tiff"
     )
 }
 fn photo_type(path: &FsPath) -> &'static str {
@@ -160,6 +169,9 @@ fn photo_type(path: &FsPath) -> &'static str {
         "png" => "image/png",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "heic" => "image/heic",
+        "heif" => "image/heif",
+        "avif" => "image/avif",
         "tif" | "tiff" => "image/tiff",
         _ => "application/octet-stream",
     }
@@ -170,7 +182,11 @@ async fn preview(State(session): Shared, Path(i): Path<usize>) -> Result<Respons
         return Err(StatusCode::FORBIDDEN);
     }
     let f = File::open(p).await.map_err(|_| StatusCode::NOT_FOUND)?;
-    let len = f.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?.len();
+    let info = f.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?;
+    let len = info.len();
+    if len != session.versions[i].0 || info.modified().ok() != Some(session.versions[i].1) {
+        return Err(StatusCode::PRECONDITION_FAILED);
+    }
     Ok((
         [
             ("content-type", photo_type(p).to_string()),
@@ -210,13 +226,32 @@ async fn download(
     if p.canonicalize().as_ref().ok() != Some(p) {
         return Err(StatusCode::FORBIDDEN);
     }
-    let mut f = File::open(p).await.map_err(|_| StatusCode::NOT_FOUND)?;
+    let f = File::open(p).await.map_err(|_| StatusCode::NOT_FOUND)?;
     let info = f.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?;
     let (len, modified, tag) = &session.versions[i];
     if info.len() != *len || info.modified().ok() != Some(*modified) {
         return Err(StatusCode::PRECONDITION_FAILED);
     }
-    let len = *len;
+    stream_file(
+        f,
+        *len,
+        &p.file_name().unwrap().to_string_lossy(),
+        tag,
+        headers,
+        session.stop.clone(),
+        None,
+    )
+    .await
+}
+async fn stream_file(
+    mut f: File,
+    len: u64,
+    name: &str,
+    tag: &str,
+    headers: HeaderMap,
+    stop: CancellationToken,
+    job: Option<Arc<batch::Batch>>,
+) -> Result<Response, StatusCode> {
     let range = headers.get("range").filter(|_| {
         headers
             .get("if-range")
@@ -237,24 +272,36 @@ async fn download(
     f.seek(std::io::SeekFrom::Start(start))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let name = p.file_name().unwrap().to_string_lossy();
+    if len == 0
+        && let Some(j) = &job
+    {
+        j.record(0, 0)
+    }
+    let mut offset = start;
     let mut response = (
         [
             ("content-type", "application/octet-stream".to_string()),
             ("content-length", (end - start).to_string()),
             ("accept-ranges", "bytes".to_owned()),
-            ("etag", tag.clone()),
+            ("etag", tag.to_owned()),
             (
                 "content-disposition",
                 format!(
                     "attachment; filename*=UTF-8''{}",
-                    utf8_percent_encode(&name, NON_ALPHANUMERIC)
+                    utf8_percent_encode(name, NON_ALPHANUMERIC)
                 ),
             ),
         ],
         Body::from_stream(
             ReaderStream::with_capacity(f.take(end - start), 256 * 1024)
-                .take_until(session.stop.clone().cancelled_owned()),
+                .inspect_ok(move |chunk| {
+                    let next = offset + chunk.len() as u64;
+                    if let Some(j) = &job {
+                        j.record(offset, next)
+                    }
+                    offset = next;
+                })
+                .take_until(stop.cancelled_owned()),
         ),
     )
         .into_response();
@@ -297,7 +344,27 @@ async fn upload(
         return Err(StatusCode::GONE);
     }
     drop(f);
-    path.persist_noclobber(session.folder.join(name))
+    let target = session.folder.join(name);
+    if let Err(error) = path.persist_noclobber(&target) {
+        if error.error.kind() != std::io::ErrorKind::AlreadyExists {
+            return Err(StatusCode::INSUFFICIENT_STORAGE);
+        }
+        // Safari can lose the successful PUT response. Never overwrite on retry.
+        let same = tokio::task::spawn_blocking(move || -> Result<bool> {
+            let meta = target.symlink_metadata()?;
+            if !meta.is_file() || meta.len() != error.path.metadata()?.len() {
+                return Ok(false);
+            }
+            Ok(transfer_core::hash(&target)? == transfer_core::hash(&error.path)?)
+        })
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map_err(|_| StatusCode::CONFLICT)?;
+        return if same {
+            Ok(StatusCode::NO_CONTENT)
+        } else {
+            Err(StatusCode::CONFLICT)
+        };
+    }
     Ok(StatusCode::CREATED)
 }
