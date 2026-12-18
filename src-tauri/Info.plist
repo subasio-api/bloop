@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>NSLocalNetworkUsageDescription</key><string>Discover nearby devices and transfer files over your local network.</string><key>NSBonjourServices</key><array><string>_bloop._udp</string></array></dict></plist>

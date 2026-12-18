@@ -1,0 +1,749 @@
+import { useState, useEffect, useRef, ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ArrowRightLeft,
+  Check,
+  Copy,
+  File,
+  Folder,
+  FolderOpen,
+  Inbox,
+  Monitor,
+  Pause,
+  Play,
+  Plus,
+  Radio,
+  Settings,
+  Smartphone,
+  X,
+  WifiOff,
+  Ticket,
+} from "lucide-react";
+import "./tokens.css";
+type Peer = { name: string; id: string };
+type Job = {
+  id: string;
+  file: string;
+  peer: string;
+  count: number;
+  total: number;
+  done: number;
+  speed: number;
+  route: string;
+  rtt: number;
+  state: string;
+  error: string;
+  path?: string;
+  sending: boolean;
+};
+type Snapshot = {
+  name: string;
+  key: string;
+  id: string;
+  online: boolean;
+  folder: string;
+  peers: Peer[];
+  args: string[];
+  jobs: Job[];
+  prefs: {
+    light: boolean;
+    offline: boolean;
+    trusted: string[];
+    login: boolean;
+    saved: Record<string, string>;
+  };
+};
+type QR = { text: string; svg: string };
+const cmd = <T,>(op: string, value = "", paths: string[] = []): Promise<T> =>
+  invoke("command", { op, value, paths });
+const size = (n: number) => {
+  const i = Math.min(4, Math.floor(Math.log10(Math.max(n, 1)) / 3));
+  return (
+    (n / 1000 ** i).toFixed(i ? 1 : 0) + " " + ["B", "KB", "MB", "GB", "TB"][i]
+  );
+};
+const safety = (id: string) => id.slice(0, 6).toUpperCase();
+const basename = (s: string) => s.split(/[\\/]/).pop();
+function IconButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button className="icon" title={label} aria-label={label} onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+function Modal({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog
+      aria-label={title}
+      ref={ref}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+    >
+      <div className="sheet">
+        <div className="line">
+          <h2>{title}</h2>
+          <IconButton label="Close" onClick={close}>
+            <X />
+          </IconButton>
+        </div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+function App() {
+  const [snap, set] = useState<Snapshot>(),
+    [files, stage] = useState<string[]>([]),
+    [error, fail] = useState(""),
+    [busy, work] = useState(""),
+    [drag, over] = useState(""),
+    [modal, open] = useState(""),
+    [qr, code] = useState<QR>(),
+    [ticket, edit] = useState(""),
+    [copied, copy] = useState(false);
+  const latest = useRef(files);
+  latest.current = files;
+  const add = (paths: string[]) =>
+    stage((prev) => Array.from(new Set([...prev, ...paths])));
+  const native = isTauri();
+  const report = (e: unknown) => fail(String(e));
+  async function refresh() {
+    const s = await cmd<Snapshot>("snapshot");
+    set(s);
+    if (s.args.length) add(s.args);
+    return s;
+  }
+  async function act(op: string, value = "") {
+    try {
+      await cmd(op, value);
+      await refresh();
+    } catch (e) {
+      report(e);
+    }
+  }
+  async function pick(kind: string) {
+    try {
+      const paths = await cmd<string[]>("pick", kind);
+      add(paths);
+      return paths;
+    } catch (e) {
+      report(e);
+      return [];
+    }
+  }
+  async function send(peer = "", paths = latest.current) {
+    if (!paths.length) paths = await pick("files");
+    if (!paths.length) return;
+    work("Preparing files…");
+    try {
+      const q = await cmd<QR>("send", peer, paths);
+      if (!peer) {
+        code(q);
+        open("Share ticket");
+      }
+      if (peer) stage((old) => old.filter((f) => !paths.includes(f)));
+      await refresh();
+    } catch (e) {
+      report(e);
+    } finally {
+      work("");
+    }
+  }
+  async function phone() {
+    work("Starting local server…");
+    try {
+      code(await cmd<QR>("phone", "", files));
+      open("Phone & browser");
+    } catch (e) {
+      report(e);
+    } finally {
+      work("");
+    }
+  }
+  function close() {
+    if (modal === "Phone & browser") void act("stop");
+    open("");
+    code(undefined);
+    copy(false);
+    fail("");
+  }
+  useEffect(() => {
+    if (!native) return;
+    let timer: number,
+      done = false;
+    const poll = async () => {
+      let delay = 1600;
+      try {
+        if (!document.hidden) {
+          const s = await refresh();
+          if (
+            s.jobs.some((j) =>
+              [
+                "Transferring",
+                "Request",
+                "Paused",
+                "Awaiting acceptance",
+                "Connecting",
+              ].includes(j.state),
+            )
+          )
+            delay = 350;
+        }
+      } catch (e) {
+        report(e);
+      }
+      if (!done && !document.hidden) timer = window.setTimeout(poll, delay);
+    };
+    const visibility = () => {
+      clearTimeout(timer);
+      if (!document.hidden) void poll();
+    };
+    cmd("init")
+      .then(() => {
+        if (!done) {
+          document.addEventListener("visibilitychange", visibility);
+          void poll();
+        }
+      })
+      .catch(report);
+    const listener = getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "leave") {
+        over("");
+        return;
+      }
+      const peer = document
+        .elementFromPoint(
+          p.position.x / devicePixelRatio,
+          p.position.y / devicePixelRatio,
+        )
+        ?.closest<HTMLElement>("[data-peer]")?.dataset.peer;
+      if (p.type === "drop") {
+        over("");
+        if (peer) void send(peer, p.paths);
+        else add(p.paths);
+      } else over(peer || "window");
+    });
+    function paste(e: KeyboardEvent) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "v" &&
+        !document.querySelector("dialog[open]")
+      ) {
+        e.preventDefault();
+        cmd<string[]>("paste").then(add).catch(report);
+      }
+    }
+    window.addEventListener("keydown", paste);
+    return () => {
+      done = true;
+      document.removeEventListener("visibilitychange", visibility);
+      clearTimeout(timer);
+      void listener.then((stop) => stop());
+      window.removeEventListener("keydown", paste);
+    };
+  }, []);
+  const [deviceKey, setDeviceKey] = useState("");
+  const prefs = snap?.prefs,
+    nearby = snap?.peers ?? [],
+    peers = [
+      ...nearby,
+      ...Object.entries(prefs?.saved ?? {})
+        .filter(([id]) => !nearby.some((p) => p.id === id))
+        .map(([id, name]) => ({ id, name })),
+    ],
+    jobs = snap?.jobs ?? [];
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden && modal === "Phone & browser") close();
+    };
+    document.addEventListener("visibilitychange", hide);
+    return () => document.removeEventListener("visibilitychange", hide);
+  }, [modal]);
+  const warning = error && (
+    <aside role="alert">
+      <div>
+        {error}
+        <br />
+        Your original files are safe. Check the selection and connection, then
+        retry.
+      </div>
+      <IconButton label="Dismiss" onClick={() => fail("")}>
+        <X />
+      </IconButton>
+    </aside>
+  );
+  const receive = async () => {
+    try {
+      await cmd("receive", ticket);
+      edit("");
+      close();
+      await refresh();
+    } catch (e) {
+      report(e);
+    }
+  };
+  return (
+    <div className={prefs?.light ? "app light" : "app"}>
+      <header>
+        <div className="bar">
+          <span className="wordmark">bloop</span>
+          <div className="identity">
+            <strong>{snap?.name || "Bloop"}</strong>
+            <small>
+              {snap ? (
+                <>
+                  <code>{snap.id}</code> · Safety ID
+                </>
+              ) : native ? (
+                "Starting…"
+              ) : (
+                "Open in the desktop app"
+              )}
+            </small>
+          </div>
+          <button
+            className="plain"
+            title="Toggle offline-only mode"
+            aria-pressed={prefs?.offline}
+            onClick={() => act("offline")}
+          >
+            {prefs?.offline ? <WifiOff /> : <i />}
+            {prefs?.offline
+              ? "Offline only"
+              : snap?.online
+                ? "Online"
+                : snap
+                  ? "LAN ready"
+                  : "Disconnected"}
+          </button>
+          <span className="divider" />
+          <button onClick={phone} disabled={!snap || !!busy}>
+            <Smartphone />
+            Phone & browser
+          </button>
+          <IconButton label="Settings" onClick={() => open("Settings")}>
+            <Settings />
+          </IconButton>
+        </div>
+      </header>
+      <main>
+        {!modal && warning}
+        {jobs
+          .filter((j) => j.state === "Request")
+          .map((j) => (
+            <aside key={j.id}>
+              <ArrowDownToLine />
+              <div className="grow">
+                <strong>{j.file}</strong>
+                <small>
+                  From <code>{safety(j.peer)}</code> · {j.count} files ·{" "}
+                  <code>{size(j.total)}</code>
+                </small>
+              </div>
+              <button onClick={() => act("decline", j.id)}>Decline</button>
+              <button className="primary" onClick={() => act("accept", j.id)}>
+                Accept
+              </button>
+            </aside>
+          ))}
+        <section className={"drop " + (drag ? "over" : "")}>
+          {files.length ? (
+            <>
+              <div className="line">
+                <h2>Ready to send · {files.length}</h2>
+                <button className="plain" onClick={() => stage([])}>
+                  Clear
+                </button>
+              </div>
+              <div className="list">
+                {files.map((f) => (
+                  <div className="row" key={f}>
+                    <File />
+                    <span className="grow clip" title={f}>
+                      {basename(f)}
+                    </span>
+                    <IconButton
+                      label={"Remove " + basename(f)}
+                      onClick={() => stage((old) => old.filter((x) => x !== f))}
+                    >
+                      <X />
+                    </IconButton>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : (
+            <>
+              <ArrowUpFromLine className="upload" />
+              <h1>
+                {drag
+                  ? "Release to stage files"
+                  : "Drop files, folders, or paste to send"}
+              </h1>
+              <p>
+                Paste screenshots, text, or files with{" "}
+                <kbd>{navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}</kbd>{" "}
+                <kbd>V</kbd>
+              </p>
+            </>
+          )}
+          <div className="actions">
+            <button className="primary" onClick={() => pick("files")}>
+              <Plus />
+              Add files
+            </button>
+            <button onClick={() => pick("folders")}>
+              <Folder />
+              Add folder
+            </button>
+          </div>
+        </section>
+        <section>
+          <div className="line heading">
+            <h2>Devices</h2>
+            <div className="actions">
+              <button disabled={!!busy} onClick={() => send()}>
+                <Ticket />
+                Share ticket
+              </button>
+              <button onClick={() => open("Receive ticket")}>
+                <Ticket />
+                Receive ticket
+              </button>
+            </div>
+          </div>
+          {peers.length ? (
+            <div className="peers">
+              {peers.map((p) => (
+                <button
+                  key={p.id}
+                  className={drag === p.id ? "peer over" : "peer"}
+                  data-peer={p.id}
+                  onClick={() => send(p.id)}
+                >
+                  <Monitor />
+                  <span className="clip">
+                    {p.name}
+                    <small>
+                      <code>{safety(p.id)}</code>
+                      {nearby.some((n) => n.id === p.id)
+                        ? " · Nearby"
+                        : " · Queue send"}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="empty">
+              <Radio />
+              <div>
+                <strong>No nearby devices</strong>
+                <small>Open Bloop on another device on this network.</small>
+              </div>
+            </div>
+          )}
+        </section>
+        <section className="transfers">
+          <h2>Transfers</h2>
+          {busy && (
+            <div className="empty" role="status">
+              {busy}
+            </div>
+          )}
+          {!busy && !jobs.length && (
+            <div className="quiet">
+              <Inbox />
+              No transfers yet
+            </div>
+          )}
+          {jobs
+            .filter((j) => j.state !== "Request")
+            .map((j) => {
+              const active = ["Transferring", "Paused"].includes(j.state),
+                end = ["Complete", "Canceled", "Failed", "Declined"].includes(
+                  j.state,
+                );
+              return (
+                <article key={j.id}>
+                  <div className="row">
+                    {j.state === "Complete" ? (
+                      <Check />
+                    ) : j.sending ? (
+                      <ArrowUpFromLine />
+                    ) : (
+                      <ArrowDownToLine />
+                    )}
+                    <div className="grow">
+                      <strong className="clip">
+                        {j.file || "Ticket"}
+                        {j.count > 1 ? " · " + j.count + " files" : ""}
+                      </strong>
+                      <small>
+                        {j.state === "Queued"
+                          ? "Queued for " +
+                            (prefs?.saved[j.peer] || safety(j.peer)) +
+                            " · Keep the original in place"
+                          : j.state}{" "}
+                        {j.total > 0 && (
+                          <code>
+                            {size(j.done)} / {size(j.total)}
+                          </code>
+                        )}{" "}
+                        {active && j.route && (
+                          <>
+                            {" "}
+                            · {j.route} · {j.rtt} ms
+                          </>
+                        )}
+                      </small>
+                    </div>
+                    {active && j.state !== "Paused" && (
+                      <div>
+                        <code>{j.speed.toFixed(1)} MB/s</code>
+                        <small>
+                          {j.speed > 0
+                            ? Math.ceil((j.total - j.done) / 1e6 / j.speed) +
+                              " s left"
+                            : "Estimating…"}
+                        </small>
+                      </div>
+                    )}
+                    {active &&
+                      (j.state === "Paused" ? (
+                        <IconButton
+                          label="Resume"
+                          onClick={() => act("resume", j.id)}
+                        >
+                          <Play />
+                        </IconButton>
+                      ) : (
+                        <IconButton
+                          label="Pause"
+                          onClick={() => act("pause", j.id)}
+                        >
+                          <Pause />
+                        </IconButton>
+                      ))}
+                    {!end && (
+                      <IconButton
+                        label="Cancel"
+                        onClick={() => act("cancel", j.id)}
+                      >
+                        <X />
+                      </IconButton>
+                    )}
+                    {j.path && j.state === "Complete" && (
+                      <button onClick={() => act("reveal", j.id)}>
+                        <FolderOpen />
+                        Show in folder
+                      </button>
+                    )}
+                  </div>
+                  {active && <progress value={j.done} max={j.total || 1} />}
+                  {j.state === "Failed" && (
+                    <p>
+                      {j.error}. Originals are safe. Check the destination and
+                      retry the transfer.
+                    </p>
+                  )}
+                </article>
+              );
+            })}
+        </section>
+      </main>
+      {modal && (
+        <Modal title={modal} close={close}>
+          {warning}
+          {modal === "Settings" && (
+            <>
+              <p>Save incoming files to</p>
+              <button className="wide" onClick={() => act("folder")}>
+                <Folder />
+                <span className="clip">{snap?.folder}</span>
+              </button>
+              <label>
+                Light appearance
+                <input
+                  type="checkbox"
+                  checked={!!prefs?.light}
+                  onChange={() => act("theme")}
+                />
+              </label>
+              <label>
+                Offline only
+                <input
+                  type="checkbox"
+                  checked={!!prefs?.offline}
+                  onChange={() => act("offline")}
+                />
+              </label>
+              <label>
+                Start in tray at login
+                <input
+                  type="checkbox"
+                  checked={!!prefs?.login}
+                  onChange={() => act("login")}
+                />
+              </label>
+              <h3>Saved computers</h3>
+              <p>
+                Save a computer to queue files while it’s away. Both computers
+                need to run Bloop for delivery.
+              </p>
+              <button
+                className="wide"
+                onClick={() =>
+                  cmd("copy", snap?.key)
+                    .then(() => copy(true))
+                    .catch(report)
+                }
+              >
+                <Copy />
+                {copied ? "Device code copied" : "Copy my device code"}
+              </button>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void act("save", deviceKey.trim());
+                  setDeviceKey("");
+                }}
+              >
+                <input
+                  className="wide"
+                  aria-label="Other computer’s device code"
+                  placeholder="Paste the other computer’s device code"
+                  value={deviceKey}
+                  onChange={(e) => setDeviceKey(e.target.value)}
+                />
+                <button
+                  className="wide"
+                  disabled={
+                    !deviceKey.trim() ||
+                    !!prefs?.saved[deviceKey.trim().split("@")[0]]
+                  }
+                >
+                  Save computer
+                </button>
+              </form>
+              {peers.map((p) => (
+                <div className="line" key={p.id}>
+                  <span className="clip">
+                    {p.name} <code>{safety(p.id)}</code>
+                  </span>
+                  <button onClick={() => act("save", p.id)}>
+                    {prefs?.saved[p.id] ? "Forget" : "Save"}
+                  </button>
+                </div>
+              ))}
+              <h3>Trusted devices</h3>
+              <p>
+                Automatically accept files from selected devices. Compare the
+                safety ID first.
+              </p>
+              {Array.from(
+                new Set([...peers.map((p) => p.id), ...(prefs?.trusted ?? [])]),
+              ).map((id) => (
+                <label key={id} title={id}>
+                  {peers.find((p) => p.id === id)?.name}{" "}
+                  <code>{safety(id)}</code>
+                  <input
+                    type="checkbox"
+                    checked={prefs?.trusted.includes(id)}
+                    onChange={() => act("trust", id)}
+                  />
+                </label>
+              ))}
+              {!peers.length && !prefs?.trusted.length && (
+                <small>No devices available</small>
+              )}
+            </>
+          )}
+          {modal === "Receive ticket" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void receive();
+              }}
+            >
+              <p>Paste a ticket to review the files before accepting.</p>
+              <textarea
+                autoFocus
+                aria-label="Transfer ticket"
+                placeholder="bloop1-…"
+                value={ticket}
+                onChange={(e) => edit(e.target.value)}
+              />
+              <button className="primary wide" disabled={!ticket.trim()}>
+                <ArrowRightLeft />
+                Connect
+              </button>
+            </form>
+          )}
+          {qr && (
+            <>
+              <p>
+                {modal === "Phone & browser"
+                  ? "Scan on the same trusted Wi-Fi to upload or download staged files. HTTP is unencrypted. Close this window to stop sharing."
+                  : "Paste this private ticket into Receive ticket in Bloop on a computer. Never search it. For iPhone or Android, use Phone & browser instead."}
+              </p>
+              {modal === "Phone & browser" && (
+                <div
+                  className="qr"
+                  dangerouslySetInnerHTML={{ __html: qr.svg }}
+                />
+              )}
+              <input
+                aria-label="Share address"
+                readOnly
+                value={qr.text}
+                onFocus={(e) => e.target.select()}
+              />
+              <button
+                className="wide primary"
+                onClick={() =>
+                  cmd("copy", qr.text)
+                    .then(() => copy(true))
+                    .catch(report)
+                }
+              >
+                {copied ? <Check /> : <Copy />}
+                {copied
+                  ? "Copied"
+                  : "Copy " + (modal === "Share ticket" ? "ticket" : "link")}
+              </button>
+            </>
+          )}
+        </Modal>
+      )}
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

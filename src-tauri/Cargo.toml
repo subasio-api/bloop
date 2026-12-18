@@ -1,0 +1,23 @@
+[package]
+name = "bloop-desktop"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio.workspace=true
+anyhow.workspace=true
+serde.workspace=true
+serde_json.workspace=true
+transfer-core.workspace=true
+web-bridge.workspace=true
+tauri= {version="2",features= ["tray-icon"] }
+tauri-plugin-single-instance="2"
+tauri-plugin-notification="2"
+tauri-plugin-opener="2"
+rfd="0.17"
+arboard="3"
+image= {version="0.25",default-features=false,features= ["png"] }
+qrcode="0.14"
+tauri-plugin-autostart = "2"
+[build-dependencies]
+tauri-build= { version = "2", features = [] }

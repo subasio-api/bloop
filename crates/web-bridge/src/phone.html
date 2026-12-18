@@ -1,0 +1,9 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bloop</title>
+<style>body{background:#0b0d10;color:#f5f6fa;font:17px system-ui;margin:40px auto;max-width:480px;padding:0 24px}a,label{display:block;padding:16px;border-radius:12px;background:#14181f;color:inherit;margin:8px 0;overflow-wrap:anywhere}label{background:#2264ce;text-align:center;font-weight:600}p{color:#b2bac5}input{position:absolute;width:1px;opacity:0}label:focus-within{outline:2px solid white}</style>
+<h1>Bloop</h1><p>Local HTTP · Use only on trusted Wi-Fi. Keep this page open during uploads.</p><label>Send to computer<input multiple type="file" id="files"></label><p role="status" id="result"></p><!--links-->
+<script>
+const picker=document.querySelector('input'),out=document.querySelector('#result');
+picker.onchange=async()=>{picker.disabled=true;for(const file of picker.files){
+await new Promise(resolve=>{const x=new XMLHttpRequest();x.open('PUT','upload/'+encodeURIComponent(file.name));x.upload.onprogress=e=>out.textContent=file.name+' · '+Math.floor(e.loaded/file.size*100)+'%';x.onloadend=()=>{const p=document.createElement('p');p.textContent=file.name+(x.status===201?' · Saved':x.status===409?' · Rename and retry':' · Failed. Reconnect and retry.');out.after(p);resolve()};x.send(file)})
+}out.textContent='';picker.value='';picker.disabled=false}
+</script></html>

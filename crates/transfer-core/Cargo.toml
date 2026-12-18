@@ -1,0 +1,25 @@
+[package]
+name = "transfer-core"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio.workspace=true
+anyhow.workspace=true
+serde.workspace=true
+serde_json.workspace=true
+iroh = "1.7.0"
+iroh-mdns-address-lookup = "0.6.1"
+blake3="1"
+zstd="0.13"
+base64="0.22"
+postcard={version="1",features=["use-std"]}
+hostname="0.4"
+dirs="6"
+rand="0.10"
+tempfile="3"
+futures-lite="2"
+walkdir="2"
+sanitize-filename="0.6"
+fs2="0.4"
+libc="0.2"

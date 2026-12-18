@@ -1,0 +1,19 @@
+[package]
+name = "web-bridge"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+tokio.workspace=true
+anyhow.workspace=true
+transfer-core.workspace=true
+axum="0.8"
+futures-util="0.3"
+tempfile="3"
+percent-encoding="2"
+tokio-util={version="0.7",features=["io","rt"]}
+rand="0.10"
+local-ip-address="0.6"
+[dev-dependencies]
+reqwest={version="0.13",default-features=false}
+iroh-relay="1.7"
