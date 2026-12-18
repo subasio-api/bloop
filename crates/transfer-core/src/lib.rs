@@ -41,7 +41,8 @@ pub fn name() -> String {
         .collect()
 }
 pub fn fingerprint(id: EndpointId) -> String {
-    id.to_string()[..6].to_uppercase()
+    let k = id.to_string().to_uppercase();
+    format!("{} {} {} {}", &k[..4], &k[4..8], &k[8..12], &k[12..16])
 }
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Ticket {
@@ -65,6 +66,8 @@ impl Ticket {
 }
 #[derive(Clone, Serialize)]
 pub struct Peer {
+    #[serde(skip)]
+    pub route: String,
     pub name: String,
     pub id: EndpointId,
 }
@@ -98,6 +101,7 @@ pub struct Job {
     pub action: watch::Sender<Action>,
     sample: Mutex<(Instant, u64)>,
     conn: Mutex<Option<Connection>>,
+    changed: tokio::sync::Notify,
 }
 impl Job {
     fn new(id: String) -> Arc<Self> {
@@ -110,6 +114,7 @@ impl Job {
             sample: Mutex::new((Instant::now(), 0)),
             action: watch::channel(Action::Run).0,
             conn: Mutex::new(None),
+            changed: Default::default(),
         })
     }
     pub fn snapshot(&self) -> Progress {
@@ -121,7 +126,8 @@ impl Job {
         }
     }
     fn state(&self, state: &str) {
-        self.info.lock().unwrap().state = state.into()
+        self.info.lock().unwrap().state = state.into();
+        self.changed.notify_waiters()
     }
     fn update(&self, n: u64, resumed: bool) {
         let mut p = self.info.lock().unwrap();
@@ -164,11 +170,12 @@ impl Job {
     }
     pub async fn wait(&self) -> Result<()> {
         loop {
+            let changed = self.changed.notified();
             let p = self.snapshot();
             match p.state.as_str() {
                 "Complete" => return Ok(()),
                 "Failed" | "Canceled" | "Declined" => anyhow::bail!("{} {}", p.state, p.error),
-                _ => sleep(Duration::from_millis(100)).await,
+                _ => changed.await,
             }
         }
     }
@@ -177,6 +184,7 @@ type Map<V> = Mutex<BTreeMap<String, V>>;
 pub struct Node {
     pub endpoint: Endpoint,
     pub peers: Map<Peer>,
+    discovered: watch::Sender<EndpointId>,
     pub jobs: Map<Arc<Job>>,
     pub folder: Mutex<PathBuf>,
     pub trusted: Mutex<Vec<String>>,
@@ -196,6 +204,14 @@ impl Node {
         store: PathBuf,
         folder: PathBuf,
         offline: bool,
+    ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
+        Self::bind_named(store, folder, offline, name()).await
+    }
+    pub async fn bind_named(
+        store: PathBuf,
+        folder: PathBuf,
+        offline: bool,
+        advertised: String,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
         fs::create_dir_all(&store)?;
         let key = store.join("identity");
@@ -231,9 +247,10 @@ impl Node {
             .service_name("bloop")
             .build(endpoint.id())?;
         let mut stream = mdns.subscribe().await;
-        endpoint.address_lookup()?.add(LocalName(mdns));
+        endpoint.address_lookup()?.add(LocalName(mdns, advertised));
         let (events, rx) = mpsc::unbounded_channel();
         let node = Arc::new(Self {
+            discovered: watch::channel(endpoint.id()).0,
             endpoint,
             peers: Default::default(),
             jobs: Default::default(),
@@ -248,21 +265,55 @@ impl Node {
         tokio::spawn(async move {
             loop {
                 tokio::select! {
-                Some(e)=stream.next()=>match e{
-                DiscoveryEvent::Discovered{endpoint_info,..}=>{
-                let id=endpoint_info.endpoint_id;
-                if id!=n.endpoint.id(){
-                let name=endpoint_info.user_data().map(|x|x.to_string()).unwrap_or_else(||fingerprint(id));
-                n.peers.lock().unwrap().insert(id.to_string(),Peer{name,id});}
-                }
-                DiscoveryEvent::Expired{endpoint_id}=>{n.peers.lock().unwrap().remove(&endpoint_id.to_string());}
-                _=>{}
-                },
-                incoming=n.endpoint.accept()=>{let Some(incoming)=incoming else{break};let n=n.clone();tokio::spawn(async move{if let Ok(c)=incoming.await && let Err(e)=n.handle(c).await{eprintln!("Incoming: {e:#}")}});}
+                    Some(event) = stream.next() => n.discovery(event),
+                    incoming = n.endpoint.accept() => {
+                        let Some(incoming) = incoming else { break };
+                        let n = n.clone();
+                        tokio::spawn(async move {
+                            if let Ok(c) = incoming.await && n.handle(c).await.is_err() {
+                                eprintln!("Incoming transfer interrupted");
+                            }
+                        });
+                    }
                 }
             }
         });
         Ok((node, rx))
+    }
+    fn discovery(&self, event: DiscoveryEvent) {
+        match event {
+            DiscoveryEvent::Discovered { endpoint_info, .. } => {
+                let id = endpoint_info.endpoint_id;
+                if id == self.endpoint.id() {
+                    return;
+                }
+                let name = endpoint_info
+                    .user_data()
+                    .map(|x| {
+                        x.to_string()
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .take(50)
+                            .collect::<String>()
+                    })
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| fingerprint(id));
+                let mut addr = EndpointAddr::new(id);
+                for ip in endpoint_info.data.ip_addrs().take(16) {
+                    addr = addr.with_ip_addr(*ip);
+                }
+                let route = device_code(&addr);
+                let mut peers = self.peers.lock().unwrap();
+                if peers.len() < 1024 || peers.contains_key(&id.to_string()) {
+                    peers.insert(id.to_string(), Peer { name, id, route });
+                    self.discovered.send_replace(id);
+                }
+            }
+            DiscoveryEvent::Expired { endpoint_id } => {
+                self.peers.lock().unwrap().remove(&endpoint_id.to_string());
+            }
+            _ => {}
+        }
     }
     pub fn share(self: &Arc<Self>, s: Share) -> Result<(String, Arc<Job>)> {
         let t = Ticket {
@@ -344,7 +395,13 @@ impl Node {
         } else {
             tokio::spawn(async move {
                 node.run(job.clone(), task).await;
-                if !node.endpoint.is_closed() {
+                // A new send may have reused this manifest while the old job finished.
+                let jobs = node.jobs.lock().unwrap();
+                if !node.endpoint.is_closed()
+                    && jobs
+                        .get(&id)
+                        .is_some_and(|current| Arc::ptr_eq(current, &job))
+                {
                     let _ = fs::remove_file(path);
                 }
             });
@@ -357,11 +414,11 @@ use iroh::{
     address_lookup::{self, AddressLookup, EndpointData},
 };
 #[derive(Debug)]
-struct LocalName(MdnsAddressLookup);
+struct LocalName(MdnsAddressLookup, String);
 impl AddressLookup for LocalName {
     fn publish(&self, data: &EndpointData) {
         let mut local = data.clone();
-        local.set_user_data(name().parse().ok());
+        local.set_user_data(self.1.parse().ok());
         self.0.publish(&local)
     }
     fn resolve(

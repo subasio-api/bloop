@@ -77,6 +77,12 @@ impl Node {
             j.state("Queued");
         }
         let mut rx = j.action.subscribe();
+        let target = match &task {
+            Task::Push(addr, _) => addr.id,
+            Task::Pull(t) => t.addr.id,
+            _ => unreachable!(),
+        };
+        let mut discovered = self.discovered.subscribe();
         let mut delay = 1;
         let result = loop {
             if self.endpoint.is_closed() {
@@ -89,6 +95,9 @@ impl Node {
                     Task::Pull(t) => t.addr.clone(),
                     _ => unreachable!(),
                 };
+                if let Some(peer) = self.peers.lock().unwrap().get(&a.id.to_string()) {
+                    a.addrs.extend(parse_device(&peer.route)?.addrs);
+                }
                 if self.offline {
                     a.addrs.retain(|a| a.is_ip())
                 }
@@ -113,6 +122,7 @@ impl Node {
                 break res;
             }
             let err = res.as_ref().unwrap_err();
+
             let dropped = j
                 .conn
                 .lock()
@@ -137,7 +147,15 @@ impl Node {
             } else {
                 "Reconnecting"
             });
-            tokio::select! {_=sleep(Duration::from_secs(delay))=>{},_=rx.changed()=>{}}
+            tokio::select! {
+                _ = sleep(Duration::from_secs(delay)) => {},
+                _ = rx.changed() => {},
+                _ = async {
+                    while discovered.changed().await.is_ok() {
+                        if *discovered.borrow_and_update() == target { break }
+                    }
+                } => { delay = 1; }
+            }
             delay = (delay * 2).min(12);
         };
         self.finish(&j, result).await
