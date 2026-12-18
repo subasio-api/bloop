@@ -67,6 +67,7 @@ impl Bridge {
         let routes = Router::new()
             .route("/", get(index))
             .route("/file/{i}", get(download))
+            .route("/preview/{i}", get(preview))
             .route("/upload/{name}", put(upload))
             .with_state(Arc::new(Session {
                 stop: stop.clone(),
@@ -112,11 +113,63 @@ async fn index(State(session): Shared) -> Html<String> {
                 .to_string_lossy()
                 .replace('&', "&amp;")
                 .replace('<', "&lt;")
-                .replace('>', "&gt;");
-            format!(r#"<a download href="file/{i}">{name}</a>"#)
+                .replace('>', "&gt;")
+                .replace('"', "&quot;");
+            let photo = is_photo(p);
+            let kind = if photo { "photo" } else { "file" };
+            format!(r#"<li class="item" data-kind="{kind}"><label><input type="checkbox" class="pick" checked value="{i}"><span><strong>{name}</strong><small>{}</small></span></label><div class="item-actions">{}<a class="download" href="file/{i}" download>Download</a></div></li>"#,
+                if photo { "Photo · preview to save to Photos" } else { "File" },
+                if photo { format!(r#"<a class="preview" href="preview/{i}" target="_blank" rel="noopener">View photo</a>"#) } else { String::new() }
+            )
         })
         .collect::<String>();
     Html(include_str!("phone.html").replace("<!--links-->", &links))
+}
+fn is_photo(path: &PathBuf) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|x| x.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str(),
+        "jpg" | "jpeg" | "png" | "gif" | "heic" | "webp" | "tif" | "tiff"
+    )
+}
+fn photo_type(path: &PathBuf) -> &'static str {
+    match path
+        .extension()
+        .and_then(|x| x.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "tif" | "tiff" => "image/tiff",
+        _ => "application/octet-stream",
+    }
+}
+async fn preview(State(session): Shared, Path(i): Path<usize>) -> Result<Response, StatusCode> {
+    let p = session.files.get(i).ok_or(StatusCode::NOT_FOUND)?;
+    if !is_photo(p) || p.canonicalize().as_ref().ok() != Some(p) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let f = File::open(p).await.map_err(|_| StatusCode::NOT_FOUND)?;
+    let len = f.metadata().await.map_err(|_| StatusCode::NOT_FOUND)?.len();
+    Ok((
+        [
+            ("content-type", photo_type(p).to_string()),
+            ("content-length", len.to_string()),
+            ("content-disposition", "inline".to_string()),
+        ],
+        Body::from_stream(
+            ReaderStream::with_capacity(f, 256 * 1024)
+                .take_until(session.stop.clone().cancelled_owned()),
+        ),
+    )
+        .into_response())
 }
 async fn download(State(session): Shared, Path(i): Path<usize>) -> Result<Response, StatusCode> {
     let p = session.files.get(i).ok_or(StatusCode::NOT_FOUND)?;

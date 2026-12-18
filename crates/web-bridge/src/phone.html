@@ -1,9 +1,271 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bloop</title>
-<style>body{background:#0b0d10;color:#f5f6fa;font:17px system-ui;margin:40px auto;max-width:480px;padding:0 24px}a,label{display:block;padding:16px;border-radius:12px;background:#14181f;color:inherit;margin:8px 0;overflow-wrap:anywhere}label{background:#2264ce;text-align:center;font-weight:600}p{color:#b2bac5}input{position:absolute;width:1px;opacity:0}label:focus-within{outline:2px solid white}</style>
-<h1>Bloop</h1><p>Local HTTP · Use only on trusted Wi-Fi. Keep this page open during uploads.</p><label>Send to computer<input multiple type="file" id="files"></label><p role="status" id="result"></p><!--links-->
-<script>
-const picker=document.querySelector('input'),out=document.querySelector('#result');
-picker.onchange=async()=>{picker.disabled=true;for(const file of picker.files){
-await new Promise(resolve=>{const x=new XMLHttpRequest();x.open('PUT','upload/'+encodeURIComponent(file.name));x.upload.onprogress=e=>out.textContent=file.name+' · '+Math.floor(e.loaded/file.size*100)+'%';x.onloadend=()=>{const p=document.createElement('p');p.textContent=file.name+(x.status===201?' · Saved':x.status===409?' · Rename and retry':' · Failed. Reconnect and retry.');out.after(p);resolve()};x.send(file)})
-}out.textContent='';picker.value='';picker.disabled=false}
-</script></html>
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width,initial-scale=1,viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#0b0d10" />
+  <title>Bloop · Phone transfer</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      background: #0b0d10;
+      color: #f5f6fa;
+      font:
+        16px/1.45 system-ui,
+        sans-serif;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0 auto;
+      max-width: 600px;
+      padding: 28px 20px 60px;
+    }
+    h1 {
+      font-size: 28px;
+      letter-spacing: -0.04em;
+      margin: 0;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 24px 0 8px;
+    }
+    p,
+    .hint {
+      color: #aeb7c3;
+    }
+    .intro {
+      margin: 4px 0 22px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 8px;
+      position: sticky;
+      top: 0;
+      padding: 10px 0;
+      background: #0b0d10;
+    }
+    .button,
+    .download,
+    .preview {
+      display: inline-flex;
+      min-height: 44px;
+      align-items: center;
+      justify-content: center;
+      padding: 0 14px;
+      border-radius: 10px;
+      border: 1px solid #303843;
+      background: #171c23;
+      color: inherit;
+      text-decoration: none;
+      font: 600 14px system-ui;
+      cursor: pointer;
+    }
+    .primary {
+      background: #2869da;
+      border-color: #2869da;
+    }
+    .button:focus-visible,
+    a:focus-visible,
+    input:focus-visible {
+      outline: 3px solid #85b7ff;
+      outline-offset: 2px;
+    }
+    .group {
+      padding: 0;
+      margin: 0;
+      list-style: none;
+    }
+    .item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid #252b33;
+    }
+    .item > label {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+      flex: 1;
+    }
+    .item label span {
+      min-width: 0;
+    }
+    .item strong {
+      display: block;
+      overflow-wrap: anywhere;
+      font-size: 14px;
+    }
+    .item small {
+      display: block;
+      color: #aeb7c3;
+      font-size: 12px;
+      margin-top: 3px;
+    }
+    .pick {
+      width: 20px;
+      height: 20px;
+      accent-color: #3980f4;
+      flex: none;
+    }
+    .item-actions {
+      display: flex;
+      gap: 6px;
+      flex: none;
+    }
+    .download,
+    .preview {
+      font-size: 12px;
+      padding: 0 10px;
+      min-height: 38px;
+    }
+    .state {
+      display: block;
+      color: #79d2a0;
+      font-size: 12px;
+      padding-top: 4px;
+    }
+    .empty {
+      padding: 22px 0;
+      color: #aeb7c3;
+    }
+    .hint {
+      font-size: 13px;
+      margin: 20px 0;
+      padding: 14px;
+      border: 1px solid #303843;
+      border-radius: 12px;
+    }
+    .hint strong {
+      color: #f5f6fa;
+    }
+    .section-caption {
+      color: #aeb7c3;
+      font-size: 13px;
+      margin: 0 0 8px;
+    }
+    @media (max-width: 430px) {
+      body {
+        padding-inline: 16px;
+      }
+      .item {
+        align-items: flex-start;
+      }
+      .item-actions {
+        flex-direction: column;
+      }
+      .download,
+      .preview {
+        min-height: 36px;
+      }
+    }
+  </style>
+  <main>
+    <h1>Bloop</h1>
+    <p class="intro">Files ready for your phone</p>
+    <div class="toolbar">
+      <button class="button primary" id="all">Download all</button>
+      <button class="button" id="select">Select all</button>
+    </div>
+    <h2>Photos</h2>
+    <p class="section-caption">
+      To save a photo to your camera roll, open it, then use Share → Save Image.
+    </p>
+    <ul class="group" id="photos">
+      <!--links-->
+    </ul>
+    <p id="no-files" class="empty" hidden>
+      No files staged. Add files on your computer and reopen Phone &amp;
+      browser.
+    </p>
+    <p class="hint">
+      <strong>On iPhone:</strong> Files go through Safari. Use the share button
+      to save a file to Files. For photos, choose <em>View photo</em> and use
+      Share → Save Image. If Safari asks whether to allow multiple downloads,
+      choose Allow. iOS controls these save destinations.
+    </p>
+    <p id="status" role="status" aria-live="polite" class="section-caption"></p>
+  </main>
+  <script>
+    const items = [...document.querySelectorAll(".item")],
+      checks = () => items.map((x) => x.querySelector(".pick"));
+    const photoList = document.querySelector("#photos"),
+      fileList = document.createElement("ul");
+    fileList.className = "group";
+    fileList.id = "files";
+    photoList.after(fileList);
+    document.querySelectorAll(".item").forEach((x) => {
+      if (x.dataset.kind === "file") fileList.append(x);
+    });
+    const fileHeading = document.createElement("h2");
+    fileHeading.textContent = "Files";
+    fileList.before(fileHeading);
+    const status = document.querySelector("#status"),
+      key = "bloop-downloads:" + location.pathname,
+      started = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+    function markStarted(item) {
+      const i = item.querySelector(".pick").value;
+      started.add(i);
+      localStorage.setItem(key, JSON.stringify([...started]));
+      item.querySelector(".state")?.remove();
+      const s = document.createElement("small");
+      s.className = "state";
+      s.textContent = "Download started";
+      item.querySelector(".item-actions").append(s);
+    }
+    items.forEach((item) => {
+      const link = item.querySelector(".download");
+      if (started.has(item.querySelector(".pick").value)) markStarted(item);
+      link.addEventListener("click", () => {
+        markStarted(item);
+        status.textContent =
+          "Download requested in Safari. Check Safari Downloads to confirm it finished.";
+      });
+    });
+    document.querySelector("#all").addEventListener("click", async () => {
+      const selected = checks().filter((x) => x.checked);
+      if (!selected.length) {
+        status.textContent = "Select at least one file.";
+        return;
+      }
+      document.querySelector("#all").disabled = true;
+      for (const [i, c] of selected.entries()) {
+        c.closest(".item").querySelector(".download").click();
+        if (i < selected.length - 1)
+          await new Promise((r) => setTimeout(r, 900));
+      }
+      document.querySelector("#all").disabled = false;
+      status.textContent = `Started ${selected.length} download${selected.length === 1 ? "" : "s"} in Safari.`;
+    });
+    document.querySelector("#select").addEventListener("click", () => {
+      const all = checks();
+      const next = all.some((x) => !x.checked);
+      all.forEach((x) => (x.checked = next));
+      document.querySelector("#select").textContent = next
+        ? "Deselect all"
+        : "Select all";
+      document.querySelector("#all").textContent = next
+        ? "Download all"
+        : "Download selected";
+    });
+    checks().forEach((x) =>
+      x.addEventListener("change", () => {
+        document.querySelector("#all").textContent = checks().every(
+          (y) => y.checked,
+        )
+          ? "Download all"
+          : "Download selected";
+      }),
+    );
+    document.querySelector("#no-files").hidden = items.length > 0;
+    document.querySelector("h2").hidden = !items.some(
+      (x) => x.dataset.kind === "photo",
+    );
+    fileHeading.hidden = !items.some((x) => x.dataset.kind === "file");
+  </script>
+</html>

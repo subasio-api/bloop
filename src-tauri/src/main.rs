@@ -27,6 +27,12 @@ struct Settings {
     saved: std::collections::BTreeMap<String, String>,
     #[serde(default)]
     login: bool,
+    #[serde(default)]
+    labels: std::collections::BTreeMap<String, String>,
+    #[serde(default)]
+    pinned: Vec<String>,
+    #[serde(default)]
+    colors: std::collections::BTreeMap<String, String>,
 }
 struct Desktop {
     node: tokio::sync::RwLock<Option<Arc<Node>>>,
@@ -160,7 +166,18 @@ async fn execute(
             ));
         }
         "paste" => return Ok(json!(tokio::task::spawn_blocking(paste).await??)),
-        "folder" | "theme" | "offline" | "trust" | "save" | "login" => {
+        "text" => {
+            anyhow::ensure!(value.len() <= 1_000_000, "Text is limited to 1 MB");
+            let dir = home().join("clipboard");
+            std::fs::create_dir_all(&dir)?;
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)?
+                .as_millis();
+            let path = dir.join(format!("Text-{now}.txt"));
+            atomic(&path, value.as_bytes())?;
+            return Ok(json!(path));
+        }
+        "folder" | "theme" | "offline" | "trust" | "save" | "login" | "label" | "pin" | "color" => {
             let mut p = d.prefs.lock().unwrap().clone();
             match op.as_str() {
                 "folder" => {
@@ -202,6 +219,35 @@ async fn execute(
                 }
                 "theme" => p.light = !p.light,
                 "offline" => p.offline = !p.offline,
+                "label" | "pin" | "color" => {
+                    let data: serde_json::Value = serde_json::from_str(&value)?;
+                    let id = data["id"].as_str().context("Missing device ID")?.to_owned();
+                    match op.as_str() {
+                        "label" => {
+                            let label = data["label"].as_str().unwrap_or("").trim();
+                            if label.is_empty() {
+                                p.labels.remove(&id);
+                            } else {
+                                p.labels.insert(id, label.chars().take(48).collect());
+                            }
+                        }
+                        "pin" => {
+                            if p.pinned.contains(&id) {
+                                p.pinned.retain(|item| item != &id);
+                            } else {
+                                p.pinned.push(id);
+                            }
+                        }
+                        _ => {
+                            let color = data["color"].as_str().unwrap_or("blue");
+                            if color == "blue" {
+                                p.colors.remove(&id);
+                            } else {
+                                p.colors.insert(id, color.to_owned());
+                            }
+                        }
+                    }
+                }
                 _ => {
                     let id = value.parse::<EndpointId>()?.to_string();
                     if p.trusted.contains(&id) {
@@ -260,6 +306,22 @@ async fn execute(
             if op == "reveal" {
                 app.opener()
                     .reveal_item_in_dir(j.snapshot().path.context("No saved file")?)?;
+            } else if op == "copy-text" {
+                let info = j.snapshot();
+                anyhow::ensure!(
+                    !info.sending && info.state == "Complete" && info.count == 1,
+                    "Text is not ready to copy"
+                );
+                let path = info.path.context("No saved file")?;
+                anyhow::ensure!(
+                    path.extension()
+                        .and_then(|x| x.to_str())
+                        .is_some_and(|x| x.eq_ignore_ascii_case("txt")),
+                    "Only text files can be copied"
+                );
+                let text = std::fs::read_to_string(path)?;
+                anyhow::ensure!(text.len() <= 1_000_000, "Text is too large to copy");
+                arboard::Clipboard::new()?.set_text(text)?;
             } else {
                 j.action.send_replace(match op.as_str() {
                     "pause" => Action::Pause,

@@ -267,6 +267,34 @@ label {
   padding: 16px 20px;
   border-radius: 12px;
 }
+.peer.tone-violet {
+  border-color: #9b77df;
+  background: color-mix(in srgb, var(--panel) 92%, #9b77df 8%);
+}
+.peer.tone-green {
+  border-color: #49aa79;
+  background: color-mix(in srgb, var(--panel) 92%, #49aa79 8%);
+}
+.peer.tone-orange {
+  border-color: #d98a45;
+  background: color-mix(in srgb, var(--panel) 92%, #d98a45 8%);
+}
+.device-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.device-tools button {
+  padding-inline: 10px;
+}
+.device-tools select {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--control);
+  color: var(--ink);
+  padding: 0 8px;
+}
 .empty svg,
 .peer svg,
 .quiet svg {
@@ -291,6 +319,29 @@ label {
   margin-top: 28px;
   border-top: 1px solid var(--line);
   padding-top: 20px;
+}
+.history {
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.history-toggle {
+  width: 100%;
+  justify-content: space-between;
+  padding: 12px 8px;
+  background: transparent;
+  border-color: transparent;
+}
+.history-toggle > span:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.history-toggle small {
+  margin: 0;
+}
+.history article {
+  padding: 12px 4px;
 }
 .quiet {
   justify-content: center;

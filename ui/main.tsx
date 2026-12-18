@@ -19,6 +19,8 @@ import {
   Radio,
   Settings,
   Smartphone,
+  Star,
+  Clipboard,
   X,
   WifiOff,
   Ticket,
@@ -55,6 +57,9 @@ type Snapshot = {
     trusted: string[];
     login: boolean;
     saved: Record<string, string>;
+    labels?: Record<string, string>;
+    pinned?: string[];
+    colors?: Record<string, string>;
   };
 };
 type QR = { text: string; svg: string };
@@ -127,6 +132,9 @@ function App() {
     [qr, code] = useState<QR>(),
     [ticket, edit] = useState(""),
     [copied, copy] = useState(false);
+  const [textDraft, setTextDraft] = useState(""),
+    [historyOpen, setHistoryOpen] = useState(false),
+    [copiedText, setCopiedText] = useState("");
   const latest = useRef(files);
   latest.current = files;
   const add = (paths: string[]) =>
@@ -184,6 +192,17 @@ function App() {
       report(e);
     } finally {
       work("");
+    }
+  }
+  async function stageText() {
+    if (!textDraft.trim()) return;
+    try {
+      const path = await cmd<string>("text", textDraft);
+      add([path]);
+      setTextDraft("");
+      open("");
+    } catch (e) {
+      report(e);
     }
   }
   function close() {
@@ -278,6 +297,11 @@ function App() {
         .filter(([id]) => !nearby.some((p) => p.id === id))
         .map(([id, name]) => ({ id, name })),
     ],
+    orderedPeers = [...peers].sort(
+      (a, b) =>
+        Number(!!prefs?.pinned?.includes(b.id)) -
+        Number(!!prefs?.pinned?.includes(a.id)),
+    ),
     jobs = snap?.jobs ?? [];
   useEffect(() => {
     const hide = () => {
@@ -423,11 +447,15 @@ function App() {
               <Folder />
               Add folder
             </button>
+            <button onClick={() => open("Send text")}>
+              <Clipboard />
+              Write text
+            </button>
           </div>
         </section>
         <section>
           <div className="line heading">
-            <h2>Devices</h2>
+            <h2>Send to</h2>
             <div className="actions">
               <button disabled={!!busy} onClick={() => send()}>
                 <Ticket />
@@ -441,16 +469,16 @@ function App() {
           </div>
           {peers.length ? (
             <div className="peers">
-              {peers.map((p) => (
+              {orderedPeers.map((p) => (
                 <button
                   key={p.id}
-                  className={drag === p.id ? "peer over" : "peer"}
+                  className={`peer ${drag === p.id ? "over" : ""} ${prefs?.colors?.[p.id] ? `tone-${prefs.colors[p.id]}` : ""}`}
                   data-peer={p.id}
                   onClick={() => send(p.id)}
                 >
-                  <Monitor />
+                  {prefs?.pinned?.includes(p.id) ? <Star /> : <Monitor />}
                   <span className="clip">
-                    {p.name}
+                    {prefs?.labels?.[p.id] || p.name}
                     <small>
                       <code>{safety(p.id)}</code>
                       {nearby.some((n) => n.id === p.id)
@@ -472,20 +500,32 @@ function App() {
           )}
         </section>
         <section className="transfers">
-          <h2>Transfers</h2>
+          <h2>Active transfers</h2>
           {busy && (
             <div className="empty" role="status">
               {busy}
             </div>
           )}
-          {!busy && !jobs.length && (
-            <div className="quiet">
-              <Inbox />
-              No transfers yet
-            </div>
-          )}
+          {!busy &&
+            !jobs.some(
+              (j) =>
+                !["Complete", "Canceled", "Failed", "Declined"].includes(
+                  j.state,
+                ) && j.state !== "Request",
+            ) && (
+              <div className="quiet">
+                <Inbox />
+                Nothing in progress
+              </div>
+            )}
           {jobs
-            .filter((j) => j.state !== "Request")
+            .filter(
+              (j) =>
+                j.state !== "Request" &&
+                !["Complete", "Canceled", "Failed", "Declined"].includes(
+                  j.state,
+                ),
+            )
             .map((j) => {
               const active = ["Transferring", "Paused"].includes(j.state),
                 end = ["Complete", "Canceled", "Failed", "Declined"].includes(
@@ -578,6 +618,72 @@ function App() {
               );
             })}
         </section>
+        <section className="history">
+          <button
+            className="history-toggle"
+            aria-expanded={historyOpen}
+            onClick={() => setHistoryOpen(!historyOpen)}
+          >
+            <span>
+              <Inbox /> Transfer history{" "}
+              <small>
+                {
+                  jobs.filter((j) =>
+                    ["Complete", "Canceled", "Failed", "Declined"].includes(
+                      j.state,
+                    ),
+                  ).length
+                }
+              </small>
+            </span>
+            <span>{historyOpen ? "Hide" : "Show"}</span>
+          </button>
+          {historyOpen &&
+            jobs
+              .filter((j) =>
+                ["Complete", "Canceled", "Failed", "Declined"].includes(
+                  j.state,
+                ),
+              )
+              .map((j) => (
+                <article key={j.id}>
+                  <div className="row">
+                    {j.state === "Complete" ? <Check /> : <File />}
+                    <div className="grow">
+                      <strong className="clip">
+                        {j.file || "Ticket"}
+                        {j.count > 1 ? ` · ${j.count} files` : ""}
+                      </strong>
+                      <small>
+                        {j.state} · {j.sending ? "Sent" : "Received"}{" "}
+                        {j.total > 0 && <code>{size(j.total)}</code>}
+                      </small>
+                    </div>
+                    {j.path && j.state === "Complete" && (
+                      <button onClick={() => act("reveal", j.id)}>
+                        <FolderOpen /> Show in folder
+                      </button>
+                    )}
+                    {j.path &&
+                      j.state === "Complete" &&
+                      !j.sending &&
+                      j.count === 1 &&
+                      j.file.toLowerCase().endsWith(".txt") && (
+                        <button
+                          onClick={() =>
+                            cmd("copy-text", j.id)
+                              .then(() => setCopiedText(j.id))
+                              .catch(report)
+                          }
+                        >
+                          <Clipboard />{" "}
+                          {copiedText === j.id ? "Copied" : "Copy text"}
+                        </button>
+                      )}
+                  </div>
+                </article>
+              ))}
+        </section>
       </main>
       {modal && (
         <Modal title={modal} close={close}>
@@ -656,11 +762,60 @@ function App() {
               {peers.map((p) => (
                 <div className="line" key={p.id}>
                   <span className="clip">
-                    {p.name} <code>{safety(p.id)}</code>
+                    {prefs?.labels?.[p.id] || p.name}{" "}
+                    <code>{safety(p.id)}</code>
                   </span>
-                  <button onClick={() => act("save", p.id)}>
-                    {prefs?.saved[p.id] ? "Forget" : "Save"}
-                  </button>
+                  <div className="device-tools">
+                    <button
+                      title={
+                        prefs?.pinned?.includes(p.id)
+                          ? "Unpin device"
+                          : "Pin device"
+                      }
+                      onClick={() => act("pin", JSON.stringify({ id: p.id }))}
+                    >
+                      <Star
+                        fill={
+                          prefs?.pinned?.includes(p.id)
+                            ? "currentColor"
+                            : "none"
+                        }
+                      />
+                    </button>
+                    <select
+                      aria-label={`Color for ${p.name}`}
+                      value={prefs?.colors?.[p.id] || "blue"}
+                      onChange={(e) =>
+                        act(
+                          "color",
+                          JSON.stringify({ id: p.id, color: e.target.value }),
+                        )
+                      }
+                    >
+                      <option value="blue">Blue</option>
+                      <option value="violet">Violet</option>
+                      <option value="green">Green</option>
+                      <option value="orange">Orange</option>
+                    </select>
+                    <button
+                      onClick={() => {
+                        const label = window.prompt(
+                          "Name this device",
+                          prefs?.labels?.[p.id] || p.name,
+                        );
+                        if (label !== null)
+                          void act(
+                            "label",
+                            JSON.stringify({ id: p.id, label }),
+                          );
+                      }}
+                    >
+                      {prefs?.labels?.[p.id] ? "Rename" : "Name"}
+                    </button>
+                    <button onClick={() => act("save", p.id)}>
+                      {prefs?.saved[p.id] ? "Forget" : "Save"}
+                    </button>
+                  </div>
                 </div>
               ))}
               <h3>Trusted devices</h3>
@@ -704,6 +859,29 @@ function App() {
               <button className="primary wide" disabled={!ticket.trim()}>
                 <ArrowRightLeft />
                 Connect
+              </button>
+            </form>
+          )}
+          {modal === "Send text" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void stageText();
+              }}
+            >
+              <p>
+                Write a note. It will be sent as a plain text file the recipient
+                can open or copy from.
+              </p>
+              <textarea
+                autoFocus
+                aria-label="Text to send"
+                placeholder="Type or paste your text…"
+                value={textDraft}
+                onChange={(e) => setTextDraft(e.target.value)}
+              />
+              <button className="primary wide" disabled={!textDraft.trim()}>
+                <ArrowUpFromLine /> Add text to send
               </button>
             </form>
           )}
