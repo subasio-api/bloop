@@ -68,6 +68,7 @@ run(
 );
 run("cargo", "test", "--workspace", "--locked");
 run("npm", "run", "tauri", "build", "--", "--bundles", "app,dmg");
+run("codesign", "--verify", "--deep", "--strict", path + "macos/Bloop.app");
 run("hdiutil", "verify", dmg);
 assert.equal(
   get(
