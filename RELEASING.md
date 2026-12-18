@@ -10,17 +10,16 @@ and install it over the existing app.
 
 ## Make a release
 
-1. Update the version in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`.
-2. Commit and push the changes to the `codex/desktop-preview` branch.
-3. Create and push a matching tag, for example `v0.3.1`:
+1. Commit your app changes and push them to `codex/desktop-preview`.
+2. Run the release helper with a new version, for example:
 
    ```sh
-   git tag -a v0.3.1 -m "Bloop 0.3.1"
-   git push origin v0.3.1
+   npm run release -- 0.3.1
    ```
 
+   It updates the app versions, commits them and creates tag `v0.3.1`.
+3. Copy and run the two `git push` commands it prints.
 4. Wait for the **Release Bloop** workflow to finish, then publish its draft
    release on GitHub.
 
-The tag version must match the version in both configuration files. Do not
-reuse a published tag.
+The helper requires a clean working tree. Do not reuse a published tag.

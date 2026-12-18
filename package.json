@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "tauri": "tauri",
+    "release": "node scripts/release.mjs",
     "dev": "vite ui --port 1420 --strictPort",
     "build": "tsc -p ui && vite build ui"
   },
