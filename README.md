@@ -45,12 +45,12 @@ Keep the sender running. Copy its entire ticket to the receiver privately. Compa
 - Drop files on a nearby peer or stage them first. Paste copied files, images or text with Cmd/Ctrl+V. A ticket grants access to its selection until completion or cancellation. Never put a ticket into a browser or search engine. Use **Phone & browser** for a browser URL.
 - Desktop and CLI use iroh's authenticated QUIC transport, including on relays. Normal mode uses n0 discovery and relays. Offline mode uses direct IP addresses and local mDNS. Private and link-local IP paths are labeled LAN by address range. An access point can block local discovery or direct traffic. Use a ticket in normal mode when that happens.
 - **The phone bridge uses unencrypted HTTP.** Use a trusted private Wi-Fi network or hotspot. Anyone who obtains the URL can upload and download staged files until you close the session. Stage individual files for downloads. Leave the selection empty for uploads only. The browser cannot bypass Wi-Fi client isolation.
-- Trusted devices are matched by full public key. Verify both devices before enabling automatic acceptance. The six-character ID is a quick visual check. State resides under `~/Library/Application Support/Bloop` or `%LOCALAPPDATA%\Bloop`. Protect this directory. It holds the identity, settings, clipboard exports, pending job credentials and checkpoints.
+- Trusted devices are matched by full public key. Verify both devices before enabling automatic acceptance. Compare all four groups of the 16-character safety ID independently on both screens. Names are unverified. State resides under `~/Library/Application Support/Bloop` or `%LOCALAPPDATA%\Bloop`. Protect this directory. It holds the identity, settings, clipboard exports, pending job credentials and checkpoints.
 - Bloop hashes sources before sharing. Keep them unchanged until completion. Incoming files use adjacent `.part` files and are published individually after verification. Existing different files are preserved. Resolve a conflict by moving the existing file aside and retrying. Cancel leaves partial data for later resume. Symlinks, path traversal, reserved `.part` names and duplicate sanitized names are rejected.
 
 ## OS shortcuts
 
-On Windows run `./scripts/install-send-to.ps1 -Executable 'C:\path\to\bloop-desktop.exe'` in PowerShell, pointing at the installed desktop executable. Remove Bloop.lnk from shell:sendto to uninstall. On macOS install Bloop.app, create an Automator Quick Action receiving files or folders in Finder, add Run Shell Script, pass input as arguments, and use the contents of [send-macos.sh](scripts/send-macos.sh). Save as Send with Bloop.
+On Windows run `./scripts/install-send-to.ps1 -Executable 'C:\path\to\bloop-desktop.exe'` in PowerShell, pointing at the installed desktop executable. Run scripts/remove-send-to.ps1 to remove the per-user context menu and Send To shortcut. On macOS install Bloop.app, run `python3 scripts/finder-action.py` and open `target/Send with Bloop.workflow` to install the Finder Quick Action. Alternatively, create an Automator Quick Action receiving files or folders in Finder, add Run Shell Script, pass input as arguments, and use the contents of [send-macos.sh](scripts/send-macos.sh). Save as Send with Bloop.
 
 ## Four-device checks before release
 
@@ -61,10 +61,26 @@ On Windows run `./scripts/install-send-to.ps1 -Executable 'C:\path\to\bloop-desk
 
 ## Queuing to an offline computer
 
-Save the other computer in Settings. If discovery is blocked, use Copy my device code on the destination and paste it into the sender's Settings. Device codes carry the public key and current local IP candidates. Exchange them privately. Use a fresh code if the network changes and discovery is unavailable. Forgetting a saved computer also revokes its auto-accept setting. Cancel outstanding jobs separately.
+Open Devices on the sender. Match the ID on the receiving screen and choose Save. Repeat on the other computer for two-way sending. Use Apply to set a private local name and comma-separated groups. Filter groups on the send screen. The nearby name in Settings takes effect on restart. If discovery is blocked, use Copy my device code on the destination and paste it under Devices → Can’t find a computer?. Device codes carry the public key and current local IP candidates. Exchange them privately. Use a fresh code if the network changes and discovery is unavailable. Forgetting a saved computer also revokes its auto-accept setting. Cancel outstanding jobs separately.
 
 On the destination, compare safety IDs before trusting the sender and opt into Start in tray at login. Drag files onto the saved computer even when it is offline. The sender persists the job and retries when Bloop runs. Leave originals unchanged. There is no cloud spool and both computers must be awake, signed in and running Bloop at the same time. Close hides the window. Quit stops delivery until relaunch.
 
 Ethernet, Thunderbolt networking, USB network adapters and OS-provided Bluetooth PAN can carry QUIC when configured as reachable IP networks. A charging cable or pairing over Bluetooth alone does not establish an IP route. Use Offline only on both computers for a local link. Iroh prefers direct routes and uses biased round-trip time to choose among them. This does not measure bandwidth. Browser QR codes only appear in Phone & browser. Native tickets are private text for Bloop.
 
 The portable x64 Windows ZIP includes Bloop.exe, bloop-cli.exe and WebView2Loader.dll. Extract together before launching. The included PowerShell shortcut helper takes the full path to Bloop.exe.
+
+
+## Automation
+
+The tray's Drop files command opens a small floating shelf. Dropping a selection opens the recipient picker. Open a UTF-8 text file containing one Bloop ticket with extension `.bloop` to review it before requesting the transfer.
+
+Enable the clipboard shortcut in Settings. Cmd/Ctrl+Shift+B sends clipboard files, text or images to the last saved computer selected for a send. Sending to an unsaved computer clears the shortcut target. Copied screenshots and notes remain in the clipboard folder under Bloop's data directory.
+
+```sh
+bloop send --to 'DEVICE_CODE' ./movie.mov
+bloop watch ./Outbox --to 'DEVICE_CODE'
+```
+
+Use a dedicated folder. Watch sends existing and new top-level regular files to the specified computer. Finish files outside the folder, then move them in atomically. Hidden files, links and common temporary extensions are skipped. Watch records successful per-recipient manifest IDs in the CLI data directory. Originals remain in place. Stop with Ctrl+C. The CLI has its own identity. Confirm its safety ID before enabling auto-accept. Avoid watching Downloads or any shared incoming folder.
+
+Browser access uses HTTP on a private network. A browser can request byte ranges while the same session stays open. Changed files are rejected when size or modification time changes. HTTP does not authenticate the sender or guarantee recovery after a reload. Use the desktop app for sensitive files.
