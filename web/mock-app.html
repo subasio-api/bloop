@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The real phone screens on a stand-in engine, for the offline browser
+         checks. No engine, no network, no workers. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="robots" content="noindex" />
+    <title>Bloop app with a stand-in engine</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./mock-app.tsx"></script>
+  </body>
+</html>

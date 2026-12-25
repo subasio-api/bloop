@@ -8,9 +8,13 @@ tokio.workspace=true
 anyhow.workspace=true
 serde.workspace=true
 serde_json.workspace=true
+protocol={path="../protocol"}
 iroh = "1.7.0"
+str0m={version="0.26",default-features=false,features=["rust-crypto"]}
+local-ip-address="0.6"
 iroh-mdns-address-lookup = "0.6.1"
-blake3="1"
+blake3={version="1",features=["rayon"]}
+rayon-core="1"
 zstd="0.13"
 base64="0.22"
 postcard={version="1",features=["use-std"]}
@@ -23,3 +27,6 @@ walkdir="2"
 sanitize-filename="0.6"
 fs2="0.4"
 libc="0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation="0.3"

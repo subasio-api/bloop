@@ -141,6 +141,41 @@ fn build(s: &Session, ids: &[usize]) -> Result<Stage> {
     })
 }
 
+/// Pack a folder as `<name>.zip` inside `dir`. Links are left out.
+pub(super) fn zip_folder(folder: &FsPath, dir: &FsPath) -> Result<PathBuf> {
+    let folder = folder.canonicalize()?;
+    let name = folder
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("Select a folder below the volume root"))?
+        .to_string_lossy()
+        .into_owned();
+    std::fs::create_dir_all(dir)?;
+    let target = dir.join(format!("{name}.zip"));
+    let mut writer = ZipWriter::new(std::io::BufWriter::new(std::fs::File::create(&target)?));
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for item in walkdir::WalkDir::new(&folder).follow_links(false) {
+        let item = item?;
+        let inside = item
+            .path()
+            .strip_prefix(&folder)?
+            .iter()
+            .map(|c| c.to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        let inside = format!("{name}/{inside}");
+        if item.file_type().is_dir() {
+            writer.add_directory(inside, options)?;
+        } else if item.file_type().is_file() {
+            let mut file = std::fs::File::open(item.path())?;
+            let large = file.metadata()?.len() >= u32::MAX as u64;
+            writer.start_file(inside, options.large_file(large))?;
+            std::io::copy(&mut file, &mut writer)?;
+        }
+    }
+    writer.finish()?.into_inner()?;
+    Ok(target)
+}
+
 fn current(s: &Session, token: &str) -> Result<Arc<Batch>, StatusCode> {
     s.batch
         .lock()

@@ -486,7 +486,7 @@
             saved++;
             continue;
           }
-          failed.push({ file, conflict: response.status === 409 });
+          failed.push({ file, full: response.status === 507 });
         } catch {
           failed.push(...pending.slice(index).map((file) => ({ file })));
           break;
@@ -502,8 +502,8 @@
           ? " Unsent: " +
             pending.map((f) => f.name).join(", ") +
             ". " +
-            (failed.some((x) => x.conflict)
-              ? "A different file has the same name. Rename it before selecting again."
+            (failed.some((x) => x.full)
+              ? "The computer could not save them. Check its free disk space, then retry."
               : "Check Wi-Fi and retry.")
           : "");
       send.disabled = false;

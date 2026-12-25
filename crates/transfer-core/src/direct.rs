@@ -1,0 +1,300 @@
+//! The computer's end of a direct channel to a phone's browser.
+//!
+//! A phone that is already paired sends its WebRTC details over the ordinary
+//! encrypted connection and gets ours back. Because that connection proves who
+//! is on it, the channel's certificate is known to belong to that device.
+use super::*;
+use protocol::{
+    direct::{Link, STUN},
+    pairing::{put, take},
+};
+use std::net::{IpAddr, SocketAddr};
+use str0m::{
+    Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig,
+    change::SdpOffer,
+    channel::ChannelId,
+    net::{Protocol, Receive},
+};
+use tokio::{net::UdpSocket, task::JoinSet};
+
+/// How much may wait inside the channel. Enough for a fast home network
+/// without piling up seconds of delay on a slow one.
+const BUFFER: usize = 1 << 20;
+/// A phone that never opens the channel is not waited for.
+const OPENING: Duration = Duration::from_secs(20);
+
+/// Addresses a phone could reach, best guesses first.
+fn interfaces() -> Vec<IpAddr> {
+    let mut ips: Vec<IpAddr> = local_ip_address::list_afinet_netifas()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, ip)| ip)
+        .filter(|ip| direct_ip(*ip))
+        .collect();
+    ips.sort_by_key(|ip| (!ip.is_ipv4(), *ip));
+    ips.dedup();
+    ips.truncate(8);
+    ips
+}
+fn direct_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => !v.is_loopback() && !v.is_link_local() && !v.is_unspecified(),
+        IpAddr::V6(v) => !v.is_loopback() && !v.is_unicast_link_local() && !v.is_unspecified(),
+    }
+}
+/// Ask what address the internet sees for this socket (RFC 8489).
+async fn public_address(socket: &UdpSocket, server: SocketAddr) -> Option<SocketAddr> {
+    let id: [u8; 12] = rand::random();
+    let ask = [&[0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42][..], &id].concat();
+    let mut buf = [0; 512];
+    for _ in 0..2 {
+        socket.send_to(&ask, server).await.ok()?;
+        let answer = timeout(Duration::from_millis(400), socket.recv_from(&mut buf)).await;
+        if let Ok(Ok((n, from))) = answer
+            && from == server
+        {
+            return mapped_v4(&buf[..n], &id);
+        }
+    }
+    None
+}
+/// Read XOR-MAPPED-ADDRESS from a binding answer.
+fn mapped_v4(answer: &[u8], id: &[u8; 12]) -> Option<SocketAddr> {
+    if answer.get(..2)? != [1, 1] || answer.get(8..20)? != id {
+        return None;
+    }
+    let mut rest = answer.get(20..)?;
+    loop {
+        let kind = u16::from_be_bytes(rest.get(..2)?.try_into().ok()?);
+        let len = u16::from_be_bytes(rest.get(2..4)?.try_into().ok()?) as usize;
+        let value = rest.get(4..4 + len)?;
+        if kind == 0x20 && len == 8 && value[1] == 1 {
+            let port = u16::from_be_bytes([value[2] ^ 0x21, value[3] ^ 0x12]);
+            let ip = [
+                value[4] ^ 0x21,
+                value[5] ^ 0x12,
+                value[6] ^ 0xa4,
+                value[7] ^ 0x42,
+            ];
+            return Some((ip, port).into());
+        }
+        rest = rest.get(4 + len.next_multiple_of(4)..)?;
+    }
+}
+/// Browsers hide a phone's local address behind a random `.local` name that only
+/// its own network can look up. Knowing the address lets us call first, which
+/// firewalls need to see before they let the phone's packets in.
+async fn readable(offer: &str) -> String {
+    let mut lines: Vec<String> = vec![];
+    for line in offer.lines() {
+        let mut words: Vec<_> = line.split(' ').map(str::to_owned).collect();
+        if line.starts_with("a=candidate:") && words.get(4).is_some_and(|w| w.ends_with(".local")) {
+            let name = words[4].clone();
+            let known = name
+                .trim_end_matches(".local")
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() || b == b'-');
+            let look = tokio::net::lookup_host((name, 9));
+            let found = match timeout(Duration::from_millis(900), look).await {
+                Ok(Ok(mut found)) if known => found.find(|a| direct_ip(a.ip())),
+                _ => None,
+            };
+            let Some(found) = found else { continue };
+            words[4] = found.ip().to_string();
+        }
+        lines.push(words.join(" ") + "\r\n");
+    }
+    lines.concat()
+}
+
+impl Node {
+    /// Answer a saved phone that asks for a direct channel.
+    pub(super) async fn open_direct(self: &Arc<Self>, c: &Connection) -> Result<()> {
+        let id = c.remote_id();
+        let peer = id.to_string();
+        let saved = |list: &Mutex<Vec<String>>| list.lock().unwrap().contains(&peer);
+        // Our addresses are only for devices the person connected.
+        ensure!(
+            !self.offline && !saved(&self.blocked) && (saved(&self.known) || saved(&self.trusted)),
+            "Not a saved device"
+        );
+        let (mut s, offer) = timeout(Duration::from_secs(10), async {
+            let (s, mut r) = c.accept_bi().await?;
+            anyhow::Ok((s, take(&mut r).await?))
+        })
+        .await??;
+        let offer = SdpOffer::from_sdp_string(&readable(std::str::from_utf8(&offer)?).await)?;
+
+        let mut rtc = RtcConfig::new()
+            .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
+            .set_sctp_max_buffered_amount(BUFFER)
+            .build(Instant::now());
+        let server = timeout(Duration::from_secs(1), tokio::net::lookup_host(STUN))
+            .await
+            .ok()
+            .and_then(|found| found.ok()?.find(|a| a.is_ipv4()));
+        let mut asking = JoinSet::new();
+        for ip in interfaces() {
+            let Ok(socket) = UdpSocket::bind((ip, 0)).await else {
+                continue;
+            };
+            asking.spawn(async move {
+                let public = match server {
+                    Some(server) if ip.is_ipv4() => public_address(&socket, server).await,
+                    _ => None,
+                };
+                (socket, public)
+            });
+        }
+        let mut sockets = vec![];
+        while let Some(Ok((socket, public))) = asking.join_next().await {
+            let here = socket.local_addr()?;
+            rtc.add_local_candidate(Candidate::host(here, "udp")?);
+            if let Some(public) = public.filter(|p| *p != here) {
+                rtc.add_local_candidate(Candidate::server_reflexive(public, here, "udp")?);
+            }
+            sockets.push(Arc::new(socket));
+        }
+        ensure!(!sockets.is_empty(), "No network");
+        let answer = rtc.sdp_api().accept_offer(offer)?;
+        put(&mut s, answer.to_sdp_string().as_bytes()).await?;
+        s.finish()?;
+
+        let node = self.clone();
+        tokio::spawn(async move {
+            tokio::select! {
+                r = carry(&node, id, rtc, sockets) => if let Err(e) = r {
+                    eprintln!("Direct channel ended: {e:#}");
+                },
+                _ = node.endpoint.closed() => {}
+            }
+        });
+        // The phone hangs up once it has read the answer.
+        let _ = timeout(Duration::from_secs(5), c.closed()).await;
+        Ok(())
+    }
+}
+/// Run the channel until it closes, passing packets between it and iroh.
+async fn carry(
+    node: &Node,
+    id: EndpointId,
+    mut rtc: Rtc,
+    sockets: Vec<Arc<UdpSocket>>,
+) -> Result<()> {
+    let (arrived, mut packets) = mpsc::channel(1024);
+    let mut readers = JoinSet::new();
+    let mut by_address = BTreeMap::new();
+    for socket in sockets {
+        let here = socket.local_addr()?;
+        by_address.insert(here, socket.clone());
+        let arrived = arrived.clone();
+        readers.spawn(async move {
+            let mut buf = vec![0; 2048];
+            loop {
+                match socket.recv_from(&mut buf).await {
+                    Ok((n, from)) => {
+                        if arrived.send((here, from, buf[..n].to_vec())).await.is_err() {
+                            return;
+                        }
+                    }
+                    // Windows reports a refused earlier packet here.
+                    Err(_) => sleep(Duration::from_millis(20)).await,
+                }
+            }
+        });
+    }
+    let opening = tokio::time::Instant::now() + OPENING;
+    let mut open: Option<(ChannelId, Link)> = None;
+    loop {
+        let wake = loop {
+            match rtc.poll_output()? {
+                Output::Timeout(at) => break at,
+                Output::Transmit(t) => {
+                    if std::env::var_os("DBG").is_some() && open.is_none() {
+                        eprintln!("DBG out {} -> {}", t.source, t.destination);
+                    }
+                    if let Some(socket) = by_address.get(&t.source) {
+                        // A lost packet is sent again, so a failure is not the end.
+                        let _ = socket.send_to(&t.contents, t.destination).await;
+                    }
+                }
+                Output::Event(Event::ChannelOpen(channel, _)) if open.is_none() => {
+                    open = Some((channel, node.direct.attach(id)));
+                    // Something may be waiting for this phone.
+                    node.discovered.send_replace(id);
+                }
+                Output::Event(Event::ChannelData(data)) => {
+                    if let Some((_, link)) = &open {
+                        link.inlet().received(data.data);
+                    }
+                }
+                Output::Event(
+                    Event::ChannelClose(_)
+                    | Event::IceConnectionStateChange(IceConnectionState::Disconnected),
+                ) => return Ok(()),
+                Output::Event(_) => {}
+            }
+        };
+        let is_open = open.is_some();
+        tokio::select! {
+            Some((here, from, bytes)) = packets.recv() => {
+                if std::env::var_os("DBG").is_some() && open.is_none() { eprintln!("DBG in {here} <- {from}"); }
+                if let Ok(contents) = bytes.as_slice().try_into() {
+                    rtc.handle_input(Input::Receive(Instant::now(), Receive {
+                        proto: Protocol::Udp,
+                        source: from,
+                        destination: here,
+                        contents,
+                    }))?;
+                }
+            }
+            packet = async { match &mut open {
+                Some((_, link)) => link.next().await,
+                None => std::future::pending().await,
+            }} => {
+                // A newer channel to the same phone took over.
+                let (Some(packet), Some((channel, _))) = (packet, &open) else { return Ok(()) };
+                if let Some(mut channel) = rtc.channel(*channel) {
+                    // Full means dropped, as on any network.
+                    let _ = channel.write(true, &packet)?;
+                }
+            }
+            _ = tokio::time::sleep_until(wake.into()) => {
+                rtc.handle_input(Input::Timeout(Instant::now()))?;
+            }
+            _ = tokio::time::sleep_until(opening), if !is_open => {
+                anyhow::bail!("The phone did not answer")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_a_public_address() {
+        let id = [7; 12];
+        let mut answer = vec![1, 1, 0, 20, 0x21, 0x12, 0xa4, 0x42];
+        answer.extend(id);
+        // An attribute to skip, with padding, then 203.0.113.9:4660.
+        answer.extend([0x80, 0x22, 0, 3, b'a', b'b', b'c', 0]);
+        answer.extend([0, 0x20, 0, 8, 0, 1, 0x12 ^ 0x21, 0x34 ^ 0x12]);
+        answer.extend([203 ^ 0x21, 0x12, 113 ^ 0xa4, 9 ^ 0x42]);
+        let expected = Some(([203, 0, 113, 9], 4660).into());
+        assert_eq!(mapped_v4(&answer, &id), expected);
+        assert_eq!(mapped_v4(&answer, &[8; 12]), None, "someone else's answer");
+        for n in 0..answer.len() {
+            assert_eq!(mapped_v4(&answer[..n], &id), None, "cut at {n}");
+        }
+    }
+    #[tokio::test]
+    async fn hidden_names_that_cannot_be_found_are_left_out() {
+        let offer = "v=0\r\na=candidate:1 1 udp 1 not-hex.local 9 typ host\r\na=candidate:2 1 udp 1 192.0.2.1 9 typ host\r\n";
+        assert_eq!(
+            readable(offer).await,
+            "v=0\r\na=candidate:2 1 udp 1 192.0.2.1 9 typ host\r\n"
+        );
+    }
+}

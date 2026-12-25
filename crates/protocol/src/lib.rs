@@ -1,0 +1,22 @@
+//! What two Bloop devices say to each other. The desktop engine and the phone
+//! web app both use this crate, so the two cannot drift apart.
+pub mod direct;
+mod files;
+pub mod messages;
+mod more;
+pub mod note;
+pub mod pairing;
+mod routes;
+
+pub use files::*;
+pub use more::*;
+pub use note::Note;
+pub use routes::*;
+
+pub const ALPN: &[u8] = b"bloop/1";
+pub const PRESENCE_ALPN: &[u8] = b"bloop/presence/1";
+/// Two paired devices agree on a direct WebRTC channel.
+pub const DIRECT_ALPN: &[u8] = b"bloop/direct/1";
+/// Replies and quick notes between saved devices (see [`note`]). v0.4.2 does
+/// not offer it, so it simply refuses the handshake.
+pub const NOTE_ALPN: &[u8] = b"bloop/note/1";

@@ -479,17 +479,27 @@ textarea {
   flex-wrap: wrap;
   margin-top: 12px;
 }
-.contact input,
+.contact input:not([type="checkbox"]),
 .line input:not([type="checkbox"]) {
   min-width: 0;
   flex: 1 1 140px;
 }
-.contact input:first-child {
+.contact form input:first-child {
   flex-basis: 100%;
 }
 summary {
   cursor: pointer;
   padding-block: 16px;
+}
+/* The relay allowlist: long identities scroll inside, never widen Settings. */
+[data-testid="relay-access"] pre {
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 12px;
+  user-select: text;
 }
 .updated {
   display: flex;
@@ -504,6 +514,26 @@ summary {
   bottom: 16px;
   right: 16px;
   z-index: 5;
+}
+/* A required update covers the whole window; nothing behind it is usable. */
+.update-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--canvas);
+}
+.update-gate .sheet {
+  max-width: min(460px, 100%);
+}
+.update-gate progress {
+  width: 100%;
+}
+.update-wait,
+.update-ready {
+  color: var(--muted);
 }
 code {
   font-variant-numeric: tabular-nums;
@@ -637,6 +667,22 @@ code {
   font-size: 18px;
   margin-top: 4px;
 }
+.phone-steps {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  /* A long web address wraps instead of widening the window. */
+  overflow-wrap: anywhere;
+}
+.phone-connect {
+  display: grid;
+  gap: 12px;
+  justify-items: center;
+  grid-template-columns: minmax(0, 1fr);
+}
+.phone-connect > * {
+  max-width: 100%;
+  min-width: 0;
+}
 .phone-interface {
   flex-wrap: wrap;
 }
@@ -651,4 +697,198 @@ code {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.notes summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.notes small {
+  overflow-wrap: anywhere;
+}
+.files ul {
+  list-style: none;
+  margin: 4px 0;
+  padding: 0;
+}
+.files li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.files li small {
+  flex: 1;
+  min-width: 0;
+}
+.caution {
+  color: var(--bad);
+}
+.request {
+  flex-wrap: wrap;
+}
+.request .grow {
+  flex-basis: 240px;
+}
+.request ul {
+  flex-basis: 100%;
+  max-height: 148px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+.request li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 3px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.request li code {
+  white-space: nowrap;
+}
+.request li label {
+  justify-content: flex-start;
+  gap: 8px;
+  width: auto;
+  min-width: 0;
+  min-height: 28px;
+  border-bottom: none;
+}
+.request li label span {
+  overflow-wrap: anywhere;
+}
+.request .chosen {
+  flex-basis: 100%;
+}
+/* A sender's preview of one file: small, square, never stretched. */
+.request li img.thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.request li .file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* Held transfers: already on this computer, waiting for a decision. */
+.ready {
+  display: grid;
+  gap: 8px;
+}
+.ready h2 {
+  margin: 0;
+}
+.contact label {
+  border-bottom: none;
+}
+.contact summary {
+  padding-block: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pair-code {
+  display: block;
+  font:
+    600 21px/1.4 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  margin: 6px 0;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.sheet p > svg {
+  vertical-align: -4px;
+  color: var(--ok);
+}
+.message {
+  margin: 6px 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+label select {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--control);
+  color: var(--ink);
+  padding: 0 8px;
+}
+.person label span small,
+.person .grow small {
+  display: block;
+}
+.person-devices {
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.person-devices li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
+.person-devices svg {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+}
+aside[role="alert"] small {
+  display: block;
+  margin: 4px 0 8px;
+  color: var(--ink);
+}
+.older summary {
+  cursor: pointer;
+  padding: 12px 0 4px;
+  color: var(--muted);
+}
+/* A history entry's replies, then its Reply field. */
+.thread ol {
+  list-style: none;
+  margin: 6px 0;
+  padding: 0 0 0 10px;
+  border-left: 2px solid var(--line);
+}
+.thread li small {
+  color: var(--muted);
+}
+.thread li .message {
+  margin: 0 0 6px;
+}
+.reply {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+.reply input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.reply select {
+  min-height: 40px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--control);
+  color: var(--ink);
+  padding: 0 8px;
+}
+.reply .caution {
+  flex-basis: 100%;
 }

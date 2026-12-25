@@ -34,7 +34,10 @@ async fn main() -> Result<()> {
                         .send_replace(if yes { Action::Accept } else { Action::Decline });
                 }
             } else {
-                eprintln!("{} {:?} {}", p.state, p.file, p.error)
+                eprintln!("{} {:?} {}", p.state, p.file, p.error);
+                for note in &p.notes {
+                    eprintln!("  {note}")
+                }
             }
         }
     });

@@ -1,0 +1,25 @@
+[package]
+name = "protocol"
+version = "0.1.0"
+edition = "2024"
+description = "What two Bloop devices say to each other. Shared by the desktop engine and the phone web app."
+
+[dependencies]
+anyhow.workspace=true
+serde.workspace=true
+serde_json.workspace=true
+# The relay-only feature set also builds for browsers. `transfer-core` adds the rest.
+iroh={version="1.7.0",default-features=false,features=["tls-ring-ml-kem","unstable-custom-transports"]}
+iroh-base={version="1.7.0",default-features=false}
+n0-watcher="1"
+noq-udp={version="1.7.0",default-features=false}
+tokio={version="1",default-features=false,features=["io-util","sync"]}
+bytes="1"
+blake3="1"
+postcard={version="1",features=["use-std"]}
+rand="0.10"
+sanitize-filename="0.6"
+spake2="0.4"
+
+[dev-dependencies]
+tokio={version="1",features=["macros","rt"]}

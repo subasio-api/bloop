@@ -95,8 +95,14 @@ async fn browser() -> anyhow::Result<()> {
             .send()
             .await?
             .status(),
-        409
+        201
     );
+    // A different file with the same name is numbered; the first one is untouched.
+    assert_eq!(std::fs::read(root.path().join("new.mov"))?, data);
+    assert!(root.path().join("new (2).mov").exists());
+    let mut uploads = bridge.take_uploads().unwrap();
+    assert_eq!(uploads.recv().await.unwrap().1, data.len() as u64);
+    assert!(uploads.recv().await.unwrap().0.ends_with("new (2).mov"));
     Ok(())
 }
 
@@ -196,7 +202,39 @@ async fn batch_zip_and_retry() -> anyhow::Result<()> {
     };
     assert_eq!(upload("safe").await?.status(), 201);
     assert_eq!(upload("safe").await?.status(), 204);
-    assert_eq!(upload("different").await?.status(), 409);
+    assert_eq!(upload("different").await?.status(), 201);
+    assert_eq!(upload("different").await?.status(), 204);
+    assert_eq!(fs::read(root.path().join("picture (2).jpg"))?, b"different");
+    assert!(!root.path().join("picture (3).jpg").exists());
     assert_eq!(fs::read(root.path().join("picture.jpg"))?, b"safe");
+    Ok(())
+}
+
+#[tokio::test]
+async fn folders_arrive_as_zips() -> anyhow::Result<()> {
+    use std::io::{Cursor, Read};
+    let _ = iroh_relay::tls::default_provider()
+        .as_ref()
+        .clone()
+        .install_default();
+    let root = tempfile::tempdir()?;
+    let trip = root.path().join("Trip");
+    std::fs::create_dir_all(trip.join("day 1"))?;
+    std::fs::write(trip.join("day 1/a.txt"), "hello")?;
+    let bridge =
+        web_bridge::Bridge::start([127, 0, 0, 1].into(), root.path().into(), vec![trip]).await?;
+    let client = reqwest::Client::new();
+    let page = client.get(&bridge.url).send().await?.text().await?;
+    assert!(page.contains("Trip.zip"));
+    let bytes = client
+        .get(format!("{}file/0", bridge.url))
+        .send()
+        .await?
+        .bytes()
+        .await?;
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes))?;
+    let mut text = String::new();
+    zip.by_name("Trip/day 1/a.txt")?.read_to_string(&mut text)?;
+    assert_eq!(text, "hello");
     Ok(())
 }
