@@ -284,23 +284,68 @@ pub enum Paired {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "do", rename_all = "kebab-case")]
 pub enum Action {
-    Tier { person: String, tier: Tier },
-    Permission { person: String, perm: Perm, on: bool },
-    Rename { person: String, name: String },
-    Notes { person: String, notes: String },
-    Color { person: String, color: String },
-    Mute { person: String, on: bool },
-    PauseHold { person: String, on: bool },
-    HoldLimits { person: String, quota: u64, expiry_ms: u64 },
-    HoldTotal { total: u64 },
-    Link { key: String, person: String },
-    Split { key: String },
-    Revoke { key: String },
-    Remove { person: String },
-    ConfirmKey { key: String },
-    RejectKey { key: String },
-    ConfirmRoot { person: String },
-    RejectRoot { person: String },
+    Tier {
+        person: String,
+        tier: Tier,
+    },
+    Permission {
+        person: String,
+        perm: Perm,
+        on: bool,
+    },
+    Rename {
+        person: String,
+        name: String,
+    },
+    Notes {
+        person: String,
+        notes: String,
+    },
+    Color {
+        person: String,
+        color: String,
+    },
+    Mute {
+        person: String,
+        on: bool,
+    },
+    PauseHold {
+        person: String,
+        on: bool,
+    },
+    HoldLimits {
+        person: String,
+        quota: u64,
+        expiry_ms: u64,
+    },
+    HoldTotal {
+        total: u64,
+    },
+    Link {
+        key: String,
+        person: String,
+    },
+    Split {
+        key: String,
+    },
+    Revoke {
+        key: String,
+    },
+    Remove {
+        person: String,
+    },
+    ConfirmKey {
+        key: String,
+    },
+    RejectKey {
+        key: String,
+    },
+    ConfirmRoot {
+        person: String,
+    },
+    RejectRoot {
+        person: String,
+    },
 }
 
 /// A person as the window shows them: what is switched on, what actually
@@ -568,9 +613,10 @@ impl People {
     }
 
     fn find(&self, key: &str) -> Option<(usize, usize)> {
-        self.people.iter().enumerate().find_map(|(i, p)| {
-            p.devices.iter().position(|d| d.key == key).map(|j| (i, j))
-        })
+        self.people
+            .iter()
+            .enumerate()
+            .find_map(|(i, p)| p.devices.iter().position(|d| d.key == key).map(|j| (i, j)))
     }
 
     fn person_mut(&mut self, id: &str) -> Result<&mut Person> {
@@ -814,7 +860,11 @@ impl People {
 
     pub fn set_color(&mut self, id: &str, color: &str) -> Result<()> {
         let color = tidy(color, 16);
-        self.person_mut(id)?.color = if color == "blue" { String::new() } else { color };
+        self.person_mut(id)?.color = if color == "blue" {
+            String::new()
+        } else {
+            color
+        };
         Ok(())
     }
 
@@ -1112,10 +1162,16 @@ mod tests {
         assert_eq!(p.people.len(), 3);
         let (mac, dev) = p.device(&k('a')).unwrap();
         assert_eq!((mac.tier, mac.name.as_str()), (Tier::Own, "Leo's MacBook"));
-        assert!(mac.effective().auto_accept, "own devices still save without asking");
+        assert!(
+            mac.effective().auto_accept,
+            "own devices still save without asking"
+        );
         assert_eq!(dev.caps, BTreeSet::from(["0.4.2".to_owned()]));
         let (sam, _) = p.device(&k('b')).unwrap();
-        assert_eq!((sam.tier, sam.name.as_str(), sam.color.as_str()), (Tier::Known, "Sam", "green"));
+        assert_eq!(
+            (sam.tier, sam.name.as_str(), sam.color.as_str()),
+            (Tier::Known, "Sam", "green")
+        );
         assert_eq!(sam.effective(), Permissions::default());
         let (_, phone) = p.device(&k('c')).unwrap();
         assert_eq!(phone.kind, Kind::Phone);
@@ -1205,8 +1261,17 @@ mod tests {
         let mut p = People::load(&v042());
         let mac = p.device(&k('a')).unwrap().0.id.clone();
         let sam = p.device(&k('b')).unwrap().0.id.clone();
-        for perm in [Perm::AutoAccept, Perm::AwayHold, Perm::Message, Perm::Interact, Perm::Clipboard] {
-            assert!(p.set_permission(&sam, perm, true).is_err(), "known: {perm:?}");
+        for perm in [
+            Perm::AutoAccept,
+            Perm::AwayHold,
+            Perm::Message,
+            Perm::Interact,
+            Perm::Clipboard,
+        ] {
+            assert!(
+                p.set_permission(&sam, perm, true).is_err(),
+                "known: {perm:?}"
+            );
             assert!(p.set_permission(&sam, perm, false).is_ok());
         }
         assert!(p.set_permission(&mac, Perm::Message, true).is_err());
@@ -1236,7 +1301,13 @@ mod tests {
         // Strangers: asked, nothing else.
         let z = k('z');
         assert_eq!(p.incoming(&z, true), Arrival::Ask);
-        for what in [What::Thumbnails, What::Notes, What::Message, What::Call, What::Clipboard] {
+        for what in [
+            What::Thumbnails,
+            What::Notes,
+            What::Message,
+            What::Call,
+            What::Clipboard,
+        ] {
             assert!(!p.may(&z, what));
         }
         assert!(p.may(&k('b'), What::Thumbnails) && p.may(&k('b'), What::Notes));
@@ -1282,7 +1353,10 @@ mod tests {
         assert_eq!(p.may_hold(&b, 1, 0, 0), Err(Refusal::NotAllowed));
         assert_eq!(p.may_hold(&k('z'), 1, 0, 0), Err(Refusal::NotAllowed));
 
-        assert!(p.set_hold_limits(&sam, HOLD_TOTAL + 1, HOLD_EXPIRY_MS).is_err());
+        assert!(
+            p.set_hold_limits(&sam, HOLD_TOTAL + 1, HOLD_EXPIRY_MS)
+                .is_err()
+        );
         assert!(p.set_hold_limits(&sam, GB, 0).is_err());
         assert!(!p.expired(&b, 0, HOLD_EXPIRY_MS - 1));
         assert!(p.expired(&b, 0, HOLD_EXPIRY_MS));
@@ -1337,7 +1411,10 @@ mod tests {
     fn rejecting_a_key_change_saves_someone_else() {
         let mut p = People::load(&v042());
         let new = k('g');
-        assert_eq!(p.pair(&new, "Maya's iPhone", Kind::Phone), Paired::KeyChanged);
+        assert_eq!(
+            p.pair(&new, "Maya's iPhone", Kind::Phone),
+            Paired::KeyChanged
+        );
         let other = p.reject_key_change(&new).unwrap();
         let person = p.person(&other).unwrap();
         assert_eq!((person.tier, person.devices.len()), (Tier::Known, 1));
@@ -1415,7 +1492,10 @@ mod tests {
         let mut v = v042();
         p.store(&mut v).unwrap();
         let back = People::load(&v);
-        assert_eq!(back.device(&k('a')).unwrap().1.caps, p.device(&k('a')).unwrap().1.caps);
+        assert_eq!(
+            back.device(&k('a')).unwrap().1.caps,
+            p.device(&k('a')).unwrap().1.caps
+        );
         assert_eq!(back.legacy(), before, "trust and saved devices unchanged");
     }
 
@@ -1444,7 +1524,11 @@ mod tests {
         assert_ne!(back, mac);
         assert_eq!(p.person(&back).unwrap().tier, Tier::Own);
         p.link(&k('c'), &sam).unwrap();
-        assert_eq!(p.incoming(&k('c'), false), Arrival::Ask, "takes the new person's trust");
+        assert_eq!(
+            p.incoming(&k('c'), false),
+            Arrival::Ask,
+            "takes the new person's trust"
+        );
         assert!(p.person(&back).is_none());
 
         p.set_muted(&sam, true).unwrap();
@@ -1453,7 +1537,11 @@ mod tests {
         assert_eq!(p.incoming(&k('c'), false), Arrival::Decline);
         assert!(p.legacy().blocked.contains_key(&k('c')));
         p.remove_person(&sam).unwrap();
-        assert_eq!(p.incoming(&k('b'), false), Arrival::Ask, "forgotten, not blocked");
+        assert_eq!(
+            p.incoming(&k('b'), false),
+            Arrival::Ask,
+            "forgotten, not blocked"
+        );
         assert_eq!(p.pair(&k('c'), "Maya's iPhone", Kind::Phone), Paired::New);
         assert!(!p.blocked.contains_key(&k('c')));
     }
@@ -1485,15 +1573,29 @@ mod tests {
         let mac = p.device(&k('a')).unwrap().0.id.clone();
         use serde_json::json;
         // A known contact cannot be given holding through the window either.
-        assert!(act(&mut p, json!({"do":"permission","person":sam,"perm":"away-hold","on":true})).is_err());
+        assert!(
+            act(
+                &mut p,
+                json!({"do":"permission","person":sam,"perm":"away-hold","on":true})
+            )
+            .is_err()
+        );
         act(&mut p, json!({"do":"tier","person":sam,"tier":"trusted"})).unwrap();
-        act(&mut p, json!({"do":"permission","person":sam,"perm":"away-hold","on":true})).unwrap();
+        act(
+            &mut p,
+            json!({"do":"permission","person":sam,"perm":"away-hold","on":true}),
+        )
+        .unwrap();
         assert_eq!(p.incoming(&k('b'), true), Arrival::Hold);
         act(&mut p, json!({"do":"pause-hold","person":sam,"on":true})).unwrap();
         assert_eq!(p.incoming(&k('b'), true), Arrival::Ask);
         act(&mut p, json!({"do":"mute","person":sam,"on":true})).unwrap();
         assert!(p.quiet(&k('b')));
-        act(&mut p, json!({"do":"hold-limits","person":sam,"quota":GB,"expiry_ms":HOUR_MS})).unwrap();
+        act(
+            &mut p,
+            json!({"do":"hold-limits","person":sam,"quota":GB,"expiry_ms":HOUR_MS}),
+        )
+        .unwrap();
         assert_eq!(p.person(&sam).unwrap().hold_quota, GB);
         act(&mut p, json!({"do":"rename","person":sam,"name":"Sam R"})).unwrap();
         act(&mut p, json!({"do":"notes","person":sam,"notes":"Film"})).unwrap();
@@ -1526,7 +1628,11 @@ mod tests {
         let mut p = People::load(&v042());
         let sam = p.device(&k('b')).unwrap().0.id.clone();
         act(&mut p, json!({"do":"tier","person":sam,"tier":"trusted"})).unwrap();
-        act(&mut p, json!({"do":"permission","person":sam,"perm":"away-hold","on":true})).unwrap();
+        act(
+            &mut p,
+            json!({"do":"permission","person":sam,"perm":"away-hold","on":true}),
+        )
+        .unwrap();
         assert_eq!(p.person(&sam).unwrap().hold_quota, HOLD_PER_PERSON);
 
         act(&mut p, json!({"do":"hold-total","total":GB})).unwrap();
@@ -1535,7 +1641,13 @@ mod tests {
         assert_eq!(p.may_hold(&k('b'), GB, 0, 0), Ok(()));
         assert_eq!(p.may_hold(&k('b'), 1, 0, GB), Err(Refusal::AllFull));
         // A personal limit above the new total is refused, not stored.
-        assert!(act(&mut p, json!({"do":"hold-limits","person":sam,"quota":2 * GB,"expiry_ms":HOUR_MS})).is_err());
+        assert!(
+            act(
+                &mut p,
+                json!({"do":"hold-limits","person":sam,"quota":2 * GB,"expiry_ms":HOUR_MS})
+            )
+            .is_err()
+        );
 
         // Raising the total again leaves personal limits where they are.
         act(&mut p, json!({"do":"hold-total","total":20 * GB})).unwrap();
@@ -1625,8 +1737,14 @@ mod tests {
         let trust = |p: &People| (p.incoming(&k('b'), true), p.may(&k('b'), What::Message));
         let before = trust(&p);
 
-        assert!(p.observe(&k('b'), Reach::Online, t), "first sighting is written");
-        assert!(!p.observe(&k('b'), Reach::Online, t + 1000), "a quick recheck is not");
+        assert!(
+            p.observe(&k('b'), Reach::Online, t),
+            "first sighting is written"
+        );
+        assert!(
+            !p.observe(&k('b'), Reach::Online, t + 1000),
+            "a quick recheck is not"
+        );
         assert_eq!(p.device(&k('b')).unwrap().1.last_seen, t);
         assert!(p.observe(&k('b'), Reach::Online, t + SEEN_EVERY_MS));
         assert_eq!(p.device(&k('b')).unwrap().1.last_seen, t + SEEN_EVERY_MS);
@@ -1635,7 +1753,10 @@ mod tests {
         assert!(p.observe(&k('b'), Reach::Offline, t + 2 * SEEN_EVERY_MS));
         assert!(!p.observe(&k('b'), Reach::Offline, t + 3 * SEEN_EVERY_MS));
         let (sam, dev) = p.device(&k('b')).unwrap();
-        assert_eq!((dev.reach, dev.last_seen, sam.last_seen()), (Reach::Offline, t + SEEN_EVERY_MS, t + SEEN_EVERY_MS));
+        assert_eq!(
+            (dev.reach, dev.last_seen, sam.last_seen()),
+            (Reach::Offline, t + SEEN_EVERY_MS, t + SEEN_EVERY_MS)
+        );
 
         // A clock that went backwards never moves last-seen back.
         assert!(p.observe(&k('b'), Reach::Online, 5));

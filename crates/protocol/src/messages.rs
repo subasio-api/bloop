@@ -143,7 +143,10 @@ mod tests {
         let noted = encode(&(Hello::Offer(manifest()), &extra("Final cut"))).unwrap();
         assert!(noted.len() > plain.len());
         assert_eq!(&noted[..plain.len()], &plain[..]);
-        assert_eq!(&noted[plain.len()..], &encode(&extra("Final cut")).unwrap()[..]);
+        assert_eq!(
+            &noted[plain.len()..],
+            &encode(&extra("Final cut")).unwrap()[..]
+        );
 
         // The same holds for the reply a sender gives to a `Get`.
         let plain = encode(&manifest()).unwrap();
@@ -359,10 +362,11 @@ mod tests {
     /// receiver that asked with `Get`.
     #[test]
     fn a_v042_reader_takes_a_full_frame_and_stays_in_step() {
-        let mut stream = framed(
-            encode(&(Hello::Offer(one_file()), &extra("hi"), &more())).unwrap(),
-        );
-        stream.extend(framed(encode(&(&one_file(), &extra("hi"), &more())).unwrap()));
+        let mut stream =
+            framed(encode(&(Hello::Offer(one_file()), &extra("hi"), &more())).unwrap());
+        stream.extend(framed(
+            encode(&(&one_file(), &extra("hi"), &more())).unwrap(),
+        ));
         stream.extend(framed(encode(&Hello::Get([5; 32])).unwrap()));
 
         let want = v042::Manifest(vec![v042::Entry {
@@ -441,15 +445,31 @@ mod tests {
             encode(&(Hello::Offer(one_file()), &extra("hi"), &more(), "9.9.9.9")).unwrap(),
             encode(&(Hello::Offer(one_file()), &extra("hi"), &more(), 42u32, "x")).unwrap(),
             // A release after an empty block (version 0) is not read either.
-            encode(&(Hello::Offer(one_file()), &extra("hi"), &More::default(), "0.5.0")).unwrap(),
+            encode(&(
+                Hello::Offer(one_file()),
+                &extra("hi"),
+                &More::default(),
+                "0.5.0",
+            ))
+            .unwrap(),
         ];
         for bytes in quiet {
             let (_, _, _, release) = decode_release::<Hello>(&bytes).unwrap();
             assert_eq!(release, None);
         }
         // Later fields after the release are ignored too.
-        let later = encode(&(Hello::Offer(one_file()), &extra("hi"), &more(), "1.2.3", 7u8)).unwrap();
-        assert_eq!(decode_release::<Hello>(&later).unwrap().3.as_deref(), Some("1.2.3"));
+        let later = encode(&(
+            Hello::Offer(one_file()),
+            &extra("hi"),
+            &more(),
+            "1.2.3",
+            7u8,
+        ))
+        .unwrap();
+        assert_eq!(
+            decode_release::<Hello>(&later).unwrap().3.as_deref(),
+            Some("1.2.3")
+        );
     }
 
     /// The phone page has no previews or intent to send, so it states its
@@ -509,7 +529,11 @@ mod tests {
         assert!(got.message.starts_with("hi[31m\nthere x"));
         assert!(!got.message.chars().any(|c| c.is_control() && c != '\n'));
         assert_eq!(got.message.chars().count(), Extra::MESSAGE);
-        assert_eq!(got.modified.len(), 2, "dates kept when they match the files");
+        assert_eq!(
+            got.modified.len(),
+            2,
+            "dates kept when they match the files"
+        );
 
         let bad = Extra {
             modified: vec![1],

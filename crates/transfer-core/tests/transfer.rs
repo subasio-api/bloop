@@ -171,7 +171,10 @@ async fn only_ticked_files_are_fetched() -> anyhow::Result<()> {
         assert_eq!(got.total, (2 * CHUNK + 5 + 7) as u64);
         assert_eq!(got.done, got.total);
         assert_eq!(fs::read(out.join("trip/keep.txt"))?, b"keep me");
-        assert_eq!(hash(&out.join("trip/big.mov"))?, hash(&trip.join("big.mov"))?);
+        assert_eq!(
+            hash(&out.join("trip/big.mov"))?,
+            hash(&trip.join("big.mov"))?
+        );
         for gone in ["trip/leave.txt", "trip/leave.txt.part", "trip/skip"] {
             assert!(!out.join(gone).exists(), "{gone} must not appear");
         }
@@ -315,7 +318,11 @@ async fn unanswered_requests_are_held() -> anyhow::Result<()> {
         let sent = sender.snapshot();
         assert_eq!(sent.state, "Complete");
         assert!(sent.held);
-        assert!(sent.notes.iter().any(|n| n.starts_with("Held for recipient")));
+        assert!(
+            sent.notes
+                .iter()
+                .any(|n| n.starts_with("Held for recipient"))
+        );
         assert!(!out.exists(), "nothing reaches the save folder while held");
 
         let held = b.held();
@@ -325,10 +332,18 @@ async fn unanswered_requests_are_held() -> anyhow::Result<()> {
         let vault = dir.join("rx/Held.noindex").join(&h.id);
         for f in fs::read_dir(&vault)?.flatten() {
             let raw = fs::read(f.path())?;
-            assert!(!raw.windows(9).any(|w| w == b"quarterly"), "held bytes are encrypted");
+            assert!(
+                !raw.windows(9).any(|w| w == b"quarterly"),
+                "held bytes are encrypted"
+            );
         }
         // Unpack only the notes; the movie's bytes are deleted unseen.
-        let notes = h.manifest.0.iter().position(|e| e.name == "trip/notes.txt").unwrap();
+        let notes = h
+            .manifest
+            .0
+            .iter()
+            .position(|e| e.name == "trip/notes.txt")
+            .unwrap();
         let got = b.unpack_held(&h.id, &[notes].into())?;
         assert!(got.refused.is_empty());
         assert_eq!(fs::read_to_string(out.join("trip/notes.txt"))?, secret);
@@ -359,10 +374,15 @@ async fn unanswered_requests_are_held() -> anyhow::Result<()> {
         let big = dir.join("big.bin");
         fs::write(&big, vec![1; 64])?;
         let sender = a.push(local(&b), prepare(vec![big.clone()])?)?;
-        let req = until(&mut events, |p| p.notes.iter().any(|n| n.starts_with("Not held"))).await;
+        let req = until(&mut events, |p| {
+            p.notes.iter().any(|n| n.starts_with("Not held"))
+        })
+        .await;
         assert_eq!(req.state, "Request");
         assert!(b.held().is_empty());
-        b.jobs.lock().unwrap()[&req.id].action.send_replace(Action::Decline);
+        b.jobs.lock().unwrap()[&req.id]
+            .action
+            .send_replace(Action::Decline);
         assert!(sender.wait().await.is_err());
         assert!(!out.join("big.bin").exists());
         let left = fs::read_dir(dir.join("rx/Held.noindex"))?.count();
@@ -492,7 +512,10 @@ async fn interrupted_holds_carry_on() -> anyhow::Result<()> {
         };
         assert_eq!(end.state, "Held");
         assert!(end.held);
-        assert!(end.resumed >= 3 * CHUNK as u64, "stored pieces are not fetched again");
+        assert!(
+            end.resumed >= 3 * CHUNK as u64,
+            "stored pieces are not fetched again"
+        );
         sender.wait().await?;
         assert!(sender.snapshot().held);
         assert!(!out.exists(), "nothing reaches the save folder while held");
@@ -502,7 +525,11 @@ async fn interrupted_holds_carry_on() -> anyhow::Result<()> {
         let got = b.unpack_held(&held[0].id, &[0].into())?;
         assert!(got.refused.is_empty());
         assert_eq!(fs::read(out.join("big.bin"))?, bytes);
-        assert_eq!(fs::read_dir(&vault)?.count(), 1, "only the do-not-index marker");
+        assert_eq!(
+            fs::read_dir(&vault)?.count(),
+            1,
+            "only the do-not-index marker"
+        );
 
         // Stopped while waiting for the sender: nothing is kept.
         let src = dir.join("again.bin");

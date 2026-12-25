@@ -262,7 +262,13 @@ mod tests {
         ] {
             assert_eq!(route(local), LAN, "{local}");
         }
-        for far in ["8.8.8.8", "100.64.0.1", "172.32.0.1", "2001:db8::1", "::ffff:1.1.1.1"] {
+        for far in [
+            "8.8.8.8",
+            "100.64.0.1",
+            "172.32.0.1",
+            "2001:db8::1",
+            "::ffff:1.1.1.1",
+        ] {
             assert_eq!(route(far), DIRECT, "{far}");
         }
     }
@@ -277,7 +283,10 @@ mod tests {
             assert_eq!(relay_route(r), PERSONAL_RELAY);
         }
         // A relay this build does not list is never called personal.
-        assert_eq!(relay_route(&"https://relay.example.org".parse().unwrap()), RELAY);
+        assert_eq!(
+            relay_route(&"https://relay.example.org".parse().unwrap()),
+            RELAY
+        );
     }
 
     /// Saved devices stay reachable after they move, whether or not the address

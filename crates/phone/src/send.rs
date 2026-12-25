@@ -88,7 +88,10 @@ async fn prepare(
 pub async fn run(shared: Rc<Shared>, id: String, route: String, files: Vec<File>, message: String) {
     let mut wish = shared.wish(&id);
     // A computer that said it runs an outdated release is not sent to.
-    if let Some(why) = parse_device(&route).ok().and_then(|to| shared.refuse_send(to.id)) {
+    if let Some(why) = parse_device(&route)
+        .ok()
+        .and_then(|to| shared.refuse_send(to.id))
+    {
         shared.tell(json!({"id": id, "state": "Failed", "error": why, "outdated": true}));
         shared.wishes.borrow_mut().remove(&id);
         return;

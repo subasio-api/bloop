@@ -13,17 +13,18 @@ use iroh::{
 use js_sys::{Function, Uint8Array};
 use n0_future::time::{Duration, Instant, sleep, timeout};
 use protocol::{
-    ALPN, DIRECT_ALPN, Home, NOTE_ALPN, Note, OWN_HOME_WAIT, PRESENCE_ALPN, bloop_relays,
-    device_code,
+    ALPN, DIRECT_ALPN, Home, MIN_PEER_RELEASE, NOTE_ALPN, Note, OWN_HOME_WAIT, PRESENCE_ALPN,
+    bloop_relays, device_code,
     direct::{Direct, Inlet},
-    MIN_PEER_RELEASE, first_home, home_relay_mode, is_bloop_relay, outdated_peer, settle_home,
+    first_home, home_relay_mode, is_bloop_relay,
     messages::{self, BUSY, CANCELED, FAILED},
     note::{REFUSED, TAKEN, check_input, is_id},
+    outdated_peer,
     pairing::{Me, PAIR_ALPN, PairCode, put, take},
-    parse_device, public_relays,
+    parse_device, public_relays, settle_home,
 };
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::watch;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
@@ -149,7 +150,8 @@ impl Shared {
     /// Tell the page, and read its answer: only a literal `true` is a yes, so
     /// a page built before notes existed refuses them.
     fn ask(&self, value: serde_json::Value) -> bool {
-        (self.tell.call1(&JsValue::NULL, &json(value)).ok()).is_some_and(|v| v.as_bool() == Some(true))
+        (self.tell.call1(&JsValue::NULL, &json(value)).ok())
+            .is_some_and(|v| v.as_bool() == Some(true))
     }
     fn wish(&self, id: &str) -> watch::Receiver<Wish> {
         let (sender, receiver) = watch::channel(Wish::Run);
@@ -350,7 +352,10 @@ impl Engine {
                 take(&mut r).await
             })
             .await?;
-            self.0.via.borrow_mut().insert(c.remote_id(), is_personal(&c));
+            self.0
+                .via
+                .borrow_mut()
+                .insert(c.remote_id(), is_personal(&c));
             c.close(0u32.into(), b"");
             Ok(String::from_utf8(answer?)?)
         }
@@ -406,7 +411,10 @@ impl Engine {
             )
             .await??;
             let kind = path_kind(&c);
-            self.0.via.borrow_mut().insert(c.remote_id(), is_personal(&c));
+            self.0
+                .via
+                .borrow_mut()
+                .insert(c.remote_id(), is_personal(&c));
             c.close(0u32.into(), b"presence");
             Ok(kind.to_owned())
         }

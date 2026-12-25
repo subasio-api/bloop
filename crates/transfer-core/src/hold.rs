@@ -111,8 +111,14 @@ pub struct Held {
 /// Manifests have no `PartialEq`; they compare by their id.
 impl PartialEq for Held {
     fn eq(&self, o: &Self) -> bool {
-        (&self.id, &self.peer, self.held_at, self.expiry_ms, &self.message, self.sealed)
-            == (&o.id, &o.peer, o.held_at, o.expiry_ms, &o.message, o.sealed)
+        (
+            &self.id,
+            &self.peer,
+            self.held_at,
+            self.expiry_ms,
+            &self.message,
+            self.sealed,
+        ) == (&o.id, &o.peer, o.held_at, o.expiry_ms, &o.message, o.sealed)
             && self.manifest.id() == o.manifest.id()
     }
 }
@@ -238,8 +244,7 @@ impl Vault {
             let size = h.size();
             all = all.saturating_add(size);
             let same = h.peer == key
-                || person.is_some()
-                    && people.device(&h.peer).map(|(p, _)| p.id.clone()) == person;
+                || person.is_some() && people.device(&h.peer).map(|(p, _)| p.id.clone()) == person;
             if same {
                 mine = mine.saturating_add(size);
             }
@@ -370,7 +375,10 @@ impl Vault {
         for e in entries.flatten() {
             let id = e.file_name().to_string_lossy().into_owned();
             let Ok(dir) = self.dir(&id) else { continue };
-            if !dir.symlink_metadata().is_ok_and(|m| !link(&m) && m.is_dir()) {
+            if !dir
+                .symlink_metadata()
+                .is_ok_and(|m| !link(&m) && m.is_dir())
+            {
                 continue;
             }
             let leftover = match self.index(&id) {
@@ -395,7 +403,9 @@ impl Vault {
         for e in entries.flatten() {
             let id = e.file_name().to_string_lossy().into_owned();
             let Ok(dir) = self.dir(&id) else { continue };
-            if dir.symlink_metadata().is_ok_and(|m| !link(&m) && m.is_dir())
+            if dir
+                .symlink_metadata()
+                .is_ok_and(|m| !link(&m) && m.is_dir())
                 && self.index(&id).is_err()
                 && !keyless(&dir)
             {
@@ -433,7 +443,8 @@ impl Vault {
         let mut gone = vec![];
         for h in self.list() {
             let hinted = h.expiry_ms > 0 && now_ms.saturating_sub(h.held_at) >= h.expiry_ms;
-            if (hinted || people.expired(&h.peer, h.held_at, now_ms)) && self.discard(&h.id).is_ok() {
+            if (hinted || people.expired(&h.peer, h.held_at, now_ms)) && self.discard(&h.id).is_ok()
+            {
                 gone.push(h.id);
             }
         }
@@ -476,7 +487,9 @@ impl Drop for Bundle {
 // By hand, so the transfer's key never reaches a log.
 impl std::fmt::Debug for Bundle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Bundle").field("id", &self.ix.held.id).finish_non_exhaustive()
+        f.debug_struct("Bundle")
+            .field("id", &self.ix.held.id)
+            .finish_non_exhaustive()
     }
 }
 
@@ -738,7 +751,10 @@ mod tests {
         let none = More::default();
         let b = k('b');
         assert_eq!(waiting(&p, &b, Duration::ZERO, false, &none), Arrival::Ask);
-        assert_eq!(waiting(&p, &b, Duration::from_secs(59), false, &none), Arrival::Ask);
+        assert_eq!(
+            waiting(&p, &b, Duration::from_secs(59), false, &none),
+            Arrival::Ask
+        );
         assert_eq!(waiting(&p, &b, HOLD_AFTER, false, &none), Arrival::Hold);
         assert_eq!(waiting(&p, &b, Duration::ZERO, true, &none), Arrival::Hold);
         // A 0.5 sender that agrees, and one that says no.
@@ -747,7 +763,10 @@ mod tests {
             ..More::new()
         };
         assert_eq!(waiting(&p, &b, HOLD_AFTER, false, &yes), Arrival::Hold);
-        assert_eq!(waiting(&p, &b, HOLD_AFTER, false, &More::new()), Arrival::Ask);
+        assert_eq!(
+            waiting(&p, &b, HOLD_AFTER, false, &More::new()),
+            Arrival::Ask
+        );
         // Known contacts and strangers are never held, however long they wait.
         for key in [k('e'), k('z')] {
             assert_eq!(waiting(&p, &key, Duration::MAX, true, &yes), Arrival::Ask);
@@ -777,13 +796,22 @@ mod tests {
         let ui = include_str!("../../../ui/settings-panel.tsx");
         let has = |line: &str| assert!(ui.contains(line), "settings-panel.tsx must say: {line}");
         let waits: Vec<String> = HOLD_AFTER_CHOICES.iter().map(u64::to_string).collect();
-        has(&format!("export const HOLD_WAITS = [{}];", waits.join(", ")));
-        has(&format!("export const DEFAULT_WAIT = {};", HOLD_AFTER.as_secs()));
+        has(&format!(
+            "export const HOLD_WAITS = [{}];",
+            waits.join(", ")
+        ));
+        has(&format!(
+            "export const DEFAULT_WAIT = {};",
+            HOLD_AFTER.as_secs()
+        ));
 
         let gib = 1u64 << 30;
         let total = crate::people::HOLD_TOTAL;
         assert_eq!(total % gib, 0);
-        has(&format!("export const DEFAULT_TOTAL = {} * GIB;", total / gib));
+        has(&format!(
+            "export const DEFAULT_TOTAL = {} * GIB;",
+            total / gib
+        ));
         // Every offered total is one the core's `hold-total` accepts
         // (1 GB up to 100 times the default), and the default is offered.
         let line = ui
@@ -798,7 +826,10 @@ mod tests {
             .collect();
         assert!(offered.contains(&total), "the default total is offered");
         for t in &offered {
-            assert!((gib..=total * 100).contains(t), "{t} is outside the core's range");
+            assert!(
+                (gib..=total * 100).contains(t),
+                "{t} is outside the core's range"
+            );
         }
 
         has(&format!(
@@ -821,12 +852,24 @@ mod tests {
         let p = people();
         let none = More::default();
         let idle = |s| away(Duration::from_secs(s), HOLD_AFTER);
-        assert_eq!(waiting(&p, &k('b'), Duration::ZERO, idle(30), &none), Arrival::Ask);
-        assert_eq!(waiting(&p, &k('b'), Duration::ZERO, idle(90), &none), Arrival::Hold);
+        assert_eq!(
+            waiting(&p, &k('b'), Duration::ZERO, idle(30), &none),
+            Arrival::Ask
+        );
+        assert_eq!(
+            waiting(&p, &k('b'), Duration::ZERO, idle(90), &none),
+            Arrival::Hold
+        );
         // A 0.5 sender that said no is still asked, idle or not.
-        assert_eq!(waiting(&p, &k('b'), Duration::ZERO, idle(90), &More::new()), Arrival::Ask);
+        assert_eq!(
+            waiting(&p, &k('b'), Duration::ZERO, idle(90), &More::new()),
+            Arrival::Ask
+        );
         for key in [k('e'), k('z')] {
-            assert_eq!(waiting(&p, &key, Duration::ZERO, idle(90), &none), Arrival::Ask);
+            assert_eq!(
+                waiting(&p, &key, Duration::ZERO, idle(90), &none),
+                Arrival::Ask
+            );
         }
     }
 
@@ -855,7 +898,11 @@ mod tests {
             assert_eq!(mode(v.root()), 0o700);
             assert_eq!(mode(&dir), 0o700);
             assert_eq!(mode(&dir.join("1.bin")), 0o600);
-            assert_eq!(mode(&dir.join(INDEX)) & 0o177, 0, "private, never executable");
+            assert_eq!(
+                mode(&dir.join(INDEX)) & 0o177,
+                0,
+                "private, never executable"
+            );
         }
         // Reopening finds it again.
         assert_eq!(Vault::open(d.path()).unwrap().list(), vec![held]);
@@ -877,15 +924,24 @@ mod tests {
 
         let first = hold(&v, &p, &b, &[("a", sixty)]).unwrap();
         let refused = |r: Result<Held>| r.unwrap_err().downcast::<Refused>().unwrap().0;
-        assert_eq!(refused(hold(&v, &p, &b, &[("b", sixty)])), Refusal::PersonFull);
+        assert_eq!(
+            refused(hold(&v, &p, &b, &[("b", sixty)])),
+            Refusal::PersonFull
+        );
         assert_eq!(v.usage(&p, &b), (60, 60));
         // Maya has her own quota, but everyone together may hold only 150.
         let second = hold(&v, &p, &c, &[("c", sixty)]).unwrap();
         assert_eq!(v.usage(&p, &c), (60, 120));
         assert_eq!(refused(hold(&v, &p, &c, &[("d", sixty)])), Refusal::AllFull);
         // Strangers and known contacts are never held at all.
-        assert_eq!(refused(hold(&v, &p, &k('e'), &[("e", "x")])), Refusal::NotAllowed);
-        assert_eq!(refused(hold(&v, &p, &k('z'), &[("e", "x")])), Refusal::NotAllowed);
+        assert_eq!(
+            refused(hold(&v, &p, &k('e'), &[("e", "x")])),
+            Refusal::NotAllowed
+        );
+        assert_eq!(
+            refused(hold(&v, &p, &k('z'), &[("e", "x")])),
+            Refusal::NotAllowed
+        );
         // A huge offer is refused whole, before a byte is stored.
         let mut huge = manifest(&[("big", "")]);
         huge.0[1].size = u64::MAX / 2;
@@ -895,14 +951,20 @@ mod tests {
         let list = v.list();
         assert_eq!(list.len(), 2);
         assert!(list.contains(&first) && list.contains(&second));
-        assert_eq!(fs::read_dir(v.root()).unwrap().count(), 3, "marker and two transfers");
+        assert_eq!(
+            fs::read_dir(v.root()).unwrap().count(),
+            3,
+            "marker and two transfers"
+        );
 
         // Discarding frees the space again.
         v.discard(&first.id).unwrap();
         assert_eq!(v.usage(&p, &b), (0, 60));
         // A sender cannot write past what it offered, so past what was reserved.
         let m = manifest(&[("f", "0123456789")]);
-        let open = v.begin(&p, &b, &m, &Extra::default(), &More::default(), 0).unwrap();
+        let open = v
+            .begin(&p, &b, &m, &Extra::default(), &More::default(), 0)
+            .unwrap();
         assert!(open.write(1, 5, b"0123456").is_err());
         assert!(open.write(1, u64::MAX, b"0").is_err());
         assert!(open.write(0, 0, b"").is_err(), "a folder holds no bytes");
@@ -920,7 +982,11 @@ mod tests {
         let out = d.path().join("Downloads");
         fs::create_dir(&out).unwrap();
         let p = people();
-        let files = [("keep.jpg", "jpeg bytes"), ("skip.mov", "movie"), ("e.txt", "")];
+        let files = [
+            ("keep.jpg", "jpeg bytes"),
+            ("skip.mov", "movie"),
+            ("e.txt", ""),
+        ];
         let held = hold(&v, &p, &k('b'), &files).unwrap();
 
         let got = v.unpack(&held.id, &BTreeSet::from([1, 3]), &out).unwrap();
@@ -930,11 +996,17 @@ mod tests {
         assert_eq!(fs::read(out.join("Trip/keep.jpg")).unwrap(), b"jpeg bytes");
         assert!(fs::read(out.join("Trip/e.txt")).unwrap().is_empty());
         assert!(v.list().is_empty());
-        assert!(!v.root().join(&held.id).exists(), "unticked bytes are deleted");
+        assert!(
+            !v.root().join(&held.id).exists(),
+            "unticked bytes are deleted"
+        );
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(out.join("Trip/keep.jpg")).unwrap().permissions().mode();
+            let mode = fs::metadata(out.join("Trip/keep.jpg"))
+                .unwrap()
+                .permissions()
+                .mode();
             assert_eq!(mode & 0o111, 0, "never executable");
         }
 
@@ -967,14 +1039,18 @@ mod tests {
         assert_eq!(fs::read(out.join("Trip/b")).unwrap(), b"intact");
 
         let m = manifest(&[("c", "0123456789")]);
-        let open = v.begin(&p, &k('b'), &m, &Extra::default(), &More::default(), 0).unwrap();
+        let open = v
+            .begin(&p, &k('b'), &m, &Extra::default(), &More::default(), 0)
+            .unwrap();
         open.write(1, 0, b"01234").unwrap();
         let id = open.id().to_owned();
         assert!(!v.list()[0].sealed);
         assert!(v.unpack(&id, &BTreeSet::from([1]), &out).is_err());
         assert!(open.seal().is_err());
         // Wrong bytes of the right length are not sealed either.
-        let open = v.begin(&p, &k('b'), &m, &Extra::default(), &More::default(), 0).unwrap();
+        let open = v
+            .begin(&p, &k('b'), &m, &Extra::default(), &More::default(), 0)
+            .unwrap();
         open.write(1, 0, b"9876543210").unwrap();
         assert!(open.seal().is_err());
         assert!(v.unpack(&id, &BTreeSet::from([5]), &out).is_err());
@@ -991,7 +1067,9 @@ mod tests {
         let p = people();
         let (b, c) = (k('b'), k('c'));
         let m = manifest(&[("a", "0123456789"), ("e", "")]);
-        let first = v.begin(&p, &b, &m, &Extra::default(), &More::default(), 0).unwrap();
+        let first = v
+            .begin(&p, &b, &m, &Extra::default(), &More::default(), 0)
+            .unwrap();
         first.write(1, 0, b"01234").unwrap();
         let id = first.id().to_owned();
         // Still being written: a second connection must wait.
@@ -1009,7 +1087,12 @@ mod tests {
         assert_eq!(again.stored(1), 5);
         assert_eq!(again.stored(2), 0);
         assert_eq!(again.stored(9), 0);
-        assert!(v.resume(&b, &m).unwrap_err().downcast_ref::<InUse>().is_some());
+        assert!(
+            v.resume(&b, &m)
+                .unwrap_err()
+                .downcast_ref::<InUse>()
+                .is_some()
+        );
         again.write(1, 5, b"56789").unwrap();
         assert_eq!(again.stored(1), 10);
         let held = again.seal().unwrap();
@@ -1030,7 +1113,14 @@ mod tests {
         let v = Vault::open(&d.path().join("app")).unwrap();
         fs::write(d.path().join("victim"), b"keep me").unwrap();
         let upper = "A".repeat(32);
-        for id in ["../victim", "..", "", "/etc", ".metadata_never_index", upper.as_str()] {
+        for id in [
+            "../victim",
+            "..",
+            "",
+            "/etc",
+            ".metadata_never_index",
+            upper.as_str(),
+        ] {
             assert!(v.discard(id).is_err(), "{id}");
             assert!(v.unpack(id, &BTreeSet::new(), d.path()).is_err(), "{id}");
         }
@@ -1046,7 +1136,9 @@ mod tests {
         let p = people();
         let kept = hold(&v, &p, &k('b'), &[("a", "done")]).unwrap();
         let m = manifest(&[("b", "0123456789")]);
-        let open = v.begin(&p, &k('b'), &m, &Extra::default(), &More::default(), 0).unwrap();
+        let open = v
+            .begin(&p, &k('b'), &m, &Extra::default(), &More::default(), 0)
+            .unwrap();
         open.write(1, 0, b"01234").unwrap();
         let unfinished = open.id().to_owned();
         drop(open);
@@ -1061,7 +1153,10 @@ mod tests {
         assert_eq!(gone, want);
         assert_eq!(v.list(), vec![kept]);
         assert!(!v.root().join(&unfinished).exists() && !v.root().join(&bare).exists());
-        assert!(v.root().join(".metadata_never_index").is_file(), "the marker stays");
+        assert!(
+            v.root().join(".metadata_never_index").is_file(),
+            "the marker stays"
+        );
         assert!(v.sweep().is_empty());
     }
 
@@ -1129,7 +1224,9 @@ mod tests {
             expiry_hint: 60,
             ..More::new()
         };
-        let a = v.begin(&p, &k('b'), &m, &Extra::default(), &soon, 1000).unwrap();
+        let a = v
+            .begin(&p, &k('b'), &m, &Extra::default(), &soon, 1000)
+            .unwrap();
         a.write(1, 0, b"x").unwrap();
         let a = a.seal().unwrap();
         let b = hold(&v, &p, &k('b'), &[("a", "x")]).unwrap();
@@ -1137,7 +1234,10 @@ mod tests {
         assert_eq!(v.expire(&p, 1000 + 60_000), vec![a.id]);
         assert_eq!(v.list(), vec![b.clone()]);
         assert!(v.expire(&p, crate::people::HOLD_EXPIRY_MS).is_empty());
-        assert_eq!(v.expire(&p, 1000 + crate::people::HOLD_EXPIRY_MS), vec![b.id]);
+        assert_eq!(
+            v.expire(&p, 1000 + crate::people::HOLD_EXPIRY_MS),
+            vec![b.id]
+        );
         assert!(v.list().is_empty());
     }
 }

@@ -43,7 +43,9 @@ async fn call(sink: &JsValue, method: &str, arg: &JsValue) -> Result<()> {
         .ok()
         .and_then(|f| f.dyn_into().ok())
         .context(FULL)?;
-    let done = f.call1(sink, arg).map_err(|e| anyhow::anyhow!(reason(e, FULL)))?;
+    let done = f
+        .call1(sink, arg)
+        .map_err(|e| anyhow::anyhow!(reason(e, FULL)))?;
     JsFuture::from(js_sys::Promise::resolve(&done))
         .await
         .map_err(|e| anyhow::anyhow!(reason(e, FULL)))?;
@@ -57,7 +59,12 @@ fn reason(e: JsValue, fallback: &str) -> String {
         .ok()
         .filter(|e| e.name() == "BloopStore")
         .map(|e| String::from(e.message()))
-        .map(|m| m.chars().filter(|c| !c.is_control()).take(200).collect::<String>())
+        .map(|m| {
+            m.chars()
+                .filter(|c| !c.is_control())
+                .take(200)
+                .collect::<String>()
+        })
         .filter(|m: &String| !m.is_empty())
         .unwrap_or_else(|| fallback.to_string())
 }

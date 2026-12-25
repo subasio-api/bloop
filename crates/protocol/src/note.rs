@@ -154,7 +154,14 @@ mod tests {
     #[test]
     fn empty_unversioned_or_misdirected_notes_are_refused() {
         assert_eq!(Note::quick("   \u{7} ").checked(), None);
-        assert_eq!(Note { v: 0, ..Note::quick("hi") }.checked(), None);
+        assert_eq!(
+            Note {
+                v: 0,
+                ..Note::quick("hi")
+            }
+            .checked(),
+            None
+        );
         assert_eq!(Note::reply("not-an-id", "hi").checked(), None);
         assert_eq!(Note::reply(&id().to_uppercase(), "hi").checked(), None);
         assert_eq!(Note::decode(&[]), None);
@@ -165,7 +172,11 @@ mod tests {
     fn typed_text_is_checked_before_sending() {
         assert_eq!(check_input("  hi\u{7} there \n").unwrap(), "hi there");
         assert!(check_input("").unwrap_err().contains("Write something"));
-        assert!(check_input(" \n\u{7} ").unwrap_err().contains("Write something"));
+        assert!(
+            check_input(" \n\u{7} ")
+                .unwrap_err()
+                .contains("Write something")
+        );
         assert!(check_input(&"x".repeat(Note::TEXT)).is_ok());
         let long = "x".repeat(Note::TEXT + 1);
         assert!(check_input(&long).unwrap_err().contains("500"));
@@ -180,7 +191,10 @@ mod tests {
         let got = Note::decode(&encode(&later).unwrap()).unwrap();
         assert_eq!(got.text, "hi");
         assert_eq!(got.re, id());
-        let v2 = Note { v: 2, ..Note::quick("hi") };
+        let v2 = Note {
+            v: 2,
+            ..Note::quick("hi")
+        };
         assert_eq!(Note::decode(&v2.encode().unwrap()).unwrap().v, 2);
     }
 
@@ -201,7 +215,11 @@ mod tests {
                 assert_ne!(a, b);
             }
         }
-        assert_eq!(crate::ALPN, b"bloop/1", "the v0.4.2 transfer ALPN is pinned");
+        assert_eq!(
+            crate::ALPN,
+            b"bloop/1",
+            "the v0.4.2 transfer ALPN is pinned"
+        );
     }
 
     /// Even if a note's bytes reached a transfer reader by mistake, they

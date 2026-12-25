@@ -759,8 +759,7 @@ async fn execute(
                 }
             }
             let people = json!(book.view());
-            let mut snapshot =
-                json!({"update":*d.update_status.lock().unwrap(),"people":people,"sharing":sharing,"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"relayStatus":n.relay_diagnostic(),"relays":bloop_relays().iter().map(ToString::to_string).collect::<Vec<_>>(),"discovery":n.discovery_available,"presence":presence,"warnings":warnings,"pairing":*d.pairing.lock().unwrap(),"history":history,"held":held,"preparing":preparing,"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args});
+            let mut snapshot = json!({"update":*d.update_status.lock().unwrap(),"people":people,"sharing":sharing,"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"relayStatus":n.relay_diagnostic(),"relays":bloop_relays().iter().map(ToString::to_string).collect::<Vec<_>>(),"discovery":n.discovery_available,"presence":presence,"warnings":warnings,"pairing":*d.pairing.lock().unwrap(),"history":history,"held":held,"preparing":preparing,"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args});
             // Which relay this computer waits on: "own", "fallback", "public" or "none".
             snapshot["home"] = json!(n.home.as_str());
             return Ok(snapshot);
@@ -829,8 +828,8 @@ async fn execute(
             return Ok(json!(path));
         }
         "beam" | "alias" | "forget" | "folder" | "theme" | "offline" | "trust" | "save"
-        | "login" | "label" | "pin" | "color" | "phone-mark" | "block" | "known-only" | "keep-history"
-        | "hold-after" | "relay" => {
+        | "login" | "label" | "pin" | "color" | "phone-mark" | "block" | "known-only"
+        | "keep-history" | "hold-after" | "relay" => {
             let _guard = d.mutations.lock().await;
             let mut p = d.prefs.lock().unwrap().clone();
             match op.as_str() {
@@ -1272,7 +1271,9 @@ async fn execute(
             if let (Some(peer), Some(re)) = (data["peer"].as_str(), data["transfer"].as_str()) {
                 return Ok(json!(n.reply_to(peer, re, text).await?));
             }
-            let at = data["at"].as_u64().context("That transfer is no longer in the history")?;
+            let at = data["at"]
+                .as_u64()
+                .context("That transfer is no longer in the history")?;
             return Ok(json!(n.reply(at, text).await?));
         }
         // A short note to a saved computer, about no transfer.
@@ -1304,7 +1305,9 @@ async fn execute(
         // names a path, so it can only reveal what the history recorded.
         "reveal-file" => {
             let data: Value = serde_json::from_str(&value)?;
-            let at = data["at"].as_u64().context("That transfer is no longer in the history")?;
+            let at = data["at"]
+                .as_u64()
+                .context("That transfer is no longer in the history")?;
             let i = data["i"].as_u64().context("That file is not listed")?;
             let path = n.history_file(at, usize::try_from(i)?)?;
             app.opener().reveal_item_in_dir(path)?;
@@ -1406,6 +1409,7 @@ async fn command(
 /// The settings schema this build writes. Raising it means writing the
 /// upgrade below; `settings_file` keeps the older file recoverable.
 const SCHEMA: u8 = 1;
+#[cfg(test)]
 fn load_settings(dir: &std::path::Path) -> Result<Settings> {
     load_settings_noting(dir).map(|(p, _)| p)
 }
@@ -1417,7 +1421,10 @@ fn load_settings_noting(dir: &std::path::Path) -> Result<(Settings, Option<Strin
     match std::fs::read(&path) {
         Ok(bytes) => {
             let mut p: Settings = serde_json::from_slice(&bytes)?;
-            anyhow::ensure!(p.schema <= SCHEMA, "This settings file requires a newer Bloop");
+            anyhow::ensure!(
+                p.schema <= SCHEMA,
+                "This settings file requires a newer Bloop"
+            );
             if p.schema < SCHEMA {
                 // Keep the file exactly as it was before upgrading it, so a
                 // failed or undone update can always go back to it.
@@ -1887,7 +1894,12 @@ async fn check_update(app: AppHandle) {
             run_update_check(&app).await;
         }
         // A required release that failed to arrive is tried again sooner.
-        let required = app.state::<Desktop>().update_status.lock().unwrap().required;
+        let required = app
+            .state::<Desktop>()
+            .update_status
+            .lock()
+            .unwrap()
+            .required;
         let wait = if required { 15 * 60 } else { 6 * 3600 };
         tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
     }
@@ -1903,11 +1915,14 @@ async fn run_update_check(app: &AppHandle) {
     d.update_status.lock().unwrap().checking();
     if let Err(e) = download_update(app).await {
         eprintln!("Signed update unavailable. Retrying later.");
-        d.update_status.lock().unwrap().failed(if e.to_string().contains("Bloop kept") {
-            e.to_string()
-        } else {
-            "Bloop could not download the update. Check the connection and try again.".into()
-        });
+        d.update_status
+            .lock()
+            .unwrap()
+            .failed(if e.to_string().contains("Bloop kept") {
+                e.to_string()
+            } else {
+                "Bloop could not download the update. Check the connection and try again.".into()
+            });
     }
     CHECKING.store(false, SeqCst);
 }
@@ -2102,9 +2117,16 @@ mod tests {
             peer: "a".repeat(64),
             held_at: 1,
             expiry_ms: 0,
-            manifest: Manifest(vec![e("Trip", true), e("Trip/a.jpg", false), e("Trip/b.mov", false)]),
+            manifest: Manifest(vec![
+                e("Trip", true),
+                e("Trip/a.jpg", false),
+                e("Trip/b.mov", false),
+            ]),
             message: String::new(),
-            thumbs: vec![Thumb { entry: 1, bytes: vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4] }],
+            thumbs: vec![Thumb {
+                entry: 1,
+                bytes: vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4],
+            }],
             sealed: true,
         };
         let view = held_view(std::slice::from_ref(&h));
@@ -2135,9 +2157,16 @@ mod tests {
             ("https://App.Example.org", "https://app.example.org/"),
             ("https://app.example.org:443", "https://app.example.org/"),
             ("https://App.Example.org:443/", "https://app.example.org/"),
-            ("https://app.example.org:08443", "https://app.example.org:8443/"),
+            (
+                "https://app.example.org:08443",
+                "https://app.example.org:8443/",
+            ),
         ] {
-            assert_eq!(phone_app_address(Some(given)).as_deref(), Some(want), "{given}");
+            assert_eq!(
+                phone_app_address(Some(given)).as_deref(),
+                Some(want),
+                "{given}"
+            );
         }
         for bad in [
             "",
@@ -2191,7 +2220,10 @@ mod tests {
         assert!(!old.extra.contains_key("relay"));
         // A chosen relay is saved under its own name and reads back the same.
         let chosen = personal_relay_choice("https://relay.example.org")?;
-        let saved = serde_json::to_value(Settings { relay: chosen.clone(), ..old })?;
+        let saved = serde_json::to_value(Settings {
+            relay: chosen.clone(),
+            ..old
+        })?;
         assert_eq!(saved["relay"], json!(chosen));
         let back: Settings = serde_json::from_value(saved)?;
         assert_eq!(back.relay, chosen);
@@ -2279,12 +2311,15 @@ mod tests {
     #[test]
     fn old_settings_open_when_the_backup_cannot_be_written() -> Result<()> {
         let dir = tempfile::tempdir()?;
-        let old = br#"{"light":false,"offline":false,"saved":{"friend":"Studio"},"trusted":["friend"]}"#;
+        let old =
+            br#"{"light":false,"offline":false,"saved":{"friend":"Studio"},"trusted":["friend"]}"#;
         std::fs::write(dir.path().join("settings.json"), old)?;
         std::fs::create_dir(dir.path().join(settings_file::backup_name(0)))?;
         let (p, warning) = settings_or_default(dir.path());
         assert!(
-            warning.as_deref().is_some_and(|w| w.contains("free disk space")),
+            warning
+                .as_deref()
+                .is_some_and(|w| w.contains("free disk space")),
             "{warning:?}"
         );
         assert_eq!(p.saved["friend"], "Studio");
@@ -2411,8 +2446,10 @@ mod tests {
             serde_json::from_value(json!({"do": "tier", "person": sam, "tier": "trusted"}))?,
         )?;
         assert!(stopped.is_empty() && !next.trusted.contains(&"sam".to_owned()));
-        let (next, stopped) =
-            change_people(&next, serde_json::from_value(json!({"do": "revoke", "key": "sam"}))?)?;
+        let (next, stopped) = change_people(
+            &next,
+            serde_json::from_value(json!({"do": "revoke", "key": "sam"}))?,
+        )?;
         assert_eq!(stopped, ["sam"]);
         assert!(next.blocked.contains_key("sam"));
         assert!(!next.saved.contains_key("sam") && !next.routes.contains_key("sam"));
@@ -2433,8 +2470,10 @@ mod tests {
         trusted.sort();
         assert_eq!(trusted, ["mac", "sam"]);
         assert_eq!(p.people().siblings("mac")?.len(), 2);
-        let (p, stopped) =
-            change_people(&p, serde_json::from_value(json!({"do": "remove", "person": mac}))?)?;
+        let (p, stopped) = change_people(
+            &p,
+            serde_json::from_value(json!({"do": "remove", "person": mac}))?,
+        )?;
         assert!(stopped.is_empty(), "removing is forgetting, not blocking");
         assert!(p.saved.is_empty() && p.trusted.is_empty() && p.routes.is_empty());
         assert!(p.blocked.is_empty());

@@ -219,7 +219,10 @@ mod tests {
         assert!(r.notice.contains("settings.previous.json"));
         assert!(r.notice.contains("settings-unreadable-7.json"));
         assert_eq!(fs::read(d.path().join(SETTINGS))?, good);
-        assert_eq!(fs::read(d.path().join("settings-unreadable-7.json"))?, b"{broken");
+        assert_eq!(
+            fs::read(d.path().join("settings-unreadable-7.json"))?,
+            b"{broken"
+        );
         Ok(())
     }
 
@@ -302,7 +305,10 @@ mod tests {
         assert!(r.notice.contains("newer Bloop") && r.notice.contains("Add your devices again"));
         assert_eq!(
             files(d.path()),
-            ["settings-from-newer-bloop-v3-5.json", "settings-v1.backup.json"]
+            [
+                "settings-from-newer-bloop-v3-5.json",
+                "settings-v1.backup.json"
+            ]
         );
         // Nothing there at all: nothing to keep, nothing claimed.
         let empty = tempfile::tempdir()?;

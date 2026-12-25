@@ -592,7 +592,10 @@ mod again_tests {
             p("/b/note.txt"),
             p("/b/note.txt"),
         ];
-        assert_eq!(roots(&sources), [p("/a/Trip"), p("/a/Trip2.txt"), p("/b/note.txt")]);
+        assert_eq!(
+            roots(&sources),
+            [p("/a/Trip"), p("/a/Trip2.txt"), p("/b/note.txt")]
+        );
         assert!(roots(&[]).is_empty());
     }
 
@@ -614,7 +617,7 @@ mod again_tests {
         fs::remove_file(&gone).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         let some = again(&picked);
-        assert_eq!(some.present, [kept.clone()]);
+        assert_eq!(some.present.as_slice(), std::slice::from_ref(&kept));
         assert_eq!(some.missing, ["gone.txt", "Folder"]);
         // What is left prepares into a normal share.
         assert_eq!(prepare(some.present).unwrap().manifest.0.len(), 1);

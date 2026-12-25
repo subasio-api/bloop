@@ -75,7 +75,10 @@ pub(crate) fn park_early(
     re: &str,
     reply: Reply,
 ) -> bool {
-    let same = early.iter().filter(|(p, r, _)| p == peer && r == re).count();
+    let same = early
+        .iter()
+        .filter(|(p, r, _)| p == peer && r == re)
+        .count();
     if early.len() >= EARLY || same >= REPLIES {
         return false;
     }
@@ -161,7 +164,10 @@ impl Node {
     /// the entry's thread now, or when the entry is recorded.
     pub async fn reply_to(&self, peer: &str, re: &str, text: &str) -> Result<Reply> {
         let text = outgoing(text)?;
-        ensure!(is_id(re), "Replies need a transfer with another Bloop computer.");
+        ensure!(
+            is_id(re),
+            "Replies need a transfer with another Bloop computer."
+        );
         let id: EndpointId = peer
             .parse()
             .ok()
@@ -282,7 +288,11 @@ impl Node {
                         let p = j.snapshot();
                         p.peer == peer && p.transfer == note.re && !ended(&p.state)
                     });
-                    let reply = Reply { at, mine: false, text: note.text };
+                    let reply = Reply {
+                        at,
+                        mine: false,
+                        text: note.text,
+                    };
                     return live
                         && park_early(
                             &mut self.early_replies.lock().unwrap(),
@@ -346,7 +356,11 @@ mod tests {
 
     #[test]
     fn early_replies_wait_for_their_own_transfer() {
-        let r = |text: &str| Reply { at: 1, mine: true, text: text.into() };
+        let r = |text: &str| Reply {
+            at: 1,
+            mine: true,
+            text: text.into(),
+        };
         let mut early = vec![
             ("alex".to_string(), id(1), r("one")),
             ("sam".to_string(), id(1), r("other device")),
@@ -354,7 +368,10 @@ mod tests {
             ("alex".to_string(), id(1), r("two")),
         ];
         let got = take_early(&mut early, "alex", &id(1));
-        assert_eq!(got.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+        assert_eq!(
+            got.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(),
+            ["one", "two"]
+        );
         assert_eq!(early.len(), 2);
         assert!(take_early(&mut early, "alex", &id(1)).is_empty());
     }
@@ -363,12 +380,24 @@ mod tests {
     /// thread in order with their sender kept.
     #[test]
     fn parked_replies_are_capped_and_keep_their_side() {
-        let r = |mine: bool, text: &str| Reply { at: 1, mine, text: text.into() };
+        let r = |mine: bool, text: &str| Reply {
+            at: 1,
+            mine,
+            text: text.into(),
+        };
         let mut early = vec![];
-        assert!(park_early(&mut early, "alex", &id(1), r(false, "from them")));
+        assert!(park_early(
+            &mut early,
+            "alex",
+            &id(1),
+            r(false, "from them")
+        ));
         assert!(park_early(&mut early, "alex", &id(1), r(true, "from me")));
         let got = take_early(&mut early, "alex", &id(1));
-        assert_eq!(got.iter().map(|x| x.mine).collect::<Vec<_>>(), [false, true]);
+        assert_eq!(
+            got.iter().map(|x| x.mine).collect::<Vec<_>>(),
+            [false, true]
+        );
         // The entry takes them as its thread.
         let mut p = sent("alex", &id(1), 1);
         for x in got {
@@ -382,7 +411,12 @@ mod tests {
         assert!(!park_early(&mut early, "sam", &id(2), r(false, "too many")));
         let mut early = vec![];
         for n in 0..EARLY {
-            assert!(park_early(&mut early, &format!("p{n}"), &id(3), r(false, "x")));
+            assert!(park_early(
+                &mut early,
+                &format!("p{n}"),
+                &id(3),
+                r(false, "x")
+            ));
         }
         assert!(!park_early(&mut early, "late", &id(3), r(false, "x")));
     }
@@ -403,13 +437,23 @@ mod tests {
         }
         assert!(!add_reply(&mut p, false, "one too many".into(), 99));
         assert_eq!(p.replies.len(), REPLIES);
-        assert_eq!(p.replies[1], Reply { at: 1, mine: false, text: "1".into() });
+        assert_eq!(
+            p.replies[1],
+            Reply {
+                at: 1,
+                mine: false,
+                text: "1".into()
+            }
+        );
 
         let mut history: Vec<Progress> = (0..QUICK_NOTES)
             .map(|_| quick_entry("alex", false, "hi".into()))
             .collect();
         assert!(!room_for_note(&history, "alex"));
-        assert!(room_for_note(&history, "sam"), "each device has its own room");
+        assert!(
+            room_for_note(&history, "sam"),
+            "each device has its own room"
+        );
         // Notes written here never use up the other device's room.
         history.pop();
         history.push(quick_entry("alex", true, "mine".into()));
@@ -418,9 +462,15 @@ mod tests {
 
     #[test]
     fn what_is_sent_is_checked_first() {
-        assert_eq!(outgoing("  Got it, thanks \u{7}").unwrap(), "Got it, thanks");
+        assert_eq!(
+            outgoing("  Got it, thanks \u{7}").unwrap(),
+            "Got it, thanks"
+        );
         assert!(outgoing("   ").is_err());
-        assert!(outgoing(&"x".repeat(Note::TEXT + 1)).is_err(), "never cut short");
+        assert!(
+            outgoing(&"x".repeat(Note::TEXT + 1)).is_err(),
+            "never cut short"
+        );
         assert_eq!(outgoing(&"x".repeat(Note::TEXT)).unwrap().len(), Note::TEXT);
     }
 
@@ -458,7 +508,11 @@ mod tests {
     #[test]
     fn listed_files_are_found_by_position_only() {
         let d = tempfile::tempdir().unwrap();
-        let (a, b, gone) = (d.path().join("a.txt"), d.path().join("b.txt"), d.path().join("gone"));
+        let (a, b, gone) = (
+            d.path().join("a.txt"),
+            d.path().join("b.txt"),
+            d.path().join("gone"),
+        );
         fs::write(&a, "a").unwrap();
         fs::write(&b, "b").unwrap();
         let out = Progress {
@@ -535,19 +589,31 @@ mod tests {
         // saved history is read; it comes after the saved entries.
         let fresh = sent("kim", &id(3), 15);
         let history = load_history(&log, vec![fresh]);
-        assert_eq!(history.iter().map(|p| p.at).collect::<Vec<_>>(), [10, 13, 14, 15]);
+        assert_eq!(
+            history.iter().map(|p| p.at).collect::<Vec<_>>(),
+            [10, 13, 14, 15]
+        );
         let (out, back, note) = (&history[0], &history[1], &history[2]);
-        assert_eq!((out.peer.as_str(), out.transfer.as_str()), ("alex", id(1).as_str()));
+        assert_eq!(
+            (out.peer.as_str(), out.transfer.as_str()),
+            ("alex", id(1).as_str())
+        );
         assert!(out.sending && !back.sending);
         assert_eq!(out.route, "LAN");
         assert_eq!(
-            out.replies.iter().map(|r| (r.mine, r.text.as_str())).collect::<Vec<_>>(),
+            out.replies
+                .iter()
+                .map(|r| (r.mine, r.text.as_str()))
+                .collect::<Vec<_>>(),
             [(false, "Missing slide 4"), (true, "Sent it again")]
         );
         assert_eq!(out.sources, [kept.clone(), moved.clone(), deleted.clone()]);
-        assert_eq!(back.received, [saved_here.clone()]);
+        assert_eq!(back.received.as_slice(), std::slice::from_ref(&saved_here));
         assert!(back.replies.is_empty());
-        assert_eq!((note.state.as_str(), note.message.as_str()), (NOTE, "Leaving in 5"));
+        assert_eq!(
+            (note.state.as_str(), note.message.as_str()),
+            (NOTE, "Leaving in 5")
+        );
         assert_eq!(history[3].peer, "kim");
 
         // The file list still reveals what is there after the restart.
@@ -575,7 +641,7 @@ mod tests {
         #[cfg(not(unix))]
         let picked = history[0].sources.clone();
         let some = crate::files::again(&picked);
-        assert_eq!(some.present, [kept.clone()]);
+        assert_eq!(some.present.as_slice(), std::slice::from_ref(&kept));
         #[cfg(unix)]
         assert_eq!(some.missing, ["moved.txt", "deleted.txt", "link.txt"]);
         #[cfg(not(unix))]
@@ -585,7 +651,14 @@ mod tests {
             "That file was moved or deleted."
         );
         // What is left still prepares into a normal share.
-        assert_eq!(crate::files::prepare(some.present).unwrap().manifest.0.len(), 1);
+        assert_eq!(
+            crate::files::prepare(some.present)
+                .unwrap()
+                .manifest
+                .0
+                .len(),
+            1
+        );
     }
 
     /// A missing, unreadable or foreign log loads as empty and never loses
@@ -611,12 +684,19 @@ mod tests {
         use crate::{Aside, set_aside_damaged};
         let d = tempfile::tempdir().unwrap();
         let log = d.path().join("history.json");
-        assert_eq!(set_aside_damaged(&log), Aside::Sound, "missing file is not damage");
+        assert_eq!(
+            set_aside_damaged(&log),
+            Aside::Sound,
+            "missing file is not damage"
+        );
         fs::write(&log, b"[]").unwrap();
         assert_eq!(set_aside_damaged(&log), Aside::Sound, "valid file stays");
         assert!(log.exists());
         fs::write(&log, b"{not json").unwrap();
-        assert_eq!(set_aside_damaged(&log), Aside::Kept("history.damaged.json".into()));
+        assert_eq!(
+            set_aside_damaged(&log),
+            Aside::Kept("history.damaged.json".into())
+        );
         assert!(!log.exists());
         assert_eq!(
             fs::read(d.path().join("history.damaged.json")).unwrap(),
@@ -636,11 +716,23 @@ mod tests {
         fs::write(d.path().join("history.damaged.json"), b"{first").unwrap();
         let newer = br#"{"schema":2,"entries":[{"peer":"alex"}]}"#;
         fs::write(&log, newer).unwrap();
-        assert_eq!(set_aside_damaged(&log), Aside::Kept("history.damaged-2.json".into()));
-        assert_eq!(fs::read(d.path().join("history.damaged.json")).unwrap(), b"{first");
-        assert_eq!(fs::read(d.path().join("history.damaged-2.json")).unwrap(), newer);
+        assert_eq!(
+            set_aside_damaged(&log),
+            Aside::Kept("history.damaged-2.json".into())
+        );
+        assert_eq!(
+            fs::read(d.path().join("history.damaged.json")).unwrap(),
+            b"{first"
+        );
+        assert_eq!(
+            fs::read(d.path().join("history.damaged-2.json")).unwrap(),
+            newer
+        );
         fs::write(&log, b"[oops").unwrap();
-        assert_eq!(set_aside_damaged(&log), Aside::Kept("history.damaged-3.json".into()));
+        assert_eq!(
+            set_aside_damaged(&log),
+            Aside::Kept("history.damaged-3.json".into())
+        );
         assert!(!log.exists());
 
         // Entries a newer Bloop extended with fields this build does not

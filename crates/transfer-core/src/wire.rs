@@ -482,7 +482,8 @@ impl Node {
             if let Some(share) = share {
                 serve(link, j.clone(), share, s, r).await
             } else {
-                self.receive(link, j.clone(), m, extra, Some(more), s, r).await
+                self.receive(link, j.clone(), m, extra, Some(more), s, r)
+                    .await
             }
         };
         tokio::pin!(work);
@@ -642,7 +643,10 @@ impl Node {
                 *j.previews.lock().unwrap() = (more.thumbs.iter())
                     .filter_map(|t| {
                         let entry = *places.get(&(t.entry as usize))?;
-                        Some(Thumb { entry, bytes: t.bytes.clone() })
+                        Some(Thumb {
+                            entry,
+                            bytes: t.bytes.clone(),
+                        })
                     })
                     .collect();
             }
@@ -715,7 +719,11 @@ impl Node {
             p.count = picked.len();
             p.programs = picked.iter().filter(|&&i| runs_code(&m.0[i])).count();
             drop(p);
-            j.note(format!("Left out {} of {} files", all.len() - picked.len(), all.len()));
+            j.note(format!(
+                "Left out {} of {} files",
+                all.len() - picked.len(),
+                all.len()
+            ));
         }
         if shortage(&m, &picked, &root, &state).is_some() {
             bail!(Stop::Final(
@@ -840,7 +848,11 @@ impl Node {
         locked: bool,
     ) -> Result<Option<hold::Bundle>> {
         let book = self.people.lock().unwrap().clone();
-        let waited = if locked { Duration::ZERO } else { hold::HOLD_AFTER };
+        let waited = if locked {
+            Duration::ZERO
+        } else {
+            hold::HOLD_AFTER
+        };
         if hold::waiting(&book, peer, waited, locked, more) != people::Arrival::Hold {
             return Ok(None);
         }

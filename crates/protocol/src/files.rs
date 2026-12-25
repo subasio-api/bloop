@@ -52,7 +52,11 @@ impl Manifest {
     }
     /// The bytes these entries hold.
     pub fn size_of(&self, picked: &[usize]) -> u64 {
-        picked.iter().filter_map(|&i| self.0.get(i)).map(|e| e.size).sum()
+        picked
+            .iter()
+            .filter_map(|&i| self.0.get(i))
+            .map(|e| e.size)
+            .sum()
     }
     pub fn validate(&self) -> Result<()> {
         ensure!(
@@ -158,6 +162,30 @@ pub fn free(name: &str, available: impl Fn(&str) -> bool) -> String {
         .find(|n| available(n))
         .unwrap()
 }
+pub fn compress(name: &str) -> bool {
+    !matches!(
+        name.rsplit('.')
+            .next()
+            .unwrap()
+            .to_ascii_lowercase()
+            .as_str(),
+        "zip"
+            | "gz"
+            | "7z"
+            | "mp4"
+            | "mov"
+            | "mkv"
+            | "jpg"
+            | "jpeg"
+            | "png"
+            | "webp"
+            | "pdf"
+            | "dmg"
+            | "exe"
+            | "heic"
+    )
+}
+
 #[cfg(test)]
 mod chosen_tests {
     use super::*;
@@ -217,16 +245,19 @@ mod chosen_tests {
     #[test]
     fn chosen_and_left_out_add_up_to_the_manifest() {
         let m = bundle();
-        for only in [vec![0u32], vec![1], vec![2], vec![0, 1], vec![0, 2], vec![1, 2]] {
+        for only in [
+            vec![0u32],
+            vec![1],
+            vec![2],
+            vec![0, 1],
+            vec![0, 2],
+            vec![1, 2],
+        ] {
             let picked = m.chosen(Some(&only)).unwrap();
             let left: Vec<usize> = (0..m.0.len())
                 .filter(|i| !m.0[*i].dir && !picked.contains(i))
                 .collect();
-            assert_eq!(
-                m.size_of(&picked) + m.size_of(&left),
-                m.total(),
-                "{only:?}"
-            );
+            assert_eq!(m.size_of(&picked) + m.size_of(&left), m.total(), "{only:?}");
             assert!(m.size_of(&picked) < m.total() || left.is_empty());
         }
     }
@@ -263,27 +294,4 @@ mod chosen_tests {
         assert!(m.chosen(None).unwrap().is_empty());
         assert_eq!(m.size_of(&[]), 0);
     }
-}
-pub fn compress(name: &str) -> bool {
-    !matches!(
-        name.rsplit('.')
-            .next()
-            .unwrap()
-            .to_ascii_lowercase()
-            .as_str(),
-        "zip"
-            | "gz"
-            | "7z"
-            | "mp4"
-            | "mov"
-            | "mkv"
-            | "jpg"
-            | "jpeg"
-            | "png"
-            | "webp"
-            | "pdf"
-            | "dmg"
-            | "exe"
-            | "heic"
-    )
 }

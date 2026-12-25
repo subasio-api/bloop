@@ -146,8 +146,8 @@ impl UpdateStatus {
         if self.required {
             // Keep the known requirement; the download must be tried again.
             self.phase = Phase::Failed;
-            self.error = "The required update is no longer offered. Download Bloop from GitHub."
-                .into();
+            self.error =
+                "The required update is no longer offered. Download Bloop from GitHub.".into();
         } else {
             *self = Self::default();
         }
@@ -228,7 +228,11 @@ pub fn may_install(status: &UpdateStatus, transfers: usize, sharing: bool) -> Re
 /// saved device (see `protocol::decode_release`, which leaves every existing
 /// wire struct as it was) and from the capability labels saved for its device
 /// (`0.4.2`, `0.5.0`, `pwa`, ...). v0.4.2 says nothing and is never guessed.
-pub const MIN_PEER: Release = Release { major: 0, minor: 4, patch: 2 };
+pub const MIN_PEER: Release = Release {
+    major: 0,
+    minor: 4,
+    patch: 2,
+};
 
 /// The newest release a device's capability labels name, if any label is a
 /// release number. Labels such as `pwa` or `msg` are not releases.
@@ -244,7 +248,10 @@ pub fn peer_supported<'a>(caps: impl IntoIterator<Item = &'a str>, minimum: Rele
 }
 
 /// The sentence shown beside a device that is below the minimum, or `None`.
-pub fn peer_notice<'a>(caps: impl IntoIterator<Item = &'a str>, minimum: Release) -> Option<String> {
+pub fn peer_notice<'a>(
+    caps: impl IntoIterator<Item = &'a str>,
+    minimum: Release,
+) -> Option<String> {
     let release = peer_release(caps).filter(|r| *r < minimum)?;
     Some(format!(
         "This device runs Bloop {release}. Update it to {minimum} or newer to send and receive with it. Its saved files and history are untouched."
@@ -282,7 +289,9 @@ pub fn ensure_peer_current<'a>(
     minimum: Release,
 ) -> Result<()> {
     if let Some(release) = judged_release(said, caps).filter(|r| *r < minimum) {
-        bail!("That device runs Bloop {release}. Update it to {minimum} or newer, then send again.");
+        bail!(
+            "That device runs Bloop {release}. Update it to {minimum} or newer, then send again."
+        );
     }
     Ok(())
 }
@@ -334,10 +343,23 @@ mod tests {
     fn release_numbers_are_strict() {
         assert_eq!(
             Release::parse("v0.5.0"),
-            Some(Release { major: 0, minor: 5, patch: 0 })
+            Some(Release {
+                major: 0,
+                minor: 5,
+                patch: 0
+            })
         );
         assert_eq!(Release::parse(" 1.20.3 ").unwrap().to_string(), "1.20.3");
-        for bad in ["", "0.5", "0.5.0.1", "0.5.x", "0.5.0-beta", "-1.0.0", "0..1", "1.2.3 4"] {
+        for bad in [
+            "",
+            "0.5",
+            "0.5.0.1",
+            "0.5.x",
+            "0.5.0-beta",
+            "-1.0.0",
+            "0..1",
+            "1.2.3 4",
+        ] {
             assert_eq!(Release::parse(bad), None, "{bad}");
         }
         assert!(Release::parse("0.10.0") > Release::parse("0.9.9"));
@@ -351,7 +373,10 @@ mod tests {
         let untrusted = STANDARD.encode("untrusted comment: version:9.9.9\nabc\n");
         assert_eq!(signed_version(&untrusted), None);
         assert_eq!(signed_version(&signature("timestamp:1\tfile:x")), None);
-        assert_eq!(signed_version(&signature("version:0.5.0\tversion:0.6.0")), None);
+        assert_eq!(
+            signed_version(&signature("version:0.5.0\tversion:0.6.0")),
+            None
+        );
         assert_eq!(signed_version("not base64 at all!"), None);
     }
 
@@ -386,7 +411,10 @@ mod tests {
         s.progress(10, Some(100));
         s.progress(15, None);
         assert_eq!((s.done, s.total), (25, 100));
-        assert!(!s.blocks(), "nothing blocks before the signature is checked");
+        assert!(
+            !s.blocks(),
+            "nothing blocks before the signature is checked"
+        );
         // A failed download of a not-yet-verified release goes quiet.
         s.failed("Download failed");
         assert_eq!(s, UpdateStatus::default());
@@ -395,7 +423,12 @@ mod tests {
         s.downloading(v);
         s.ready(v, Need::Required);
         assert!(s.blocks());
-        assert!(ensure_current(&s).unwrap_err().to_string().contains("0.5.0"));
+        assert!(
+            ensure_current(&s)
+                .unwrap_err()
+                .to_string()
+                .contains("0.5.0")
+        );
         // Losing the connection or the release afterwards keeps the block.
         s.checking();
         s.failed("Offline");
@@ -412,13 +445,33 @@ mod tests {
         let mut s = UpdateStatus::default();
         s.downloading(v);
         s.ready(v, Need::Required);
-        for op in ["send", "send-again", "retry", "quick-note", "share-ticket", "pair-show", "pair-join", "phone"] {
+        for op in [
+            "send",
+            "send-again",
+            "retry",
+            "quick-note",
+            "share-ticket",
+            "pair-show",
+            "pair-join",
+            "phone",
+        ] {
             assert!(gated(op), "{op} must stop");
             assert!(ensure_current(&s).is_err());
         }
         for op in [
-            "reply", "receive", "accept-only", "unpack-held", "discard-held", "snapshot",
-            "update-install", "update-check", "reveal", "folder", "relay", "pair-end", "cancel-prepare",
+            "reply",
+            "receive",
+            "accept-only",
+            "unpack-held",
+            "discard-held",
+            "snapshot",
+            "update-install",
+            "update-check",
+            "reveal",
+            "folder",
+            "relay",
+            "pair-end",
+            "cancel-prepare",
         ] {
             assert!(!gated(op), "{op} must keep working");
         }
@@ -441,14 +494,23 @@ mod tests {
     fn peers_below_the_minimum_are_named_and_unknown_peers_are_not_guessed() {
         let min = Release::parse("0.5.0").unwrap();
         assert!(!peer_supported(["0.4.2"], min));
-        assert!(peer_supported(["0.4.2", "0.5.0"], min), "the newest label counts");
+        assert!(
+            peer_supported(["0.4.2", "0.5.0"], min),
+            "the newest label counts"
+        );
         assert!(peer_supported(["0.5.1"], min));
         // No release label: a phone page or a device not heard from yet.
         assert!(peer_supported(["pwa", "msg"], min));
         assert!(peer_supported([], min));
-        assert_eq!(peer_release(["pwa", "0.4.2", "0.4.9"]), Release::parse("0.4.9"));
+        assert_eq!(
+            peer_release(["pwa", "0.4.2", "0.4.9"]),
+            Release::parse("0.4.9")
+        );
         let notice = peer_notice(["0.4.2"], min).unwrap();
-        assert!(notice.contains("0.4.2") && notice.contains("0.5.0"), "{notice}");
+        assert!(
+            notice.contains("0.4.2") && notice.contains("0.5.0"),
+            "{notice}"
+        );
         assert!(notice.contains("untouched"));
         assert_eq!(peer_notice(["0.5.0"], min), None);
         assert_eq!(peer_notice(["pwa"], min), None);
@@ -466,10 +528,19 @@ mod tests {
     fn what_a_peer_says_on_the_wire_wins_over_what_was_saved() {
         let min = Release::parse("0.5.0").unwrap();
         // Said on this connection beats an older saved label, both ways.
-        assert_eq!(judged_release(Some("0.5.1"), ["0.4.2"]), Release::parse("0.5.1"));
-        assert_eq!(judged_release(Some("0.4.9"), ["0.5.0"]), Release::parse("0.4.9"));
+        assert_eq!(
+            judged_release(Some("0.5.1"), ["0.4.2"]),
+            Release::parse("0.5.1")
+        );
+        assert_eq!(
+            judged_release(Some("0.4.9"), ["0.5.0"]),
+            Release::parse("0.4.9")
+        );
         // Nothing usable said: the saved label decides; nothing at all: no judgement.
-        assert_eq!(judged_release(Some("v9"), ["0.4.2"]), Release::parse("0.4.2"));
+        assert_eq!(
+            judged_release(Some("v9"), ["0.4.2"]),
+            Release::parse("0.4.2")
+        );
         assert_eq!(judged_release(None, ["pwa"]), None);
 
         assert!(refuse_offer(Some("0.5.0"), [], min).is_none());
@@ -477,10 +548,15 @@ mod tests {
         assert!(why.contains("0.5.0") && why.contains("0.4.9"), "{why}");
         assert!(refuse_offer(None, ["0.4.2"], min).is_some());
         assert!(refuse_offer(None, ["pwa"], min).is_none(), "never a guess");
-        assert!(refuse_offer(None, [], min).is_none(), "a v0.4.2 peer says nothing");
+        assert!(
+            refuse_offer(None, [], min).is_none(),
+            "a v0.4.2 peer says nothing"
+        );
 
         assert!(ensure_peer_current(None, ["0.5.0"], min).is_ok());
-        let e = ensure_peer_current(None, ["0.4.2"], min).unwrap_err().to_string();
+        let e = ensure_peer_current(None, ["0.4.2"], min)
+            .unwrap_err()
+            .to_string();
         assert!(e.contains("0.4.2") && e.contains("0.5.0"), "{e}");
         assert!(ensure_peer_current(Some("0.5.0"), ["0.4.2"], min).is_ok());
     }
@@ -496,7 +572,11 @@ mod tests {
             .find_map(|l| l.strip_prefix("version = \""))
             .and_then(|l| l.strip_suffix('"'))
             .expect("the desktop package names its version");
-        assert_eq!(version, protocol::RELEASE, "bump protocol::RELEASE with the app");
+        assert_eq!(
+            version,
+            protocol::RELEASE,
+            "bump protocol::RELEASE with the app"
+        );
         let conf = include_str!("../../../src-tauri/tauri.conf.json");
         assert!(
             conf.contains(&format!("\"version\": \"{}\"", protocol::RELEASE)),
@@ -533,9 +613,17 @@ mod tests {
         assert!(s.blocks());
         assert_eq!(s.version, "0.5.0");
         assert!(s.error.contains("try again"), "{}", s.error);
-        assert!(may_install(&s, 0, false).is_err(), "nothing partial installs");
+        assert!(
+            may_install(&s, 0, false).is_err(),
+            "nothing partial installs"
+        );
         assert!(s.installing().is_err());
-        assert!(ensure_current(&s).unwrap_err().to_string().contains("0.5.0"));
+        assert!(
+            ensure_current(&s)
+                .unwrap_err()
+                .to_string()
+                .contains("0.5.0")
+        );
         // The retry counts from zero, not from the bytes that were lost.
         s.checking();
         assert!(s.error.is_empty());
@@ -556,8 +644,18 @@ mod tests {
         s.ready(v, Need::Required);
         let busy = may_install(&s, 2, false).unwrap_err().to_string();
         assert!(busy.contains("2 transfers"), "{busy}");
-        assert!(may_install(&s, 1, false).unwrap_err().to_string().contains("1 transfer"));
-        assert!(may_install(&s, 0, true).unwrap_err().to_string().contains("phone"));
+        assert!(
+            may_install(&s, 1, false)
+                .unwrap_err()
+                .to_string()
+                .contains("1 transfer")
+        );
+        assert!(
+            may_install(&s, 0, true)
+                .unwrap_err()
+                .to_string()
+                .contains("phone")
+        );
         may_install(&s, 0, false)?;
         s.installing()?;
         assert!(s.installing().is_err(), "one install at a time");

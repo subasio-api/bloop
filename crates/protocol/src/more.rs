@@ -272,7 +272,7 @@ mod tests {
     fn malicious_previews_are_dropped() {
         let more = More {
             thumbs: vec![
-                thumb(1, jpeg(More::THUMB_BYTES + 1)),    // oversized
+                thumb(1, jpeg(More::THUMB_BYTES + 1)),     // oversized
                 thumb(2, b"<svg onload=alert(1)>".into()), // wrong type
                 thumb(0, jpeg(10)),                        // a folder
                 thumb(4, jpeg(10)),                        // past the end
@@ -354,7 +354,15 @@ mod tests {
         assert_eq!(release_label("0.5.0").as_deref(), Some("0.5.0"));
         assert_eq!(release_label("10.20.300").as_deref(), Some("10.20.300"));
         for bad in [
-            "", "0.5", "0.5.0.1", "v0.5.0", "0.5.0-beta", " 0.5.0", "0..0", "0.5.x", "99999.0.0",
+            "",
+            "0.5",
+            "0.5.0.1",
+            "v0.5.0",
+            "0.5.0-beta",
+            " 0.5.0",
+            "0..0",
+            "0.5.x",
+            "99999.0.0",
             "0.5.0\n",
         ] {
             assert_eq!(release_label(bad), None, "{bad:?}");
@@ -372,7 +380,10 @@ mod tests {
         }
         assert!(!release_below("0.1.0", "not a release"));
         assert!(release_label(RELEASE).is_some());
-        assert!(!release_below(RELEASE, MIN_PEER_RELEASE), "this build accepts itself");
+        assert!(
+            !release_below(RELEASE, MIN_PEER_RELEASE),
+            "this build accepts itself"
+        );
     }
 
     #[test]

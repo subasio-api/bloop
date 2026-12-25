@@ -29,11 +29,9 @@ pub use pairing::{CODE_LIFE, Showing};
 pub use presence::Presence;
 pub use protocol::{
     ALPN, CHUNK, Digest, Entry, Extra, Home, HomeWatch, Manifest, More, OwnRetry, PRESENCE_ALPN,
-    Thumb,
-    bloop_relays, clean, personal_relay_choice, use_personal_relay,
-    compress, device_code, fingerprint,
+    Thumb, bloop_relays, clean, compress, device_code, fingerprint,
     pairing::{PairCode, Paired},
-    parse_device,
+    parse_device, personal_relay_choice, use_personal_relay,
 };
 use protocol::{
     DIRECT_ALPN, NOTE_ALPN, allowed_relay, direct::Direct, free, is_bloop_relay, messages::*,
@@ -292,7 +290,10 @@ impl Job {
 }
 /// `Held` means the files arrived into the holding area, not the save folder.
 pub fn ended(state: &str) -> bool {
-    matches!(state, "Complete" | "Held" | "Failed" | "Canceled" | "Declined")
+    matches!(
+        state,
+        "Complete" | "Held" | "Failed" | "Canceled" | "Declined"
+    )
 }
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
@@ -376,7 +377,11 @@ pub(crate) fn set_aside_damaged(path: &std::path::Path) -> Aside {
             let to = path.with_file_name(&name);
             let kept = fs::rename(path, &to).is_ok()
                 || fs::copy(path, &to).is_ok_and(|n| n == b.len() as u64);
-            if kept { Aside::Kept(name) } else { Aside::Stuck }
+            if kept {
+                Aside::Kept(name)
+            } else {
+                Aside::Stuck
+            }
         }
         _ => Aside::Sound,
     }
@@ -853,7 +858,8 @@ impl Node {
     /// the computer again clears it. Nothing about it leaves this computer.
     pub fn set_idle(&self, idle: Duration) {
         let away = hold::away(idle, *self.hold_after.lock().unwrap());
-        self.away.send_if_modified(|a| std::mem::replace(a, away) != away);
+        self.away
+            .send_if_modified(|a| std::mem::replace(a, away) != away);
     }
     /// Whether the last [`Node::set_idle`] found nobody using this computer.
     pub fn is_away(&self) -> bool {

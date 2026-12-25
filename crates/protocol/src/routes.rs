@@ -73,7 +73,10 @@ pub fn personal_relay_choice(input: &str) -> Result<String> {
     if input.is_empty() {
         return Ok(String::new());
     }
-    ensure!(input.len() <= MAX_RELAY_ADDRESS, "That relay address is too long");
+    ensure!(
+        input.len() <= MAX_RELAY_ADDRESS,
+        "That relay address is too long"
+    );
     ensure!(
         !input.contains([',', ' ', '\n', '\t']),
         "Enter one relay address"
@@ -358,13 +361,19 @@ mod tests {
              https://relay.example.org,{first},HTTPS://two.example.org\n\
              https://three.example.org https://four.example.org https://five.example.org"
         );
-        let got: Vec<String> = parse_relay_list(&list).iter().map(|r| r.to_string()).collect();
+        let got: Vec<String> = parse_relay_list(&list)
+            .iter()
+            .map(|r| r.to_string())
+            .collect();
         assert_eq!(got.len(), MAX_BLOOP_RELAYS, "{got:?}");
         assert!(got[0].starts_with("https://relay.example.org"));
         assert!(got[1].starts_with("https://two.example.org"));
         assert!(got[2].starts_with("https://three.example.org"));
         assert!(got[3].starts_with("https://four.example.org"));
-        assert!(!got.iter().any(|r| r.contains("plain") || r.contains("five")));
+        assert!(
+            !got.iter()
+                .any(|r| r.contains("plain") || r.contains("five"))
+        );
         // The public relays are the fallback, not an own relay.
         assert!(!got.contains(&first));
         assert!(parse_relay_list("").is_empty());
@@ -433,7 +442,12 @@ mod tests {
         // Dropped: wait, keeping the time of the drop.
         assert!(!w.observe(Home::Own, false, false, t0));
         assert_eq!(w.lost_since(), Some(t0));
-        assert!(!w.observe(Home::Own, false, false, t0 + OWN_DROP_WAIT - Duration::from_secs(1)));
+        assert!(!w.observe(
+            Home::Own,
+            false,
+            false,
+            t0 + OWN_DROP_WAIT - Duration::from_secs(1)
+        ));
         // A brief blip that recovers starts the wait again.
         assert!(!w.observe(Home::Own, true, false, t0 + Duration::from_secs(10)));
         assert!(w.lost_since().is_none());
@@ -443,7 +457,12 @@ mod tests {
         assert!(!w.observe(Home::Own, false, true, t1 + OWN_DROP_WAIT));
         assert_eq!(w.lost_since(), Some(t1));
         // Idle again: move now, without another full wait.
-        assert!(w.observe(Home::Own, false, false, t1 + OWN_DROP_WAIT + Duration::from_secs(1)));
+        assert!(w.observe(
+            Home::Own,
+            false,
+            false,
+            t1 + OWN_DROP_WAIT + Duration::from_secs(1)
+        ));
         // Any other home never moves, however long it is disconnected.
         for h in [Home::None, Home::Public, Home::Fallback] {
             let mut w = HomeWatch::default();
@@ -455,7 +474,15 @@ mod tests {
         for s in ["Transferring", "Receiving", "Holding", "Request"] {
             assert!(blocks_home_move(s), "{s}");
         }
-        for s in ["Sharing", "Queued", "Paused", "Reconnecting", "Complete", "Held", "Failed"] {
+        for s in [
+            "Sharing",
+            "Queued",
+            "Paused",
+            "Reconnecting",
+            "Complete",
+            "Held",
+            "Failed",
+        ] {
             assert!(!blocks_home_move(s), "{s}");
         }
     }
@@ -474,7 +501,11 @@ mod tests {
         // The first ask waits a while after falling back.
         assert!(!r.due(Home::Fallback, false, t0));
         assert_eq!(r.next_ask(), Some(t0 + OWN_RETRY_FIRST));
-        assert!(!r.due(Home::Fallback, false, t0 + OWN_RETRY_FIRST - Duration::from_secs(1)));
+        assert!(!r.due(
+            Home::Fallback,
+            false,
+            t0 + OWN_RETRY_FIRST - Duration::from_secs(1)
+        ));
         // Due, but a transfer is moving: not now, and the plan stays.
         assert!(!r.due(Home::Fallback, true, t0 + OWN_RETRY_FIRST));
         assert_eq!(r.next_ask(), Some(t0 + OWN_RETRY_FIRST));
@@ -513,7 +544,9 @@ mod tests {
         if bloop_relays().is_empty() {
             let id = iroh::SecretKey::generate().public();
             assert!(parse_device(&format!("{id}@relay=https://relay.example.org")).is_err());
-            assert!(!allowed_relay(&"https://relay.example.org".parse().unwrap()));
+            assert!(!allowed_relay(
+                &"https://relay.example.org".parse().unwrap()
+            ));
         }
         // ...and every public relay and every listed own relay is accepted.
         for r in public().iter().chain(bloop_relays().iter()) {
@@ -583,7 +616,11 @@ mod tests {
         // A choice is the only own relay, so it is the home and tried first.
         let chosen = relays_for_choice("https://mine.example.org", &built);
         assert_eq!(chosen.len(), 1);
-        assert!(chosen[0].to_string().starts_with("https://mine.example.org"));
+        assert!(
+            chosen[0]
+                .to_string()
+                .starts_with("https://mine.example.org")
+        );
         assert_eq!(first_home(&chosen, false), Home::Own);
         let order = order_relays(&chosen, public());
         assert_eq!(order[0], TransportAddr::Relay(chosen[0].clone()));
@@ -593,10 +630,17 @@ mod tests {
             assert!(order.contains(&TransportAddr::Relay(r)));
         }
         // A settings file edited by hand never stops Bloop or adds a relay.
-        for bad in ["http://plain.example.org", "nonsense", "https://a.org,https://b.org"] {
+        for bad in [
+            "http://plain.example.org",
+            "nonsense",
+            "https://a.org,https://b.org",
+        ] {
             assert_eq!(relays_for_choice(bad, &built), built, "{bad}");
         }
         let public_choice = public()[0].to_string();
-        assert_eq!(relays_for_choice(&public_choice, &[]), Vec::<iroh::RelayUrl>::new());
+        assert_eq!(
+            relays_for_choice(&public_choice, &[]),
+            Vec::<iroh::RelayUrl>::new()
+        );
     }
 }
