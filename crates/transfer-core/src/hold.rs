@@ -542,7 +542,8 @@ impl Bundle {
             ensure!(h == e.hash, "{} did not arrive intact", e.name);
         }
         for i in 0..self.ix.held.manifest.0.len() {
-            if let Ok(f) = File::open(data(&self.dir, i)) {
+            if let Ok(f) = OpenOptions::new().write(true).open(data(&self.dir, i)) {
+                // Windows requires a writable handle for FlushFileBuffers.
                 f.sync_all()?;
             }
         }
