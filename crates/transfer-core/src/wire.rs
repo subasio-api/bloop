@@ -1370,7 +1370,7 @@ async fn fetch(
     }
     let fresh = !part.try_exists()?;
     let mut opts = fs::OpenOptions::new();
-    opts.write(true).create_new(fresh);
+    opts.read(true).write(true).create_new(fresh);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -1416,10 +1416,19 @@ async fn fetch(
         j.update(n as u64, false);
         left -= n as u64;
     }
-    let f = f.into_std().await;
+    let mut f = f.into_std().await;
     let job = j.clone();
     let saved = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
-        ensure!(hash(&part)? == e.hash, "Full file verification failed");
+        // Windows byte-range locks also block reads through a second handle.
+        // Verify through the handle that owns the lock.
+        use std::io::Seek;
+        f.seek(SeekFrom::Start(0))?;
+        let mut digest = blake3::Hasher::new();
+        digest.update_reader(&mut f)?;
+        ensure!(
+            *digest.finalize().as_bytes() == e.hash,
+            "Full file verification failed"
+        );
         // Checking a large file takes a while. Cancel still counts.
         ensure!(!job.canceled(), "Canceled");
         mark_received(&part);
