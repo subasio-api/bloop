@@ -46,12 +46,12 @@ impl Node {
                                 fresh
                                     .addrs
                                     .into_iter()
-                                    .filter(|a| match a {
-                                        TransportAddr::Ip(_) => true,
-                                        TransportAddr::Relay(r) => {
-                                            !self.offline && allowed_relay(r)
+                                    .filter_map(|a| match a {
+                                        TransportAddr::Ip(_) => Some(a),
+                                        TransportAddr::Relay(r) if !self.offline => {
+                                            listed_relay(&r).map(TransportAddr::Relay)
                                         }
-                                        _ => false,
+                                        _ => None,
                                     })
                                     .take(20),
                             );

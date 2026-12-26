@@ -25,6 +25,10 @@ const OPENING: Duration = Duration::from_secs(20);
 
 /// Addresses a phone could reach, best guesses first.
 fn interfaces() -> Vec<IpAddr> {
+    // A firewall may stop a test program's traffic on a real network.
+    if cfg!(test) {
+        return vec![[127, 0, 0, 1].into()];
+    }
     let mut ips: Vec<IpAddr> = local_ip_address::list_afinet_netifas()
         .unwrap_or_default()
         .into_iter()
@@ -129,33 +133,7 @@ impl Node {
             .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
             .set_sctp_max_buffered_amount(BUFFER)
             .build(Instant::now());
-        let server = timeout(Duration::from_secs(1), tokio::net::lookup_host(STUN))
-            .await
-            .ok()
-            .and_then(|found| found.ok()?.find(|a| a.is_ipv4()));
-        let mut asking = JoinSet::new();
-        for ip in interfaces() {
-            let Ok(socket) = UdpSocket::bind((ip, 0)).await else {
-                continue;
-            };
-            asking.spawn(async move {
-                let public = match server {
-                    Some(server) if ip.is_ipv4() => public_address(&socket, server).await,
-                    _ => None,
-                };
-                (socket, public)
-            });
-        }
-        let mut sockets = vec![];
-        while let Some(Ok((socket, public))) = asking.join_next().await {
-            let here = socket.local_addr()?;
-            rtc.add_local_candidate(Candidate::host(here, "udp")?);
-            if let Some(public) = public.filter(|p| *p != here) {
-                rtc.add_local_candidate(Candidate::server_reflexive(public, here, "udp")?);
-            }
-            sockets.push(Arc::new(socket));
-        }
-        ensure!(!sockets.is_empty(), "No network");
+        let sockets = gather(&mut rtc, !self.offline).await?;
         let answer = rtc.sdp_api().accept_offer(offer)?;
         put(&mut s, answer.to_sdp_string().as_bytes()).await?;
         s.finish()?;
@@ -163,7 +141,10 @@ impl Node {
         let node = self.clone();
         tokio::spawn(async move {
             tokio::select! {
-                r = carry(&node, id, rtc, sockets) => if let Err(e) = r {
+                r = carry(&node.direct, id, rtc, sockets, || {
+                    // Something may be waiting for this phone.
+                    node.discovered.send_replace(id);
+                }) => if let Err(e) = r {
                     eprintln!("Direct channel ended: {e:#}");
                 },
                 _ = node.endpoint.closed() => {}
@@ -174,12 +155,45 @@ impl Node {
         Ok(())
     }
 }
+/// Open a socket on every network and tell the channel where they are.
+async fn gather(rtc: &mut Rtc, internet: bool) -> Result<Vec<Arc<UdpSocket>>> {
+    let server = async {
+        let look = timeout(Duration::from_secs(1), tokio::net::lookup_host(STUN));
+        look.await.ok()?.ok()?.find(|a| a.is_ipv4())
+    };
+    let server = if internet { server.await } else { None };
+    let mut asking = JoinSet::new();
+    for ip in interfaces() {
+        let Ok(socket) = UdpSocket::bind((ip, 0)).await else {
+            continue;
+        };
+        asking.spawn(async move {
+            let public = match server {
+                Some(server) if ip.is_ipv4() => public_address(&socket, server).await,
+                _ => None,
+            };
+            (socket, public)
+        });
+    }
+    let mut sockets = vec![];
+    while let Some(Ok((socket, public))) = asking.join_next().await {
+        let here = socket.local_addr()?;
+        rtc.add_local_candidate(Candidate::host(here, "udp")?);
+        if let Some(public) = public.filter(|p| *p != here) {
+            rtc.add_local_candidate(Candidate::server_reflexive(public, here, "udp")?);
+        }
+        sockets.push(Arc::new(socket));
+    }
+    ensure!(!sockets.is_empty(), "No network");
+    Ok(sockets)
+}
 /// Run the channel until it closes, passing packets between it and iroh.
 async fn carry(
-    node: &Node,
+    direct: &Direct,
     id: EndpointId,
     mut rtc: Rtc,
     sockets: Vec<Arc<UdpSocket>>,
+    opened: impl Fn(),
 ) -> Result<()> {
     let (arrived, mut packets) = mpsc::channel(1024);
     let mut readers = JoinSet::new();
@@ -203,6 +217,8 @@ async fn carry(
             }
         });
     }
+    // Without a first tick it only answers, and never calls the phone itself.
+    rtc.handle_input(Input::Timeout(Instant::now()))?;
     let opening = tokio::time::Instant::now() + OPENING;
     let mut open: Option<(ChannelId, Link)> = None;
     loop {
@@ -216,9 +232,8 @@ async fn carry(
                     }
                 }
                 Output::Event(Event::ChannelOpen(channel, _)) if open.is_none() => {
-                    open = Some((channel, node.direct.attach(id)));
-                    // Something may be waiting for this phone.
-                    node.discovered.send_replace(id);
+                    open = Some((channel, direct.attach(id)));
+                    opened();
                 }
                 Output::Event(Event::ChannelData(data)) => {
                     if let Some((_, link)) = &open {
@@ -291,6 +306,119 @@ mod tests {
         assert_eq!(
             readable(offer).await,
             "v=0\r\na=candidate:2 1 udp 1 192.0.2.1 9 typ host\r\n"
+        );
+    }
+
+    /// Plays the browser's part: offer a channel over the ordinary connection.
+    async fn dial(secret: &SecretKey, direct: &Direct, computer: &Arc<Node>) -> Result<()> {
+        let mut rtc = RtcConfig::new()
+            .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
+            .build(Instant::now());
+        let sockets = gather(&mut rtc, false).await?;
+        let mut api = rtc.sdp_api();
+        api.add_channel_with_config(str0m::channel::ChannelConfig {
+            label: "bloop".into(),
+            ordered: false,
+            ..Default::default()
+        });
+        let (offer, pending) = api.apply().unwrap();
+        let port = computer.endpoint.bound_sockets();
+        let port = port.iter().find(|a| a.is_ipv4()).unwrap().port();
+        let id = computer.endpoint.id();
+        let to = EndpointAddr::new(id).with_ip_addr(([127, 0, 0, 1], port).into());
+        let ordinary = Endpoint::builder(presets::Minimal)
+            .secret_key(secret.clone())
+            .bind()
+            .await?;
+        let c = ordinary.connect(to, DIRECT_ALPN).await?;
+        let (mut s, mut r) = c.open_bi().await?;
+        put(&mut s, offer.to_sdp_string().as_bytes()).await?;
+        let answer = String::from_utf8(take(&mut r).await?)?;
+        c.close(0u32.into(), b"");
+        ordinary.close().await;
+        let answer = str0m::change::SdpAnswer::from_sdp_string(&answer)?;
+        rtc.sdp_api().accept_answer(pending, answer)?;
+        let direct = direct.clone();
+        tokio::spawn(async move { carry(&direct, id, rtc, sockets, || ()).await });
+        Ok(())
+    }
+    #[tokio::test]
+    async fn only_saved_phones_get_a_channel_and_it_carries_bloop() {
+        let dir = tempfile::tempdir().unwrap();
+        let bind = |name: &str, offline| {
+            Node::bind(dir.path().join(name), dir.path().join("out"), offline)
+        };
+        let (computer, _) = bind("c", false).await.unwrap();
+        let secret = SecretKey::generate();
+        let (me, id) = (secret.public(), computer.endpoint.id());
+        let direct = Direct::default();
+        // Like a browser, this endpoint has no network of its own.
+        let phone = Endpoint::builder(presets::Minimal)
+            .secret_key(secret.clone())
+            .clear_ip_transports()
+            .add_custom_transport(Arc::new(direct.clone()))
+            .bind()
+            .await
+            .unwrap();
+        assert!(dial(&secret, &direct, &computer).await.is_err(), "stranger");
+        computer.known.lock().unwrap().push(me.to_string());
+        computer.blocked.lock().unwrap().push(me.to_string());
+        assert!(dial(&secret, &direct, &computer).await.is_err(), "blocked");
+        computer.blocked.lock().unwrap().clear();
+        assert!(computer.direct.route(me).is_none());
+
+        // Saved, but this computer uses the local network only.
+        let (local, _) = bind("local", true).await.unwrap();
+        local.known.lock().unwrap().push(me.to_string());
+        assert!(dial(&secret, &direct, &local).await.is_err(), "local only");
+        local.endpoint.close().await;
+
+        dial(&secret, &direct, &computer).await.unwrap();
+        let opened = async {
+            while direct.route(id).is_none() || computer.direct.route(me).is_none() {
+                sleep(Duration::from_millis(20)).await;
+            }
+        };
+        timeout(Duration::from_secs(15), opened).await.unwrap();
+        let mut to = EndpointAddr::new(id);
+        to.addrs.extend(direct.route(id));
+        let connect = phone.connect(to, PRESENCE_ALPN);
+        let c = timeout(Duration::from_secs(10), connect).await;
+        let c = c.unwrap().unwrap();
+        assert_eq!(c.remote_id(), id);
+        c.close(0u32.into(), b"");
+        phone.close().await;
+        computer.endpoint.close().await;
+    }
+
+    /// A phone's firewall lets packets in only from an address it has written
+    /// to, and so does the computer's. Neither may wait for the other.
+    #[tokio::test]
+    async fn the_computer_calls_a_phone_that_has_not_called_yet() {
+        let config =
+            || RtcConfig::new().set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()));
+        let (mut phone, mut computer) = (
+            config().build(Instant::now()),
+            config().build(Instant::now()),
+        );
+        let quiet = gather(&mut phone, false).await.unwrap();
+        let mut api = phone.sdp_api();
+        api.add_channel("bloop".into());
+        let (offer, _) = api.apply().unwrap();
+        let sockets = gather(&mut computer, false).await.unwrap();
+        computer.sdp_api().accept_offer(offer).unwrap();
+        let id = SecretKey::generate().public();
+        let calling =
+            tokio::spawn(
+                async move { carry(&Direct::default(), id, computer, sockets, || ()).await },
+            );
+        let mut buf = [0; 2048];
+        let heard = timeout(Duration::from_secs(5), quiet[0].recv_from(&mut buf)).await;
+        calling.abort();
+        let (n, _) = heard.expect("the computer never called").unwrap();
+        assert!(
+            n >= 20 && buf[4..8] == [0x21, 0x12, 0xa4, 0x42],
+            "a STUN call"
         );
     }
 }

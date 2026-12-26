@@ -1,5 +1,6 @@
 //! Device codes: who a device is and where it may be reached.
-use anyhow::{Result, ensure};
+use crate::browser::browser_relay;
+use anyhow::{Context as _, Result, ensure};
 use iroh::{EndpointAddr, EndpointId, TransportAddr};
 
 pub fn fingerprint(id: EndpointId) -> String {
@@ -29,7 +30,7 @@ pub fn parse_relay_list(list: &str) -> Vec<iroh::RelayUrl> {
         let Ok(url) = entry.parse::<iroh::RelayUrl>() else {
             continue;
         };
-        if out.contains(&url) || is_public_relay(&url) {
+        if out.iter().any(|r| same_relay(r, &url)) || is_public_relay(&url) {
             continue;
         }
         out.push(url);
@@ -58,7 +59,25 @@ pub fn bloop_relays() -> std::sync::Arc<[iroh::RelayUrl]> {
 }
 /// Is this one of the owner's relays (fast), rather than a shared public one?
 pub fn is_bloop_relay(relay: &iroh::RelayUrl) -> bool {
-    bloop_relays().contains(relay)
+    bloop_relays().iter().any(|r| same_relay(r, relay))
+}
+/// Do these name one relay? Browsers leave out the final dot of its name.
+fn same_relay(a: &iroh::RelayUrl, b: &iroh::RelayUrl) -> bool {
+    a == b || browser_relay(a) == browser_relay(b)
+}
+/// This relay exactly as this build lists it, or `None` for one it does not.
+/// Only that form is kept or sent on, so a device never holds two connections
+/// to one relay, and 0.4.2, which compares names exactly, reads every code.
+pub fn listed_relay(relay: &iroh::RelayUrl) -> Option<iroh::RelayUrl> {
+    let own = bloop_relays()
+        .iter()
+        .find(|r| same_relay(r, relay))
+        .cloned();
+    own.or_else(|| listed_public(relay))
+}
+fn listed_public(relay: &iroh::RelayUrl) -> Option<iroh::RelayUrl> {
+    let public: Vec<iroh::RelayUrl> = iroh::endpoint::default_relay_mode().relay_map().urls();
+    public.into_iter().find(|r| same_relay(r, relay))
 }
 /// Longest personal relay address Settings accepts.
 pub const MAX_RELAY_ADDRESS: usize = 255;
@@ -116,9 +135,7 @@ pub fn use_personal_relay(stored: &str) -> std::sync::Arc<[iroh::RelayUrl]> {
     bloop_relays()
 }
 fn is_public_relay(relay: &iroh::RelayUrl) -> bool {
-    iroh::endpoint::default_relay_mode()
-        .relay_map()
-        .contains(relay)
+    listed_public(relay).is_some()
 }
 /// Every relay a Bloop device can be waiting on: Bloop's own first, then the
 /// public ones as the fallback. There are only a few, so a device can be
@@ -302,6 +319,7 @@ pub fn device_code(addr: &EndpointAddr) -> String {
         .chain(
             addr.relay_urls()
                 .filter(|r| code_relay(r))
+                .filter_map(listed_public)
                 .take(4)
                 .map(|r| format!("relay={r}")),
         )
@@ -333,9 +351,8 @@ pub fn parse_device(code: &str) -> Result<EndpointAddr> {
     for (i, value) in parts.enumerate() {
         ensure!(i < 20, "Too many device addresses");
         if let Some(value) = value.strip_prefix("relay=") {
-            let relay = value.parse()?;
-            ensure!(allowed_relay(&relay), "Unknown Bloop relay");
-            addr = addr.with_relay_url(relay);
+            let relay = listed_relay(&value.parse()?);
+            addr = addr.with_relay_url(relay.context("Unknown Bloop relay")?);
         } else {
             let candidate = value.parse()?;
             ensure!(direct_candidate(&candidate), "Invalid direct address");
@@ -642,5 +659,44 @@ mod tests {
             relays_for_choice(&public_choice, &[]),
             Vec::<iroh::RelayUrl>::new()
         );
+    }
+
+    /// Browsers wait on `relay.example.org` while computers write
+    /// `relay.example.org.`; both are the same relay.
+    #[test]
+    fn a_relay_is_recognized_with_or_without_its_final_dot() {
+        let id = iroh::SecretKey::from_bytes(&[7; 32]).public();
+        let mut computer = EndpointAddr::new(id);
+        let mut phone = EndpointAddr::new(id);
+        for listed in public() {
+            assert!(listed.host_str().unwrap().ends_with('.'), "{listed}");
+            let plain: iroh::RelayUrl = listed.as_str().replace("link./", "link/").parse().unwrap();
+            assert_ne!(plain, listed);
+            assert!(allowed_relay(&plain) && !is_bloop_relay(&plain));
+            assert!(personal_relay_choice(plain.as_str()).is_err(), "{plain}");
+            assert!(parse_relay_list(plain.as_str()).is_empty());
+            computer = computer.with_relay_url(listed);
+            phone = phone.with_relay_url(plain);
+        }
+        // A phone's code names relays the way 0.4.2 knows them, exactly.
+        assert_eq!(device_code(&phone), device_code(&computer));
+        assert_eq!(device_code(&phone).matches("relay=").count(), 4);
+        // A code read in either form gives one address per relay.
+        let by_hand = format!(
+            "{id}@relay={}",
+            public()[0].as_str().replace("link./", "link/")
+        );
+        let read = parse_device(&by_hand).unwrap();
+        assert_eq!(read.relay_urls().next(), Some(&public()[0]));
+        // An address that only looks alike stays a stranger's.
+        for other in [
+            "https://n0.iroh.link",
+            "https://use1-1.relay.n0.iroh.link.example.org",
+            "https://use1-1.relay.n0.iroh.link:8443",
+            "http://use1-1.relay.n0.iroh.link",
+        ] {
+            assert!(!allowed_relay(&other.parse().unwrap()), "{other}");
+        }
+        assert_eq!(parse_relay_list("https://a.org,https://a.org.").len(), 1);
     }
 }

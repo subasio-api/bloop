@@ -5061,6 +5061,7 @@ dependencies = [
  "bytes",
  "iroh",
  "iroh-base",
+ "n0-future",
  "n0-watcher",
  "noq-udp",
  "postcard",
@@ -5070,6 +5071,7 @@ dependencies = [
  "serde_json",
  "spake2",
  "tokio",
+ "url",
 ]
 
 [[package]]

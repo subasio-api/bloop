@@ -240,6 +240,53 @@ test("a new version shows on the next launch, and opens offline", async ({
   expect(await second.locator("script[src]").getAttribute("src")).toContain(next);
 });
 
+/** Every relay address the page asks. No such host exists here, so the timing
+    question a phone picks its relay by is answered in the relay's place. */
+async function relays(page: Page) {
+  const seen = new Set<string>();
+  await page.context().route(
+    (url) => url.pathname.endsWith("/ping"),
+    (route) => {
+      seen.add(route.request().url());
+      return route.fulfill({ headers: { "access-control-allow-origin": "*" } });
+    },
+  );
+  // Playwright's own event for sockets waits for a host that exists.
+  const cdp = await page.context().newCDPSession(page);
+  cdp.on("Network.webSocketCreated", (w) => seen.add(w.url.split("?")[0]));
+  await cdp.send("Network.enable");
+  return seen;
+}
+const sockets = (seen: Set<string>) => [...seen].filter((u) => u.startsWith("wss:")).sort();
+const dotted = (seen: Set<string>) =>
+  [...seen].filter((u) => new URL(u).hostname.endsWith("."));
+
+// Safari refuses the certificate of a name written with its final dot, which
+// is how the relays are listed. Chromium accepts it, so look at the address.
+test("relays are opened by names an iPhone accepts", async ({ tab }) => {
+  const seen = await relays(tab);
+  await tab.goto(APP);
+  await ready(tab);
+  await expect.poll(() => sockets(seen).length, { timeout: 15_000 }).toBe(1);
+  // Connecting asks every public relay for the computer.
+  await tab.getByLabel("Code").fill("4821 violet lantern moss");
+  await tab.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect.poll(() => sockets(seen).length, { timeout: 15_000 }).toBeGreaterThan(3);
+  expect(dotted(seen)).toEqual([]);
+  expect(sockets(seen)).toContain("wss://use1-1.relay.n0.iroh.link/relay");
+});
+
+test("a personal relay keeps its port and path", async ({ phone, tab }) => {
+  await phone.addInitScript(() =>
+    localStorage.setItem("bloop.relay", JSON.stringify("https://relay.example.org.:8443/base")),
+  );
+  const seen = await relays(tab);
+  await tab.goto(APP);
+  await expect.poll(() => sockets(seen).length, { timeout: 15_000 }).toBeGreaterThan(0);
+  expect(sockets(seen)).toEqual(["wss://relay.example.org:8443/base/relay"]);
+  expect(dotted(seen)).toEqual([]);
+});
+
 test("nothing but the app is published", () => {
   expect(existsSync(DIST)).toBe(true);
   const names = [...published().keys()].sort();

@@ -37,8 +37,8 @@ pub use protocol::{
     parse_device, personal_relay_choice, use_personal_relay,
 };
 use protocol::{
-    DIRECT_ALPN, NOTE_ALPN, allowed_relay, direct::Direct, free, is_bloop_relay, messages::*,
-    public_relays,
+    DIRECT_ALPN, NOTE_ALPN, allowed_relay, direct::Direct, free, is_bloop_relay, listed_relay,
+    messages::*, public_relays,
 };
 use serde::{Deserialize, Serialize};
 use std::{

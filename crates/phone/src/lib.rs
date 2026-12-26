@@ -8,20 +8,20 @@ mod send;
 use anyhow::{Context, Result, ensure};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, SecretKey, TransportAddr,
-    endpoint::{Connection, ConnectionError, QuicTransportConfig, presets},
+    endpoint::{Connection, ConnectionError, QuicTransportConfig},
 };
 use js_sys::{Function, Uint8Array};
 use n0_future::time::{Duration, Instant, sleep, timeout};
 use protocol::{
     ALPN, DIRECT_ALPN, Home, MIN_PEER_RELEASE, NOTE_ALPN, Note, OWN_HOME_WAIT, PRESENCE_ALPN,
-    bloop_relays, device_code,
+    bloop_relays, browser_address, browser_endpoint, browser_relays, device_code,
     direct::{Direct, Inlet},
-    first_home, home_relay_mode, is_bloop_relay,
+    first_home, is_bloop_relay,
     messages::{self, BUSY, CANCELED, FAILED},
     note::{REFUSED, TAKEN, check_input, is_id},
     outdated_peer,
     pairing::{Me, PAIR_ALPN, PairCode, put, take},
-    parse_device, public_relays, settle_home,
+    parse_device, settle_home,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -48,12 +48,7 @@ enum Wish {
 /// An endpoint waiting on the relays of `home`, with a fresh direct channel.
 async fn open_endpoint(secret: &[u8; 32], home: Home) -> Result<(Endpoint, Direct)> {
     let direct = Direct::default();
-    let builder = Endpoint::builder(presets::N0);
-    let builder = match home_relay_mode(home, &bloop_relays()) {
-        Some(mode) => builder.relay_mode(mode),
-        None => builder,
-    };
-    let endpoint = builder
+    let endpoint = browser_endpoint(home)
         .secret_key(SecretKey::from_bytes(secret))
         .add_custom_transport(Arc::new(direct.clone()))
         .alpns(vec![
@@ -163,7 +158,8 @@ impl Shared {
     fn route(&self, code: &str) -> Result<EndpointAddr> {
         let mut to = parse_device(code)?;
         to.addrs.retain(|a| a.is_relay());
-        to.addrs.extend(public_relays());
+        let mut to = browser_address(to);
+        to.addrs.extend(browser_relays());
         to.addrs.extend(self.direct.route(to.id));
         Ok(to)
     }
@@ -516,9 +512,9 @@ impl Engine {
     async fn pair_with(&self, code: &str, name: &str) -> Result<JsValue> {
         let code = PairCode::parse(code)?;
         let mut to = EndpointAddr::new(code.meeting().public());
-        to.addrs.extend(public_relays());
+        to.addrs.extend(browser_relays());
         // A throwaway endpoint, so our identity stays private until the proof.
-        let meeting = Endpoint::builder(presets::N0)
+        let meeting = browser_endpoint(Home::Public)
             .alpns(vec![PAIR_ALPN.to_vec()])
             .bind()
             .await?;

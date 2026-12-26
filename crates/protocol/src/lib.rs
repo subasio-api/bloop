@@ -1,5 +1,6 @@
 //! What two Bloop devices say to each other. The desktop engine and the phone
 //! web app both use this crate, so the two cannot drift apart.
+mod browser;
 pub mod direct;
 mod files;
 pub mod messages;
@@ -8,6 +9,7 @@ pub mod note;
 pub mod pairing;
 mod routes;
 
+pub use browser::*;
 pub use files::*;
 pub use more::*;
 pub use note::Note;
