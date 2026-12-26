@@ -359,13 +359,32 @@ fn code(text: String) -> Result<Value> {
         .build();
     Ok(json!({"text":text,"svg":svg}))
 }
-/// The permanent address of the phone web app, fixed when Bloop is built
-/// (`BLOOP_WEB_ORIGIN`). Browser storage, including the phone's identity,
-/// belongs to this address, so it is never typed in or changed at run time.
-/// Only a plain `https://host[:port]` address is accepted: no credentials,
-/// path, query or fragment, so nothing secret can ride along in the QR code.
+/// Where the phone web app is published (`.github/workflows/pages.yml`).
+const PHONE_WEB_ADDRESS: &str = "https://subasio-api.github.io/bloop/";
+/// The permanent address of the phone web app, fixed when Bloop is built:
+/// `PHONE_WEB_ADDRESS`, or `BLOOP_WEB_ORIGIN` for a test build. Browser
+/// storage, including the phone's identity, belongs to this address, so it is
+/// never typed in or changed at run time. Accepts `https://host[:port]`, alone
+/// or with a folder: no credentials, query or fragment, so nothing secret can
+/// ride along in the QR code. A malformed override is `None`, never a quiet
+/// return to the published address. Same rule as `lockedOrigin` in
+/// web/origin.ts.
 fn phone_app_address(raw: Option<&str>) -> Option<String> {
-    let host = raw?.trim().strip_prefix("https://")?.trim_end_matches('/');
+    let raw = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(PHONE_WEB_ADDRESS);
+    let address = raw.strip_prefix("https://")?.trim_end_matches('/');
+    let (host, path) = address.split_once('/').unwrap_or((address, ""));
+    let plain = |folder: &str| {
+        !matches!(folder, "" | "." | "..")
+            && folder
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._~-".contains(&b))
+    };
+    if !path.is_empty() && !path.split('/').all(plain) {
+        return None;
+    }
     let (name, port) = match host.rsplit_once(':') {
         Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => (h, Some(p)),
         _ => (host, None),
@@ -386,7 +405,12 @@ fn phone_app_address(raw: Option<&str>) -> Option<String> {
         && name
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
-    valid.then(|| format!("https://{}{suffix}/", name.to_ascii_lowercase()))
+    let path = if path.is_empty() {
+        String::new()
+    } else {
+        format!("{path}/")
+    };
+    valid.then(|| format!("https://{}{suffix}/{path}", name.to_ascii_lowercase()))
 }
 /// Keep the computer awake while bytes are moving, and only then.
 fn stay_awake(app: AppHandle) {
@@ -960,6 +984,7 @@ mod tests {
                 bytes: vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4],
             }],
             modified: vec![],
+            executable: vec![],
             sealed: true,
             offered: String::new(),
         };
@@ -977,7 +1002,7 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn phone_app_address_accepts_only_plain_https_origins() {
+    fn phone_app_address_accepts_only_plain_https_addresses() {
         assert_eq!(
             phone_app_address(Some("https://app.example.org")).as_deref(),
             Some("https://app.example.org/")
@@ -1003,11 +1028,18 @@ mod tests {
             );
         }
         for bad in [
-            "",
             "http://app.example.org",
             "https://",
             "https://user:pw@app.example.org",
-            "https://app.example.org/path",
+            "https://app.example.org//bloop/",
+            "https://app.example.org/a//b/",
+            "https://app.example.org/../b/",
+            "https://app.example.org/./b/",
+            "https://app.example.org/a%2fb/",
+            "https://app.example.org/a b/",
+            "https://app.example.org/a\\b/",
+            "https://app.example.org/bloop/?code=1",
+            "https://app.example.org/bloop/#key",
             "https://app.example.org/?code=1",
             "https://app.example.org/#key",
             "https://app example.org",
@@ -1019,7 +1051,37 @@ mod tests {
         ] {
             assert_eq!(phone_app_address(Some(bad)), None, "{bad}");
         }
-        assert_eq!(phone_app_address(None), None);
+    }
+    #[test]
+    fn phone_app_address_accepts_a_folder() {
+        for given in [
+            "https://subasio-api.github.io/bloop",
+            "https://subasio-api.github.io/bloop/",
+            " https://Subasio-API.github.io:443/bloop// ",
+        ] {
+            assert_eq!(
+                phone_app_address(Some(given)).as_deref(),
+                Some("https://subasio-api.github.io/bloop/"),
+                "{given}"
+            );
+        }
+        // A path is case-sensitive, unlike the host.
+        assert_eq!(
+            phone_app_address(Some("https://App.example.org:8443/Apps/bloop")).as_deref(),
+            Some("https://app.example.org:8443/Apps/bloop/")
+        );
+    }
+    #[test]
+    fn a_build_that_names_no_phone_address_uses_the_published_one() -> Result<()> {
+        for unset in [None, Some(""), Some("  ")] {
+            assert_eq!(phone_app_address(unset).as_deref(), Some(PHONE_WEB_ADDRESS));
+        }
+        // The QR code holds exactly the address and nothing more: no pairing
+        // code, and no path the host would have to rewrite.
+        let qr = code(phone_app_address(None).unwrap())?;
+        assert_eq!(qr["text"], "https://subasio-api.github.io/bloop/");
+        assert!(qr["svg"].as_str().unwrap().contains("<svg"));
+        Ok(())
     }
     #[test]
     fn settings_upgrade_is_reversible() -> Result<()> {
@@ -1254,7 +1316,7 @@ mod tests {
     fn v042_settings() -> Settings {
         serde_json::from_value(json!({
             "schema": 1, "light": true, "offline": false,
-            "trusted": ["mac"], "saved": {"mac": "Leo's MacBook", "sam": "Studio"},
+            "trusted": ["mac"], "saved": {"mac": "Alex's MacBook", "sam": "Studio"},
             "labels": {"sam": "Sam"}, "routes": {"sam": "route-sam"},
             "pinned": ["sam"], "rooms": ["film"]
         }))

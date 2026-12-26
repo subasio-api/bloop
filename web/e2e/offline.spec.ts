@@ -56,7 +56,7 @@ test("the main screen says when the phone is offline and clears when back", asyn
   page.on("pageerror", (e) => crashes.push(e.message));
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript((mac) => {
-    localStorage.setItem("devices", JSON.stringify([mac]));
+    localStorage.setItem("bloop.devices", JSON.stringify([mac]));
   }, MAC);
   await page.goto(PAGE);
   await expect(

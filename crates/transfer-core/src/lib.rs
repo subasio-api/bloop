@@ -865,7 +865,10 @@ impl Node {
         }
         let p = j.snapshot();
         self.remember(&j);
-        self.jobs.lock().unwrap().insert(p.id.clone(), j);
+        let mut jobs = self.jobs.lock().unwrap();
+        jobs.insert(p.id.clone(), j);
+        self.let_go(&mut jobs);
+        drop(jobs);
         let _ = self.events.send(p);
     }
     /// The holding area. Opening it the first time removes transfers left
@@ -921,7 +924,8 @@ impl Node {
             .context("This held transfer is no longer here")?;
         let root = self.folder.lock().unwrap().clone();
         fs::create_dir_all(&root)?;
-        let got = v.unpack(id, chosen, &root)?;
+        let people = self.people.lock().unwrap().clone();
+        let got = v.unpack_for(id, chosen, &root, &people)?;
         let files = (got.saved.iter())
             .map(|p| (p.clone(), p.metadata().map_or(0, |m| m.len())))
             .collect();
@@ -1051,6 +1055,26 @@ impl Node {
             }
         }
     }
+    /// Keep as many ended transfers as the history does, and the file lists
+    /// for trying them again. Older ones go, so a Bloop that runs for weeks
+    /// does not grow. Transfers that are still going always stay.
+    fn let_go(&self, jobs: &mut BTreeMap<String, Arc<Job>>) {
+        let mut over: Vec<_> = jobs
+            .iter()
+            .filter(|(_, j)| j.ended())
+            .map(|(id, j)| (*j.moved.lock().unwrap(), id.clone()))
+            .collect();
+        if over.len() <= HISTORY {
+            return;
+        }
+        over.sort();
+        over.truncate(over.len() - HISTORY);
+        let mut tasks = self.tasks.lock().unwrap();
+        for (_, id) in over {
+            jobs.remove(&id);
+            tasks.remove(&id);
+        }
+    }
     /// Is an unfinished transfer still going to read this file?
     pub fn needs(&self, path: &std::path::Path) -> bool {
         let reads = |s: &Share| s.sources.iter().any(|p| p == path);
@@ -1146,6 +1170,7 @@ impl Node {
         let path = self.store.join(format!("{id}.job"));
         atomic(&path, &serde_json::to_vec(&task)?)?;
         jobs.insert(id.clone(), j.clone());
+        self.let_go(&mut jobs);
         drop(jobs);
         if !matches!(task, Task::Serve(_)) {
             self.tasks.lock().unwrap().insert(id.clone(), task.clone());
@@ -1281,6 +1306,37 @@ impl Node {
 #[cfg(test)]
 mod launch_tests {
     use super::*;
+
+    /// Bloop runs for weeks in the tray. Transfers that ended are let go of
+    /// like old history, and ones still going never are.
+    #[tokio::test]
+    async fn ended_transfers_do_not_pile_up() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let file = d.path().join("a.txt");
+        fs::write(&file, "hello")?;
+        let (a, _events) = Node::bind(d.path().join("a"), d.path().join("out"), true).await?;
+        let to = || EndpointAddr::new(SecretKey::generate().public());
+        let going = a.push(to(), prepare(vec![file.clone()])?)?.snapshot().id;
+        let failed = a.push(to(), prepare(vec![file.clone()])?)?;
+        failed.state("Failed");
+        let failed = failed.snapshot().id;
+        assert!(a.can_retry(&failed));
+        for i in 0..HISTORY + 30 {
+            a.record_received(&format!("phone {i}"), vec![(file.clone(), 5)]);
+        }
+        {
+            let jobs = a.jobs.lock().unwrap();
+            assert!(jobs.contains_key(&going), "still going");
+            assert!(!jobs.contains_key(&failed), "the oldest go first");
+            let last = format!("phone {}-", HISTORY + 29);
+            assert!(jobs.keys().any(|id| id.starts_with(&last)));
+            assert_eq!(jobs.len(), HISTORY + 1);
+        }
+        assert!(a.can_retry(&going));
+        assert!(!a.can_retry(&failed), "nor is its file list kept");
+        a.endpoint.close().await;
+        Ok(())
+    }
 
     /// Sending the same files again after they ended starts a new transfer,
     /// whichever way the last one ended.

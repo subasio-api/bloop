@@ -1,5 +1,5 @@
 import { Folder } from "lucide-react";
-import { HoldAndRelay, Modules, relayAllowlist } from "./settings-panel";
+import { HoldAndRelay, relayAllowlist } from "./settings-panel";
 import { cmd } from "./api";
 import type { Model } from "./model";
 
@@ -80,7 +80,6 @@ export function SettingsDialog({ app }: { app: Model }) {
                 .catch((e) => report(e))
             }
           />
-          <Modules />
           <label>
             Start in tray at login
             <input

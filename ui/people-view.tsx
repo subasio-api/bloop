@@ -24,9 +24,6 @@ import {
 export type Perms = {
   auto_accept: boolean;
   away_hold: boolean;
-  message: boolean;
-  interact: boolean;
-  clipboard: boolean;
 };
 export type Tier = "guest" | "own" | "known" | "trusted";
 export type PersonDevice = {
@@ -131,15 +128,10 @@ export const TIERS:[Tier, string, string][] = [
 export const PERMS: [PermKey, string][] = [
   ["auto_accept", "auto-accept"],
   ["away_hold", "away-hold"],
-  ["clipboard", "clipboard"],
-  // No switch for Message or Interact: neither is in this version.
 ];
-export const PERM_TEXT: Record<PermKey, string> = {
+const PERM_TEXT: Record<PermKey, string> = {
   auto_accept: "Accept files automatically",
   away_hold: "Hold files while I’m away",
-  clipboard: "Share clipboard",
-  message: "Allow Bloop Message",
-  interact: "Allow Bloop Interact calls",
 };
 
 export function People({

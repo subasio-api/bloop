@@ -29,7 +29,7 @@ const pairs = (page: Page) =>
   );
 const kept = (page: Page) =>
   page.evaluate(() =>
-    JSON.parse(localStorage.getItem("devices") ?? "[]"),
+    JSON.parse(localStorage.getItem("bloop.devices") ?? "[]"),
   ) as Promise<{ id: string }[]>;
 
 async function open(page: Page) {

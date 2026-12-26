@@ -28,8 +28,8 @@ for (const [name, width, height] of [
   }) => {
     await page.setViewportSize({ width, height });
     await page.addInitScript((mac) => {
-      if (localStorage.getItem("devices") === null)
-        localStorage.setItem("devices", JSON.stringify([mac]));
+      if (localStorage.getItem("bloop.devices") === null)
+        localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     }, MAC);
     const errors: string[] = [];
     page.on("pageerror", (e) => errors.push(e.message));

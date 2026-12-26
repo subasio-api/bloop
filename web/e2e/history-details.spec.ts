@@ -60,10 +60,10 @@ test.describe("route and file rules", () => {
 async function open(page: Page, history: object[]) {
   await page.addInitScript(
     ({ mac, history }) => {
-      if (localStorage.getItem("devices") === null)
-        localStorage.setItem("devices", JSON.stringify([mac]));
-      if (localStorage.getItem("history") === null)
-        localStorage.setItem("history", JSON.stringify(history));
+      if (localStorage.getItem("bloop.devices") === null)
+        localStorage.setItem("bloop.devices", JSON.stringify([mac]));
+      if (localStorage.getItem("bloop.history") === null)
+        localStorage.setItem("bloop.history", JSON.stringify(history));
     },
     { mac: MAC, history },
   );

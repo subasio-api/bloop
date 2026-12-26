@@ -2,7 +2,6 @@
 // `src-tauri/src/ops.rs` (a test there compares them).
 export const OPS = [
   "init",
-  "update",
   "update-check",
   "update-install",
   "update-manual",

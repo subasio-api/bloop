@@ -109,6 +109,10 @@ pub struct Held {
     /// have none, and those files get the date they are saved.
     #[serde(default)]
     pub modified: Vec<u64>,
+    /// Which entries your own device marked as programs. Empty for anyone
+    /// else, and in older records.
+    #[serde(default)]
+    pub executable: Vec<bool>,
     /// Every file arrived and matched what was offered.
     pub sealed: bool,
     /// The id of the offer as it was made, when that list carried no hashes
@@ -339,6 +343,11 @@ impl Vault {
                 message: extra.message.clone(),
                 thumbs: more.thumbs.clone(),
                 modified: extra.modified.clone(),
+                executable: if people.own(key) {
+                    extra.executable.clone()
+                } else {
+                    vec![]
+                },
                 sealed: false,
                 offered: String::new(),
             },
@@ -365,7 +374,16 @@ impl Vault {
     /// The sender was told these files are safe, so nothing held is deleted
     /// until every ticked file is on disk. If anything goes wrong first, such
     /// as a full disk, `root` is left as it was and the transfer stays held.
-    pub fn unpack(&self, id: &str, chosen: &BTreeSet<usize>, root: &Path) -> Result<Unpacked> {
+    ///
+    /// Programs stay programs only if the sender is one of your own devices
+    /// in `people`, and was when the files arrived.
+    pub fn unpack_for(
+        &self,
+        id: &str,
+        chosen: &BTreeSet<usize>,
+        root: &Path,
+        people: &People,
+    ) -> Result<Unpacked> {
         let dir = self.dir(id)?;
         let _opening = self
             .claim(id)
@@ -387,7 +405,8 @@ impl Vault {
             );
         }
         let mut made = Made::default();
-        let out = self.save(&ix, &dir, chosen, root, &mut made)?;
+        let own = people.own(&ix.held.peer);
+        let out = self.save(&ix, &dir, chosen, root, own, &mut made)?;
         made.keep();
         self.forget(id);
         wipe(&dir)?;
@@ -402,6 +421,7 @@ impl Vault {
         dir: &Path,
         chosen: &BTreeSet<usize>,
         root: &Path,
+        own: bool,
         made: &mut Made,
     ) -> Result<Unpacked> {
         let m = &ix.held.manifest;
@@ -422,15 +442,14 @@ impl Vault {
             }
             mark_received(tmp.path());
             let modified = ix.held.modified.get(i).copied().unwrap_or_default();
-            // Held files are never made programs: only your own devices may
-            // send those, and their files are not held.
-            dress(tmp.as_file(), (modified, false));
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
                 tmp.as_file()
                     .set_permissions(fs::Permissions::from_mode(0o644))?;
             }
+            let program = own && ix.held.executable.get(i).copied().unwrap_or_default();
+            dress(tmp.as_file(), (modified, program));
             crate::wire::settle(tmp.as_file(), true)?;
             // Closed here, so thousands of files never stay open together.
             ready.push((tmp.into_temp_path(), target));
@@ -969,6 +988,12 @@ mod tests {
         b.seal()
     }
 
+    impl Vault {
+        fn unpack(&self, id: &str, chosen: &BTreeSet<usize>, root: &Path) -> Result<Unpacked> {
+            self.unpack_for(id, chosen, root, &people())
+        }
+    }
+
     fn set(names: &[&str]) -> BTreeSet<String> {
         names.iter().map(|n| n.to_string()).collect()
     }
@@ -1372,6 +1397,55 @@ mod tests {
             .unwrap();
         let secs = t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
         assert_eq!(secs, 1_000_000_000);
+    }
+
+    /// Files held from your own devices keep their program mark, like files
+    /// that arrive directly. Nobody else can make a file runnable, not even
+    /// by losing or gaining that place while the files wait.
+    #[cfg(unix)]
+    #[test]
+    fn held_programs_from_your_own_devices_stay_programs() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut own = people();
+        let id = own.device(&k('b')).unwrap().0.id.clone();
+        own.set_tier(&id, Tier::Own).unwrap();
+        own.set_permission(&id, Perm::AwayHold, true).unwrap();
+        let friend = people();
+        for (arrived, saved, program) in [
+            (&own, &own, true),
+            (&friend, &friend, false),
+            (&own, &friend, false),
+            (&friend, &own, false),
+        ] {
+            let d = tempfile::tempdir().unwrap();
+            let v = Vault::open(&d.path().join("app")).unwrap();
+            let out = d.path().join("out");
+            fs::create_dir(&out).unwrap();
+            let m = manifest(&[("tool", "hello"), ("text", "hello")]);
+            let extra = Extra {
+                executable: vec![false, true, false],
+                ..Default::default()
+            };
+            let b = v
+                .begin(arrived, &k('b'), &m, &extra, &More::default(), 0)
+                .unwrap();
+            b.write(1, 0, b"hello").unwrap();
+            b.write(2, 0, b"hello").unwrap();
+            let held = b.seal().unwrap();
+            for file in walkdir::WalkDir::new(v.root()) {
+                let file = file.unwrap();
+                if file.file_type().is_file() {
+                    let mode = file.metadata().unwrap().permissions().mode();
+                    assert_eq!(mode & 0o111, 0, "nothing held can run");
+                }
+            }
+            v.unpack_for(&held.id, &BTreeSet::from([1, 2]), &out, saved)
+                .unwrap();
+            let runs =
+                |n: &str| fs::metadata(out.join(n)).unwrap().permissions().mode() & 0o111 != 0;
+            assert_eq!(runs("Trip/tool"), program);
+            assert!(!runs("Trip/text"));
+        }
     }
 
     /// The real thing: the disk with the save folder is full.

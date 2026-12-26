@@ -9,6 +9,7 @@
     "dev": "vite ui --port 1420 --strictPort",
     "build": "tsc -p ui && vite build ui",
     "build:web": "tsc -p web && vite build web",
+    "test:pages": "playwright test -c playwright.pages.config.ts",
     "test:e2e": "npm run build && tsc -p web && vite build web --mode test --outDir ../target/web-test && playwright test"
   },
   "dependencies": {

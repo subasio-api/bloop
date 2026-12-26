@@ -27,8 +27,8 @@ test("a lock the browser takes away turns the cue to the manual wording and come
 }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript((mac) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     class NoPeer extends EventTarget {
       connectionState = "new";
       iceGatheringState = "new";

@@ -4,7 +4,7 @@
 
 /** Where the phone keeps its personal relay address (trimmed, as typed and
     checked). Only this page's own settings write it; a computer never sets it. */
-export const RELAY_KEY = "relay";
+export { RELAY_KEY } from "./keys";
 
 /** The core's `MAX_RELAY_ADDRESS`, and the desktop's (ui/settings-panel.tsx). */
 export const MAX_RELAY_ADDRESS = 255;

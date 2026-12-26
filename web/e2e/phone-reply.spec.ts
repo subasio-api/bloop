@@ -87,10 +87,10 @@ type Mock = {
 async function open(page: Page, history: object[] = []) {
   await page.addInitScript(
     ({ mac, history }) => {
-      if (localStorage.getItem("devices") === null)
-        localStorage.setItem("devices", JSON.stringify([mac]));
-      if (localStorage.getItem("history") === null)
-        localStorage.setItem("history", JSON.stringify(history));
+      if (localStorage.getItem("bloop.devices") === null)
+        localStorage.setItem("bloop.devices", JSON.stringify([mac]));
+      if (localStorage.getItem("bloop.history") === null)
+        localStorage.setItem("bloop.history", JSON.stringify(history));
       class NoPeer extends EventTarget {
         connectionState = "new";
         iceGatheringState = "new";
@@ -132,7 +132,7 @@ const refuse = (page: Page, why: string) =>
     why,
   );
 const stored = (page: Page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("history") ?? "[]"));
+  page.evaluate(() => JSON.parse(localStorage.getItem("bloop.history") ?? "[]"));
 const noSideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 

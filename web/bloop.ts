@@ -2,6 +2,7 @@
 // Everything that touches files or keys on the wire is in the engine.
 import init, { Engine } from "./engine/phone.js";
 import { Line, type Device } from "./line";
+import { DEVICES_KEY, IDENTITY_KEY } from "./keys";
 import type { StoreRequest } from "./store.worker";
 import { isHeard, type Heard } from "./reply";
 import { blocksPhoneMove, homeCheckEvery, homeOf, HomeMover } from "./home";
@@ -208,10 +209,10 @@ const startEngine = async (
   again = false,
 ): Promise<Engine> => {
   await init();
-  let identity = keep.read<number[] | null>("identity", null);
+  let identity = keep.read<number[] | null>(IDENTITY_KEY, null);
   if (identity?.length !== 32) {
     identity = [...Engine.identity()];
-    keep.write("identity", identity);
+    keep.write(IDENTITY_KEY, identity);
     void navigator.storage?.persist?.();
   }
   const key = new Uint8Array(identity);
@@ -242,7 +243,7 @@ const openEngine: Opener = Object.assign(startEngine, {
 });
 
 export class Bloop {
-  devices = keep.read<Device[]>("devices", []);
+  devices = keep.read<Device[]>(DEVICES_KEY, []);
   /** False when the browser refused to save the paired computers. */
   remembered = true;
   private lines = new Map<string, Line>();
@@ -301,7 +302,7 @@ export class Bloop {
     this.sync();
   }
   private sync() {
-    this.remembered = keep.write("devices", this.devices);
+    this.remembered = keep.write(DEVICES_KEY, this.devices);
     this.engine.saved(this.devices.map((d) => d.id));
     for (const [id, line] of this.lines)
       if (!this.devices.some((d) => d === line.device)) {
@@ -323,7 +324,7 @@ export class Bloop {
     if (!d || (d.seen !== undefined && now - d.seen < 60_000 && now >= d.seen))
       return;
     d.seen = now; // same object: the line holds it by reference
-    this.remembered = keep.write("devices", this.devices);
+    this.remembered = keep.write(DEVICES_KEY, this.devices);
     this.changed();
   }
   state = (id: string) => this.lines.get(id)?.state ?? "Looking";

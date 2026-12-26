@@ -59,6 +59,7 @@ import {
   type Past,
 } from "./history";
 import { relayNotice } from "./home";
+import { HISTORY_KEY } from "./keys";
 import { slowPhoneHint } from "../ui/route";
 import { standing } from "./people";
 import {
@@ -96,10 +97,9 @@ type Screen = "off" | "on" | "manual";
     are the picker's own references, never copied or stored; the list of
     recent transfers outlives them, and then asks for the files again. */
 const held = new Map<string, File[]>();
-const HISTORY = "history";
 function readHistory(): Past[] {
   try {
-    return load(JSON.parse(localStorage.getItem(HISTORY) ?? "[]"));
+    return load(JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]"));
   } catch {
     return [];
   }
@@ -1213,7 +1213,7 @@ export function Shell({ open }: { open?: Opener }) {
       if (!past.some((p) => p.id === id) && !transfers.some((t) => t.id === id))
         held.delete(id);
     try {
-      localStorage.setItem(HISTORY, JSON.stringify(past));
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(past));
     } catch {
       // Storage full or refused: the list still works for this visit.
     }

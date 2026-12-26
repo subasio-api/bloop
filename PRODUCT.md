@@ -1,13 +1,23 @@
 # Bloop
-A local-first file transfer utility for people moving files between personal computers, friends and phones on home, hotspot and campus networks. Desktop and CLI use authenticated QUIC. Browser access requires a trusted LAN. Keep sharing immediate, permission visible and recovery predictable.
+A local-first file transfer utility for people moving files between personal computers, friends and phones on home, hotspot and campus networks. Devices talk over authenticated, end-to-end encrypted QUIC. Keep sharing immediate, permission visible and recovery predictable.
 
-## 0.5.0 direction (in progress, not released, not tested on real devices)
-Only automated checks back the items below; none has run on real Macs, Windows PCs or iPhones, across two networks, or against a running relay. See README "In progress for 0.5.0".
+## 0.6.0 (release candidate; automated checks only until [DEVICE_TESTS.md](DEVICE_TESTS.md) is done)
+- Transfers start at once, small files travel in bundles and interrupted files continue where they stopped (`bloop/2`). 0.4.2 devices keep working through `bloop/1`.
+- Phone web app, free on GitHub Pages at `https://subasio-api.github.io/bloop/`, with a cue to keep Bloop open during transfers. That address is permanent.
 - People and trust: devices group under a person with one of four tiers (My device, Trusted friend, Known contact, One-time guest). A changed identity key is never accepted silently. Devices saved by 0.4.2 load as one-device people.
-- Away holding: trusted friends who are allowed may leave files when nobody answers in 60 seconds. Limits default to 2 GB per person, 10 GB total, 7 days.
+- Away holding: people who are allowed may leave files when nobody answers in 60 seconds. Limits default to 2 GB per person, 10 GB total, 7 days.
 - Previews and choosing files: up to 32 KB per preview; only ticked files are requested or unpacked.
 - Notes, replies, history and Send again.
-- Phone web app with a keep-Bloop-open cue during transfers. Permanent web address is an owner decision.
-- Your own relay (built in with `BLOOP_RELAYS`) is each device's home relay and is tried before the public ones. If it is not reached, devices use the public relays and go back to yours by themselves once it answers and nothing is moving. No relay is deployed and no speed is measured.
-- Bloop Message and Bloop Interact are listed off in Settings → Modules and are not in this version.
-- Unchanged: zero subscriptions, zero telemetry, and v0.4.2 devices keep working.
+- Your own relay, set in Settings or built in with `BLOOP_RELAYS`, comes before the public ones. No relay is deployed.
+- A plain notice when a slow shared relay carries a large transfer.
+
+## Free, for good
+No account, subscription, advertising, telemetry or Bloop server. GitHub hosts the downloads and the phone app's static files. Finding devices and the fallback relays use iroh's free public services, which are rate limited and not guaranteed.
+
+## Roadmap, 0.7.0 and later
+Planned after 0.6.0, in this order. None of it is in 0.6.0, and nothing in the app offers it.
+
+1. **Message**: encrypted messages between trusted friends.
+2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status.
+3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
+4. **Reach Pilot**: acting on your own devices from another one, within those rules.

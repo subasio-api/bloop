@@ -20,7 +20,7 @@ const pick = (page: Page, name: string) =>
 test("files sent while more are being checked are not sent again", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.addInitScript((list) => {
-    localStorage.setItem("devices", JSON.stringify(list));
+    localStorage.setItem("bloop.devices", JSON.stringify(list));
     class NoPeer extends EventTarget {
       connectionState = "new";
       iceGatheringState = "new";

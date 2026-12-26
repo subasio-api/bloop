@@ -20,6 +20,26 @@ pub(crate) fn ordered<T>(read: impl FnOnce() -> T) -> (u64, T) {
     (*last, value)
 }
 
+/// The part of a transfer that moves. File lists, notes and messages travel
+/// only in the whole picture; a transfer that is over just says so.
+fn pulse(p: &Progress) -> Value {
+    if ended(&p.state) {
+        return json!({"id": p.id, "state": p.state});
+    }
+    json!({
+        "id": p.id,
+        "state": p.state,
+        "total": p.total,
+        "done": p.done,
+        "speed": p.speed,
+        "route": p.route,
+        "rtt": p.rtt,
+        "error": p.error,
+        "stalled": p.stalled,
+        "failed": p.failed,
+    })
+}
+
 /// What was last sent, so that nothing is sent while nothing changes.
 #[derive(Default)]
 pub(crate) struct Feed(Value);
@@ -32,7 +52,7 @@ impl Feed {
             jobs.sort_by(|a, b| a.id.cmp(&b.id));
             jobs
         });
-        self.changed(seq, json!(jobs))
+        self.changed(seq, jobs.iter().map(pulse).collect())
     }
     fn changed(&mut self, seq: u64, jobs: Value) -> Option<Value> {
         if jobs == self.0 {
@@ -83,6 +103,39 @@ mod tests {
         assert_eq!(next["seq"], 3);
         // The last job leaving is a change too.
         assert!(feed.changed(4, json!([])).is_some());
+    }
+
+    /// A tick goes out 13 times a second, so it must not carry file lists,
+    /// and transfers that are over cost next to nothing.
+    #[test]
+    fn a_tick_stays_small_however_much_a_transfer_lists() {
+        let long: Vec<PathBuf> = (0..500)
+            .map(|i| PathBuf::from(format!("/a/folder/with/a/long/name/photo-{i}.jpg")))
+            .collect();
+        let mut p = Progress {
+            id: "a".into(),
+            state: "Transferring".into(),
+            done: 7,
+            speed: 2.5,
+            route: "Direct".into(),
+            received: long.clone(),
+            sources: long,
+            message: "m".repeat(4000),
+            notes: vec!["n".repeat(200); 100],
+            ..Default::default()
+        };
+        let going = pulse(&p);
+        assert!(going.to_string().len() < 600, "{going}");
+        for (key, value) in [
+            ("id", json!("a")),
+            ("done", json!(7)),
+            ("speed", json!(2.5)),
+        ] {
+            assert_eq!(going[key], value);
+        }
+        assert_eq!(going["state"], "Transferring");
+        p.state = "Complete".into();
+        assert_eq!(pulse(&p), json!({"id": "a", "state": "Complete"}));
     }
 
     #[test]

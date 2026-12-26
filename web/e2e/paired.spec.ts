@@ -12,8 +12,8 @@ const MAC = { id: "ab".repeat(32), name: "MacBook", route: "r-mac" };
 async function paired(page: Page) {
   await page.addInitScript((mac) => {
     // Seed once, so a reload keeps whatever the page did since.
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     class Silent extends EventTarget {
       static CONNECTING = 0;
       static OPEN = 1;
@@ -164,8 +164,8 @@ for (const [name, width, height] of [
     // Runs before the helper's own seed, which only fills an empty store.
     await page.addInitScript(
       ([a, b]) => {
-        if (localStorage.getItem("devices") === null)
-          localStorage.setItem("devices", JSON.stringify([a, b]));
+        if (localStorage.getItem("bloop.devices") === null)
+          localStorage.setItem("bloop.devices", JSON.stringify([a, b]));
       },
       [MAC, PC],
     );
@@ -339,7 +339,7 @@ for (const [name, width, height] of [
     await expect(page.getByLabel("Computers")).toContainText("Desk Mac");
     await expect(page.getByLabel("Computers")).not.toContainText("Other");
     const saved = await page.evaluate(() =>
-      JSON.parse(localStorage.getItem("devices")!),
+      JSON.parse(localStorage.getItem("bloop.devices")!),
     );
     expect(saved).toEqual([{ ...MAC, name: "Desk Mac" }]);
     await page.reload();
@@ -375,7 +375,7 @@ for (const [name, width, height] of [
       name: "Confirm disconnect MacBook",
     });
     const stored = () =>
-      page.evaluate(() => JSON.parse(localStorage.getItem("devices")!));
+      page.evaluate(() => JSON.parse(localStorage.getItem("bloop.devices")!));
 
     // Keep, and Escape, leave the computer paired.
     await ask();

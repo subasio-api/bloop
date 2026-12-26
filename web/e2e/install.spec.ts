@@ -16,8 +16,8 @@ type Options = { standalone?: boolean; seed?: boolean; noLock?: boolean };
 async function open(page: Page, o: Options = {}) {
   await page.addInitScript(
     ([mac, o]) => {
-      if (o.seed && localStorage.getItem("devices") === null)
-        localStorage.setItem("devices", JSON.stringify([mac]));
+      if (o.seed && localStorage.getItem("bloop.devices") === null)
+        localStorage.setItem("bloop.devices", JSON.stringify([mac]));
       if (o.standalone)
         Object.defineProperty(navigator, "standalone", { value: true });
       class Silent extends EventTarget {

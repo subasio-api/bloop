@@ -21,8 +21,8 @@ test("a storage worker that cannot start falls back to memory and Save still wor
   page,
 }) => {
   await page.addInitScript((mac) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     const w = window as unknown as { __workers: number };
     w.__workers = 0;
     class Broken {

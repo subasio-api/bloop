@@ -6,7 +6,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const ORIGIN = process.env.BLOOP_TEST_ORIGIN ?? "http://localhost:4173/";
 const PAGE = new URL("mock-app.html", ORIGIN).href;
-const LONG = "Leonardo's very long named MacBook Pro in the study upstairs";
+const LONG = "Alexandria's very long named MacBook Pro in the study upstairs";
 const DEVICES = [
   { id: "ab".repeat(32), name: LONG, route: "r-mac" },
   { id: "cd".repeat(32), name: "Windows PC", route: "r-pc" },
@@ -16,8 +16,8 @@ test.use({ viewport: { width: 320, height: 568 } });
 
 async function open(page: Page) {
   await page.addInitScript((devices) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify(devices));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify(devices));
   }, DEVICES);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -51,7 +51,7 @@ test("the Computers list and empty Recent fit at 320px", async ({ page }) => {
   const errors = await open(page);
   const computers = page.getByRole("region", { name: "Computers" });
   await expect(computers.getByText("Windows PC")).toBeVisible();
-  await expect(computers.getByText("Leonardo's very long")).toBeVisible();
+  await expect(computers.getByText("Alexandria's very long")).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent" })).toContainText(
     "Nothing sent or received yet.",
   );
@@ -291,9 +291,9 @@ test("a Recent row with a presence word and a button fits at 320px", async ({
   const NAME = "holiday-photos-final-version-2-with-a-long-name.jpg";
   await page.addInitScript(
     ([device, file]) => {
-      if (localStorage.getItem("history") === null)
+      if (localStorage.getItem("bloop.history") === null)
         localStorage.setItem(
-          "history",
+          "bloop.history",
           JSON.stringify([
             {
               id: "old-2",
@@ -338,7 +338,7 @@ test("the Computers list with long names does not overflow at 1280px", async ({
   await page.setViewportSize({ width: 1280, height: 800 });
   const errors = await open(page);
   const computers = page.getByRole("region", { name: "Computers" });
-  await expect(computers.getByText("Leonardo's very long")).toBeVisible();
+  await expect(computers.getByText("Alexandria's very long")).toBeVisible();
   expect(await fits(page)).toBe(true);
   await insideScreen(page, '[aria-label="Computers"]');
   await page.getByRole("button", { name: `Rename ${LONG}` }).click();

@@ -1,6 +1,8 @@
 # Bloop: vision and build plan
 
-Written 24 December 2026, for an AI coding agent that will finish Bloop. Read all of it before changing anything.
+Written 24 December 2026, for an AI coding agent that will finish Bloop. Read all of it before changing anything. Updated 26 December 2026 for the 0.6.0 release candidate.
+
+**Where it stands.** The code for Stages 0 to 4 is built and passes its automated checks. It ships as **0.6.0**, not 0.5.0, which was never released. What is left before release is section 9 on real devices, with the steps in `DEVICE_TESTS.md`, and the rest of Stage 5. `SPEC.md` says exactly how 0.6.0 behaves; where the stages below planned something else, `SPEC.md` is right.
 
 **How to read the labels**
 
@@ -33,31 +35,31 @@ Prefer removing to adding. No onboarding tours, no extra configuration, no visua
 
 | # | In the owner's terms | State |
 |---|---|---|
-| V1 | Start a transfer from the phone | **In progress** (Stage 1) |
-| V2 | The phone version is a web app you install; phone transfers going through the web is fine | **In progress** (Stage 1) |
+| V1 | Start a transfer from the phone | Built; not tried on an iPhone |
+| V2 | The phone version is a web app you install; phone transfers going through the web is fine | Built; not tried on an iPhone |
 | V3 | Files never just appear: there is an accept step | Built |
 | V4 | Direct delivery to your own devices | Built |
-| V5 | Direct delivery to someone you trust who is away and can't press Accept | **Missing** (Stage 2) |
+| V5 | Direct delivery to someone you trust who is away and can't press Accept | Built |
 | V6 | Pairing with a short, simple, very secure code | Built; library not independently reviewed |
 | V7 | Received files are clear in the app | Built |
-| V8 | Optional history that shows what was in a transfer, helping you prepare and send again | **Partly built** (Stage 3) |
-| V9 | Check what files are before downloading them | **Partly built** (Stage 2) |
-| V10 | Simple, clear messages in the app | **Partly built** (Stage 3) |
-| V11 | Very fast and very secure between any two networks in the world | Secure: built. Fast: only on direct routes (Stage 4) |
+| V8 | Optional history that shows what was in a transfer, helping you prepare and send again | Built |
+| V9 | Check what files are before downloading them | Built |
+| V10 | Simple, clear messages in the app | Built |
+| V11 | Very fast and very secure between any two networks in the world | Secure: built. Fast: direct routes, and `bloop/2`; public relays stay slow |
 
 ### Older ideas that no longer apply
 
-Earlier documents and the `origin/main` branch describe a much bigger Bloop: chat rooms, games, Tor and Nostr routing, Wi-Fi Direct, off-grid radio, an "Optical Workbench" interface, deduplicating archives. **The vision above replaces them.** Do not build them, and do not treat those documents as requirements.
+Earlier documents and an older version of `main` describe a much bigger Bloop: chat rooms, games, Tor and Nostr routing, Wi-Fi Direct, off-grid radio, an "Optical Workbench" interface, deduplicating archives. **The vision above replaces them.** Do not build them, and do not treat those documents as requirements.
 
 ---
 
 ## 2. Rules for the agent
 
 1. **Look before writing.** Reuse what exists. Section 4 maps the code.
-2. **Check the working tree first.** On the date above, another AI session was still writing the phone web app here, uncommitted. Run `git status`, and confirm with the owner that no other session is active before editing.
+2. **Check the working tree first.** Run `git status`, and confirm with the owner that no other session is active before editing.
 3. **Never discard uncommitted work you did not make.**
-4. **`origin/main` is unrelated code** with no shared history. Copy ideas or files if useful. Never merge it.
-5. **Commit, push and release only when the owner says so.** The active branch is `codex/desktop-preview`.
+4. **Keep 0.7.0 work off the release branch.** 0.6.0 is finished on `codex/0.6.0-rc`; releases ship from `codex/desktop-preview`.
+5. **Commit, push and release only when the owner says so.**
 6. **Do not stop the owner's running Bloop**, and do not touch its data folder. For test builds set `BLOOP_DATA_NAME` at compile time and use a different app identifier.
 7. **Keep `bloop/1` compatible** with released version 0.4.2 (section 5).
 8. **No new dependency** without stating why the current ones cannot do the job.
@@ -78,7 +80,7 @@ This section is the specification. If the code differs, the code needs fixing, u
 
 | Sender | Before | When it arrives |
 |---|---|---|
-| **My own device** | Saved without asking [Built] | Quiet notice: "Leo's PC sent you 3 files" |
+| **My own device** | Saved without asking [Built] | Quiet notice: "Alex's PC sent you 3 files" |
 | **Saved friend** (default) | Ask. Show name, message, file list, sizes, program warning [Built] | Same notice |
 | **Saved friend, "Hold files when I'm away"** | Received into a private holding area, **not** the save folder [Stage 2] | "Maya sent 12 photos. Keep or delete?" |
 | **Stranger** | Ask. One open request each, three in total, with Block [Built] | Same notice |
@@ -138,28 +140,27 @@ Invariants:
 
 | Path | What it is |
 |---|---|
-| `crates/protocol` | Messages, file list rules, pairing exchange, device codes, browser packet channel. Shared by desktop and phone. **New, uncommitted** |
+| `crates/protocol` | Messages, file list rules, pairing exchange, device codes, browser packet channel. Shared by desktop and phone. |
 | `crates/transfer-core` | The desktop engine: `Node`, jobs, send, receive, resume, history, discovery, reachability |
-| `crates/transfer-core/src/direct.rs` | The computer's side of the direct phone channel (WebRTC through `str0m`). **New, uncommitted** |
-| `crates/phone` | The engine compiled for browsers (WebAssembly). **New, uncommitted** |
-| `web/` | The phone web app's TypeScript. **New, uncommitted, unfinished** |
+| `crates/transfer-core/src/direct.rs` | The computer's side of the direct phone channel (WebRTC through `str0m`). |
+| `crates/phone` | The engine compiled for browsers (WebAssembly). |
+| `web/` | The phone web app's TypeScript. |
 | `crates/web-bridge` | The older phone page: plain HTTP on the local network, `phone.html` |
 | `crates/transfer-cli` | The `bloop` command: `send`, `receive`, `nearby`, `doctor`, `watch` |
 | `src-tauri/src/main.rs` | Tauri 2 shell: settings, tray, notifications, updater, and one `command(op, value, paths)` entry point |
-| `ui/main.tsx`, `ui/tokens.css` | React 19 desktop interface. It polls `snapshot` |
+| `ui/main.tsx`, `ui/tokens.css` | React 19 desktop interface. Moving transfers push their progress; the rest comes from `snapshot` |
 | `scripts/` | Packaging, release, Finder and Explorer integration |
 | `AUDIT_REPORT.md` | December audit: evidence and reasoning behind most decisions here |
 | branch `claude/iphone-spike`, folder `ios-spike/` | A throwaway native iPhone test. Reference only |
 
-`PRODUCT.md`, `SPEC.md` and `DESIGN.md` are partly out of date: for example they describe 16-character ID comparison as the normal way to connect. This plan wins. Update them in Stage 5.
+`PRODUCT.md`, `SPEC.md` and `DESIGN.md` describe 0.6.0.
 
-### 4.2 State on 24 December 2026
+### 4.2 State on 26 December 2026
 
 - **Released:** 0.4.2.
-- **Committed locally, not pushed:** five commits (`f69d05f` to `acb4665`) covering trust fixes, request previews, history, short codes, reachability, small-file speed and messages.
-- **Uncommitted:** the phone web app and the `protocol` split.
-- **Checked on a copy of that uncommitted code, on the Mac:** 43 tests passed, 3 that need the internet were skipped, and `crates/phone` passed `cargo check` for WebAssembly. No browser has run it as far as this plan's author knows. The code may have moved on since.
-- **Test builds** "Bloop Test" 0.5.0-test.2 for Mac and Windows are in `target/`. They predate the phone work. **That version had not been run on Windows.**
+- **0.6.0-rc.1:** on `codex/0.6.0-rc`. Automated checks pass; the device tests have not been run.
+- **Phone app address:** `https://subasio-api.github.io/bloop/`, published by `.github/workflows/pages.yml` once Pages is turned on in the repository's settings.
+- **Test builds** are named "Bloop RC", with their own identifier and data folder.
 
 ### 4.3 Stack
 
@@ -173,7 +174,8 @@ Rust 2024 edition, tokio, **iroh 1.7** (QUIC, hole punching, relays), BLAKE3, zs
 
 | ALPN | Use |
 |---|---|
-| `bloop/1` | Transfers |
+| `bloop/2` | Transfers between computers from 0.6.0 on (see `SPEC.md`) |
+| `bloop/1` | Transfers with 0.4.2 and with phones |
 | `bloop/presence/1` | "Are you there?" An authenticated handshake, nothing more |
 | `bloop/pair/1` | Pairing, on a throwaway endpoint |
 | `bloop/direct/1` | A saved phone asks the computer for a direct WebRTC channel |
@@ -239,7 +241,7 @@ Connections close with a reason: `10` cancelled, `11` failed (with text), `12` b
 6. **The old HTTP page** moves to that screen as "Phone without internet", with its unencrypted warning. It is the only way when there is no internet, because the web app needs a relay for first contact. **[Default]** Remove it later if the owner never uses it.
 7. **Keep the screen awake** during transfers (Screen Wake Lock) where available.
 8. **Security.** Strict content security policy, no third-party scripts, fonts or analytics. Never put a pairing code or key in a web address. Accept transfers only from saved computers.
-9. **Hosting [Ask].** Static files over HTTPS. The address must be **permanent and used by nothing else**: browser storage, including the phone's identity, belongs to the address. Changing it unpairs every phone, and any other page on the same address could read the identity. The repository is public, so GitHub Pages is possible, but a shared `username.github.io` address fails the second condition. Use a custom domain or a dedicated site.
+9. **Hosting [Owner, 26 December 2026].** GitHub Pages, free, at `https://subasio-api.github.io/bloop/`, for good. Changing the address unpairs every phone. Browser storage belongs to the whole host, so any other page published at `subasio-api.github.io` could read a phone's identity: publish nothing untrusted there. Everything Bloop stores is named `bloop`.
 10. **Deployment** by a manual or tagged GitHub workflow, with pinned tool versions.
 
 **Limits to state honestly in the interface and README**
@@ -338,22 +340,33 @@ What was measured on this Mac. These are not promises:
 4. **Rewrite** README, PRODUCT, SPEC and DESIGN to match reality. Update `scripts/Windows.txt`.
 5. **Security pass** over pairing, the phone engine, path handling and the holding folder. Do not call Bloop "very secure" publicly until someone independent has reviewed the `spake2` library and how Bloop uses it. **[Ask]**
 
-### Stage 6: prove it and release 0.5.0
+### Stage 6: prove it and release 0.6.0
 
 1. Build Mac and Windows test versions with a separate identity. Run section 9 on the owner's devices.
 2. Fix what fails. Repeat the affected rows.
-3. Check an update from 0.4.2 to 0.5.0 on a copy of a data folder: devices, trust, settings, history and queued sends all survive.
+3. Check an update from 0.4.2 to 0.6.0 on a copy of a data folder: devices, trust, settings, history and queued sends all survive.
 4. Write `ui/changes.json` in plain words.
-5. Release with `npm run ship -- 0.5.0`, following `RELEASING.md`, **only when the owner says so**. Publish the web app first.
+5. Release with `npm run ship -- 0.6.0`, following `RELEASING.md`, **only when the owner says so**. Publish the phone app first, by running "Publish phone app" on GitHub; pushing the `v0.6.0` tag publishes it again.
 6. **Mac notarization and Windows signing [Ask].** Without an Apple Developer membership, friends must approve Bloop in System Settings. Prepare the build settings so that adding the certificate is one step.
 
 ---
 
 ## 8. Not in scope
 
-Accounts, cloud storage, sending to someone whose computer is off by storing the file elsewhere, group chat, rooms, contacts sync, telemetry, ads, an organiser, Tor, Bluetooth, Wi-Fi Direct, a native iPhone or Android app, web push notifications (they need a server), and a "boost" switch. Propose these only if the owner raises them.
+Accounts, cloud storage, sending to someone whose computer is off by storing the file elsewhere, group chats, rooms, contacts sync, telemetry, ads, an organiser, Tor, Bluetooth, Wi-Fi Direct, a native iPhone or Android app, web push notifications (they need a server), and a "boost" switch. Propose these only if the owner raises them.
 
 **About a native iPhone app:** the web app was chosen because it avoids the yearly Apple membership and weekly reinstalls. A native app is the only way to get the share sheet and possibly background sending. Reconsider it only if the owner finds the web app's limits too annoying.
+
+### Roadmap: 0.7.0 and later
+
+The owner has since asked for more, after 0.6.0 ships and never inside it, in this order:
+
+1. **Message**: encrypted messages between trusted friends.
+2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status.
+3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
+4. **Reach Pilot**: acting on your own devices from another one, within those rules.
+
+None of it is in 0.6.0, and nothing in the app may offer it before it works.
 
 ---
 
@@ -392,7 +405,9 @@ npm run build
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked --no-fail-fast
-sh scripts/build-web.sh          # after Stage 1, step 2
+sh scripts/build-web.sh
+npm run test:pages
+npm run test:e2e
 ```
 
 Tests needing the internet are ignored by default. Run them deliberately:
@@ -401,7 +416,7 @@ Tests needing the internet are ignored by default. Run them deliberately:
 cargo test --workspace --locked -- --ignored --nocapture
 ```
 
-- GitHub's checks run on Windows only: its Mac machines repeatedly failed to start for this repository. **Run the Mac checks locally.** Add the WebAssembly build to CI.
+- GitHub's checks run on Windows and Linux: its Mac machines repeatedly failed to start for this repository. **Run the Mac checks locally.**
 - `crates/transfer-core/tests/lifecycle.rs` guards the trust rules: cancel, clashes, resume, strangers, disk space, history. **Never weaken a test there to make a change pass.**
 - Every bug fixed gets a test that failed before the fix.
 
@@ -413,7 +428,7 @@ Work is not blocked by these except where stated.
 
 | # | Decision | Needed for | Recommendation |
 |---|---|---|---|
-| 1 | Permanent web address for the phone app | Real iPhone testing and release in Stage 1 | A small custom domain, used only for this |
+| 1 | Permanent web address for the phone app | Decided | GitHub Pages: `https://subasio-api.github.io/bloop/` |
 | 2 | A relay server (monthly cost) | Fast transfers when no direct route exists | First run test rows 2 and 14. Pay only if transfers often use the relay |
 | 3 | Apple Developer membership (99 USD a year) | Mac app opening without a warning | Yes, before sharing with many friends |
 | 4 | Windows signing certificate (yearly cost) | Fewer Windows warnings | Later |

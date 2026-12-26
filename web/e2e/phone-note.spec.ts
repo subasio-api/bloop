@@ -17,8 +17,8 @@ type Mock = {
 async function open(page: Page) {
   await page.addInitScript(
     ({ devices }) => {
-      if (localStorage.getItem("devices") === null)
-        localStorage.setItem("devices", JSON.stringify(devices));
+      if (localStorage.getItem("bloop.devices") === null)
+        localStorage.setItem("bloop.devices", JSON.stringify(devices));
       class NoPeer extends EventTarget {
         connectionState = "new";
         iceGatheringState = "new";

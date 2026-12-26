@@ -259,53 +259,6 @@ export function RelayAccess({
   );
 }
 
-/** The opt-in modules Settings lists. Neither is part of this version, so
- *  neither can be turned on: both stay off, nothing of theirs is loaded, and
- *  the panel says so rather than offering a switch that does nothing. */
-export const MODULES = [
-  {
-    id: "message",
-    name: "Bloop Message",
-    about: "Encrypted messages with trusted friends.",
-  },
-  {
-    id: "interact",
-    name: "Bloop Interact",
-    about: "Encrypted calls and screen sharing with trusted friends.",
-  },
-] as const;
-
-/** A module's state as shown: off, and why it cannot be changed yet. */
-export const moduleState = (_id: (typeof MODULES)[number]["id"]) =>
-  "Off · not in this version";
-
-export function Modules() {
-  return (
-    <section aria-label="Modules">
-      <h3>Modules</h3>
-      {MODULES.map((m) => (
-        <label key={m.id}>
-          <span>
-            {m.name}
-            <small> · {m.about}</small>
-          </span>
-          <input
-            type="checkbox"
-            checked={false}
-            disabled
-            readOnly
-            aria-describedby={`module-${m.id}`}
-          />
-          <small id={`module-${m.id}`}>{moduleState(m.id)}</small>
-        </label>
-      ))}
-      <small>
-        Modules are off unless you turn them on, and add nothing while off.
-      </small>
-    </section>
-  );
-}
-
 function host(url: string): string {
   try {
     return new URL(url).host;

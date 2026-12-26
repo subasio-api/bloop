@@ -5,7 +5,10 @@
 
 export type LiveJob = { id: string; state: string };
 export type Live<J extends LiveJob> = { seq?: number; jobs: J[] };
-export type Tick<J extends LiveJob> = { seq: number; jobs: J[] };
+export type Tick<J extends LiveJob> = {
+  seq: number;
+  jobs: (LiveJob & Partial<J>)[];
+};
 
 /** The screen after a tick, and whether a snapshot is needed. */
 export function applyTick<J extends LiveJob, S extends Live<J>>(
@@ -21,7 +24,7 @@ export function applyTick<J extends LiveJob, S extends Live<J>>(
       refresh = true;
       return old;
     }
-    // Keys only a snapshot has, such as the offered files, are kept.
+    // Keys only a snapshot has, such as file lists and notes, are kept.
     return { ...old, ...j };
   });
   return { next: { ...now, seq: tick.seq, jobs }, refresh };

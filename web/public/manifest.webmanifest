@@ -2,7 +2,6 @@
   "name": "Bloop",
   "short_name": "Bloop",
   "description": "Send files between your phone and your computers.",
-  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
+import { cleanBuildEnv, namesHome } from "./private-paths.mjs";
 
 const get = (bin, ...args) =>
   execFileSync(bin, args, { encoding: "utf8" }).trim();
@@ -67,7 +68,14 @@ run(
   "warnings",
 );
 run("cargo", "test", "--workspace", "--locked");
-run("npm", "run", "tauri", "build", "--", "--bundles", "app,dmg");
+execFileSync("npm", ["run", "tauri", "build", "--", "--bundles", "app,dmg"], {
+  stdio: "inherit",
+  env: cleanBuildEnv(),
+});
+assert(
+  !namesHome(path + "macos/Bloop.app/Contents/MacOS/bloop-desktop"),
+  "The app names this computer's home folder. Do not publish it.",
+);
 run("codesign", "--verify", "--deep", "--strict", path + "macos/Bloop.app");
 run("hdiutil", "verify", dmg);
 assert.equal(
@@ -106,7 +114,9 @@ Quit any older copy from the tray before replacing it. Versions through 0.3.0 ne
 
 ${changes.map((c) => "- " + c).join("\n")}
 
-Use phone sharing only on trusted Wi-Fi. It uses unencrypted HTTP and remains active when the window closes. Use Stop sharing to revoke the link.
+The phone app is at https://subasio-api.github.io/bloop/ and needs no account. Its transfers are end-to-end encrypted.
+
+Use phone sharing without internet only on trusted Wi-Fi. It uses unencrypted HTTP and remains active when the window closes. Use Stop sharing to revoke the link.
 `,
 );
 run("git", "push", "--atomic", "origin", branch, tag);

@@ -14,8 +14,8 @@ const NEW = {
 
 async function open(page: Page, devices: unknown[]) {
   await page.addInitScript((list) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify(list));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify(list));
     class Silent extends EventTarget {
       static CONNECTING = 0;
       static OPEN = 1;
@@ -103,7 +103,7 @@ for (const [name, width, height] of [
     }
     // Reading the list changes nothing stored.
     const stored = await page.evaluate(() =>
-      JSON.parse(localStorage.getItem("devices")!),
+      JSON.parse(localStorage.getItem("bloop.devices")!),
     );
     expect(stored.find((d: { id: string }) => d.id === OLD.id).seen).toBe(
       undefined,

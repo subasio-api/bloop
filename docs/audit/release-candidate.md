@@ -1,5 +1,7 @@
 # Bloop v0.5.0 local release candidate: Stage 5 verification report
 
+> History: this describes the 0.5.0 candidate, which was never released. Its work is part of 0.6.0; see `SPEC.md` for how 0.6.0 behaves.
+
 Status: local candidate for owner review. This is not a release. Nothing was published, pushed, deployed or signed, and no account was changed. Do not treat any line below as release readiness.
 
 This report only states what the repository's own source and tests show. Supervisor results come from the offline run named in each section. Anything needing hardware, credentials or a live service is in the last two sections.

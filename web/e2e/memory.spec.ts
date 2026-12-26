@@ -26,8 +26,8 @@ test.use({ viewport: { width: 375, height: 700 } });
 async function open(page: Page, broken: boolean) {
   await page.addInitScript(
     ([mac, broken]) => {
-      if (localStorage.getItem("devices") === null)
-        localStorage.setItem("devices", JSON.stringify([mac]));
+      if (localStorage.getItem("bloop.devices") === null)
+        localStorage.setItem("bloop.devices", JSON.stringify([mac]));
       if (!broken) return;
       // A browser without the storage worker: it fails on first use.
       class Broken {

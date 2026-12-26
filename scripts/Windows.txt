@@ -15,6 +15,6 @@ Runtime installed. This locally built preview is unsigned.
    the original in place and unchanged. Delivery requires both computers
    awake and running Bloop after sign-in.
 
-Transfers are encrypted from one computer to the other. Phone & browser uses
-plain HTTP, so use it only on a trusted local network. bloop-cli.exe is the
+Transfers are encrypted from one device to the other, phones included. Only
+"Phone without internet" uses plain HTTP, so use it on a trusted local network. bloop-cli.exe is the
 separate command-line version.

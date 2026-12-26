@@ -17,7 +17,6 @@ macro_rules! ops {
 }
 ops! {
     Init = "init",
-    Update = "update",
     UpdateCheck = "update-check",
     UpdateInstall = "update-install",
     UpdateManual = "update-manual",

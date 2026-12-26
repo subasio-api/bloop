@@ -1,3 +1,4 @@
+import { RELAY_KEY } from "./keys";
 import { createRoot } from "react-dom/client";
 import { forget, limitMemory, store, type Opener } from "./bloop";
 import { limitHomeWait } from "./home";
@@ -113,7 +114,7 @@ const startMock = async (
 ) => {
   let kept: unknown = "";
   try {
-    kept = JSON.parse(localStorage.getItem("relay") ?? '""');
+    kept = JSON.parse(localStorage.getItem(RELAY_KEY) ?? '""');
   } catch {
     kept = "";
   }

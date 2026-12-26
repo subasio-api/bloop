@@ -26,7 +26,6 @@ pub(crate) async fn execute(
     // The updater works even when the network engine did not start, so a
     // broken copy can still be replaced.
     match op {
-        Op::Update => return Ok(json!(*d.update_status.lock().unwrap())),
         Op::UpdateCheck => {
             anyhow::ensure!(
                 !d.prefs.lock().unwrap().offline,
@@ -253,7 +252,7 @@ pub(crate) async fn execute(
         | Op::Cancel
         | Op::Accept
         | Op::Decline => return transfer::run(d, n, op, value, paths).await,
-        Op::Init | Op::Update | Op::UpdateCheck | Op::UpdateInstall | Op::UpdateManual => {
+        Op::Init | Op::UpdateCheck | Op::UpdateInstall | Op::UpdateManual => {
             unreachable!("answered above")
         }
     }

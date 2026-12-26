@@ -24,16 +24,10 @@ import {
 const none = {
   auto_accept: false,
   away_hold: false,
-  message: false,
-  interact: false,
-  clipboard: false,
 };
 const ALL: [PermKey, string][] = [
   ["auto_accept", "auto-accept"],
   ["away_hold", "away-hold"],
-  ["clipboard", "clipboard"],
-  ["message", "message"],
-  ["interact", "interact"],
 ];
 const person = (over: Partial<PersonRules> = {}): PersonRules => ({
   offered: none,
@@ -61,28 +55,27 @@ test("a changed identity needs an explicit choice, and each choice is one change
 test("guests and known contacts are offered no hold or call switches", () => {
   const guest = person();
   expect(switches(guest, ALL)).toEqual([]);
-  const known = person({ offered: { ...none, message: false } });
+  const known = person({ offered: { ...none } });
   expect(switches(known, ALL)).toEqual([]);
   expect(canPauseHold(guest)).toBe(false);
 });
 
 test("a trusted friend gets only the switches the tier offers", () => {
   const friend = person({
-    offered: { ...none, away_hold: true, message: true, interact: true },
+    offered: { ...none, away_hold: true },
     perms: { ...none, away_hold: true },
     effective: { ...none, away_hold: true },
   });
   const shown = switches(friend, ALL);
-  expect(shown.map((s) => s.perm)).toEqual(["away-hold", "message", "interact"]);
+  expect(shown.map((s) => s.perm)).toEqual(["away-hold"]);
   expect(shown.find((s) => s.perm === "away-hold")?.on).toBe(true);
-  expect(shown.find((s) => s.perm === "message")?.on).toBe(false);
   expect(shown.every((s) => !s.locked)).toBe(true);
   expect(canPauseHold(friend)).toBe(true);
 });
 
 test("every switch locks while an identity change is unresolved", () => {
   const friend = person({
-    offered: { ...none, away_hold: true, message: true },
+    offered: { ...none, auto_accept: true, away_hold: true },
     perms: { ...none, away_hold: true },
     root_claim: "bb",
   });
@@ -105,20 +98,20 @@ test("hold space choices never exceed the global cap", () => {
 
 test("a switch sends one flip, and a locked switch sends nothing", () => {
   const friend = person({
-    offered: { ...none, away_hold: true, message: true },
+    offered: { ...none, auto_accept: true, away_hold: true },
     perms: { ...none, away_hold: true },
   });
-  const [hold, message] = switches(friend, ALL);
+  const [auto, hold] = switches(friend, ALL);
   expect(toggle("p1", hold)).toEqual({
     do: "permission",
     person: "p1",
     perm: "away-hold",
     on: false,
   });
-  expect(toggle("p1", message)).toEqual({
+  expect(toggle("p1", auto)).toEqual({
     do: "permission",
     person: "p1",
-    perm: "message",
+    perm: "auto-accept",
     on: true,
   });
   const changed = switches({ ...friend, root_claim: "bb" }, ALL);

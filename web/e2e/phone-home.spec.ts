@@ -304,8 +304,8 @@ const push = (page: Page, change: object) =>
 
 async function open(page: Page) {
   await page.addInitScript((mac) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     class NoPeer extends EventTarget {
       connectionState = "new";
       iceGatheringState = "new";
@@ -374,7 +374,7 @@ for (const [name, width, height] of [
     expect(await opens(page)).toEqual([false, true]);
     // The saved computer is still there.
     await expect(page.getByText("MacBook").first()).toBeAttached();
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("devices")!).length)).toBe(1);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("bloop.devices")!).length)).toBe(1);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
     ).toBe(false);
@@ -451,7 +451,7 @@ test("a phone on the public relay goes back to its own relay once it answers and
   // Never a move away while doing so, and the saved computer stays.
   expect(await opens(page)).toEqual([false]);
   await expect(page.getByText("MacBook").first()).toBeAttached();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("devices")!).length)).toBe(1);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("bloop.devices")!).length)).toBe(1);
   expect(errors).toEqual([]);
 });
 

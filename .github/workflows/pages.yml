@@ -1,0 +1,58 @@
+name: Publish phone app
+# https://subasio-api.github.io/bloop/ is where paired phones open Bloop, so it
+# changes only for a release tag, or when someone starts this by hand.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Permanent: phones keep their pairing under this address. The desktop's
+      # QR code names the same one (PHONE_WEB_ADDRESS in src-tauri/src/main.rs).
+      BLOOP_WEB_ORIGIN: https://subasio-api.github.io/bloop/
+      BLOOP_RELEASE: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check the tag against the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: test "v$(node -p "require('./src-tauri/tauri.conf.json').version")" = "$GITHUB_REF_NAME"
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - run: rustup default stable
+      # The version pinned in crates/phone/Cargo.toml.
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: npm ci
+      - run: sh scripts/build-web.sh
+      - run: npx playwright install --with-deps chromium
+      # Opens these exact files at their real address, on this machine only.
+      - run: npm run test:pages
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

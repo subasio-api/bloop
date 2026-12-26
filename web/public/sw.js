@@ -9,22 +9,30 @@ self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || !url.href.startsWith(registration.scope))
     return;
   const named = url.pathname.includes("/assets/");
-  const fresh = async () => {
-    const answer = await fetch(e.request);
+  const page = e.request.mode === "navigate";
+  const fresh = async (cache) => {
+    // The host may let a page be reused for minutes; ask it again each time,
+    // so a new version shows on the next launch.
+    const answer = await (page
+      ? fetch(url.href, { cache: "no-cache", redirect: "manual" })
+      : fetch(e.request));
     if (answer.ok) {
-      const cache = await caches.open(CACHE);
-      await cache.put(e.request, answer.clone());
-      if (e.request.mode === "navigate") await tidy(cache, answer.clone());
+      // One copy of a page, whatever query its link carried.
+      const key = page ? new Request(url.origin + url.pathname) : e.request;
+      await cache.put(key, answer.clone());
+      if (page) await tidy(cache, answer.clone());
     }
     return answer;
   };
   e.respondWith(
     (async () => {
-      const kept = await caches.match(e.request, { ignoreSearch: true });
+      // Only this cache: the host may hold other projects' caches too.
+      const cache = await caches.open(CACHE);
+      const kept = await cache.match(e.request, { ignoreSearch: true });
       if (named && kept) return kept;
       // A server error or a sign-in page from a bad network must not replace
       // a working kept copy, so only a good answer wins over it.
-      return fresh().then(
+      return fresh(cache).then(
         (answer) => (kept && !answer.ok ? kept : answer),
         (error) => {
           if (kept) return kept;

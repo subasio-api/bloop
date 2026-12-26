@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { bumped } from "./version.mjs";
 
 const version = process.argv[2];
 if (!version || !/^\d+\.\d+\.\d+$/.test(version)) {
@@ -13,8 +14,6 @@ if (run(["status", "--porcelain"])) {
 }
 
 const configPath = "src-tauri/tauri.conf.json";
-const cargoPath = "src-tauri/Cargo.toml";
-const lockPath = "Cargo.lock";
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const current = config.version;
 const tuple = (v) => v.split("-")[0].split(".").map(Number);
@@ -35,24 +34,10 @@ if (run(["tag", "--list", `v${version}`])) {
   throw new Error(`Tag v${version} already exists; choose a new version.`);
 }
 
-config.version = version;
-// Only a candidate needs a separate numeric MSI version.
-delete config.bundle.windows;
-writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+const files = bumped((path) => readFileSync(path, "utf8"), version);
+for (const [path, text] of Object.entries(files)) writeFileSync(path, text);
 
-const cargo = readFileSync(cargoPath, "utf8").replace(
-  /^version = "[^"]+"$/m,
-  `version = "${version}"`,
-);
-writeFileSync(cargoPath, cargo);
-
-const lock = readFileSync(lockPath, "utf8").replace(
-  /(\[\[package\]\]\nname = "bloop-desktop"\nversion = ")[^"]+("\n)/,
-  `$1${version}$2`,
-);
-writeFileSync(lockPath, lock);
-
-execFileSync("git", ["add", configPath, cargoPath, lockPath], { stdio: "inherit" });
+execFileSync("git", ["add", ...Object.keys(files)], { stdio: "inherit" });
 execFileSync("git", ["commit", "-m", `Release Bloop v${version}`], { stdio: "inherit" });
 execFileSync("git", ["tag", "-a", `v${version}`, "-m", `Bloop v${version}`], { stdio: "inherit" });
 

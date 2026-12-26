@@ -11,7 +11,7 @@ const notice = (title: string, text: string) =>
     </main>,
   );
 
-if (!onLockedOrigin(__BLOOP_ORIGIN__, location.origin)) {
+if (!onLockedOrigin(__BLOOP_ORIGIN__, location.href)) {
   // Browser storage belongs to the origin, so a copy served from elsewhere
   // would start with no identity and no paired computers. Start nothing.
   notice(

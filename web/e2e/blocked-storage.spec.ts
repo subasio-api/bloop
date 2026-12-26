@@ -12,7 +12,7 @@ test("a browser that refuses to save still opens and says so", async ({
   page,
 }) => {
   await page.addInitScript((mac) => {
-    localStorage.setItem("devices", JSON.stringify([mac]));
+    localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     Storage.prototype.setItem = () => {
       throw new DOMException("full", "QuotaExceededError");
     };

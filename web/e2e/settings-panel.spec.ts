@@ -2,6 +2,7 @@
 // No window, no Tauri: settings-panel.tsx has no such dependency. Markup is
 // checked with the server renderer; changes are checked by calling the same
 // handlers the selectors use, so the exact value each one sends is recorded.
+import { readFileSync, readdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,8 +12,6 @@ import {
   HOLD_WAITS,
   HoldAndRelay,
   MAX_RELAY_ADDRESS,
-  MODULES,
-  Modules,
   RELAY_CHOICE_HELP,
   RelayAccess,
   RelayChoice,
@@ -20,7 +19,6 @@ import {
   relayToSave,
   TOTAL_CHOICES,
   relayAllowlist,
-  moduleState,
   holdTotal,
   holdWait,
   homeOf,
@@ -369,20 +367,23 @@ test("Settings offers one relay field, and only with internet help on", () => {
   expect(lost).toContain("relay-choice");
 });
 
-test("Settings lists both modules as off, and neither can be switched on", () => {
-  expect(MODULES.map((m) => m.id)).toEqual(["message", "interact"]);
-  const boxes = all(Modules()).filter((e) => e.type === "input");
-  expect(boxes).toHaveLength(2);
-  for (const b of boxes) {
-    expect(b.props.type).toBe("checkbox");
-    expect(b.props.checked).toBe(false);
-    expect(b.props.disabled).toBe(true);
-    expect(b.props.onChange).toBeUndefined();
+test("Settings offers nothing that this version does not have", () => {
+  const ui = new URL("../../ui/", import.meta.url);
+  for (const file of readdirSync(ui).filter((f) => /\.tsx?$/.test(f))) {
+    const source = readFileSync(new URL(file, ui), "utf8");
+    expect(source, file).not.toMatch(
+      /Bloop (Message|Interact|Reach)|Share clipboard|not in this version/,
+    );
   }
-  const html = renderToStaticMarkup(createElement(Modules));
-  expect(html).toContain("Bloop Message");
-  expect(html).toContain("Bloop Interact");
-  expect(html.match(/Off · not in this version/g)).toHaveLength(2);
-  expect(html).not.toMatch(/checked=""/);
-  expect(moduleState("message")).toBe("Off · not in this version");
+});
+
+test("the window can reach every operation the desktop answers", () => {
+  const ui = new URL("../../ui/", import.meta.url);
+  const all = readdirSync(ui)
+    .filter((f) => /\.tsx?$/.test(f) && f !== "ops.ts")
+    .map((f) => readFileSync(new URL(f, ui), "utf8"))
+    .join("\n");
+  const ops = readFileSync(new URL("ops.ts", ui), "utf8").match(/"[a-z-]+"/g)!;
+  expect(ops.length).toBeGreaterThan(50);
+  expect(ops.filter((op) => !all.includes(op))).toEqual([]);
 });

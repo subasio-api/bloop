@@ -183,8 +183,8 @@ type Mock = {
 
 async function open(page: Page) {
   await page.addInitScript((mac) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     class NoPeer extends EventTarget {
       connectionState = "new";
       iceGatheringState = "new";
@@ -221,7 +221,7 @@ const push = (page: Page, change: object) =>
     change,
   );
 const stored = (page: Page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("history") ?? "[]"));
+  page.evaluate(() => JSON.parse(localStorage.getItem("bloop.history") ?? "[]"));
 
 /** Sends a.jpg to the MacBook, ends it, and clears it off the live list. */
 async function sendAndFinish(page: Page, ending = "Complete") {
@@ -391,9 +391,9 @@ test("an entry for a removed computer says so and offers no send again", async (
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await page.addInitScript(() => {
-    if (localStorage.getItem("history") === null)
+    if (localStorage.getItem("bloop.history") === null)
       localStorage.setItem(
-        "history",
+        "bloop.history",
         JSON.stringify([
           {
             id: "old-1",
@@ -436,13 +436,13 @@ for (const [label, blockReads] of [
       const set = Storage.prototype.setItem;
       const get = Storage.prototype.getItem;
       Storage.prototype.setItem = function (key: string, value: string) {
-        if (key === "history")
+        if (key === "bloop.history")
           throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
         return set.call(this, key, value);
       };
       if (reads)
         Storage.prototype.getItem = function (key: string) {
-          if (key === "history")
+          if (key === "bloop.history")
             throw new DOMException("Access is denied.", "SecurityError");
           return get.call(this, key);
         };
@@ -457,7 +457,7 @@ for (const [label, blockReads] of [
     expect(
       await page.evaluate(() => {
         try {
-          return localStorage.getItem("history");
+          return localStorage.getItem("bloop.history");
         } catch {
           return null;
         }

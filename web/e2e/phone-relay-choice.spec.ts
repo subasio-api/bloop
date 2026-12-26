@@ -42,7 +42,7 @@ function standIn() {
 }
 
 test("a kept personal relay is handed to the engine before it starts", () => {
-  expect(RELAY_KEY).toBe("relay");
+  expect(RELAY_KEY).toBe("bloop.relay");
   const e = standIn();
   expect(applyPersonalRelay(e, "https://relay.example.org/")).toBe(true);
   expect(e.told).toEqual(["https://relay.example.org/"]);
@@ -238,15 +238,15 @@ const set = (page: Page, patch: Partial<Mock>) =>
 const push = (page: Page, change: object) =>
   page.evaluate((c) => (window as unknown as { __mock: Mock }).__mock.push(c), change);
 const kept = (page: Page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("relay") ?? "null"));
+  page.evaluate(() => JSON.parse(localStorage.getItem("bloop.relay") ?? "null"));
 
 async function open(page: Page, relay?: string) {
   await page.addInitScript(
     ([mac, relay]) => {
-      if (localStorage.getItem("devices") === null)
-        localStorage.setItem("devices", JSON.stringify([mac]));
-      if (relay && localStorage.getItem("relay") === null)
-        localStorage.setItem("relay", JSON.stringify(relay));
+      if (localStorage.getItem("bloop.devices") === null)
+        localStorage.setItem("bloop.devices", JSON.stringify([mac]));
+      if (relay && localStorage.getItem("bloop.relay") === null)
+        localStorage.setItem("bloop.relay", JSON.stringify(relay));
       class NoPeer extends EventTarget {
         connectionState = "new";
         iceGatheringState = "new";
@@ -338,7 +338,7 @@ for (const [name, width, height] of [
 
     // Paired computers stay; the page fits.
     await expect(page.getByText("MacBook").first()).toBeAttached();
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("devices")!).length)).toBe(1);
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("bloop.devices")!).length)).toBe(1);
     expect(await noOverflow(page)).toBe(false);
     expect(errors).toEqual([]);
   });

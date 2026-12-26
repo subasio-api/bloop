@@ -372,6 +372,10 @@ test("manifest is installable and the shell is standalone", async ({ page }) => 
   const manifest = await (await page.request.get(new URL(href!, ORIGIN).href)).json();
   expect(manifest.display).toBe("standalone");
   expect(manifest.start_url).toBe("./");
+  expect(manifest.scope).toBe("./");
+  // An id resolves against the host, not the folder, so "./" would claim the
+  // whole of a shared host. Left out, it is the start address.
+  expect(manifest.id).toBeUndefined();
   const sizes = manifest.icons.map((i: { sizes: string }) => i.sizes);
   expect(sizes).toEqual(expect.arrayContaining(["192x192", "512x512"]));
   const maskable = manifest.icons.find(
@@ -431,17 +435,25 @@ test("service worker listens only to fetch, so updates wait for the next launch"
     body,
   });
   const cache = {
+    match: async (r: { url: string }) => store.get(r.url),
     put: async (r: { url: string }, a: unknown) => void store.set(r.url, a),
     keys: async () => [...store.keys()].map((url) => ({ url })),
     delete: async (r: { url: string }) => store.delete(r.url),
   };
   let network = 0;
+  const opened: string[] = [];
   const caches = {
-    open: async () => cache,
-    match: async (r: { url: string }) => store.get(r.url),
+    open: async (name: string) => {
+      opened.push(name);
+      return cache;
+    },
+    // Looks through every project's caches on a shared host: never ours to use.
+    match: async () => reply("another project's file"),
   };
-  const net = async () => {
+  const asked: RequestInit[] = [];
+  const net = async (_: unknown, options?: RequestInit) => {
     network++;
+    if (options) asked.push(options);
     return reply("from network");
   };
   new Function("self", "registration", "caches", "fetch", source)(
@@ -486,6 +498,16 @@ test("service worker listens only to fetch, so updates wait for the next launch"
   await ask(page1, "GET", "navigate");
   await ask(page1, "GET", "navigate");
   expect(network).toBe(3);
+  // The host may let the browser reuse a page for minutes; a new version must
+  // not wait for that. Links with a query are the same page, kept once.
+  expect(asked).toHaveLength(2);
+  expect(asked[0].cache).toBe("no-cache");
+  await ask(page1 + "?from=qr", "GET", "navigate");
+  expect([...store.keys()].filter((k) => !k.includes("/assets/"))).toEqual([
+    page1,
+  ]);
+  expect(new Set(opened).size).toBe(1);
+  expect(opened[0]).toMatch(/^bloop-/);
   store.set(page1, reply("kept page"));
   const offline = new Function("self", "registration", "caches", "fetch", source);
   offline(

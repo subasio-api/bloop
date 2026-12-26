@@ -13,8 +13,8 @@ test.use({ viewport: { width: 375, height: 700 } });
 
 async function open(page: Page) {
   await page.addInitScript((mac) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     const slice = File.prototype.slice;
     File.prototype.slice = function (this: File, ...a: [number?, number?]) {
       if (this.name === "gone.mov")

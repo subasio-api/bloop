@@ -20,8 +20,8 @@ const asked = (page: Page) =>
 
 async function open(page: Page) {
   await page.addInitScript((mac) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     // Never gather candidates or contact a STUN server.
     class NoPeer extends EventTarget {
       connectionState = "new";

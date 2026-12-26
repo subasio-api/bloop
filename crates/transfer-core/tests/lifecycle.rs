@@ -549,6 +549,30 @@ async fn messages_and_dates_travel_with_files() {
     }
 }
 
+/// Accepting a friend's files without asking does not make them your device:
+/// what they send still cannot run by itself.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn an_auto_accepted_friend_cannot_send_programs() {
+    use people::{People, Perm, Tier};
+    use std::os::unix::fs::PermissionsExt;
+    for (tier, mode) in [(Tier::Own, 0o700), (Tier::Trusted, 0o600)] {
+        let p = Pair::new(true).await;
+        let key = p.a.endpoint.id().to_string();
+        let mut book = People::load(&serde_json::json!({"saved": {(&key): "Sam"}}));
+        let sam = book.device(&key).unwrap().0.id.clone();
+        book.set_tier(&sam, tier).unwrap();
+        book.set_permission(&sam, Perm::AutoAccept, true).unwrap();
+        *p.b.people.lock().unwrap() = book;
+        let tool = p.file("tool", b"#!/bin/sh\n");
+        fs::set_permissions(&tool, fs::Permissions::from_mode(0o755)).unwrap();
+        p.push(vec![tool]).wait().await.unwrap();
+        let got = fs::metadata(p.out.join("tool")).unwrap().permissions();
+        assert_eq!(got.mode() & 0o777, mode, "{tier:?}");
+        p.close().await;
+    }
+}
+
 /// Many files at once must arrive complete, and leave nothing behind.
 #[tokio::test(flavor = "multi_thread")]
 async fn many_small_files_arrive_intact() {

@@ -52,4 +52,6 @@ jobs:
       - run: sh scripts/build-web.sh
       - run: test ! -e web/dist/mock-app.html && test ! -e web/dist/request.html
       - run: npx playwright install --with-deps chromium
+      # The built app, as GitHub Pages serves it.
+      - run: npm run test:pages
       - run: npm run test:e2e

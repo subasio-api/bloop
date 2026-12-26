@@ -17,9 +17,6 @@ import {
 const off: Perms = {
   auto_accept: false,
   away_hold: false,
-  message: false,
-  interact: false,
-  clipboard: false,
 };
 const GIB = 2 ** 30;
 const DAY = 24 * 60 * 60 * 1000;
@@ -33,7 +30,7 @@ const person = (over: Partial<Person> = {}): Person => ({
   tier: "trusted",
   perms: { ...off, away_hold: true },
   effective: { ...off, away_hold: true },
-  offered: { ...off, away_hold: true, message: true, interact: true },
+  offered: { ...off, away_hold: true },
   muted: false,
   hold_paused: false,
   hold_quota: 2 * GIB,
@@ -200,7 +197,20 @@ test("unlocked switches send one flip; tiers offer only what they allow", async 
 });
 
 test("features that are not in this version have no switch", () => {
-  const m = mount(view([person()]));
+  // The core still names them, so that settings survive.
+  const all = {
+    auto_accept: true,
+    away_hold: true,
+    message: true,
+    interact: true,
+    clipboard: true,
+  };
+  const m = mount(view([person({ tier: "own", offered: all, perms: all })]));
+  const boxes = m.els.filter(
+    (e) => e.type === "input" && e.props.type === "checkbox",
+  );
+  expect(boxes).toHaveLength(2);
+  expect(m.html).not.toContain("clipboard");
   expect(m.html).not.toContain("Bloop Message");
   expect(m.html).not.toContain("Bloop Interact");
 });

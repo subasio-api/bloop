@@ -645,6 +645,11 @@ impl People {
         (d.replaces.is_none() && p.root_claim.is_none()).then_some(p)
     }
 
+    /// Is this one of your own devices, with nothing about it in doubt?
+    pub fn own(&self, key: &str) -> bool {
+        self.vouched(key).is_some_and(|p| p.tier == Tier::Own)
+    }
+
     /// What to do with a transfer from this key. `away` means nobody answered
     /// in time or the computer is locked.
     pub fn incoming(&self, key: &str, away: bool) -> Arrival {
@@ -1142,7 +1147,7 @@ mod tests {
         serde_json::from_str(&format!(
             r#"{{"schema":1,"offline":false,"light":true,"folder":null,
             "trusted":["{a}"],
-            "saved":{{"{a}":"Leo's MacBook","{b}":"Studio","{c}":"Maya's iPhone"}},
+            "saved":{{"{a}":"Alex's MacBook","{b}":"Studio","{c}":"Maya's iPhone"}},
             "labels":{{"{b}":"Sam"}},"colors":{{"{b}":"green"}},"phones":["{c}"],
             "blocked":{{"{d}":"Spam"}},"pinned":["{b}"],"routes":{{"{a}":"route-a"}},
             "rooms":["film"]}}"#
@@ -1161,7 +1166,7 @@ mod tests {
         let p = People::load(&s);
         assert_eq!(p.people.len(), 3);
         let (mac, dev) = p.device(&k('a')).unwrap();
-        assert_eq!((mac.tier, mac.name.as_str()), (Tier::Own, "Leo's MacBook"));
+        assert_eq!((mac.tier, mac.name.as_str()), (Tier::Own, "Alex's MacBook"));
         assert!(
             mac.effective().auto_accept,
             "own devices still save without asking"
@@ -1682,7 +1687,7 @@ mod tests {
         assert!(act(&mut p, json!({"do":"confirm-root","person":sam})).is_err());
         act(&mut p, json!({"do":"reject-key","key":k('f')})).unwrap();
         assert!(p.alerts().is_empty());
-        p.pair(&k('g'), "Leo's MacBook", Kind::Computer);
+        p.pair(&k('g'), "Alex's MacBook", Kind::Computer);
         act(&mut p, json!({"do":"confirm-key","key":k('g')})).unwrap();
         assert!(p.alerts().is_empty() && p.device(&k('a')).is_none());
         p.present_root(&sam, "r1").unwrap();

@@ -8,12 +8,7 @@ export type Alert = {
   old: string;
   new: string;
 };
-export type PermKey =
-  | "auto_accept"
-  | "away_hold"
-  | "message"
-  | "interact"
-  | "clipboard";
+export type PermKey = "auto_accept" | "away_hold";
 type PermSet = Record<PermKey, boolean>;
 export type PersonRules = {
   offered: PermSet;

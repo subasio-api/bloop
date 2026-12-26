@@ -11,6 +11,10 @@ if [ "$(uname)" = Darwin ]; then
 fi
 # `build-web.sh engine` skips the slow size work, for trying a change.
 [ "${1:-}" = engine ] || export CARGO_PROFILE_RELEASE_LTO=true CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_STRIP=debuginfo
+# The site is public: keep this computer's folder names out of the engine.
+RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$(rustc --print sysroot)=/rust --remap-path-prefix=$PWD=/bloop"
+export RUSTFLAGS
 cargo build --release --locked --target wasm32-unknown-unknown -p phone
-wasm-bindgen --target web --out-dir web/engine "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/phone.wasm"
+# Function names are only for debuggers; phones need not download them.
+wasm-bindgen --target web --remove-name-section --out-dir web/engine "${CARGO_TARGET_DIR:-target}/wasm32-unknown-unknown/release/phone.wasm"
 [ "${1:-}" = engine ] || npm run build:web

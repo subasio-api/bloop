@@ -1,6 +1,6 @@
 # Bloop
 
-Transfer files and folders between macOS and Windows with a Tauri desktop app or the standalone Rust CLI. The desktop also offers temporary browser access for phones. No account or blob store is required.
+Transfer files and folders between macOS and Windows with a Tauri desktop app or the standalone Rust CLI. Phones use the Bloop web app, or temporary browser access on the local network. No account or cloud storage is required.
 
 ## Install and update
 
@@ -15,17 +15,31 @@ The updater verifies signatures and version numbers. These builds lack Apple not
 
 Maintainers can follow the [one-command release guide](RELEASING.md).
 
-## In progress for 0.5.0 (not released, not tested on real devices)
+## What is new in 0.6.0 (release candidate, not released)
 
-This section describes work in this repository that has only passed automated checks (Rust unit tests, mocked-origin Playwright tests in phone and desktop sizes, and builds). None of it has been tried on real Macs, Windows PCs or iPhones, between two networks, or against a running relay. Do not treat it as a release note.
+0.4.2 is the latest release. Automated checks pass for everything below: Rust tests between two real engines, and browser tests. Trying it on real Macs, Windows PCs and iPhones is what remains before release ([DEVICE_TESTS.md](DEVICE_TESTS.md)).
 
-- **People and trust.** Devices sit under a person, and each person has a tier: My device, Trusted friend, Known contact or One-time guest. Per-person switches (accept automatically, hold while away, clipboard) appear only where the tier allows them. A changed identity key shows a warning and locks that person's switches until you confirm or reject it; it is never accepted silently. Mute, Pause holding, Revoke (for one device) and Remove (for a whole person) are each a single button in Manage devices. Devices saved by 0.4.2 load as one-device people, with nothing changed on the other side.
-- **Away holding.** If a trusted friend who may leave files gets no answer within 60 seconds (Settings offers 30 seconds to 10 minutes), the files go to `Held.noindex` in Bloop's data folder instead. Held files are encrypted with a key per transfer, readable only by your user account, and skipped by Spotlight and Windows Search. That key sits beside the files, so this keeps held files out of searches, previews and recovery after deletion; it does not protect them from someone who can already read your files. Limits: 2 GB per person and 10 GB in total, held for 7 days, all adjustable. When you return, **Ready to accept** lets you tick the files you want. Unticked files are deleted without being saved.
-- **Previews and choosing files.** A request lists every file with its size and, from 0.5.0 senders, small previews of up to 32 KB each. For live transfers only the ticked files are asked for. The extra data rides after the existing message, so 0.4.2 devices ignore it.
-- **Notes, replies and history.** A transfer can carry a short note, and the other side can reply from the request or from history. History shows the person and device, the route used, the files, and **Send again**, which flags files that were moved or deleted.
-- **Phone web app.** Pairing, sending, receiving, held files, history and devices. During a transfer it asks you to keep Bloop open and keeps the screen on where the browser allows it, because iPhone Safari pauses pages in the background. The web address is still to be decided (see above).
-- **Your own relay.** Building with `BLOOP_RELAYS` makes Bloop try your relay before the public ones, and Settings prepares the relay's allowlist. Device codes never name your relay, so 0.4.2 devices can still read them. Each device waits on your relay as its home relay. If your relay doesn't answer within 8 seconds of starting, the device uses the public relays. On the desktop, a relay that stays unreachable for 45 seconds while Bloop runs also moves it to the public relays, once no files are moving; the phone web app does the same once all its transfers have ended. While on the public relays, the device asks your relay again in the background (after 1 minute, then less often, at most every 30 minutes) and moves back once it answers and nothing is moving. Bloop 0.4.2 devices reach a device with your relay as home only directly, not through a relay. See [relay/README.md](relay/README.md). No relay has been deployed and no speed has been measured.
-- **Modules.** Settings lists Bloop Message and Bloop Interact as off. Neither is in this version.
+- **Phone app.** Open <https://subasio-api.github.io/bloop/> on an iPhone or Android phone and add it to the Home Screen. It pairs with the same short code, then sends, receives, keeps a history and replies. Keep Bloop on screen while files move: iPhone Safari pauses pages in the background.
+- **Faster transfers (`bloop/2`).** Sending starts at once instead of reading every file first. Small files travel in bundles: 5,000 of them moved at about 60 MB/s between two engines on one Mac, up from about 8. An interrupted file continues from its last verified piece, and starts over by itself if the beginning changed. With a 0.4.2 device Bloop uses `bloop/1` automatically.
+- **People and trust.** Devices sit under a person, and each person has a tier: My device, Trusted friend, Known contact or One-time guest. Two switches, accept automatically and hold while away, appear only where the tier allows them. A changed identity key shows a warning and locks that person's switches until you confirm or reject it. Mute, Pause holding, Revoke (one device) and Remove (a person) are single buttons in Manage devices. Devices saved by 0.4.2 load as one-device people.
+- **Away holding.** If someone you allowed gets no answer within 60 seconds (Settings offers 30 seconds to 10 minutes), the files go to `Held.noindex` in Bloop's data folder instead. Held files are encrypted with a key per transfer, readable only by your user account, and skipped by Spotlight and Windows Search. The key sits beside the files, so this does not protect them from someone who can already read your files. Limits: 2 GB per person and 10 GB in total, held for 7 days, all adjustable. **Ready to accept** lets you tick the files you want. Unticked files are deleted without being saved. If the disk is full, nothing is lost: the files stay held. Dates are kept, and programs stay programs only from your own devices.
+- **Previews and choosing files.** A request lists every file with its size and small previews from saved devices. Only the ticked files are asked for.
+- **Notes, replies and history.** A transfer can carry a short note, and the other side can reply. History shows the person, the device, the route and the files. **Send again** names files that were moved or deleted.
+- **Slow relays are named.** When a large transfer runs over a shared public relay, Bloop says so and suggests the same Wi-Fi or a hotspot.
+- **Your own relay.** Type its address in Settings, or build with `BLOOP_RELAYS`. Bloop tries it before the public ones and goes back to it once it answers and nothing is moving. Device codes never name your relay. Bloop 0.4.2 devices reach a device with your relay as home only directly. See [relay/README.md](relay/README.md). No relay is deployed.
+
+### Free, with no servers of ours
+
+There is no account, subscription, telemetry or Bloop server. Files go from device to device, end-to-end encrypted. GitHub hosts the downloads and, on GitHub Pages, the phone app's static files; no file you send passes through either. Finding devices and the fallback relays use iroh's free public services, which are rate limited and come with no guarantee.
+
+### After 0.6.0
+
+Planned after 0.6.0, in this order. None of it is in 0.6.0, and nothing in the app offers it.
+
+1. **Message**: encrypted messages between trusted friends.
+2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status.
+3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
+4. **Reach Pilot**: acting on your own devices from another one, within those rules.
 
 ## Develop
 
@@ -41,9 +55,11 @@ Use the native window for desktop commands. Vite alone has no access to the engi
 ```sh
 npm run build
 cargo fmt --all --check
-cargo check --workspace
-cargo clippy --workspace -- -D warnings
-cargo test --workspace
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --no-fail-fast
+sh scripts/build-web.sh   # the phone app, into web/dist
+npm run test:pages        # that build at its real address, /bloop/ included
+npm run test:e2e
 ```
 
 ## Package on the target OS
@@ -70,11 +86,11 @@ Keep the sender running. Copy its entire ticket to the receiver privately. Compa
 ## Sharing and storage
 
 - Drop files on a nearby peer or stage them first. Paste copied files, images or text with Cmd/Ctrl+V. A ticket grants access to its selection until completion or cancellation. Never put a ticket into a browser or search engine. Use **Connect a phone** for the phone app, or **Phone without internet** inside it for a browser URL.
-- **Connect a phone** shows a QR code for the phone web app and a one-time pairing code. A phone you connect this way shows a phone icon under **Send to**; Devices has a switch for any other device. The address comes from `BLOOP_WEB_ORIGIN` at build time. It must be a plain `https://host[:port]` address and is permanent: browser storage, including the phone's identity, belongs to that origin, so changing it disconnects every paired phone. The web build (`web/vite.config.ts`) stops on a malformed value, and also on a missing one when `BLOOP_RELEASE=1`. Without it the desktop says so instead of showing a QR code.
+- **Connect a phone** shows a QR code for the phone web app and a one-time pairing code. A phone you connect this way shows a phone icon under **Send to**; Devices has a switch for any other device. The QR code holds only the address of the phone app, `https://subasio-api.github.io/bloop/`; the code is typed by hand and never put in an address. `BLOOP_WEB_ORIGIN` at build time names another one, as `https://host[:port]` with or without a folder. The address is permanent: browser storage, including the phone's identity, belongs to it, so changing it disconnects every paired phone. Storage belongs to the whole host, not the folder, so any other page published at `subasio-api.github.io` could read the phone's identity. Bloop names everything it stores `bloop`, so projects do not overwrite each other, but publish only pages you trust there. The web build (`web/vite.config.ts`) stops on a malformed address, and also on a missing one when `BLOOP_RELEASE=1`.
 - Desktop and CLI use iroh's authenticated QUIC transport, including on relays. Normal mode uses n0 discovery and relays. Offline mode uses direct IP addresses and local mDNS. Direct IP paths are labeled Direct, not assumed to be on the same LAN. The connection badge opens diagnostics for the relay and local discovery. Saved devices are checked using an authenticated handshake, independently of mDNS. If a saved address stops answering, Bloop looks up a fresh one within seconds, and asks the public relays directly on networks that filter the lookup service. An access point can block local discovery or direct traffic. Connect with a code in automatic mode when that happens.
 - **The phone bridge uses unencrypted HTTP.** Use a trusted private Wi-Fi network or hotspot. Anyone who obtains the URL can upload and download staged files until you choose Stop sharing, quit Bloop or reach 12 hours. Hiding the window leaves the session active. Stage individual files for downloads. Leave the selection empty for uploads only. The browser cannot bypass Wi-Fi client isolation. Choose the hotspot/Wi-Fi interface in Phone without internet when the computer has several adapters.
 - Trusted devices are matched by full public key. Verify both devices before enabling automatic acceptance. Compare all four groups of the 16-character safety ID independently on both screens. Names are unverified. State resides under `~/Library/Application Support/Bloop` or `%LOCALAPPDATA%\Bloop`. Protect this directory. It holds the identity, settings, clipboard exports, pending job credentials and checkpoints.
-- Bloop hashes sources before sharing. Keep them unchanged until completion. Incoming files use adjacent `.part` files and are published individually after verification. Existing files are never replaced: a different file with the same name is saved beside it as `name (2)`. One file that cannot be sent or saved does not stop the others; Bloop lists it and Retry sends only what is missing. A lost connection resumes by itself. Cancel is final and removes unfinished files, while files that already arrived stay. Symlinks, special files and reserved `.part` names are skipped and listed. Files arrive in `Downloads/Bloop` unless you choose another folder, and a transfer that cannot fit on the disk is refused before it starts. A request lists every file and points out programs. A device you have not saved can have one open request at a time; Block it, or turn on **Only saved devices can send to me** in Settings. History is kept on this computer only, and Settings can turn that off. Bloop asks before quitting during a transfer and keeps the computer awake while files are moving. Received files, including phone uploads, are marked like browser downloads so macOS or Windows checks them before they first run.
+- Keep the files you send unchanged until completion. Bloop checks each one as it is sent, and first reads them all when the other device runs 0.4.2. Incoming files use adjacent `.part` files and are published individually after verification. Existing files are never replaced: a different file with the same name is saved beside it as `name (2)`. One file that cannot be sent or saved does not stop the others; Bloop lists it and Retry sends only what is missing. A lost connection resumes by itself. Cancel is final and removes unfinished files, while files that already arrived stay. Symlinks, special files and reserved `.part` names are skipped and listed. Files arrive in `Downloads/Bloop` unless you choose another folder, and a transfer that cannot fit on the disk is refused before it starts. A request lists every file and points out programs. A device you have not saved can have one open request at a time; Block it, or turn on **Only saved devices can send to me** in Settings. History is kept on this computer only, and Settings can turn that off. Bloop asks before quitting during a transfer and keeps the computer awake while files are moving. Received files, including phone uploads, are marked like browser downloads so macOS or Windows checks them before they first run.
 
 ## OS shortcuts
 
@@ -97,7 +113,7 @@ Under Devices you can name, group, pin, block or forget a computer. Forgetting o
 
 On the destination, compare safety IDs before trusting the sender and opt into Start in tray at login. Drag files onto the saved computer even when it is offline. The sender persists the job and retries when Bloop runs. Leave originals unchanged. There is no cloud spool and both computers must be awake, signed in and running Bloop at the same time. Close hides the window. Quit stops delivery until relaunch.
 
-Ethernet, Thunderbolt networking, USB network adapters and OS-provided Bluetooth PAN can carry QUIC when configured as reachable IP networks. Bloop does not implement hardware-level Bluetooth discovery, Wi-Fi Direct or Apple Wireless Direct Link (AWDL). Nearby means local IP multicast discovery, not physical proximity. A charging cable or pairing over Bluetooth alone does not establish an IP route. Use Offline only on both computers for a local link. Iroh prefers direct routes and uses biased round-trip time to choose among them. This does not measure bandwidth. Browser QR codes only appear in Phone & browser. Native tickets are private text for Bloop.
+Ethernet, Thunderbolt networking, USB network adapters and OS-provided Bluetooth PAN can carry QUIC when configured as reachable IP networks. Bloop does not implement hardware-level Bluetooth discovery, Wi-Fi Direct or Apple Wireless Direct Link (AWDL). Nearby means local IP multicast discovery, not physical proximity. A charging cable or pairing over Bluetooth alone does not establish an IP route. Use Offline only on both computers for a local link. Iroh prefers direct routes and uses biased round-trip time to choose among them. This does not measure bandwidth. QR codes only appear in Connect a phone. Native tickets are private text for Bloop.
 
 The portable x64 Windows ZIP includes Bloop.exe, bloop-cli.exe and WebView2Loader.dll. Extract together before launching. The included PowerShell shortcut helper takes the full path to Bloop.exe.
 

@@ -216,6 +216,8 @@ impl Node {
         }
         j.info.lock().unwrap().error = error;
         *j.conn.lock().unwrap() = None;
+        // Previews are only for deciding, and can be the largest part.
+        j.previews.lock().unwrap().clear();
         j.state(state);
         self.remember(j);
         let _ = self.events.send(j.snapshot());
@@ -519,6 +521,7 @@ impl Node {
                 }
                 *j.conn.lock().unwrap() = Some(c.clone());
                 jobs.insert(id, j.clone());
+                self.let_go(&mut jobs);
                 (j, None, m)
             }
         };
@@ -800,8 +803,12 @@ impl Node {
         let take = taken(&m, &picked);
         let mut failures: Vec<String> = vec![];
         let mut missing = 0;
-        // Only your own devices may mark files as programs.
-        let own = self.trusted.lock().unwrap().contains(&peer);
+        // Only your own devices may mark files as programs. Accepting a
+        // friend's files without asking does not make them one.
+        let own = self.trusted.lock().unwrap().contains(&peer) && {
+            let people = self.people.lock().unwrap();
+            people.device(&peer).is_none() || people.own(&peer)
+        };
         // Files left out are never asked for. The sender serves only what is
         // asked and finishes when told this side is done.
         let two = c.alpn() == ALPN2;

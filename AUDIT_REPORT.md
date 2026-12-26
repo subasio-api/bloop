@@ -135,7 +135,7 @@ AirDrop has already taught people the right model: [your own devices are accepte
 
 | | Before | On arrival |
 |---|---|---|
-| **My device** | Saved automatically | Quiet notice: "From Leo's PC: 3 files" |
+| **My device** | Saved automatically | Quiet notice: "From Alex's PC: 3 files" |
 | **Friend** (default) | Ask: name, file list, Accept / Decline | Same notice |
 | **Friend, "receive while I'm away"** | Held inside Bloop, *not* in Downloads | "Maya sent 12 photos. Keep or delete?" |
 | **Stranger** | Ask, one at a time, with Block | Same notice |

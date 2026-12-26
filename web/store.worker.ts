@@ -1,5 +1,7 @@
 // Writes received files to the page's private storage. Safari only allows
 // fast writes from a worker.
+import { RECEIVED_FOLDER } from "./keys";
+
 export type StoreRequest =
   | { do: "open" | "close" | "forget"; key: string }
   | { do: "write"; key: string; bytes: Uint8Array<ArrayBuffer> }
@@ -12,7 +14,7 @@ type Handle = {
 };
 const open = new Map<string, { handle: Handle; size: number }>();
 const folder = async () =>
-  (await navigator.storage.getDirectory()).getDirectoryHandle("received", {
+  (await navigator.storage.getDirectory()).getDirectoryHandle(RECEIVED_FOLDER, {
     create: true,
   });
 
@@ -20,7 +22,7 @@ async function run(r: StoreRequest): Promise<File | void> {
   if (r.do === "clear") {
     // Left from an earlier visit, and no longer offered for saving.
     const root = await navigator.storage.getDirectory();
-    await root.removeEntry("received", { recursive: true });
+    await root.removeEntry(RECEIVED_FOLDER, { recursive: true });
     return;
   }
   const dir = await folder();

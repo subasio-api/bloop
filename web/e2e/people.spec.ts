@@ -34,8 +34,8 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await page.addInitScript(
       ([a, b]) => {
-        if (localStorage.getItem("devices") === null)
-          localStorage.setItem("devices", JSON.stringify([a, b]));
+        if (localStorage.getItem("bloop.devices") === null)
+          localStorage.setItem("bloop.devices", JSON.stringify([a, b]));
         class NoPeer extends EventTarget {
           connectionState = "new";
           iceGatheringState = "new";
@@ -75,7 +75,7 @@ for (const [width, height] of [
     // Read-only: looking changes nothing that is stored.
     const saved = await page.evaluate(
       () =>
-        JSON.parse(localStorage.getItem("devices")!) as {
+        JSON.parse(localStorage.getItem("bloop.devices")!) as {
           id: string;
           name: string;
         }[],

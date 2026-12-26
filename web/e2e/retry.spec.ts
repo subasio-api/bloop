@@ -31,8 +31,8 @@ const push = (page: Page, change: object) =>
 
 async function open(page: Page) {
   await page.addInitScript((mac) => {
-    if (localStorage.getItem("devices") === null)
-      localStorage.setItem("devices", JSON.stringify([mac]));
+    if (localStorage.getItem("bloop.devices") === null)
+      localStorage.setItem("bloop.devices", JSON.stringify([mac]));
     const w = window as unknown as { __locks: Locks };
     w.__locks = { open: 0, asked: 0 };
     Object.defineProperty(navigator, "wakeLock", {
