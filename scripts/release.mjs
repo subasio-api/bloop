@@ -17,7 +17,7 @@ const cargoPath = "src-tauri/Cargo.toml";
 const lockPath = "Cargo.lock";
 const config = JSON.parse(readFileSync(configPath, "utf8"));
 const current = config.version;
-const tuple = (v) => v.split(".").map(Number);
+const tuple = (v) => v.split("-")[0].split(".").map(Number);
 const greater = (a, b) => {
   const left = tuple(a);
   const right = tuple(b);
@@ -27,7 +27,8 @@ const greater = (a, b) => {
   return false;
 };
 
-if (!greater(version, current)) {
+// A release candidate is followed by the release of the same number.
+if (!greater(version, current) && !current.startsWith(`${version}-`)) {
   throw new Error(`Version ${version} must be greater than the current app version ${current}.`);
 }
 if (run(["tag", "--list", `v${version}`])) {
@@ -35,6 +36,8 @@ if (run(["tag", "--list", `v${version}`])) {
 }
 
 config.version = version;
+// Only a candidate needs a separate numeric MSI version.
+delete config.bundle.windows;
 writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
 
 const cargo = readFileSync(cargoPath, "utf8").replace(

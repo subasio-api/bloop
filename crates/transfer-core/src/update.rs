@@ -19,29 +19,40 @@ use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Serialize;
 
-/// A release number, `major.minor.patch`, with an optional leading `v`.
+/// A release number, `major.minor.patch`, with an optional leading `v` and an
+/// optional `-rc.N` for a release candidate, which is older than its release.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Release {
     pub major: u32,
     pub minor: u32,
     pub patch: u32,
+    /// The candidate number, or `FINAL`. Last, so that ordering puts every
+    /// candidate before its release.
+    pub rc: u32,
 }
 
 impl Release {
+    /// The `rc` of a release that is not a candidate.
+    pub const FINAL: u32 = u32::MAX;
     pub fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let text = text.strip_prefix('v').unwrap_or(text);
-        let mut parts = text.split('.');
-        let mut next = || -> Option<u32> {
-            let part = parts.next()?;
+        let number = |part: &str| -> Option<u32> {
             (!part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit()))
                 .then(|| part.parse().ok())
                 .flatten()
         };
+        let (text, rc) = match text.split_once("-rc.") {
+            Some((base, candidate)) => (base, number(candidate)?),
+            None => (text, Self::FINAL),
+        };
+        let mut parts = text.split('.');
+        let mut next = || number(parts.next()?);
         let release = Release {
             major: next()?,
             minor: next()?,
             patch: next()?,
+            rc,
         };
         parts.next().is_none().then_some(release)
     }
@@ -53,7 +64,11 @@ impl Release {
 
 impl std::fmt::Display for Release {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if self.rc != Self::FINAL {
+            write!(f, "-rc.{}", self.rc)?;
+        }
+        Ok(())
     }
 }
 
@@ -232,6 +247,7 @@ pub const MIN_PEER: Release = Release {
     major: 0,
     minor: 4,
     patch: 2,
+    rc: Release::FINAL,
 };
 
 /// The newest release a device's capability labels name, if any label is a
@@ -340,13 +356,33 @@ mod tests {
     }
 
     #[test]
+    fn a_release_candidate_is_older_than_its_release() {
+        let rc = |text: &str| Release::parse(text).expect(text);
+        assert_eq!(rc("0.6.0-rc.1").to_string(), "0.6.0-rc.1");
+        assert_eq!(rc("0.6.0-rc.1").line(), (0, 6));
+        assert!(rc("0.5.9") < rc("0.6.0-rc.1"));
+        assert!(rc("0.6.0-rc.1") < rc("0.6.0-rc.2"));
+        assert!(rc("0.6.0-rc.2") < rc("0.6.0"));
+        for bad in [
+            "0.6.0-rc",
+            "0.6.0-rc.",
+            "0.6.0-rc.x",
+            "0.6.0-rc.1.2",
+            "0.6-rc.1",
+        ] {
+            assert_eq!(Release::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn release_numbers_are_strict() {
         assert_eq!(
             Release::parse("v0.5.0"),
             Some(Release {
                 major: 0,
                 minor: 5,
-                patch: 0
+                patch: 0,
+                rc: Release::FINAL
             })
         );
         assert_eq!(Release::parse(" 1.20.3 ").unwrap().to_string(), "1.20.3");

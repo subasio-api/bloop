@@ -121,11 +121,7 @@ test("a root key change shows a banner, locks switches and sends nothing until c
   expect(m.sent).toEqual([]);
 
   // Every switch is disabled and flipping it sends nothing.
-  for (const label of [
-    "Hold files while I’m away",
-    "Allow Bloop Message",
-    "Allow Bloop Interact calls",
-  ]) {
+  for (const label of ["Hold files while I’m away"]) {
     const box = m.checkbox(label);
     expect(box.props.disabled).toBe(true);
     box.props.onChange();
@@ -198,11 +194,15 @@ test("unlocked switches send one flip; tiers offer only what they allow", async 
   expect(hold.props.disabled).toBe(false);
   expect(hold.props.checked).toBe(true);
   hold.props.onChange();
-  m.checkbox("Allow Bloop Message").props.onChange();
   expect(m.sent).toEqual([
     { do: "permission", person: "p1", perm: "away-hold", on: false },
-    { do: "permission", person: "p1", perm: "message", on: true },
   ]);
+});
+
+test("features that are not in this version have no switch", () => {
+  const m = mount(view([person()]));
+  expect(m.html).not.toContain("Bloop Message");
+  expect(m.html).not.toContain("Bloop Interact");
 });
 
 test("Mute, Pause holding, Revoke and Remove each send one change", async () => {

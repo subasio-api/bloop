@@ -115,28 +115,37 @@ pub const RELEASE_LEN: usize = 16;
 /// `More`, so every reader above ignores it. Only a strict release number
 /// counts; anything else reads as "not said", never as an error.
 pub fn release_label(text: &str) -> Option<String> {
-    let parts: Vec<&str> = text.split('.').collect();
+    let number = |p: &str| !p.is_empty() && p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit());
+    let (base, candidate) = match text.split_once("-rc.") {
+        Some((base, candidate)) => (base, Some(candidate)),
+        None => (text, None),
+    };
+    let parts: Vec<&str> = base.split('.').collect();
     (text.len() <= RELEASE_LEN
         && parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| !p.is_empty() && p.len() <= 4 && p.bytes().all(|b| b.is_ascii_digit())))
+        && parts.iter().all(|p| number(p))
+        && candidate.is_none_or(number))
     .then(|| text.to_owned())
 }
 
 /// The release of this Bloop build. The phone page states it after its offers
 /// (the desktop states its package version, which a test keeps equal).
-pub const RELEASE: &str = "0.5.0";
+pub const RELEASE: &str = "0.6.0-rc.1";
 /// The oldest peer release this build works with, for the phone page. The
 /// desktop's `transfer_core::update::MIN_PEER` is the same number, which a test
 /// keeps equal; raising the minimum is the owner's decision.
 pub const MIN_PEER_RELEASE: &str = "0.4.2";
 
-/// A strict release number as comparable parts.
-fn release_parts(text: &str) -> Option<(u32, u32, u32)> {
+/// A strict release number as comparable parts. A release candidate sorts
+/// before its release.
+fn release_parts(text: &str) -> Option<(u32, u32, u32, u32)> {
     let text = release_label(text)?;
-    let mut p = text.split('.').map(|p| p.parse::<u32>().ok());
-    Some((p.next()??, p.next()??, p.next()??))
+    let (base, candidate) = match text.split_once("-rc.") {
+        Some((base, candidate)) => (base, candidate.parse().ok()?),
+        None => (text.as_str(), u32::MAX),
+    };
+    let mut p = base.split('.').map(|p| p.parse::<u32>().ok());
+    Some((p.next()??, p.next()??, p.next()??, candidate))
 }
 
 /// Is `release` a strict release number below `minimum`? Anything that is not
@@ -366,6 +375,17 @@ mod tests {
             "0.5.0\n",
         ] {
             assert_eq!(release_label(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_release_candidate_can_be_said_and_is_older_than_its_release() {
+        assert_eq!(release_label("0.6.0-rc.1").as_deref(), Some("0.6.0-rc.1"));
+        assert!(release_below("0.6.0-rc.1", "0.6.0"));
+        assert!(release_below("0.6.0-rc.1", "0.6.0-rc.2"));
+        assert!(!release_below("0.6.0-rc.1", "0.5.0"));
+        for bad in ["0.6.0-rc", "0.6.0-rc.", "0.6.0-rc.x", "0.6.0-rc.1.2"] {
+            assert_eq!(release_label(bad), None, "{bad}");
         }
     }
 

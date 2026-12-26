@@ -132,8 +132,7 @@ export const PERMS: [PermKey, string][] = [
   ["auto_accept", "auto-accept"],
   ["away_hold", "away-hold"],
   ["clipboard", "clipboard"],
-  ["message", "message"],
-  ["interact", "interact"],
+  // No switch for Message or Interact: neither is in this version.
 ];
 export const PERM_TEXT: Record<PermKey, string> = {
   auto_accept: "Accept files automatically",
