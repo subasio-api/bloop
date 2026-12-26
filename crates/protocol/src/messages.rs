@@ -433,6 +433,28 @@ mod tests {
         assert_eq!(release.as_deref(), Some("0.5.0"));
     }
 
+    /// v0.4.2 has no release parser: it takes the message from the front of
+    /// the frame and drops the rest, so a candidate number cannot upset it.
+    #[test]
+    fn v042_still_reads_an_offer_that_states_a_release_candidate() {
+        let offer = encode(&(
+            Hello::Offer(one_file()),
+            &extra("hi"),
+            &more(),
+            "0.6.0-rc.1",
+        ))
+        .unwrap();
+        let mut stream = framed(offer.clone());
+        stream.extend(framed(encode(&Hello::Get([7; 32])).unwrap()));
+        let (hello, rest) = v042::read::<v042::Hello>(&stream);
+        assert!(matches!(hello, v042::Hello::Offer(m) if m.0.len() == 1));
+        let (hello, rest) = v042::read::<v042::Hello>(rest);
+        assert_eq!(hello, v042::Hello::Get([7; 32]));
+        assert!(rest.is_empty());
+        let (_, _, _, release) = decode_release::<Hello>(&offer).unwrap();
+        assert_eq!(release.as_deref(), Some("0.6.0-rc.1"));
+    }
+
     /// Nothing said, or something that is not a release number, is "not
     /// said": never an error, and never a guess.
     #[test]
