@@ -1,0 +1,6 @@
+<!doctype html><title>t</title><script type="module">
+// Manual harness for real-engine transfers. Uses only Bloop's public API.
+import {Bloop,files} from "./bloop.ts"; window.log=[]; window.files=files;
+window.b=await Bloop.start(c=>{c.t=performance.now()|0; const l=log.at(-1); if(l&&l.id===c.id&&l.state===c.state)Object.assign(l,c);else log.push({...c,t0:c.t});if(c.state==="Request")b.accept(c.id)},()=>{}); document.title="ready";
+window.watch=(id,cutAt,max)=>{const dev=b.devices[0]?.id;const t=performance.now(),T=()=>((performance.now()-t)/1000).toFixed(1);const seen=[];let prev="",cuts=[...cutAt];return new Promise(ok=>{const h=setInterval(()=>{const l=log.filter(x=>x.id.startsWith(id)).at(-1);if(!l)return;const s=l.state+"/"+(dev?b.state(dev):"none")+"/"+(l.direct?"direct":"relay");if(s!==prev){seen.push(T()+" "+s+" "+((l.done??0)/1e6).toFixed(0));prev=s}if(dev&&cuts.length&&l.done>cuts[0]&&/ing$/.test(l.state)&&l.state!=="Preparing"&&b.cut(dev)){cuts.shift();seen.push(T()+" CUT")}if(["Complete","Failed"].includes(l.state)||T()>max){clearInterval(h);ok(seen)}},60)})};
+</script>

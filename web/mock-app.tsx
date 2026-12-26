@@ -1,0 +1,186 @@
+import { createRoot } from "react-dom/client";
+import { forget, limitMemory, store, type Opener } from "./bloop";
+import { limitHomeWait } from "./home";
+import { Shell } from "./main";
+
+// The real phone screens on a stand-in engine, for the offline browser
+// checks only. Nothing here keys, stores or sends anything. The page lets the
+// check push a transfer change in, and records what the screens asked of the
+// engine. Not part of the app: boot.tsx is.
+type Mock = {
+  /** Answers what the page told the engine: for a reply or quick note from a
+      computer, whether it was kept. */
+  push(change: object): boolean | void;
+  asked: string[];
+  /** Ids the screens gave each send, so a check can answer for them. */
+  sent: string[];
+  /** What each send handed the engine: where, which files, and the note. */
+  sends: { route: string; names: string[]; message: string }[];
+  /** Hands a received file to the app's own receive store, as the real engine
+      does while receiving, so the screens' Save has something to save. */
+  receive(id: string, name: string, text: string): Promise<void>;
+  /** Writes pieces of these sizes into the receive store for file `file` of a
+      transfer, as the engine does. Answers how it ended: "closed", or the
+      refusal as "name: message", the way the engine would see it. */
+  fill(id: string, file: number, name: string, pieces: number[]): Promise<string>;
+  /** Lowers the memory cap of the receive store, so a check need not move
+      hundreds of megabytes to reach it. */
+  limit(bytes: number): void;
+  /** Empties the receive store for a transfer, as if the phone had cleared the
+      files since, so the screens' Save finds nothing to save. */
+  lose(id: string): void;
+  /** Each code the Pair screen redeemed, with the phone name it offered. */
+  pairs: { code: string; name: string }[];
+  /** Answers the pending pairing: a computer, or an error message. */
+  answer(reply: object | string): void;
+  /** Each reply the screens handed the engine: where, about what, and the text. */
+  replies: { route: string; re: string; text: string }[];
+  /** Each quick note the screens handed the engine: where, and the text. */
+  notes: { route: string; text: string }[];
+  /** When set, the next replies fail with this reason, as the engine's would. */
+  refuse: string;
+  /** The home the first engine reports, and whether its relay is connected.
+      "public" by default, which never moves. */
+  home: string;
+  connected: boolean;
+  /** Each engine the page opened: true when it asked for the public relays
+      because the own relay dropped. */
+  opens: boolean[];
+  /** How many engines the page closed. */
+  closed: number;
+  /** When set, the next move fails to start an engine. */
+  failOpen: boolean;
+  /** How many engines the page started to try the own relay again. */
+  agains: number;
+  /** Whether such an engine settles on the own relay ("own") or not. */
+  ownBack: boolean;
+  /** Shortens the wait before a phone on the public relays tries its own
+      relay again, so a check need not wait a minute. */
+  retryAfter(ms: number): void;
+  /** The personal relay kept in storage when each engine started (as the
+      real loader hands it to the engine), in the order they started. */
+  relays: string[];
+  /** When set, the engine refuses any relay address with this reason, as the
+      real one refuses a shared public relay. */
+  refuseRelay: string;
+};
+const mock: Mock = {
+  push: () => {},
+  asked: [],
+  sent: [],
+  sends: [],
+  pairs: [],
+  answer: () => {},
+  replies: [],
+  notes: [],
+  refuse: "",
+  home: "public",
+  connected: true,
+  opens: [],
+  closed: 0,
+  failOpen: false,
+  agains: 0,
+  ownBack: false,
+  relays: [],
+  refuseRelay: "",
+  retryAfter: (ms) => limitHomeWait(300, 50, ms),
+  lose: (id) => forget(id),
+  receive: async (id, name, text) => {
+    const sink = await store(id, 0, name);
+    await sink.write(new TextEncoder().encode(text));
+    await sink.close();
+  },
+  fill: async (id, file, name, pieces) => {
+    try {
+      const sink = await store(id, file, name);
+      for (const n of pieces) await sink.write(new Uint8Array(n));
+      await sink.close();
+      return "closed";
+    } catch (e) {
+      return e instanceof Error ? `${e.name}: ${e.message}` : String(e);
+    }
+  },
+  limit: (bytes) => limitMemory(bytes),
+};
+(window as unknown as { __mock: Mock }).__mock = mock;
+// A dropped relay moves the phone after 300 ms here, not 45 s.
+limitHomeWait(300, 50);
+
+const startMock = async (
+  tell: (text: string) => boolean | void,
+  ownDropped = false,
+  again = false,
+) => {
+  let kept: unknown = "";
+  try {
+    kept = JSON.parse(localStorage.getItem("relay") ?? '""');
+  } catch {
+    kept = "";
+  }
+  mock.relays.push(typeof kept === "string" ? kept : "");
+  // A try at the own relay is counted apart, so `opens` keeps its meaning.
+  if (again) mock.agains++;
+  else mock.opens.push(ownDropped);
+  if ((ownDropped || again) && mock.failOpen) throw new Error("offline");
+  mock.push = (change) => tell(JSON.stringify(change));
+  const note = (what: string) =>
+    mock.asked.push(what);
+  // Fixed when it starts, as a real engine's home is.
+  const home = ownDropped
+    ? "fallback"
+    : again
+      ? mock.ownBack
+        ? "own"
+        : "fallback"
+      : mock.home;
+  const engine = {
+    home: () => (ownDropped || again ? home : mock.home),
+    connected: () => (ownDropped || again ? true : mock.connected),
+    close: async () => void mock.closed++,
+    saved: () => {},
+    // No relay: the channel code treats a refusal as the computer being away.
+    details: () => Promise.reject(new Error("offline")),
+    reach: () => Promise.reject(new Error("offline")),
+    channel: () => ({ received() {}, free() {} }),
+    // What the real engine receives: an absent list, or a Uint32Array.
+    accept: (id: string, only?: Uint32Array) =>
+      note(
+        `accept:${id}:${
+          only
+            ? `${only.constructor.name}[${[...only].join(",")}]`
+            : "all"
+        }`,
+      ),
+    decline: (id: string) => note(`decline:${id}`),
+    cancel: (id: string) => note(`cancel:${id}`),
+    send: (id: string, route: string, files: File[], message: string) => {
+      note("send");
+      mock.sent.push(id);
+      mock.sends.push({ route, names: files.map((f) => f.name), message });
+    },
+    reply: async (route: string, re: string, text: string) => {
+      if (mock.refuse) throw new Error(mock.refuse);
+      mock.replies.push({ route, re, text });
+    },
+    note: async (route: string, text: string) => {
+      if (mock.refuse) throw new Error(mock.refuse);
+      mock.notes.push({ route, text });
+    },
+    // Stays pending until a check answers it, so the "Connecting…" state can
+    // be seen. The answer is the computer's JSON, or an error message.
+    pair: (code: string, name: string) =>
+      new Promise<string>((resolve, reject) => {
+        mock.pairs.push({ code, name });
+        mock.answer = (reply) =>
+          typeof reply === "string"
+            ? reject(new Error(reply))
+            : resolve(JSON.stringify(reply));
+      }),
+  };
+  return engine as unknown as Awaited<ReturnType<Opener>>;
+};
+const open: Opener = Object.assign(startMock, {
+  checkRelay: () => mock.refuseRelay,
+});
+
+createRoot(document.getElementById("root")!).render(<Shell open={open} />);

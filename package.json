@@ -7,7 +7,9 @@
     "release": "node scripts/release.mjs",
     "ship": "node scripts/ship.mjs",
     "dev": "vite ui --port 1420 --strictPort",
-    "build": "tsc -p ui && vite build ui"
+    "build": "tsc -p ui && vite build ui",
+    "build:web": "tsc -p web && vite build web",
+    "test:e2e": "npm run build && tsc -p web && vite build web --mode test --outDir ../target/web-test && playwright test"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
@@ -16,6 +18,7 @@
     "react-dom": "^19"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@tauri-apps/cli": "^2",
     "@types/react": "^19",
     "@types/react-dom": "^19",

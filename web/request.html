@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Fixed sample requests, no engine, no storage, no network. Used by the
+         offline browser checks for the Accept and Decline buttons. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="robots" content="noindex" />
+    <title>Bloop request panel</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./request-page.tsx"></script>
+  </body>
+</html>

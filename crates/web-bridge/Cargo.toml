@@ -5,6 +5,7 @@ edition = "2024"
 
 [dependencies]
 zip={version="6",default-features=false}
+walkdir="2"
 serde_json.workspace=true
 tokio.workspace=true
 anyhow.workspace=true

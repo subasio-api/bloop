@@ -1,3 +1,4 @@
+mod bench;
 use anyhow::{Result, bail};
 use std::{sync::Arc, time::Duration};
 use tokio::time::{sleep, timeout};
@@ -5,6 +6,10 @@ use transfer_core::*;
 #[tokio::main]
 async fn main() -> Result<()> {
     let mut args: Vec<_> = std::env::args().skip(1).collect();
+    // Before anything opens this computer's own identity.
+    if args.first().is_some_and(|a| a == "bench") {
+        return bench::main(&args[1..]).await;
+    }
     let offline = args.first().is_some_and(|a| a == "--offline");
     if offline {
         args.remove(0);
@@ -34,7 +39,10 @@ async fn main() -> Result<()> {
                         .send_replace(if yes { Action::Accept } else { Action::Decline });
                 }
             } else {
-                eprintln!("{} {:?} {}", p.state, p.file, p.error)
+                eprintln!("{} {:?} {}", p.state, p.file, p.error);
+                for note in &p.notes {
+                    eprintln!("  {note}")
+                }
             }
         }
     });
@@ -49,10 +57,10 @@ async fn main() -> Result<()> {
         }
         Some("send") if args.get(1).is_some_and(|a| a == "--to") && args.len() >= 4 => node.push(
             parse_device(&args[2])?,
-            prepare(args[3..].iter().map(Into::into).collect())?,
+            list(args[3..].iter().map(Into::into).collect())?,
         )?,
         Some("send") if args.len() > 1 && args[1] != "--to" => {
-            let share = prepare(args[1..].iter().map(Into::into).collect())?;
+            let share = list(args[1..].iter().map(Into::into).collect())?;
             if !offline {
                 let _ = timeout(Duration::from_secs(6), node.endpoint.online()).await;
             }
@@ -117,7 +125,7 @@ async fn main() -> Result<()> {
             }
         }
         _ => bail!(
-            "Usage: bloop [--offline] send [--to DEVICE] <path...> | watch DIR --to DEVICE | receive <ticket> | nearby | doctor [DEVICE]"
+            "Usage: bloop [--offline] send [--to DEVICE] <path...> | watch DIR --to DEVICE | receive <ticket> | nearby | doctor [DEVICE] | bench [OPTIONS]"
         ),
     };
     let result = loop {
@@ -188,7 +196,7 @@ async fn watch_folder(
             if previous.get(&path) == Some(&stamp) {
                 continue;
             }
-            let share = tokio::task::spawn_blocking(move || prepare(vec![path])).await??;
+            let share = tokio::task::spawn_blocking(move || list(vec![path])).await??;
             let receipt = receipts.join(share.manifest.id());
             if receipt.try_exists()? {
                 continue;

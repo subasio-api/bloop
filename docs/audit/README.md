@@ -4,6 +4,8 @@ See the [follow-up phone and groups audit](phone/README.md) for the current tran
 
 Reviewed the remote default branch codex/desktop-preview at a63a0ab, two commits after v0.3.0. The older overnight-4 project has a different data model. Its mobile client and rooms are outside this build.
 
+See the [v0.5.0 local release candidate report](release-candidate.md) for Stage 5 checks, updater and data-preservation evidence, and the open hardware, signing and deployment gates.
+
 ## 1. Find a computer — improved
 
 The original Send to screen made nearby sending visible but gave no obvious path to manage devices. Devices now sits beside Send to. The initial expanded safety ID clipped the nearby label, so the peer button now allows more width.

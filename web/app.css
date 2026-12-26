@@ -1,0 +1,479 @@
+* {
+  box-sizing: border-box;
+}
+/* The desktop app's colours, with phone-sized targets. */
+:root {
+  --canvas: #f5f6f8;
+  --panel: #fff;
+  --line: #dce0e6;
+  --edge: #a6afbd;
+  --ink: #171c24;
+  --muted: #545e6d;
+  --blue: #2869da;
+  --focus: #125ace;
+  --ok: #138452;
+  --bad: #a33319;
+  color-scheme: light dark;
+  background: var(--canvas);
+  color: var(--ink);
+  font:
+    17px/1.45 system-ui,
+    sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: #0b0d10;
+    --panel: #14181f;
+    --line: #2b313a;
+    --edge: #434c58;
+    --ink: #f2f4f8;
+    --muted: #a1aab7;
+    --focus: #78acff;
+    --ok: #64cf9e;
+    --bad: #ffb7a5;
+  }
+}
+body {
+  margin: 0;
+}
+main {
+  max-width: 560px;
+  margin: auto;
+  padding: calc(env(safe-area-inset-top) + 24px) 20px
+    calc(env(safe-area-inset-bottom) + 32px);
+  display: grid;
+  gap: 24px;
+}
+main > * {
+  min-width: 0;
+}
+h1,
+h2,
+p,
+ul,
+ol,
+blockquote {
+  margin: 0;
+}
+h1 {
+  font-size: 28px;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+h2 {
+  font-size: 19px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+p,
+small,
+summary {
+  color: var(--muted);
+}
+small {
+  font-size: 15px;
+  display: block;
+}
+strong {
+  font-weight: 600;
+}
+ol {
+  padding-left: 24px;
+  display: grid;
+  gap: 12px;
+}
+svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.clip {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ok {
+  color: var(--ok);
+}
+.bad {
+  color: var(--bad);
+  overflow-wrap: anywhere;
+}
+.hint {
+  text-align: center;
+  font-size: 15px;
+}
+.empty {
+  margin: 0;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+textarea {
+  font: inherit;
+  color: inherit;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 18px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+  resize: vertical;
+}
+button,
+input[type="text"],
+input[type="url"] {
+  font: inherit;
+  color: inherit;
+  min-height: 48px;
+  padding: 0 18px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+}
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+button:active {
+  opacity: 0.7;
+}
+button:disabled {
+  opacity: 0.5;
+}
+.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.big {
+  width: 100%;
+  min-height: 56px;
+  overflow-wrap: anywhere;
+}
+.quiet {
+  border: 0;
+  background: none;
+  color: var(--focus);
+  padding: 0;
+  justify-self: start;
+}
+.icon {
+  width: 48px;
+  padding: 0;
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+.panel > * {
+  min-width: 0;
+}
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+blockquote {
+  padding-left: 12px;
+  border-left: 3px solid var(--edge);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+ul {
+  list-style: none;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+li {
+  min-width: 0;
+}
+ul li,
+.device,
+.line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+ul li {
+  min-height: 48px;
+}
+ul li .clip {
+  flex: 1;
+}
+ul li > label {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+/* Placeholder preview: the file type in a quiet square. */
+.thumb {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+}
+/* A preview the sender made fills the same square. */
+.thumb canvas {
+  width: 100%;
+  height: 100%;
+}
+.device {
+  border-bottom: 1px solid var(--line);
+}
+/* The whole row is the computer: tap it to send, or to choose files for it. */
+.device .target {
+  flex: 1;
+  min-width: 0;
+  min-height: 72px;
+  justify-content: flex-start;
+  gap: 12px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: inherit;
+  text-align: left;
+}
+.device.rename {
+  min-height: 72px;
+}
+.device .trust {
+  overflow-wrap: anywhere;
+}
+.device.confirm {
+  min-height: 72px;
+  flex-wrap: wrap;
+}
+.device.confirm p {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+}
+.line.confirm {
+  flex-wrap: wrap;
+  min-height: 72px;
+}
+.line.confirm p {
+  flex: 1 1 160px;
+  min-width: 0;
+  margin: 0;
+}
+.device.rename input {
+  flex: 1;
+  min-width: 0;
+}
+.device .go {
+  flex: none;
+  color: var(--blue);
+}
+input[type="radio"] {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.transfer {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.recent {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.recent > * {
+  min-width: 0;
+}
+.recent .line {
+  min-height: 48px;
+  /* On a narrow phone the action drops to its own line instead of
+     squeezing the file name to nothing. */
+  flex-wrap: wrap;
+}
+.recent .line > .grow {
+  flex: 1 1 140px;
+}
+.recent .line > button:not(.quiet) {
+  margin-left: auto;
+}
+/* An entry's route and file names, folded under its row. */
+.recent .detail {
+  margin-top: -6px;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.recent .detail summary {
+  min-height: 32px;
+  cursor: pointer;
+}
+.recent .detail ul {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+/* The quick note form under a saved computer. */
+.note-box {
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+  overflow-wrap: anywhere;
+}
+.note-box > input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.note-box .error {
+  flex-basis: 100%;
+  color: var(--bad);
+}
+/* A Reply field and what this phone replied, on a request or a recent entry. */
+.reply {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.reply .line {
+  flex-wrap: wrap;
+}
+.reply .line > input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.reply ul {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+}
+.reply ul li {
+  min-height: 0;
+  white-space: pre-wrap;
+}
+.reply .error {
+  display: block;
+  color: var(--bad);
+}
+/* What the computer wrote reads apart from what this phone wrote. */
+.reply ul li[data-mine="false"] > small {
+  font-weight: 600;
+}
+/* Quick notes a computer sent: plain lines, each dismissed on its own. */
+.notes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.notes .line {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 4px 8px 12px;
+}
+.notes .grow {
+  display: grid;
+  min-width: 0;
+}
+.notes .said {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A live transfer row: when Retry or Save sits beside a long message on a
+   narrow phone, the buttons drop to their own line instead of squeezing it. */
+.transfer .line {
+  flex-wrap: wrap;
+}
+.transfer .line > .grow {
+  flex: 1 1 140px;
+}
+.transfer .line > button:not(.icon) {
+  margin-left: auto;
+}
+progress {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin-top: 12px;
+  border: 0;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--line);
+}
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+progress::-webkit-progress-value {
+  background: var(--blue);
+}
+progress::-moz-progress-bar {
+  background: var(--blue);
+}
+form {
+  display: grid;
+  gap: 18px;
+}
+.field {
+  display: grid;
+  gap: 8px;
+  font-weight: 600;
+}
+.field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  font-weight: 400;
+}
+/* The personal relay, folded at the end of the page. */
+.settings {
+  min-width: 0;
+}
+.settings summary {
+  /* A comfortable target that keeps the disclosure marker. */
+  padding: 12px 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.settings form > * {
+  min-width: 0;
+}
+.settings p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.code {
+  font-family: ui-monospace, Menlo, monospace;
+  overflow-wrap: anywhere;
+}

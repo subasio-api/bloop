@@ -1,0 +1,25 @@
+[package]
+name = "phone"
+version = "0.1.0"
+edition = "2024"
+description = "Bloop's engine for the phone web app. Empty unless built for browsers."
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(all(target_family="wasm",target_os="unknown"))'.dependencies]
+protocol={path="../protocol"}
+anyhow.workspace=true
+serde.workspace=true
+serde_json.workspace=true
+iroh={version="1.7.0",default-features=false,features=["tls-ring-ml-kem","unstable-custom-transports"]}
+n0-future="0.3"
+tokio={version="1",default-features=false,features=["io-util","sync","macros"]}
+blake3="1"
+ruzstd="0.9"
+js-sys="0.3"
+# Must match the `wasm-bindgen` program that packs the result (scripts/build-web.sh).
+wasm-bindgen="=0.2.130"
+wasm-bindgen-futures="0.4"
+web-sys={version="0.3",features=["Blob","File"]}
+console_error_panic_hook="0.1"

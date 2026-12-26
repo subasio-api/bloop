@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     path::PathBuf,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 use tauri::{
     AppHandle, Manager, State,
@@ -15,70 +15,34 @@ use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use transfer_core::*;
-#[derive(Clone, Default, Serialize, Deserialize)]
-struct Settings {
-    #[serde(default)]
-    schema: u8,
-    #[serde(flatten)]
-    extra: std::collections::BTreeMap<String, Value>,
-    #[serde(default)]
-    groups: std::collections::BTreeMap<String, Vec<String>>,
-    #[serde(default)]
-    alias: String,
-    #[serde(default)]
-    last: Option<String>,
-    #[serde(default)]
-    beam: bool,
-
-    offline: bool,
-    light: bool,
-    folder: Option<PathBuf>,
-    trusted: Vec<String>,
-    #[serde(default)]
-    routes: std::collections::BTreeMap<String, String>,
-    #[serde(default)]
-    saved: std::collections::BTreeMap<String, String>,
-    #[serde(default)]
-    login: bool,
-    #[serde(default)]
-    labels: std::collections::BTreeMap<String, String>,
-    #[serde(default)]
-    pinned: Vec<String>,
-    #[serde(default)]
-    colors: std::collections::BTreeMap<String, String>,
-}
-impl Settings {
-    fn display_name(&self) -> String {
-        if self.alias.is_empty() {
-            name()
-        } else {
-            self.alias.clone()
-        }
-    }
-    fn forget(&mut self, id: &str) {
-        self.saved.remove(id);
-        self.routes.remove(id);
-        self.labels.remove(id);
-        self.colors.remove(id);
-        self.groups.remove(id);
-        self.pinned.retain(|v| v != id);
-        self.trusted.retain(|v| v != id);
-        if self.last.as_deref() == Some(id) {
-            self.last = None
-        }
-    }
-    fn persist(&self) -> Result<()> {
-        atomic(&home().join("settings.json"), &serde_json::to_vec(self)?)
-    }
-}
+mod commands;
+mod live;
+mod ops;
+mod settings;
+mod snapshot;
+mod updates;
+use commands::{execute, pairing::*};
+#[cfg(test)]
+use commands::{held::*, people::*};
+use ops::Op;
+use settings::*;
+use updates::*;
 struct Desktop {
     mutations: tokio::sync::Mutex<()>,
     update: Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>>,
+    /// What the updater is doing, and whether a required release blocks
+    /// sending and pairing (see `transfer_core::update`).
+    update_status: Mutex<transfer_core::update::UpdateStatus>,
 
     node: tokio::sync::RwLock<Option<Arc<Node>>>,
     prefs: Mutex<Settings>,
     bridge: Mutex<Option<web_bridge::Bridge>>,
     args: Mutex<Vec<PathBuf>>,
+    /// Selections being read right now.
+    preparing: Mutex<Vec<Arc<Preparing>>>,
+    pairing: Mutex<Option<Pairing>>,
+    /// Something to tell the person about this launch.
+    warning: Option<String>,
 }
 fn show(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -92,38 +56,272 @@ fn show(app: &AppHandle) {
     }
 }
 async fn start(app: &AppHandle, d: &Desktop) -> Result<()> {
+    start_home(app, d, false).await
+}
+/// Start (or restart) the network engine. `own_dropped`: the owner's relay
+/// was lost while running, so wait on the public relays without trying it.
+async fn start_home(app: &AppHandle, d: &Desktop, own_dropped: bool) -> Result<()> {
     let mut current = d.node.write().await;
     if let Some(node) = current.take() {
         node.endpoint.close().await;
     }
     let p = d.prefs.lock().unwrap().clone();
-    let (n, mut events) = Node::bind_named(
-        home(),
-        p.folder.clone().unwrap_or_else(downloads),
-        p.offline,
-        p.display_name(),
-    )
-    .await?;
-    *n.trusted.lock().unwrap() = p.trusted;
+    let (n, mut events) =
+        Node::bind_home(home(), p.inbox(), p.offline, p.display_name(), own_dropped).await?;
+    p.apply(&n);
+    // Said after offers to saved devices, the same number the updater judges by.
+    *n.release.lock().unwrap() = app.package_info().version.to_string();
     let handle = app.clone();
+    let node = Arc::downgrade(&n);
     tokio::spawn(async move {
         while let Some(info) = events.recv().await {
-            let title = match info.state.as_str() {
-                "Request" => "Incoming transfer",
-                "Complete" => "Transfer verified",
-                _ => continue,
-            };
-            let _ = handle
-                .notification()
-                .builder()
-                .title(title)
-                .body(info.file)
-                .show();
+            announce(&handle, &node, info);
         }
     });
     n.restore()?;
+    tidy(&home().join("clipboard"), |p| n.needs(p));
     *current = Some(n);
     Ok(())
+}
+/// While running, move to the public relays if the owner's relay stays
+/// unreachable (see `protocol::HomeWatch`), and back to it once it answers
+/// again (see `protocol::OwnRetry`). Waits for transfers that are moving or
+/// asking first; saved transfers resume after either move.
+async fn watch_home(app: AppHandle) {
+    let mut watch = HomeWatch::default();
+    let mut back = OwnRetry::default();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let d = app.state::<Desktop>();
+        let Some(n) = d.node.read().await.clone() else {
+            watch = Default::default();
+            back = Default::default();
+            continue;
+        };
+        let now = std::time::Instant::now();
+        if back.due(n.home, n.home_move_blocked(), now) {
+            // Asked beside the running engine, which keeps working meanwhile.
+            if !own_relay_answers(&home()).await {
+                back.missed(std::time::Instant::now());
+                continue;
+            }
+            let _guard = d.mutations.lock().await;
+            let same = d
+                .node
+                .read()
+                .await
+                .as_ref()
+                .is_some_and(|c| Arc::ptr_eq(c, &n));
+            if !same || n.home_move_blocked() {
+                back.soon(std::time::Instant::now());
+                continue;
+            }
+            drop(n);
+            eprintln!("Own relay answers again; moving back to it");
+            if let Err(e) = start(&app, &d).await {
+                eprintln!("Could not move back to the own relay: {e:#}");
+                // Nothing is running now; wait on the public relays as before.
+                if let Err(e) = start_home(&app, &d, true).await {
+                    eprintln!("Bloop network restart failed: {e:#}");
+                }
+            }
+            watch = Default::default();
+            // Starting tries the own relay again; if it still did not settle
+            // there, wait longer before the next ask.
+            let landed = d.node.read().await.as_ref().map(|n| n.home);
+            if landed == Some(Home::Fallback) {
+                back.missed(std::time::Instant::now());
+            } else {
+                back = Default::default();
+            }
+            continue;
+        }
+        if !watch.observe(n.home, n.online(), n.home_move_blocked(), now) {
+            continue;
+        }
+        let _guard = d.mutations.lock().await;
+        // Check again: the engine may have restarted or a transfer begun.
+        let same = d
+            .node
+            .read()
+            .await
+            .as_ref()
+            .is_some_and(|c| Arc::ptr_eq(c, &n));
+        if !same || n.online() || n.home_move_blocked() {
+            continue;
+        }
+        drop(n);
+        eprintln!("Own relay lost; waiting on the public relays");
+        if let Err(e) = start_home(&app, &d, true).await {
+            eprintln!("Could not move to the public relays: {e:#}");
+            // Nothing is running now; bring the engine back as it was.
+            if let Err(e) = start(&app, &d).await {
+                eprintln!("Bloop network restart failed: {e:#}");
+            }
+        }
+        watch = Default::default();
+    }
+}
+/// The name a person knows this device by.
+fn who(app: &AppHandle, node: &Weak<Node>, id: &str) -> String {
+    let prefs = app.state::<Desktop>().prefs.lock().unwrap().clone();
+    prefs
+        .labels
+        .get(id)
+        .or_else(|| prefs.saved.get(id))
+        .cloned()
+        .or_else(|| {
+            let node = node.upgrade()?;
+            let peers = node.peers.lock().unwrap();
+            // Anyone can pick any name, so never show it as if it were saved.
+            peers.get(id).map(|p| format!("“{}” (not saved)", p.name))
+        })
+        .unwrap_or_else(|| match id.parse().map(fingerprint) {
+            Ok(code) => format!("Unknown device {code}"),
+            // Browser sessions name themselves.
+            Err(_) => id.to_owned(),
+        })
+}
+/// What to tell someone who may not be looking at the window.
+fn notice(who: &str, p: &Progress) -> Option<(String, String)> {
+    let what = if p.count == 1 {
+        p.file.clone()
+    } else {
+        format!("{} files", p.count)
+    };
+    let mut body = p.notes.first().cloned().unwrap_or_default();
+    let title = match p.state.as_str() {
+        "Request" => {
+            body = if p.programs > 0 {
+                "Contains a program. Accept only if you expected it.".into()
+            } else if !p.message.is_empty() {
+                format!("“{}”", p.message)
+            } else {
+                "Open Bloop to accept or decline.".into()
+            };
+            format!("{who} wants to send you {what}")
+        }
+        "Receiving" => format!("{who} is sending you {what}"),
+        "Held" => {
+            body = "Kept safely until you review it in Ready to Accept.".into();
+            format!("{who} left {what} for you")
+        }
+        "Complete" if p.sending && p.held => {
+            body = "Held for recipient — waiting for them to review.".into();
+            format!("{what} is waiting for {who}")
+        }
+        "Complete" if p.sending => format!("{who} received {what}"),
+        "Complete" => {
+            if let Some(folder) = p.path.as_ref().and_then(|x| x.parent()?.file_name()) {
+                let saved = format!("Saved in {}.", folder.to_string_lossy());
+                body = if !p.message.is_empty() {
+                    format!("“{}” {saved}", p.message)
+                } else if body.is_empty() {
+                    saved
+                } else {
+                    format!("{saved} {body}")
+                };
+            }
+            format!("{who} sent you {what}")
+        }
+        "Failed" => {
+            body = p.error.clone();
+            match (p.sending, p.failed) {
+                (true, _) => format!("{what} did not reach {who}"),
+                (false, 0) => format!("{what} from {who} did not arrive"),
+                (false, n) if n < p.count => format!("Some files from {who} were not saved"),
+                (false, _) => format!("{what} from {who} could not be saved"),
+            }
+        }
+        // A reply from the other device: `message` is the reply.
+        "Reply" => {
+            body = p.message.clone();
+            if p.file.is_empty() {
+                format!("{who} replied")
+            } else {
+                format!("{who} replied about {what}")
+            }
+        }
+        "Note" if !p.sending => {
+            body = p.message.clone();
+            format!("Note from {who}")
+        }
+        // Only when the other person decided. Your own choice needs no notice.
+        "Declined" if p.sending => format!("{who} declined {what}"),
+        "Canceled" if !p.error.is_empty() => format!("{who} canceled {what}"),
+        _ => return None,
+    };
+    Some((title, body))
+}
+fn announce(app: &AppHandle, node: &Weak<Node>, info: Progress) {
+    let app = app.clone();
+    let node = node.clone();
+    tokio::spawn(async move {
+        if info.state == "Receiving" {
+            // Small files are done by now and get a single notice instead of two.
+            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            let running = node.upgrade().is_some_and(|n| {
+                n.jobs.lock().unwrap().get(&info.id).is_some_and(|j| {
+                    matches!(j.snapshot().state.as_str(), "Transferring" | "Paused")
+                })
+            });
+            if !running {
+                return;
+            }
+        }
+        // Muted people still show in the window, just without a notice.
+        let muted = app
+            .state::<Desktop>()
+            .prefs
+            .lock()
+            .unwrap()
+            .people()
+            .quiet(&info.peer);
+        if muted {
+            return;
+        }
+        if let Some((title, body)) = notice(&who(&app, &node, &info.peer), &info) {
+            let _ = app.notification().builder().title(title).body(body).show();
+        }
+    });
+}
+/// Put phone uploads in the transfer list, one entry per burst.
+fn watch_uploads(app: AppHandle, mut uploads: web_bridge::Uploads) {
+    tokio::spawn(async move {
+        while let Some(first) = uploads.recv().await {
+            let mut files = vec![first];
+            while let Ok(Some(next)) =
+                tokio::time::timeout(std::time::Duration::from_secs(2), uploads.recv()).await
+            {
+                files.push(next);
+            }
+            let d = app.state::<Desktop>();
+            if let Some(node) = d.node.read().await.as_ref() {
+                node.record_received("Phone", files);
+            }
+        }
+    });
+}
+/// Copied text and screenshots are saved here to be sent. Remove them after a
+/// month, unless a transfer is still waiting to read them.
+fn tidy(dir: &std::path::Path, needed: impl Fn(&std::path::Path) -> bool) {
+    let month = std::time::Duration::from_secs(30 * 24 * 60 * 60);
+    for item in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = item.path();
+        let ours = ["Text-", "Note-", "Screenshot-"]
+            .iter()
+            .any(|p| item.file_name().to_string_lossy().starts_with(p));
+        let old = item.metadata().is_ok_and(|m| {
+            m.is_file()
+                && m.modified()
+                    .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > month))
+        });
+        // Transfers remember the resolved path.
+        let real = path.canonicalize().unwrap_or_else(|_| path.clone());
+        if ours && old && !needed(&path) && !needed(&real) {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 fn paste() -> Result<Vec<PathBuf>> {
     let mut cb = arboard::Clipboard::new()?;
@@ -161,432 +359,182 @@ fn code(text: String) -> Result<Value> {
         .build();
     Ok(json!({"text":text,"svg":svg}))
 }
-async fn execute(
-    app: AppHandle,
-    d: &Desktop,
-    op: String,
-    value: String,
-    paths: Vec<PathBuf>,
-) -> Result<Value> {
-    if op == "init" {
-        let _guard = d.mutations.lock().await;
-        if d.node.read().await.is_none() {
-            start(&app, d).await?;
-            if !cfg!(debug_assertions) {
-                tauri::async_runtime::spawn(check_update(app));
-            }
-        }
-        return Ok(Value::Null);
-    }
-    let n = d
-        .node
-        .read()
-        .await
-        .as_ref()
-        .context("Network unavailable. Restart Bloop.")?
-        .clone();
-    match op.as_str() {
-        "snapshot" | "refresh-network" => {
-            let jobs: Vec<_> = n
-                .jobs
-                .lock()
-                .unwrap()
-                .values()
-                .map(|j| j.snapshot())
-                .collect();
-            let peers = n
-                .peers
-                .lock()
-                .unwrap()
-                .values()
-                .cloned()
-                .collect::<Vec<_>>();
-            let prefs = d.prefs.lock().unwrap().clone();
-            let mut targets = std::collections::BTreeMap::new();
-            for id in prefs.saved.keys() {
-                let route = prefs.routes.get(id).map(String::as_str).unwrap_or(id);
-                if let Ok(addr) = parse_device(route)
-                    .and_then(|a| {
-                        anyhow::ensure!(a.id.to_string() == *id, "Saved route identity mismatch");
-                        Ok(a)
-                    })
-                    .or_else(|_| parse_device(id))
-                {
-                    targets.insert(id.clone(), addr);
-                }
-            }
-            for peer in &peers {
-                if let Ok(addr) = parse_device(&peer.route) {
-                    targets
-                        .entry(peer.id.to_string())
-                        .and_modify(|a| a.addrs.extend(addr.addrs.clone()))
-                        .or_insert(addr);
-                }
-            }
-            let presence =
-                n.check_devices(targets.into_values().collect(), op == "refresh-network");
-            if op == "refresh-network" {
-                return Ok(Value::Null);
-            }
-            let sharing = d
-                .bridge
-                .lock()
-                .unwrap()
-                .as_ref()
-                .is_some_and(|b| b.active());
-            let args = std::mem::take(&mut *d.args.lock().unwrap());
-            return Ok(
-                json!({"sharing":sharing,"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"relayStatus":n.relay_diagnostic(),"discovery":n.discovery_available,"presence":presence,"warnings":*n.restore_warnings.lock().unwrap(),"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args}),
-            );
-        }
-        "device-code" => {
-            // Give a newly started relay time to register. Local-only use
-            // must never wait for external infrastructure.
-            if !n.offline && !n.online() {
-                let _ =
-                    tokio::time::timeout(std::time::Duration::from_secs(6), n.endpoint.online())
-                        .await;
-            }
-            return Ok(json!(device_code(&n.endpoint.addr())));
-        }
-        "review-device" => {
-            let addr = parse_device(&value)?;
-            anyhow::ensure!(
-                addr.id != n.endpoint.id(),
-                "Enter the other computer's device code"
-            );
-            return Ok(json!({"id":addr.id.to_string(),"safety":fingerprint(addr.id)}));
-        }
-        "pick" => {
-            let dialog = rfd::AsyncFileDialog::new();
-            let paths = if value == "folders" {
-                dialog.pick_folders().await
-            } else {
-                dialog.pick_files().await
-            };
-            return Ok(json!(
-                paths
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|f| f.path().to_owned())
-                    .collect::<Vec<_>>()
-            ));
-        }
-        "ticket-file" => {
-            use std::io::Read;
-            let mut bytes = Vec::new();
-            let file = std::fs::File::open(value)?;
-            anyhow::ensure!(file.metadata()?.is_file(), "Choose a ticket file");
-            file.take(8192).read_to_end(&mut bytes)?;
-            return Ok(json!(Ticket::parse(std::str::from_utf8(&bytes)?)?.text()?));
-        }
-        "paste" => return Ok(json!(tokio::task::spawn_blocking(paste).await??)),
-        "text" => {
-            anyhow::ensure!(value.len() <= 1_000_000, "Text is limited to 1 MB");
-            let dir = home().join("clipboard");
-            std::fs::create_dir_all(&dir)?;
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)?
-                .as_millis();
-            let path = dir.join(format!("Text-{now}.txt"));
-            atomic(&path, value.as_bytes())?;
-            return Ok(json!(path));
-        }
-        "beam" | "alias" | "forget" | "folder" | "theme" | "offline" | "trust" | "save"
-        | "login" | "label" | "pin" | "color" => {
-            let _guard = d.mutations.lock().await;
-            let mut p = d.prefs.lock().unwrap().clone();
-            match op.as_str() {
-                "folder" => {
-                    if let Some(f) = rfd::AsyncFileDialog::new().pick_folder().await {
-                        p.folder = Some(f.path().to_owned());
-                        *n.folder.lock().unwrap() = f.path().to_owned()
-                    }
-                }
-                "login" => {
-                    if p.login {
-                        app.autolaunch().disable()?
-                    } else {
-                        app.autolaunch().enable()?
-                    }
-                    p.login = app.autolaunch().is_enabled()?;
-                }
-                "save" => {
-                    let addr = parse_device(&value)?;
-                    let id = addr.id.to_string();
-                    anyhow::ensure!(
-                        id != n.endpoint.id().to_string(),
-                        "Enter the other computer's device key"
-                    );
-                    let route = if addr.is_empty() {
-                        n.peers
-                            .lock()
-                            .unwrap()
-                            .get(&id)
-                            .map(|peer| peer.route.clone())
-                            .or_else(|| p.routes.get(&id).cloned())
-                            .unwrap_or_else(|| device_code(&addr))
-                    } else {
-                        device_code(&addr)
-                    };
-                    p.routes.insert(id.clone(), route);
-                    let label = n
-                        .peers
-                        .lock()
-                        .unwrap()
-                        .get(&id)
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| format!("Computer {}", id[..6].to_uppercase()));
-                    p.saved.entry(id).or_insert(label);
-                }
-                "forget" => p.forget(&value),
-                "alias" => {
-                    anyhow::ensure!(value.len() <= 120, "Name too long");
-                    p.alias = value.trim().to_owned();
-                }
-                "beam" => {
-                    set_beam(&app, !p.beam)?;
-                    p.beam = !p.beam;
-                }
-                "theme" => p.light = !p.light,
-                "offline" => {
-                    anyhow::ensure!(
-                        n.jobs.lock().unwrap().values().all(|j| matches!(
-                            j.snapshot().state.as_str(),
-                            "Queued"
-                                | "Reconnecting"
-                                | "Complete"
-                                | "Failed"
-                                | "Canceled"
-                                | "Declined"
-                        )),
-                        "Finish or cancel active transfers and tickets before changing connection mode."
-                    );
-                    p.offline = !p.offline;
-                }
-                "label" | "pin" | "color" => {
-                    let data: serde_json::Value = serde_json::from_str(&value)?;
-                    let id = data["id"].as_str().context("Missing device ID")?.to_owned();
-                    match op.as_str() {
-                        "label" => {
-                            let groups = group_names(data["groups"].as_str().unwrap_or_default())?;
-                            if groups.is_empty() {
-                                p.groups.remove(&id);
-                            } else {
-                                p.groups.insert(id.clone(), groups);
-                            }
-                            let label = data["label"].as_str().unwrap_or("").trim();
-                            if label.is_empty() {
-                                p.labels.remove(&id);
-                            } else {
-                                p.labels.insert(id, label.chars().take(48).collect());
-                            }
-                        }
-                        "pin" => {
-                            if p.pinned.contains(&id) {
-                                p.pinned.retain(|item| item != &id);
-                            } else {
-                                p.pinned.push(id);
-                            }
-                        }
-                        _ => {
-                            let color = data["color"].as_str().unwrap_or("blue");
-                            if color == "blue" {
-                                p.colors.remove(&id);
-                            } else {
-                                p.colors.insert(id, color.to_owned());
-                            }
-                        }
-                    }
-                }
-                _ => {
-                    let id = value.parse::<EndpointId>()?.to_string();
-                    if p.trusted.contains(&id) {
-                        p.trusted.retain(|i| i != &id)
-                    } else {
-                        p.trusted.push(id)
-                    }
-                }
-            }
-            if let Err(e) = p.persist() {
-                if op == "beam" {
-                    set_beam(&app, !p.beam)?;
-                }
-                return Err(e);
-            }
-            *n.trusted.lock().unwrap() = p.trusted.clone();
-            *d.prefs.lock().unwrap() = p;
-            if op == "offline" {
-                start(&app, d).await?;
-            }
-        }
-        "phone-interfaces" => {
-            return Ok(json!(web_bridge::Bridge::local_addresses()?));
-        }
-        "phone" => {
-            let _guard = d.mutations.lock().await;
-            if let Some(bridge) = d.bridge.lock().unwrap().as_ref().filter(|b| b.active()) {
-                return code(bridge.url.clone());
-            }
-            anyhow::ensure!(
-                value != "existing",
-                "Session ended. Start a new phone session."
-            );
-            let folder = n.folder.lock().unwrap().clone();
-            let bridge = if value.is_empty() {
-                web_bridge::Bridge::lan(folder, paths).await?
-            } else {
-                let ip = value.parse()?;
-                anyhow::ensure!(
-                    web_bridge::Bridge::local_addresses()?
-                        .iter()
-                        .any(|(_, candidate)| *candidate == ip),
-                    "Network interface changed. Reopen phone sharing and choose a current network."
-                );
-                web_bridge::Bridge::start(ip, folder, paths).await?
-            };
-            let qr = code(bridge.url.clone())?;
-            *d.bridge.lock().unwrap() = Some(bridge);
-            return Ok(qr);
-        }
-        "stop" => {
-            let _guard = d.mutations.lock().await;
-            d.bridge.lock().unwrap().take();
-        }
-        "share-ticket" => {
-            if !n.offline && !n.online() {
-                let _ =
-                    tokio::time::timeout(std::time::Duration::from_secs(6), n.endpoint.online())
-                        .await;
-            }
-            return Ok(json!({"text": n.ticket_for(&value)?}));
-        }
-        "receive" => {
-            n.pull(Ticket::parse(&value)?)?;
-        }
-        "send" => {
-            let addr = if value.is_empty() {
-                None
-            } else {
-                let saved = d.prefs.lock().unwrap().routes.get(&value).cloned();
-                let mut addr = saved
-                    .as_deref()
-                    .and_then(|route| parse_device(route).ok())
-                    .map(Ok)
-                    .unwrap_or_else(|| parse_device(&value))?;
-                if let Some(peer) = n.peers.lock().unwrap().get(&addr.id.to_string())
-                    && let Ok(fresh) = parse_device(&peer.route)
-                {
-                    addr.addrs.extend(fresh.addrs);
-                }
-                Some(addr)
-            };
-            let share = tokio::task::spawn_blocking(move || prepare(paths)).await??;
-            let Some(addr) = addr else {
-                if !n.offline && !n.online() {
-                    let _ = tokio::time::timeout(
-                        std::time::Duration::from_secs(6),
-                        n.endpoint.online(),
-                    )
-                    .await;
-                }
-                return Ok(json!({"text":n.share(share)?.0}));
-            };
-            let id = addr.id.to_string();
-            n.push(addr, share)?;
-            let _guard = d.mutations.lock().await;
-            let mut p = d.prefs.lock().unwrap();
-            p.last = p.saved.contains_key(&id).then_some(id);
-            p.persist()?;
-        }
-        "copy" => {
-            arboard::Clipboard::new()?.set_text(value)?;
-        }
-        _ => {
-            let j = n
-                .jobs
-                .lock()
-                .unwrap()
-                .get(&value)
-                .context("Transfer ended")?
-                .clone();
-            if op == "reveal" {
-                app.opener()
-                    .reveal_item_in_dir(j.snapshot().path.context("No saved file")?)?;
-            } else if op == "copy-text" {
-                let info = j.snapshot();
-                anyhow::ensure!(
-                    !info.sending && info.state == "Complete" && info.count == 1,
-                    "Text is not ready to copy"
-                );
-                let path = info.path.context("No saved file")?;
-                anyhow::ensure!(
-                    path.extension()
-                        .and_then(|x| x.to_str())
-                        .is_some_and(|x| x.eq_ignore_ascii_case("txt")),
-                    "Only text files can be copied"
-                );
-                let text = std::fs::read_to_string(path)?;
-                anyhow::ensure!(text.len() <= 1_000_000, "Text is too large to copy");
-                arboard::Clipboard::new()?.set_text(text)?;
-            } else {
-                j.action.send_replace(match op.as_str() {
-                    "pause" => Action::Pause,
-                    "resume" => Action::Run,
-                    "cancel" => Action::Cancel,
-                    "accept" => Action::Accept,
-                    "decline" => Action::Decline,
-                    _ => anyhow::bail!("Unknown action"),
-                });
-            }
-        }
-    }
-    Ok(Value::Null)
+/// The permanent address of the phone web app, fixed when Bloop is built
+/// (`BLOOP_WEB_ORIGIN`). Browser storage, including the phone's identity,
+/// belongs to this address, so it is never typed in or changed at run time.
+/// Only a plain `https://host[:port]` address is accepted: no credentials,
+/// path, query or fragment, so nothing secret can ride along in the QR code.
+fn phone_app_address(raw: Option<&str>) -> Option<String> {
+    let host = raw?.trim().strip_prefix("https://")?.trim_end_matches('/');
+    let (name, port) = match host.rsplit_once(':') {
+        Some((h, p)) if !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()) => (h, Some(p)),
+        _ => (host, None),
+    };
+    // Return the address in the browser's own form (`location.origin`):
+    // lower-case host and no port when it is the https default.
+    let suffix = match port {
+        None => String::new(),
+        Some(p) => match p.parse::<u16>() {
+            Ok(443) => String::new(),
+            Ok(n) if n > 0 => format!(":{n}"),
+            _ => return None,
+        },
+    };
+    let valid = !name.is_empty()
+        && !name.starts_with(['.', '-'])
+        && !name.ends_with(['.', '-'])
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    valid.then(|| format!("https://{}{suffix}/", name.to_ascii_lowercase()))
 }
-#[tauri::command]
-async fn command(
-    app: AppHandle,
-    d: State<'_, Desktop>,
-    op: String,
-    value: String,
-    paths: Vec<PathBuf>,
-) -> Result<Value, String> {
-    execute(app, &d, op, value, paths)
-        .await
-        .map_err(|e| format!("{e:#}"))
-}
-fn load_settings(dir: &std::path::Path) -> Result<Settings> {
-    let path = dir.join("settings.json");
-    match std::fs::read(&path) {
-        Ok(bytes) => {
-            let mut p: Settings = serde_json::from_slice(&bytes)?;
-            anyhow::ensure!(p.schema <= 1, "This settings file requires a newer Bloop");
-            if p.schema == 0 {
-                let backup = dir.join("settings-v0.backup.json");
-                if !backup.try_exists()? {
-                    atomic(&backup, &bytes)?;
-                }
-                p.schema = 1;
-                atomic(&path, &serde_json::to_vec(&p)?)?;
+/// Keep the computer awake while bytes are moving, and only then.
+fn stay_awake(app: AppHandle) {
+    std::thread::spawn(move || {
+        #[cfg(target_os = "macos")]
+        let mut awake: Option<std::process::Child> = None;
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(5));
+            let moving = app
+                .state::<Desktop>()
+                .node
+                .try_read()
+                .is_ok_and(|n| n.as_ref().is_some_and(|n| n.moving()));
+            // Lets a trusted friend's request be held once nobody is here,
+            // instead of waiting out the timer. Only the duration is read.
+            if let Some(idle) = idle_for()
+                && let Ok(n) = app.state::<Desktop>().node.try_read()
+                && let Some(n) = n.as_ref()
+            {
+                n.set_idle(idle);
             }
-            Ok(p)
+            #[cfg(target_os = "macos")]
+            if moving && awake.is_none() {
+                // Ends by itself if Bloop does.
+                awake = std::process::Command::new("/usr/bin/caffeinate")
+                    .args(["-i", "-w", &std::process::id().to_string()])
+                    .spawn()
+                    .ok();
+            } else if !moving && let Some(mut child) = awake.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            #[cfg(windows)]
+            {
+                #[link(name = "kernel32")]
+                unsafe extern "system" {
+                    fn SetThreadExecutionState(flags: u32) -> u32;
+                }
+                const CONTINUOUS: u32 = 0x8000_0000;
+                const SYSTEM_REQUIRED: u32 = 1;
+                // SAFETY: takes flags only. The state belongs to this thread.
+                unsafe {
+                    SetThreadExecutionState(if moving {
+                        CONTINUOUS | SYSTEM_REQUIRED
+                    } else {
+                        CONTINUOUS
+                    });
+                }
+            }
+            #[cfg(not(any(target_os = "macos", windows)))]
+            let _ = moving;
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings {
-            schema: 1,
-            ..Default::default()
-        }),
-        Err(e) => Err(e.into()),
+    });
+}
+/// How long since anyone used the keyboard, mouse or trackpad. A locked
+/// screen keeps counting. `None` where the system cannot say, and then only
+/// the hold timer applies.
+#[cfg(target_os = "macos")]
+fn idle_for() -> Option<std::time::Duration> {
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
     }
+    const HID_SYSTEM_STATE: i32 = 1;
+    const ANY_INPUT: u32 = u32::MAX;
+    // SAFETY: takes two plain values and returns a number. Needs no permission.
+    let s = unsafe { CGEventSourceSecondsSinceLastEventType(HID_SYSTEM_STATE, ANY_INPUT) };
+    std::time::Duration::try_from_secs_f64(s).ok()
+}
+#[cfg(windows)]
+fn idle_for() -> Option<std::time::Duration> {
+    #[repr(C)]
+    struct LastInputInfo {
+        size: u32,
+        time: u32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetLastInputInfo(info: *mut LastInputInfo) -> i32;
+    }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetTickCount() -> u32;
+    }
+    let mut info = LastInputInfo {
+        size: std::mem::size_of::<LastInputInfo>() as u32,
+        time: 0,
+    };
+    // SAFETY: `info` is a correctly sized LASTINPUTINFO that outlives the call.
+    if unsafe { GetLastInputInfo(&mut info) } == 0 {
+        return None;
+    }
+    // SAFETY: no arguments. Both counts wrap together every 49.7 days.
+    let now = unsafe { GetTickCount() };
+    Some(std::time::Duration::from_millis(
+        now.wrapping_sub(info.time).into(),
+    ))
+}
+#[cfg(not(any(target_os = "macos", windows)))]
+fn idle_for() -> Option<std::time::Duration> {
+    None
+}
+/// The usual menus, with a Quit that asks before stopping a transfer.
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{MenuItem, SubmenuBuilder};
+    let quit = MenuItem::with_id(app, "quit", "Quit Bloop", true, Some("CmdOrCtrl+Q"))?;
+    let bloop = SubmenuBuilder::new(app, "Bloop")
+        .about(None)
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&quit)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let window = SubmenuBuilder::new(app, "Window")
+        .minimize()
+        .close_window()
+        .build()?;
+    MenuBuilder::new(app)
+        .items(&[&bloop, &edit, &window])
+        .build()
 }
 fn main() {
-    let prefs = load_settings(&home()).expect("Unable to load settings. Original data preserved.");
+    let (prefs, warning) = settings_or_default(&home());
+    // Before anything reads the relay list: the engine, the watcher, Settings.
+    use_personal_relay(&prefs.relay);
     tauri::Builder::default()
         .manage(Desktop {
             mutations: Default::default(),
             update: Default::default(),
+            update_status: Default::default(),
             node: Default::default(),
             prefs: Mutex::new(prefs),
             bridge: Default::default(),
+            preparing: Default::default(),
+            pairing: Default::default(),
+            warning,
             args: Mutex::new(
                 std::env::args_os()
                     .skip(1)
@@ -614,8 +562,12 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            tauri::async_runtime::spawn(live::run(app.handle().clone()));
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(target_os = "macos")]
+            app.set_menu(app_menu(app.handle())?)?;
+            stay_awake(app.handle().clone());
             let prefs = app.state::<Desktop>().prefs.lock().unwrap().clone();
             if prefs.beam && set_beam(app.handle(), true).is_err() {
                 app.state::<Desktop>().prefs.lock().unwrap().beam = false;
@@ -630,9 +582,7 @@ fn main() {
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let d = handle.state::<Desktop>();
-                if let Err(e) =
-                    execute(handle.clone(), &d, "init".into(), String::new(), vec![]).await
-                {
+                if let Err(e) = execute(handle.clone(), &d, Op::Init, String::new(), vec![]).await {
                     eprintln!("Bloop network startup failed: {e:#}");
                     let _ = handle
                         .notification()
@@ -642,6 +592,10 @@ fn main() {
                         .show();
                 }
             });
+            // Watches the own relay whenever one is in use. A personal relay
+            // can be chosen in Settings later, so it always runs; with none
+            // the home is public and each check returns at once.
+            tauri::async_runtime::spawn(watch_home(app.handle().clone()));
             let mut pixels =
                 image::load_from_memory(include_bytes!("../icons/tray.png"))?.into_rgba8();
             if cfg!(windows) {
@@ -726,7 +680,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![command])
+        .invoke_handler(tauri::generate_handler![commands::command])
         .build(tauri::generate_context!())
         .expect("Could not launch Bloop")
         .run(|app, event| {
@@ -748,23 +702,6 @@ fn main() {
         });
 }
 
-fn group_names(raw: &str) -> Result<Vec<String>> {
-    let mut names: Vec<String> = vec![];
-    for item in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        anyhow::ensure!(
-            item.chars().count() <= 32 && !item.contains(char::is_control),
-            "Use up to 32 characters per group"
-        );
-        if !names
-            .iter()
-            .any(|x| x.to_lowercase() == item.to_lowercase())
-        {
-            names.push(item.to_owned())
-        }
-    }
-    anyhow::ensure!(names.len() <= 16, "Choose up to 16 groups per device");
-    Ok(names)
-}
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 fn set_beam(app: &AppHandle, enabled: bool) -> Result<()> {
     let key = if cfg!(target_os = "macos") {
@@ -801,7 +738,7 @@ async fn beam(d: &Desktop) -> Result<String> {
     let id = prefs.last.context("No destination")?;
     let label = prefs.saved.get(&id).context("Forgotten device")?;
     let addr = parse_device(prefs.routes.get(&id).unwrap_or(&id))?;
-    let share = tokio::task::spawn_blocking(|| prepare(paste()?)).await??;
+    let share = tokio::task::spawn_blocking(|| list(paste()?)).await??;
     let n = d.node.read().await;
     let p = d.prefs.lock().unwrap();
     anyhow::ensure!(
@@ -812,55 +749,99 @@ async fn beam(d: &Desktop) -> Result<String> {
     Ok(p.labels.get(&id).unwrap_or(label).clone())
 }
 
-use tauri_plugin_updater::UpdaterExt;
-async fn check_update(app: AppHandle) {
-    loop {
-        let offline = app.state::<Desktop>().prefs.lock().unwrap().offline;
-        if !offline && download_update(&app).await.is_err() {
-            eprintln!("Signed update unavailable. Retrying later.");
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(6 * 3600)).await;
-    }
+/// Would quitting now cut this transfer short?
+fn quit_interrupts(state: &str) -> bool {
+    matches!(
+        state,
+        "Transferring" | "Paused" | "Reconnecting" | "Holding"
+    )
 }
-async fn download_update(app: &AppHandle) -> Result<()> {
-    let updater = app
-        .updater_builder()
-        .timeout(std::time::Duration::from_secs(120))
-        .build()?;
-    if let Some(update) = updater.check().await? {
-        anyhow::ensure!(
-            update
-                .download_url
-                .as_str()
-                .starts_with("https://github.com/subasio-api/bloop/releases/download/"),
-            "Unexpected release source"
-        );
-        let d = app.state::<Desktop>();
-        if d.update
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|(pending, _)| pending.version == update.version)
-        {
-            return Ok(());
-        }
-        if !d.prefs.lock().unwrap().offline {
-            let bytes = update.download(|_, _| {}, || {}).await?;
-            *d.update.lock().unwrap() = Some((update, bytes));
-        }
-    }
-    Ok(())
+/// May the connection restart, or an update install, while a job is in this
+/// state? Ended ones do not mind.
+fn at_rest(state: &str) -> bool {
+    transfer_core::ended(state)
+}
+/// Ask for something in a system dialog, then take the lock on settings. The
+/// dialog can stay open for minutes and must not block pairing meanwhile.
+async fn after_picking<T>(
+    lock: &tokio::sync::Mutex<()>,
+    pick: impl Future<Output = T>,
+) -> (T, tokio::sync::MutexGuard<'_, ()>) {
+    let picked = pick.await;
+    (picked, lock.lock().await)
+}
+/// Read a selection for sending while the window shows how far it is, with a
+/// way to stop.
+async fn prepare_shown(
+    preparing: &Mutex<Vec<Arc<Preparing>>>,
+    paths: Vec<PathBuf>,
+) -> Result<Share> {
+    let progress = Arc::new(Preparing::default());
+    preparing.lock().unwrap().push(progress.clone());
+    let watched = progress.clone();
+    let share = tokio::task::spawn_blocking(move || list_with(paths, &watched)).await;
+    preparing
+        .lock()
+        .unwrap()
+        .retain(|p| !Arc::ptr_eq(p, &progress));
+    share?
+}
+/// Transfers that quitting would interrupt.
+fn interrupted(d: &Desktop) -> usize {
+    d.node.try_read().ok().map_or(0, |n| {
+        n.as_ref().map_or(0, |n| {
+            n.jobs
+                .lock()
+                .unwrap()
+                .values()
+                .filter(|j| quit_interrupts(&j.snapshot().state))
+                .count()
+        })
+    })
 }
 fn quit(app: &AppHandle) {
+    static ASKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::Relaxed;
+    let count = interrupted(&app.state::<Desktop>());
+    if count == 0 {
+        return finish_quit(app);
+    }
+    if ASKING.swap(true, Relaxed) {
+        return;
+    }
+    let dialog = rfd::AsyncMessageDialog::new()
+        .set_level(rfd::MessageLevel::Warning)
+        .set_title("Quit Bloop?")
+        .set_description(format!(
+            "{} will stop. Unfinished files continue when Bloop is open again on both computers.",
+            if count == 1 {
+                "1 transfer".into()
+            } else {
+                format!("{count} transfers")
+            }
+        ))
+        .set_buttons(rfd::MessageButtons::OkCancelCustom(
+            "Quit".into(),
+            "Keep going".into(),
+        ))
+        .show();
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let answer = dialog.await;
+        ASKING.store(false, Relaxed);
+        if matches!(answer, rfd::MessageDialogResult::Ok)
+            || matches!(&answer, rfd::MessageDialogResult::Custom(x) if x == "Quit")
+        {
+            finish_quit(&app);
+        }
+    });
+}
+fn finish_quit(app: &AppHandle) {
     let d = app.state::<Desktop>();
     let idle = d.node.try_read().is_ok_and(|node| {
         node.as_ref().is_some_and(|n| {
-            n.jobs.lock().unwrap().values().all(|job| {
-                matches!(
-                    job.snapshot().state.as_str(),
-                    "Canceled" | "Complete" | "Failed" | "Declined"
-                )
-            })
+            let jobs = n.jobs.lock().unwrap();
+            jobs.values().all(|j| at_rest(&j.snapshot().state))
         })
     });
     if idle
@@ -886,6 +867,160 @@ fn quit(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// A transfer that ended in the holding area is over: it stops neither
+    /// the switch to local-only use nor an update waiting for Quit.
+    #[test]
+    fn a_held_transfer_is_over() {
+        for state in ["Complete", "Held", "Failed", "Canceled", "Declined"] {
+            assert!(at_rest(state), "{state}");
+        }
+        for state in ["Transferring", "Holding", "Request", "Paused", "Sharing"] {
+            assert!(!at_rest(state), "{state}");
+        }
+    }
+    /// What arrives into the holding area is lost if Bloop quits part way,
+    /// so Quit asks first, as for any other transfer.
+    #[test]
+    fn quitting_while_files_are_being_held_asks_first() {
+        for state in ["Transferring", "Paused", "Reconnecting", "Holding"] {
+            assert!(quit_interrupts(state), "{state}");
+        }
+        for state in ["Complete", "Held", "Queued", "Request", "Sharing"] {
+            assert!(!quit_interrupts(state), "{state}");
+        }
+    }
+    /// Pairing and every other setting work while a folder picker is open.
+    #[tokio::test]
+    async fn an_open_picker_blocks_nothing() {
+        let lock = tokio::sync::Mutex::new(());
+        let (answer, picked) = tokio::sync::oneshot::channel::<u8>();
+        let picking = after_picking(&lock, picked);
+        tokio::pin!(picking);
+        let wait = std::time::Duration::from_millis(50);
+        assert!(tokio::time::timeout(wait, &mut picking).await.is_err());
+        assert!(lock.try_lock().is_ok(), "free while the picker is open");
+        answer.send(7).unwrap();
+        let (got, _guard) = picking.await;
+        assert_eq!(got, Ok(7));
+        assert!(lock.try_lock().is_err(), "held while settings change");
+    }
+    /// Sending again shows its progress and can be stopped, like any send.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn reading_files_is_shown_and_can_be_stopped() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        // Files are listed, not read, so it takes many of them to be caught.
+        let big = d.path().join("many");
+        std::fs::create_dir(&big)?;
+        for i in 0..20_000 {
+            std::fs::File::create(big.join(i.to_string()))?;
+        }
+        let shown = Arc::new(Mutex::new(vec![]));
+        let (list, paths) = (shown.clone(), vec![big]);
+        let work = tokio::spawn(async move { prepare_shown(&list, paths).await });
+        while !work.is_finished() {
+            if let Some(p) = shown.lock().unwrap().first() {
+                let p: &Arc<Preparing> = p;
+                p.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        assert!(work.await?.is_err(), "stopped");
+        assert!(shown.lock().unwrap().is_empty(), "and no longer shown");
+        let small = d.path().join("small.txt");
+        std::fs::write(&small, "x")?;
+        assert_eq!(
+            prepare_shown(&shown, vec![small]).await?.manifest.0.len(),
+            1
+        );
+        Ok(())
+    }
+    /// Ready to Accept lists files by manifest position; choices must be
+    /// files of that transfer, never folders, never empty.
+    #[test]
+    fn held_choices_take_only_listed_files() -> Result<()> {
+        let e = |name: &str, dir: bool| Entry {
+            name: name.into(),
+            size: if dir { 0 } else { 3 },
+            hash: [0; 32],
+            dir,
+        };
+        let h = hold::Held {
+            id: "0".repeat(32),
+            peer: "a".repeat(64),
+            held_at: 1,
+            expiry_ms: 0,
+            manifest: Manifest(vec![
+                e("Trip", true),
+                e("Trip/a.jpg", false),
+                e("Trip/b.mov", false),
+            ]),
+            message: String::new(),
+            thumbs: vec![Thumb {
+                entry: 1,
+                bytes: vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4],
+            }],
+            modified: vec![],
+            sealed: true,
+            offered: String::new(),
+        };
+        let view = held_view(std::slice::from_ref(&h));
+        assert_eq!(view[0]["count"], 2);
+        assert_eq!(view[0]["files"][1]["entry"], 2);
+        // The preview rides with its own file only.
+        assert_eq!(view[0]["files"][0]["thumb"]["type"], "image/jpeg");
+        assert!(view[0]["files"][1].get("thumb").is_none());
+        assert_eq!(held_choice(&h, &Value::Null)?, [0, 1, 2].into());
+        assert_eq!(held_choice(&h, &json!([2]))?, [2].into());
+        for bad in [json!([]), json!([0]), json!([3]), json!(["x"])] {
+            assert!(held_choice(&h, &bad).is_err(), "{bad}");
+        }
+        Ok(())
+    }
+    #[test]
+    fn phone_app_address_accepts_only_plain_https_origins() {
+        assert_eq!(
+            phone_app_address(Some("https://app.example.org")).as_deref(),
+            Some("https://app.example.org/")
+        );
+        assert_eq!(
+            phone_app_address(Some(" https://app.example.org:8443/ ")).as_deref(),
+            Some("https://app.example.org:8443/")
+        );
+        // Returned in the browser's own origin form so the boot check matches.
+        for (given, want) in [
+            ("https://App.Example.org", "https://app.example.org/"),
+            ("https://app.example.org:443", "https://app.example.org/"),
+            ("https://App.Example.org:443/", "https://app.example.org/"),
+            (
+                "https://app.example.org:08443",
+                "https://app.example.org:8443/",
+            ),
+        ] {
+            assert_eq!(
+                phone_app_address(Some(given)).as_deref(),
+                Some(want),
+                "{given}"
+            );
+        }
+        for bad in [
+            "",
+            "http://app.example.org",
+            "https://",
+            "https://user:pw@app.example.org",
+            "https://app.example.org/path",
+            "https://app.example.org/?code=1",
+            "https://app.example.org/#key",
+            "https://app example.org",
+            "https://-app.example.org",
+            "https://app.example.org.",
+            "https://app.example.org:0",
+            "https://app.example.org:99999",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(phone_app_address(Some(bad)), None, "{bad}");
+        }
+        assert_eq!(phone_app_address(None), None);
+    }
     #[test]
     fn settings_upgrade_is_reversible() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -908,9 +1043,275 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn the_personal_relay_setting_is_kept_and_older_settings_have_none() -> Result<()> {
+        // Settings written before the choice existed load with no relay chosen,
+        // so the build's list applies exactly as before.
+        let old: Settings = serde_json::from_slice(
+            br#"{"light":true,"offline":false,"trusted":[],"hold_after_secs":120}"#,
+        )?;
+        assert_eq!(old.relay, "");
+        assert_eq!(old.hold_after_secs, 120);
+        assert!(!old.extra.contains_key("relay"));
+        // A chosen relay is saved under its own name and reads back the same.
+        let chosen = personal_relay_choice("https://relay.example.org")?;
+        let saved = serde_json::to_value(Settings {
+            relay: chosen.clone(),
+            ..old
+        })?;
+        assert_eq!(saved["relay"], json!(chosen));
+        let back: Settings = serde_json::from_value(saved)?;
+        assert_eq!(back.relay, chosen);
+        assert!(!back.extra.contains_key("relay"));
+        // Nothing secret is stored with it: the relay judges devices by identity.
+        let text = serde_json::to_string(&back)?;
+        assert!(!text.to_ascii_lowercase().contains("token"), "{text}");
+        Ok(())
+    }
+    #[test]
+    fn old_clipboard_files_are_removed_unless_needed() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86400);
+        for (name, aged) in [
+            ("Text-1.txt", true),
+            ("Note-2.txt", true),
+            ("Text-3.txt", false),
+            ("mine.txt", true),
+        ] {
+            let f = std::fs::File::create(dir.path().join(name))?;
+            if aged {
+                f.set_modified(old)?;
+            }
+        }
+        tidy(dir.path(), |p| p.ends_with("Note-2.txt"));
+        let mut left: Vec<_> = std::fs::read_dir(dir.path())?
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["Note-2.txt", "Text-3.txt", "mine.txt"]);
+        Ok(())
+    }
+    #[test]
+    fn unreadable_settings_start_fresh_and_are_kept() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        std::fs::write(dir.path().join("settings.json"), b"{broken")?;
+        let (p, warning) = settings_or_default(dir.path());
+        assert!(p.trusted.is_empty() && p.schema == 1);
+        assert!(warning.unwrap().contains("settings-unreadable-"));
+        let kept: Vec<_> = std::fs::read_dir(dir.path())?.collect::<Result<_, _>>()?;
+        assert_eq!(kept.len(), 1);
+        assert_eq!(std::fs::read(kept[0].path())?, b"{broken");
+        // The next launch is an ordinary one.
+        assert!(settings_or_default(dir.path()).1.is_none());
+        Ok(())
+    }
+    /// An update that a newer Bloop migrated, then undone by installing this
+    /// release again: the devices saved before the update come back, and the
+    /// newer file is kept untouched for when the newer release returns.
+    #[test]
+    fn settings_survive_an_undone_update() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let ours = Settings {
+            schema: SCHEMA,
+            saved: [("friend".to_string(), "Studio".to_string())].into(),
+            trusted: vec!["friend".into()],
+            ..Default::default()
+        };
+        let ours_bytes = serde_json::to_vec(&ours)?;
+        std::fs::write(
+            dir.path().join(settings_file::backup_name(SCHEMA.into())),
+            &ours_bytes,
+        )?;
+        let newer = br#"{"schema":2,"light":false,"offline":false,"trusted":["friend"],"modules":{"msg":true}}"#;
+        std::fs::write(dir.path().join("settings.json"), newer)?;
+        let (p, warning) = settings_or_default(dir.path());
+        assert_eq!(p.saved["friend"], "Studio");
+        assert_eq!(p.trusted, ["friend"]);
+        let warning = warning.unwrap();
+        assert!(warning.contains("newer Bloop"), "{warning}");
+        assert!(!warning.contains("Add your devices again"), "{warning}");
+        let aside: Vec<_> = std::fs::read_dir(dir.path())?
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| n.starts_with("settings-from-newer-bloop-v2-"))
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(std::fs::read(dir.path().join(&aside[0]))?, newer);
+        // The reopened file is an ordinary one from now on.
+        assert!(settings_or_default(dir.path()).1.is_none());
+        Ok(())
+    }
+    /// v0.4.2 settings on a disk with no room for the pre-update backup
+    /// (its name taken by a folder here): the devices open, nothing is set
+    /// aside, and the v0.4.2 file is left exactly as it was.
+    #[test]
+    fn old_settings_open_when_the_backup_cannot_be_written() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let old =
+            br#"{"light":false,"offline":false,"saved":{"friend":"Studio"},"trusted":["friend"]}"#;
+        std::fs::write(dir.path().join("settings.json"), old)?;
+        std::fs::create_dir(dir.path().join(settings_file::backup_name(0)))?;
+        let (p, warning) = settings_or_default(dir.path());
+        assert!(
+            warning
+                .as_deref()
+                .is_some_and(|w| w.contains("free disk space")),
+            "{warning:?}"
+        );
+        assert_eq!(p.saved["friend"], "Studio");
+        assert_eq!(p.trusted, ["friend"]);
+        assert_eq!(p.schema, SCHEMA);
+        assert_eq!(std::fs::read(dir.path().join("settings.json"))?, old);
+        Ok(())
+    }
+    /// Every save keeps the file it replaces, so a damaged file reopens the
+    /// last good one instead of starting over.
+    #[test]
+    fn a_damaged_settings_file_reopens_the_last_good_save() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let first = Settings {
+            schema: SCHEMA,
+            saved: [("a".to_string(), "Laptop".to_string())].into(),
+            ..Default::default()
+        };
+        settings_file::save(dir.path(), &serde_json::to_vec(&first)?, SCHEMA.into())?;
+        let second = Settings {
+            alias: "Desk".into(),
+            ..first.clone()
+        };
+        settings_file::save(dir.path(), &serde_json::to_vec(&second)?, SCHEMA.into())?;
+        std::fs::write(dir.path().join("settings.json"), b"\0\0\0")?;
+        let (p, warning) = settings_or_default(dir.path());
+        assert_eq!(p.saved["a"], "Laptop");
+        assert!(warning.unwrap().contains("settings.previous.json"));
+        Ok(())
+    }
+    #[test]
+    fn notices_name_the_person_and_the_outcome() {
+        let mut p = Progress {
+            file: "trip.mov".into(),
+            count: 1,
+            state: "Complete".into(),
+            path: Some("/Users/me/Downloads/trip.mov".into()),
+            ..Default::default()
+        };
+        let say = |p: &Progress| notice("Maya", p);
+        assert_eq!(
+            say(&p),
+            Some((
+                "Maya sent you trip.mov".into(),
+                "Saved in Downloads.".into()
+            ))
+        );
+        p.state = "Failed".into();
+        p.count = 8;
+        p.failed = 1;
+        p.error = "Saved 7 of 8 files.".into();
+        assert_eq!(
+            say(&p),
+            Some((
+                "Some files from Maya were not saved".into(),
+                "Saved 7 of 8 files.".into()
+            ))
+        );
+        p.state = "Canceled".into();
+        assert!(say(&p).is_some());
+        p.error.clear();
+        assert_eq!(say(&p), None);
+    }
+    #[test]
+    fn replies_and_quick_notes_are_announced() {
+        let reply = Progress {
+            file: "deck.key".into(),
+            count: 1,
+            state: "Reply".into(),
+            message: "Missing slide 4".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            notice("Maya", &reply),
+            Some((
+                "Maya replied about deck.key".into(),
+                "Missing slide 4".into()
+            ))
+        );
+        let mut note = Progress {
+            state: "Note".into(),
+            message: "Leaving in 5".into(),
+            ..Default::default()
+        };
+        assert_eq!(
+            notice("Maya", &note),
+            Some(("Note from Maya".into(), "Leaving in 5".into()))
+        );
+        // Your own note needs no notice.
+        note.sending = true;
+        assert_eq!(notice("Maya", &note), None);
+    }
+    #[test]
     fn groups_are_bounded() {
         assert_eq!(group_names(" Film, ,film, Lab ").unwrap(), ["Film", "Lab"]);
         assert!(group_names(&"a".repeat(33)).is_err());
+    }
+    fn v042_settings() -> Settings {
+        serde_json::from_value(json!({
+            "schema": 1, "light": true, "offline": false,
+            "trusted": ["mac"], "saved": {"mac": "Leo's MacBook", "sam": "Studio"},
+            "labels": {"sam": "Sam"}, "routes": {"sam": "route-sam"},
+            "pinned": ["sam"], "rooms": ["film"]
+        }))
+        .unwrap()
+    }
+    #[test]
+    fn people_wiring_keeps_v042_settings_and_rules() -> Result<()> {
+        let p = v042_settings();
+        let normal = p.with_people(&p.people())?;
+        assert_eq!(normal.saved, p.saved);
+        assert_eq!(normal.trusted, p.trusted);
+        assert_eq!(normal.labels, p.labels);
+        assert_eq!(normal.routes, p.routes);
+        assert_eq!(normal.extra["rooms"], json!(["film"]));
+        assert!(normal.extra.contains_key("people"));
+        // Saved and reloaded, the same people come back.
+        let reloaded: Settings = serde_json::from_slice(&serde_json::to_vec(&normal)?)?;
+        assert_eq!(reloaded.people(), normal.people());
+
+        let sam = normal.people().device("sam").unwrap().0.id.clone();
+        let (next, stopped) = change_people(
+            &normal,
+            serde_json::from_value(json!({"do": "tier", "person": sam, "tier": "trusted"}))?,
+        )?;
+        assert!(stopped.is_empty() && !next.trusted.contains(&"sam".to_owned()));
+        let (next, stopped) = change_people(
+            &next,
+            serde_json::from_value(json!({"do": "revoke", "key": "sam"}))?,
+        )?;
+        assert_eq!(stopped, ["sam"]);
+        assert!(next.blocked.contains_key("sam"));
+        assert!(!next.saved.contains_key("sam") && !next.routes.contains_key("sam"));
+        assert!(next.pinned.is_empty() && next.labels.is_empty());
+        assert_eq!(next.trusted, ["mac"]);
+        Ok(())
+    }
+    #[test]
+    fn grouped_devices_trust_together_and_remove_cleanly() -> Result<()> {
+        let p = v042_settings();
+        let mac = p.people().device("mac").unwrap().0.id.clone();
+        let (p, _) = change_people(
+            &p,
+            serde_json::from_value(json!({"do": "link", "key": "sam", "person": mac}))?,
+        )?;
+        // Joined the own-devices person, so both save without asking.
+        let mut trusted = p.trusted.clone();
+        trusted.sort();
+        assert_eq!(trusted, ["mac", "sam"]);
+        assert_eq!(p.people().siblings("mac")?.len(), 2);
+        let (p, stopped) = change_people(
+            &p,
+            serde_json::from_value(json!({"do": "remove", "person": mac}))?,
+        )?;
+        assert!(stopped.is_empty(), "removing is forgetting, not blocking");
+        assert!(p.saved.is_empty() && p.trusted.is_empty() && p.routes.is_empty());
+        assert!(p.blocked.is_empty());
+        Ok(())
     }
     #[test]
     fn forgetting_revokes_shortcut_and_trust() {

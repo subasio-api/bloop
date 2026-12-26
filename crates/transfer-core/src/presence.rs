@@ -25,6 +25,7 @@ impl Node {
         if self.offline {
             addr.addrs.retain(|a| a.is_ip());
         }
+        addr.addrs.extend(self.direct.route(addr.id));
         addr
     }
 
@@ -32,6 +33,7 @@ impl Node {
     /// dial can otherwise reuse the engine's cached old relay/IP routes.
     pub(super) async fn fresh_route(&self, id: EndpointId) -> EndpointAddr {
         let mut addr = self.route_to(EndpointAddr::new(id));
+        let mut found = false;
         if let Ok(lookup) = self.endpoint.address_lookup() {
             let mut stream = Box::pin(lookup.resolve(id));
             let _ = timeout(Duration::from_secs(4), async {
@@ -39,6 +41,7 @@ impl Node {
                     if let Ok(Ok(item)) = result {
                         let fresh = item.into_endpoint_addr();
                         if fresh.id == id {
+                            found |= fresh.relay_urls().any(allowed_relay);
                             addr.addrs.extend(
                                 fresh
                                     .addrs
@@ -61,30 +64,60 @@ impl Node {
             })
             .await;
         }
+        // Only then: a normal lookup keeps idle connections off shared relays.
+        if !found && !self.offline {
+            addr.addrs.extend(public_relays());
+        }
         addr
+    }
+
+    /// Dial the saved route. If it fails or stays silent for a few seconds, dial
+    /// a freshly looked-up one beside it and keep whichever answers first. A
+    /// computer that changed networks is then found without a long wait.
+    pub(super) async fn dial<F: Future<Output = Result<Connection>>>(
+        &self,
+        hint: EndpointAddr,
+        connect: impl Fn(EndpointAddr) -> F,
+    ) -> Result<Connection> {
+        let id = hint.id;
+        let failed = tokio::sync::Notify::new();
+        let saved = async {
+            let result = connect(self.route_to(hint)).await;
+            if result.is_err() {
+                failed.notify_one();
+            }
+            result
+        };
+        let fresh = async {
+            let _ = timeout(Duration::from_secs(3), failed.notified()).await;
+            connect(self.fresh_route(id).await).await
+        };
+        timeout(Duration::from_secs(25), async {
+            tokio::select! {
+                Ok(c) = saved => Ok(c),
+                Ok(c) = fresh => Ok(c),
+                else => anyhow::bail!("Not reachable"),
+            }
+        })
+        .await?
     }
 
     /// Check a peer without starting a transfer or granting access to any files.
     /// Negotiate the old transfer ALPN as a compatibility fallback.
     pub async fn probe(&self, addr: EndpointAddr) -> Result<Presence> {
-        let addr = self.route_to(addr);
-        let id = addr.id;
-        let connect = |a| async {
-            let c = self
-                .endpoint
-                .connect_with_opts(
-                    a,
-                    PRESENCE_ALPN,
-                    ConnectOptions::new().with_additional_alpns(vec![ALPN.to_vec()]),
-                )
-                .await?
-                .await?;
-            Ok::<_, anyhow::Error>(c)
-        };
-        let c = match timeout(Duration::from_secs(12), connect(addr)).await {
-            Ok(Ok(c)) => c,
-            _ => timeout(Duration::from_secs(12), connect(self.fresh_route(id).await)).await??,
-        };
+        let c = self
+            .dial(addr, |a| async {
+                Ok(self
+                    .endpoint
+                    .connect_with_opts(
+                        a,
+                        PRESENCE_ALPN,
+                        ConnectOptions::new().with_additional_alpns(vec![ALPN.to_vec()]),
+                    )
+                    .await?
+                    .await?)
+            })
+            .await?;
         let (route, rtt) = connection_path(&c);
         c.close(0u32.into(), b"presence");
         Ok(Presence {
@@ -165,12 +198,143 @@ impl Node {
 pub(super) fn connection_path(c: &Connection) -> (String, u64) {
     if let Some(path) = c.paths().iter().find(|x| x.is_selected()) {
         let route = match path.remote_addr() {
-            TransportAddr::Ip(_) => "Direct",
-            TransportAddr::Relay(_) => "Encrypted relay",
+            TransportAddr::Ip(a) => ip_route(a.ip()),
+            TransportAddr::Custom(_) => DIRECT,
+            TransportAddr::Relay(r) => relay_route(r),
             _ => "Connected",
         };
         (route.into(), path.rtt().as_millis() as u64)
     } else {
         ("Connected".into(), 0)
+    }
+}
+
+/// Route names as the history and the device list show them.
+pub const LAN: &str = "LAN";
+pub const DIRECT: &str = "Direct";
+/// A shared public relay: slow, the last fallback. Older history says this.
+pub const RELAY: &str = "Encrypted relay";
+/// One of the owner's own relays, listed when Bloop was built.
+pub const PERSONAL_RELAY: &str = "Personal relay";
+
+/// Which relay carried a path. Only for showing; both forward the same
+/// end-to-end encrypted packets.
+pub fn relay_route(relay: &iroh::RelayUrl) -> &'static str {
+    if is_bloop_relay(relay) {
+        PERSONAL_RELAY
+    } else {
+        RELAY
+    }
+}
+
+/// A direct path to an address on this network is the local network; any
+/// other direct path crossed the internet. Only for showing: it decides
+/// nothing about trust or which path is used.
+pub fn ip_route(ip: std::net::IpAddr) -> &'static str {
+    use std::net::IpAddr;
+    let local = match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+        IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+            Some(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local(),
+            None => v6.is_loopback() || v6.is_unique_local() || v6.is_unicast_link_local(),
+        },
+    };
+    if local { LAN } else { DIRECT }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_paths_on_this_network_are_named_lan() {
+        let route = |s: &str| ip_route(s.parse().unwrap());
+        for local in [
+            "192.168.1.20",
+            "10.0.0.7",
+            "172.16.4.2",
+            "127.0.0.1",
+            "169.254.3.3",
+            "::1",
+            "fd12:3456::1",
+            "fe80::1",
+            "::ffff:192.168.1.20",
+        ] {
+            assert_eq!(route(local), LAN, "{local}");
+        }
+        for far in [
+            "8.8.8.8",
+            "100.64.0.1",
+            "172.32.0.1",
+            "2001:db8::1",
+            "::ffff:1.1.1.1",
+        ] {
+            assert_eq!(route(far), DIRECT, "{far}");
+        }
+    }
+
+    #[test]
+    fn public_relays_are_named_apart_from_own_relays() {
+        let public: Vec<iroh::RelayUrl> = iroh::endpoint::default_relay_mode().relay_map().urls();
+        for r in public {
+            assert_eq!(relay_route(&r), RELAY);
+        }
+        for r in protocol::bloop_relays().iter() {
+            assert_eq!(relay_route(r), PERSONAL_RELAY);
+        }
+        // A relay this build does not list is never called personal.
+        assert_eq!(
+            relay_route(&"https://relay.example.org".parse().unwrap()),
+            RELAY
+        );
+    }
+
+    /// Saved devices stay reachable after they move, whether or not the address
+    /// lookup service answers. Unit tests in internet mode have no local
+    /// discovery, so this takes the real path.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "requires public iroh relay infrastructure"]
+    async fn outdated_routes_recover_over_the_internet() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("out");
+        let bind = |n: &str| Node::bind(d.path().join(n), out.clone(), false);
+        let (b, _) = bind("b").await.unwrap();
+        timeout(Duration::from_secs(15), b.endpoint.online())
+            .await
+            .unwrap();
+        let home: Vec<_> = b.endpoint.addr().relay_urls().cloned().collect();
+        let elsewhere = public_relays()
+            .into_iter()
+            .find(|r| !matches!(r, TransportAddr::Relay(r) if home.contains(r)))
+            .unwrap();
+        // An old address, and a relay the device is no longer on.
+        let mut old =
+            EndpointAddr::new(b.endpoint.id()).with_ip_addr(([192, 0, 2, 1], 4242).into());
+        old.addrs.insert(elsewhere);
+        for (name, route) in [
+            ("identity only", EndpointAddr::new(old.id)),
+            ("outdated", old),
+        ] {
+            let file = d.path().join(format!("{name}.txt"));
+            fs::write(&file, name).unwrap();
+            // A new sender each time: a warm one still knows a working path.
+            let (a, _) = bind(name).await.unwrap();
+            b.trusted.lock().unwrap().push(a.endpoint.id().to_string());
+            let t = Instant::now();
+            let job = a.push(route, prepare(vec![file]).unwrap()).unwrap();
+            timeout(Duration::from_secs(60), job.wait())
+                .await
+                .expect(name)
+                .unwrap();
+            eprintln!("{name}: arrived after {:?}", t.elapsed());
+            a.endpoint.close().await;
+        }
+        assert!(out.join("outdated.txt").exists());
+        let fresh = bind("c").await.unwrap().0;
+        let p = fresh
+            .probe(EndpointAddr::new(b.endpoint.id()))
+            .await
+            .unwrap();
+        assert_eq!(p.state, "Reachable");
     }
 }

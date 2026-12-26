@@ -1,0 +1,131 @@
+//! Finding, downloading and installing releases.
+use crate::*;
+
+use tauri_plugin_updater::UpdaterExt;
+/// The releases page, for installing by hand when the updater cannot.
+pub(crate) const RELEASES_PAGE: &str = "https://github.com/subasio-api/bloop/releases/latest";
+pub(crate) async fn check_update(app: AppHandle) {
+    loop {
+        let offline = app.state::<Desktop>().prefs.lock().unwrap().offline;
+        if !offline {
+            run_update_check(&app).await;
+        }
+        // A required release that failed to arrive is tried again sooner.
+        let required = app
+            .state::<Desktop>()
+            .update_status
+            .lock()
+            .unwrap()
+            .required;
+        let wait = if required { 15 * 60 } else { 6 * 3600 };
+        tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+    }
+}
+/// One check at a time, from the timer or from "Try again".
+pub(crate) async fn run_update_check(app: &AppHandle) {
+    static CHECKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    use std::sync::atomic::Ordering::SeqCst;
+    if CHECKING.swap(true, SeqCst) {
+        return;
+    }
+    let d = app.state::<Desktop>();
+    d.update_status.lock().unwrap().checking();
+    if let Err(e) = download_update(app).await {
+        eprintln!("Signed update unavailable. Retrying later.");
+        d.update_status
+            .lock()
+            .unwrap()
+            .failed(if e.to_string().contains("Bloop kept") {
+                e.to_string()
+            } else {
+                "Bloop could not download the update. Check the connection and try again.".into()
+            });
+    }
+    CHECKING.store(false, SeqCst);
+}
+pub(crate) async fn download_update(app: &AppHandle) -> Result<()> {
+    use transfer_core::update::{Need, Release, judge};
+    let d = app.state::<Desktop>();
+    let updater = app
+        .updater_builder()
+        .timeout(std::time::Duration::from_secs(120))
+        .build()?;
+    let Some(update) = updater.check().await? else {
+        d.update_status.lock().unwrap().nothing();
+        return Ok(());
+    };
+    anyhow::ensure!(
+        update
+            .download_url
+            .as_str()
+            .starts_with("https://github.com/subasio-api/bloop/releases/download/"),
+        "Unexpected release source. Bloop kept this version."
+    );
+    let running = app.package_info().version.to_string();
+    let need = judge(&running, &update.version, &update.signature)?;
+    if need == Need::None {
+        d.update_status.lock().unwrap().nothing();
+        return Ok(());
+    }
+    let offered = Release::parse(&update.version).context("The update has no release number")?;
+    if d.update
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|(pending, _)| pending.version == update.version)
+    {
+        d.update_status.lock().unwrap().ready(offered, need);
+        return Ok(());
+    }
+    if d.prefs.lock().unwrap().offline {
+        d.update_status.lock().unwrap().nothing();
+        return Ok(());
+    }
+    d.update_status.lock().unwrap().downloading(offered);
+    let bytes = update
+        .download(
+            |chunk, total| {
+                app.state::<Desktop>()
+                    .update_status
+                    .lock()
+                    .unwrap()
+                    .progress(chunk as u64, total);
+            },
+            || {},
+        )
+        .await?;
+    // `download` returns only bytes that match the signature and the public
+    // key built into Bloop; `judge` checked that signature names this release.
+    *d.update.lock().unwrap() = Some((update, bytes));
+    d.update_status.lock().unwrap().ready(offered, need);
+    Ok(())
+}
+/// Install a downloaded release now and start it. Nothing running is cut
+/// off, and local data lives outside the app, so it is kept as it is.
+pub(crate) fn install_update(app: &AppHandle) -> Result<()> {
+    let d = app.state::<Desktop>();
+    let sharing = d
+        .bridge
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|b| b.active());
+    {
+        let mut status = d.update_status.lock().unwrap();
+        transfer_core::update::may_install(&status, interrupted(&d), sharing)?;
+        status.installing()?;
+    }
+    let pending = d.update.lock().unwrap().take();
+    let installed = match pending {
+        Some((update, bytes)) => update.install(bytes).map_err(anyhow::Error::from),
+        None => Err(anyhow::anyhow!("The download is gone")),
+    };
+    match installed {
+        Ok(()) => app.restart(),
+        Err(e) => {
+            eprintln!("Update install failed: {e}");
+            d.update_status.lock().unwrap().install_failed();
+            anyhow::bail!("The update did not install. Your files are unchanged.")
+        }
+    }
+}

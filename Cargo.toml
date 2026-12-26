@@ -12,3 +12,8 @@ web-bridge = {path="crates/web-bridge"}
 
 [profile.dev]
 debug = 0
+
+[profile.release]
+# A third smaller and a little faster, for a slower release build.
+lto = true
+codegen-units = 1

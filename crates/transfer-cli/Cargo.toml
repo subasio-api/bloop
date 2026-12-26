@@ -8,10 +8,13 @@ notify="8.2"
 tokio.workspace=true
 anyhow.workspace=true
 transfer-core.workspace=true
+serde_json.workspace=true
+tempfile="3"
+
+[target.'cfg(unix)'.dependencies]
+libc="0.2"
 
 [[bin]]
 name="bloop"
 path="src/main.rs"
 
-[dev-dependencies]
-tempfile="3"

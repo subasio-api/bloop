@@ -35,3 +35,21 @@ jobs:
         run: npm run tauri build -- --bundles dmg
       - if: runner.os == 'Windows'
         run: npm run tauri build -- --bundles nsis,msi
+  web:
+    # The phone app's engine, both web builds and every browser check.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+      - run: rustup default stable
+      # The version pinned in crates/phone/Cargo.toml.
+      - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
+      - run: npm ci
+      - run: sh scripts/build-web.sh
+      - run: test ! -e web/dist/mock-app.html && test ! -e web/dist/request.html
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

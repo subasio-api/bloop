@@ -26,13 +26,19 @@ use tokio_util::sync::CancellationToken;
 pub struct Bridge {
     pub url: String,
     stop: CancellationToken,
+    uploads: std::sync::Mutex<Option<Uploads>>,
 }
+/// Files saved from the browser: where they landed and their size.
+pub type Uploads = tokio::sync::mpsc::UnboundedReceiver<(PathBuf, u64)>;
 impl Drop for Bridge {
     fn drop(&mut self) {
         self.stop.cancel()
     }
 }
 struct Session {
+    /// Zipped folders, removed when the session ends.
+    _zips: tempfile::TempDir,
+    saved: tokio::sync::mpsc::UnboundedSender<(PathBuf, u64)>,
     batch: std::sync::Mutex<Option<Arc<batch::Batch>>>,
     stop: CancellationToken,
     folder: PathBuf,
@@ -42,6 +48,10 @@ struct Session {
 impl Bridge {
     pub fn active(&self) -> bool {
         !self.stop.is_cancelled()
+    }
+    /// Watch what arrives, so the app can tell the person about it. Works once.
+    pub fn take_uploads(&self) -> Option<Uploads> {
+        self.uploads.lock().unwrap().take()
     }
     /// Offer real private network interfaces; do not accidentally choose a
     /// public campus address, loopback or a stale interface as the phone URL.
@@ -88,11 +98,17 @@ impl Bridge {
         tokio::fs::create_dir_all(&folder).await?;
         let mut paths = vec![];
         let mut versions = vec![];
-        for f in files {
-            ensure!(
-                f.is_file() && !f.is_symlink(),
-                "Stage individual files for the browser"
-            );
+        let zips = tempfile::tempdir()?;
+        for (i, f) in files.into_iter().enumerate() {
+            ensure!(!f.is_symlink(), "Links are not sent. Select the original.");
+            // Browsers receive files, not folders.
+            let f = if f.is_dir() {
+                let dir = zips.path().join(i.to_string());
+                tokio::task::spawn_blocking(move || batch::zip_folder(&f, &dir)).await??
+            } else {
+                f
+            };
+            ensure!(f.is_file(), "Choose files or folders");
             let info = tokio::fs::metadata(&f).await?;
             versions.push((
                 info.len(),
@@ -105,6 +121,7 @@ impl Bridge {
         let token = format!("{:032x}", rand::random::<u128>());
         let url = format!("http://{}/{token}/", listener.local_addr()?);
         let stop = CancellationToken::new();
+        let (saved, uploads) = tokio::sync::mpsc::unbounded_channel();
         let routes = Router::new()
             .merge(batch::routes())
             .route("/", get(index))
@@ -112,6 +129,8 @@ impl Bridge {
             .route("/preview/{i}", get(preview))
             .route("/upload/{name}", put(upload))
             .with_state(Arc::new(Session {
+                _zips: zips,
+                saved,
                 stop: stop.clone(),
                 batch: Default::default(),
                 folder,
@@ -133,7 +152,11 @@ impl Bridge {
                 .await;
             server_stop.cancel();
         });
-        Ok(Self { url, stop })
+        Ok(Self {
+            url,
+            stop,
+            uploads: std::sync::Mutex::new(Some(uploads)),
+        })
     }
 }
 async fn headers(mut r: Response) -> Response {
@@ -371,26 +394,21 @@ async fn upload(
     }
     drop(f);
     let target = session.folder.join(name);
-    if let Err(error) = path.persist_noclobber(&target) {
-        if error.error.kind() != std::io::ErrorKind::AlreadyExists {
-            return Err(StatusCode::INSUFFICIENT_STORAGE);
+    // Never replace a file: a different one with this name keeps it and ours is
+    // numbered. Safari can lose a successful response and send the same file again.
+    let saved = tokio::task::spawn_blocking(move || {
+        let size = path.metadata()?.len();
+        transfer_core::mark_received(&path);
+        Ok::<_, anyhow::Error>(transfer_core::publish_new(path, &target)?.map(|p| (p, size)))
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| StatusCode::INSUFFICIENT_STORAGE)?;
+    match saved {
+        Some(file) => {
+            let _ = session.saved.send(file);
+            Ok(StatusCode::CREATED)
         }
-        // Safari can lose the successful PUT response. Never overwrite on retry.
-        let same = tokio::task::spawn_blocking(move || -> Result<bool> {
-            let meta = target.symlink_metadata()?;
-            if !meta.is_file() || meta.len() != error.path.metadata()?.len() {
-                return Ok(false);
-            }
-            Ok(transfer_core::hash(&target)? == transfer_core::hash(&error.path)?)
-        })
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map_err(|_| StatusCode::CONFLICT)?;
-        return if same {
-            Ok(StatusCode::NO_CONTENT)
-        } else {
-            Err(StatusCode::CONFLICT)
-        };
+        None => Ok(StatusCode::NO_CONTENT),
     }
-    Ok(StatusCode::CREATED)
 }

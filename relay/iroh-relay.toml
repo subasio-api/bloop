@@ -1,0 +1,31 @@
+# Bloop personal relay: iroh-relay server configuration (iroh 1.7 line).
+# Example only. Change the hostname, contact and allowlist, and check the key
+# names against `iroh-relay --help` for the version you install.
+
+enable_relay = true
+http_bind_addr = "[::]:80"
+
+# QUIC address discovery helps devices find direct routes (UDP 7842).
+enable_quic_addr_discovery = true
+
+# No metrics endpoint: nothing here is read by anyone.
+enable_metrics = false
+
+[tls]
+hostname = "relay.example.org"
+cert_mode = "LetsEncrypt"
+contact = "admin@example.org"
+prod_tls = true
+https_bind_addr = "[::]:443"
+
+# Only these Bloop device identities may use the relay. Strangers are refused.
+[access]
+allowlist = [
+  # "first part of a device code, before the first @",
+]
+
+# One device cannot use up the whole link. 50 MB/s per client; raise it if
+# the uplink is faster.
+[limits.client.rx]
+bytes_per_second = 52428800
+max_burst_bytes = 8388608

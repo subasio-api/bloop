@@ -1,0 +1,135 @@
+import { Folder } from "lucide-react";
+import { HoldAndRelay, Modules, relayAllowlist } from "./settings-panel";
+import { cmd } from "./api";
+import type { Model } from "./model";
+
+export function SettingsDialog({ app }: { app: Model }) {
+  const {
+    modal,
+    snap,
+    prefs,
+    theme,
+    last,
+    copiedText,
+    setCopiedText,
+    act,
+    open,
+    report,
+  } = app;
+  return (
+    <>
+      {modal === "Settings" && (
+        <>
+          <p>Save incoming files to</p>
+          <button className="wide" onClick={() => act("folder")}>
+            <Folder />
+            <span className="clip">{snap?.folder}</span>
+          </button>
+          <label>
+            Appearance
+            <select
+              value={theme}
+              onChange={(e) => act("theme", e.target.value)}
+            >
+              <option value="system">Same as computer</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label>
+            Only saved devices can send to me
+            <input
+              type="checkbox"
+              checked={!!prefs?.known_only}
+              onChange={() => act("known-only")}
+            />
+          </label>
+          <label>
+            Keep transfer history
+            <input
+              type="checkbox"
+              checked={!prefs?.no_history}
+              onChange={() => act("keep-history")}
+            />
+          </label>
+          <label>
+            Connection
+            <button onClick={() => open("Connection")}>
+              {prefs?.offline ? "Without internet help" : "Automatic"}
+            </button>
+          </label>
+          <HoldAndRelay
+            holdAfter={prefs?.hold_after_secs}
+            total={snap?.people?.hold_total}
+            relays={snap?.relays}
+            home={snap?.home}
+            offline={!!prefs?.offline}
+            chosen={prefs?.relay ?? ""}
+            setRelay={(address) => act("relay", address)}
+            setWait={(secs) => act("hold-after", String(secs))}
+            setTotal={(action) => act("people", JSON.stringify(action))}
+            access={relayAllowlist(
+              snap ? { id: snap.id, name: snap.name } : undefined,
+              snap?.peers,
+              snap?.people?.people.flatMap((p) => p.outdated_keys ?? []),
+            )}
+            accessCopied={copiedText === "relay-access"}
+            copyAccess={(text) =>
+              cmd("copy", text)
+                .then(() => setCopiedText("relay-access"))
+                .catch((e) => report(e))
+            }
+          />
+          <Modules />
+          <label>
+            Start in tray at login
+            <input
+              type="checkbox"
+              checked={!!prefs?.login}
+              onChange={() => act("login")}
+            />
+          </label>
+          <form
+            className="line"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void act(
+                "alias",
+                String(new FormData(e.currentTarget).get("alias")),
+              );
+            }}
+          >
+            <input
+              name="alias"
+              aria-label="This computer’s nearby name"
+              maxLength={40}
+              defaultValue={prefs?.alias}
+              placeholder={snap?.name}
+            />
+            <button>Set nearby name</button>
+          </form>
+          <small>Shown on this network after restarting Bloop.</small>
+          <label>
+            Clipboard shortcut ·{" "}
+            {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"} + Shift + B
+            <input
+              type="checkbox"
+              checked={!!prefs?.beam}
+              onChange={() => act("beam")}
+            />
+          </label>
+          <small>
+            On shortcut, send copied files, screenshots or text to{" "}
+            {last
+              ? prefs?.labels?.[last] || prefs?.saved[last]
+              : "the last saved device you sent to"}
+            . Images and text are saved locally first.
+          </small>
+          <button className="wide" onClick={() => open("Devices")}>
+            Manage devices
+          </button>
+        </>
+      )}
+    </>
+  );
+}
