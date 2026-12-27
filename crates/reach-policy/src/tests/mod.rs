@@ -4,6 +4,7 @@ mod fuzz;
 mod rules;
 #[cfg(unix)]
 mod system;
+mod touch;
 
 use crate::approval::{Approval, ApproverKey, KeyKind, Origin, PublicKey};
 use crate::run::{Ended, Finish, Job, Listener, RunOutput, Runner};
@@ -223,6 +224,7 @@ impl World {
                 ],
                 false => vec![],
             },
+            touches: false,
             lasts: Duration::from_secs(20 * 60),
         }
     }
@@ -342,10 +344,10 @@ impl Signer {
             }
         }
     }
-    fn sign(&self, card: &ActionCard) -> Approval {
+    fn sign(&self, card: &impl Signable) -> Approval {
         self.say(card, Say::default())
     }
-    fn say(&self, card: &ActionCard, say: Say) -> Approval {
+    fn say(&self, card: &impl Signable, say: Say) -> Approval {
         let id = self.id.clone();
         if self.kind == KeyKind::WebCrypto {
             let signature = self.raw(&Approval::web_crypto_bytes(card, &say.origin));

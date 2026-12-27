@@ -1,5 +1,9 @@
 # Your own Bloop relay
 
+**With Docker, start with [`deploy/self-hosted-relay/`](../deploy/self-hosted-relay/README.md)**: the same relay for a home
+server, with a health check and a short guide. This page is for systemd, and for
+how Bloop chooses between relays.
+
 Shared public relays are slow (measured 0.05–0.12 MB/s). Bloop always tries a
 direct route first. When there is none (a different network, mobile data,
 campus Wi-Fi), it falls back to a relay. A Bloop built with your relay (step 2)

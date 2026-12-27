@@ -70,6 +70,10 @@ impl Run {
             stop.stop();
         }
     }
+    /// It was told to end, whether or not it has.
+    pub fn stopping(&self) -> bool {
+        self.stop.lock().unwrap().1
+    }
     pub fn view(&self) -> wire::Run {
         let out = self.out.lock().unwrap();
         self.seen(&out)
@@ -145,11 +149,14 @@ impl Board {
             .find(|r| r.id == id)
             .cloned()
     }
-    pub fn runs_of(&self, peer: PeerKey) -> Vec<wire::Run> {
+    pub fn of(&self, peer: PeerKey) -> Vec<Arc<Run>> {
         (self.runs.lock().unwrap().iter())
             .filter(|r| r.peer == peer)
-            .map(|r| r.view())
+            .cloned()
             .collect()
+    }
+    pub fn runs_of(&self, peer: PeerKey) -> Vec<wire::Run> {
+        self.of(peer).iter().map(|r| r.view()).collect()
     }
     pub fn notices_of(&self, peer: PeerKey) -> Vec<Notice> {
         (self.notices.lock().unwrap().iter())

@@ -5,7 +5,7 @@
 //! repeated or moved line is found by [`verify`]. Lines missing from the end are
 //! found only by comparing with a [`Head`] noted earlier, and nothing here stops
 //! somebody who can write this person's files from making a whole new log.
-use crate::{Action, Denied, Ended, Id, KeyKind, LeaseId, Nonce, PeerKey, Scope};
+use crate::{Act, Action, Denied, Ended, Id, KeyKind, LeaseId, Nonce, PeerKey, Scope};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
@@ -34,6 +34,9 @@ pub enum Event {
         expires_at: u64,
         folders: Vec<String>,
         programs: Vec<String>,
+        /// It may also propose touches of windows.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        touches: bool,
     },
     ApproverAdded {
         id: String,
@@ -61,6 +64,18 @@ pub enum Event {
         nonce: Nonce,
         expires_at: u64,
         action: Action,
+    },
+    /// The same for a touch of a window. Not what it would type, only how much.
+    TouchCardMade {
+        lease: LeaseId,
+        nonce: Nonce,
+        expires_at: u64,
+        app: String,
+        title: String,
+        role: String,
+        name: String,
+        act: Act,
+        typed: usize,
     },
     Approved {
         lease: LeaseId,

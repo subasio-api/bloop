@@ -1,0 +1,30 @@
+# Your own Bloop relay: iroh-relay 1.7. Change the three marked lines.
+
+enable_relay = true
+http_bind_addr = "[::]:80"
+
+# Helps devices find a direct way to each other (UDP 7842).
+enable_quic_addr_discovery = true
+
+# No numbers about its use are kept or offered.
+enable_metrics = false
+
+[tls]
+hostname = "relay.example.org"      # CHANGE: the name of this server
+contact = "admin@example.org"       # CHANGE: Let's Encrypt writes here if needed
+cert_mode = "LetsEncrypt"
+prod_tls = true
+https_bind_addr = "[::]:443"
+cert_dir = "/var/lib/bloop-relay"
+
+# Only these devices may use the relay. Everybody else is refused.
+[access]
+allowlist = [
+  # CHANGE: paste the list from Bloop: Settings, Relay, "Who may use your relay"
+]
+
+# What one device may send: 12.5 MB/s, which is 100 Mbit/s. Set it below what
+# your home connection can upload.
+[limits.client.rx]
+bytes_per_second = 12500000
+max_burst_bytes = 4194304

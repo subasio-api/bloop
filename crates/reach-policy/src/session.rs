@@ -1,13 +1,13 @@
 //! The only place where sessions are made, and where every request passes.
 use crate::approval::{self, Approver};
 use crate::audit::{Event, Head, Log};
-use crate::card::{Action, ActionCard};
+use crate::card::{Action, ActionCard, Card, Signable};
 use crate::id::base64url;
 use crate::lease::Terms;
 use crate::path::{Program, text_of};
 use crate::run::{Finish, Job, Listener, Runner, System};
 use crate::{Approval, ApproverKey, Denied, Grant, KeyKind, LeaseId, Nonce, PeerKey};
-use crate::{RunOutput, Scope};
+use crate::{RunOutput, Scope, TouchCard, TouchPermit, Touching, text};
 use std::{
     collections::HashMap,
     fmt,
@@ -51,7 +51,7 @@ impl Clock for Real {
 }
 
 struct Waiting {
-    card: ActionCard,
+    card: Card,
     steady_end: Duration,
 }
 
@@ -269,6 +269,7 @@ impl Owner {
                 programs: (terms.rules.iter())
                     .map(|r| text_of(&r.program.path))
                     .collect(),
+                touches: terms.touches,
             },
             true,
         )?;
@@ -552,36 +553,48 @@ impl<L: Level> Session<L> {
     }
 
     fn make_card(&self, job: Job) -> Result<ActionCard, Denied> {
+        self.wait_for(|nonce, made_at, expires_at| {
+            let card = ActionCard {
+                host: self.shared.host,
+                peer: self.terms.peer,
+                lease: self.lease,
+                nonce,
+                made_at,
+                expires_at,
+                program: text_of(&job.program.path),
+                program_hash: job.program.hash,
+                args: job.args,
+                cwd: text_of(&job.cwd),
+            };
+            let event = Event::CardMade {
+                lease: self.lease,
+                nonce,
+                expires_at,
+                action: card.action(),
+            };
+            (card, event)
+        })
+    }
+    /// Makes a card with a nonce, a beginning and an end, writes it down and
+    /// waits for it from now on.
+    fn wait_for<C>(&self, make: impl FnOnce(Nonce, u64, u64) -> (C, Event)) -> Result<C, Denied>
+    where
+        for<'a> &'a C: Into<Card>,
+    {
         let shared = &self.shared;
         let nonce = Nonce::random()?;
         let (now, steady) = (shared.clock.wall(), shared.clock.steady());
         let mut state = shared.state()?;
         let lease = shared.lease(&mut state, &self.lease)?;
-        (lease.waiting).retain(|_, w| now < w.card.expires_at && steady < w.steady_end);
+        (lease.waiting).retain(|_, w| now < w.card.expires_at() && steady < w.steady_end);
         if lease.waiting.len() >= MOST_CARDS {
             return Err(Denied::TooManyCards);
         }
-        let card = ActionCard {
-            host: shared.host,
-            peer: self.terms.peer,
-            lease: self.lease,
-            nonce,
-            made_at: now,
-            expires_at: now.saturating_add(CARD_LASTS).min(lease.expires_at),
-            program: text_of(&job.program.path),
-            program_hash: job.program.hash,
-            args: job.args,
-            cwd: text_of(&job.cwd),
-        };
-        let event = Event::CardMade {
-            lease: self.lease,
-            nonce,
-            expires_at: card.expires_at,
-            action: card.action(),
-        };
+        let end = now.saturating_add(CARD_LASTS).min(lease.expires_at);
+        let (card, event) = make(nonce, now, end);
         shared.write(event, false)?;
         let waiting = Waiting {
-            card: card.clone(),
+            card: (&card).into(),
             steady_end: steady + Duration::from_secs(CARD_LASTS),
         };
         lease.waiting.insert(nonce, waiting);
@@ -591,7 +604,12 @@ impl<L: Level> Session<L> {
     /// Uses up a card, if it is ours, unchanged, in time and signed by one of
     /// the person's keys. From then on it can never be used again, whatever
     /// happens next.
-    fn redeem(&self, card: &ActionCard, approval: &Approval) -> Result<(), Denied> {
+    fn redeem<C: Signable>(&self, card: &C, approval: &Approval) -> Result<(), Denied>
+    where
+        for<'a> &'a C: Into<Card>,
+    {
+        let claimed: Card = card.into();
+        let nonce = claimed.nonce();
         let shared = &self.shared;
         let mut state = shared.state()?;
         let State {
@@ -599,26 +617,26 @@ impl<L: Level> Session<L> {
         } = &mut *state;
         shared.alive()?;
         let lease = leases.get_mut(&self.lease).ok_or(Denied::NoLease)?;
-        if lease.used.contains(&card.nonce) {
+        if lease.used.contains(&nonce) {
             return Err(Denied::CardUsed);
         }
-        let waiting = (lease.waiting.get(&card.nonce)).ok_or(Denied::UnknownCard)?;
-        if waiting.card != *card {
+        let waiting = (lease.waiting.get(&nonce)).ok_or(Denied::UnknownCard)?;
+        if waiting.card != claimed {
             return Err(Denied::CardChanged);
         }
-        let late = shared.clock.wall() >= card.expires_at;
+        let late = shared.clock.wall() >= claimed.expires_at();
         if late || shared.clock.steady() >= waiting.steady_end {
             return Err(Denied::CardExpired);
         }
         let key = approval::verify(approvers, card, approval)?;
         let event = Event::Approved {
             lease: self.lease,
-            nonce: card.nonce,
+            nonce,
             approver: base64url::encode(&key.id),
             kind: key.kind,
         };
-        lease.waiting.remove(&card.nonce);
-        lease.used.push(card.nonce);
+        lease.waiting.remove(&nonce);
+        lease.used.push(nonce);
         shared.write(event, true)
     }
 
@@ -817,6 +835,57 @@ impl Session<Level2SignedActionCards> {
 }
 
 impl Session<Level2SignedActionCards> {
+    /// Makes a card for one exact touch of a window, if this lease may propose
+    /// those. Nothing is touched.
+    pub fn propose_touch(&self, touch: &Touching) -> Result<TouchCard, Denied> {
+        let card = self.asked().and_then(|()| {
+            if !self.terms.touches {
+                return Err(Denied::WrongLevel);
+            }
+            touch.check()?;
+            self.wait_for(|nonce, made_at, expires_at| {
+                let card = TouchCard {
+                    host: self.shared.host,
+                    peer: self.terms.peer,
+                    lease: self.lease,
+                    nonce,
+                    made_at,
+                    expires_at,
+                    touch: touch.clone(),
+                };
+                let event = Event::TouchCardMade {
+                    lease: self.lease,
+                    nonce,
+                    expires_at,
+                    app: text::clip(&touch.app),
+                    title: text::clip(&touch.title),
+                    role: text::clip(&touch.role),
+                    name: text::clip(&touch.name),
+                    act: touch.act,
+                    typed: touch.text.chars().count(),
+                };
+                (card, event)
+            })
+        });
+        self.answer(None, None, card)
+    }
+    /// Whether a signature can still count for this card. After an error this
+    /// says if the signature was used up; the name of the error does not.
+    pub fn still_waits(&self, nonce: Nonce) -> bool {
+        let state = self.shared.state();
+        // If nobody knows what is still true, nothing can be used any more.
+        state.is_ok_and(|s| {
+            (s.leases.get(&self.lease)).is_some_and(|l| l.waiting.contains_key(&nonce))
+        })
+    }
+    /// Uses up a card that [`Session::propose_touch`] gave, and gives the one
+    /// permit for it.
+    pub fn touch_signed(&self, card: &TouchCard, a: &Approval) -> Result<TouchPermit, Denied> {
+        let permit = (self.asked())
+            .and_then(|()| self.redeem(card, a))
+            .map(|()| TouchPermit(card.touch.clone()));
+        self.answer(None, Some(card.nonce), permit)
+    }
     /// Starts the action of a card, once, and comes back while it runs. It
     /// runs until it ends by itself, is stopped, or the lease ends. An error
     /// here means that nothing was started.

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { clock } from "../ui/format";
 import { INSECURE, spelled, wayOf } from "./approve";
+import { AgentPeek } from "./agent";
 import type { Bloop, Device } from "./bloop";
 import { size } from "./flow";
 import {
@@ -150,7 +151,7 @@ export function PulseView({
     return () => p.end();
   }, [device.id]);
   // The time a card has left runs also while nothing else changes.
-  const waiting = pulse?.waiting;
+  const waiting = pulse?.waiting ?? pulse?.asked;
   useEffect(() => {
     if (!waiting) return;
     const t = setInterval(() => redraw((n) => n + 1), 1000);
@@ -203,9 +204,12 @@ export function PulseView({
       </main>
     );
 
-  if (waiting) {
-    const left = Math.max(0, Math.ceil((waiting.ends - Date.now()) / 1000));
-    const { card } = waiting;
+  if (pulse.waiting) {
+    const left = Math.max(
+      0,
+      Math.ceil((pulse.waiting.ends - Date.now()) / 1000),
+    );
+    const { card } = pulse.waiting;
     return (
       <main className="pulse">
         {head}
@@ -331,6 +335,13 @@ export function PulseView({
           Nothing is allowed yet. On {device.name}, open Bloop and choose Reach
           beside this phone.
         </p>
+      )}
+      {allowed.agent && (
+        <AgentPeek
+          pulse={pulse}
+          agent={allowed.agent}
+          see={glass && setSeen}
+        />
       )}
       {look && !numbers && <p className="hint">Looking…</p>}
       {numbers && <Doing n={numbers} />}

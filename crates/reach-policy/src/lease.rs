@@ -66,6 +66,8 @@ pub struct Grant {
     pub folders: Vec<Folder>,
     /// For Level 1 only, which needs at least one.
     pub programs: Vec<ProgramRule>,
+    /// For Level 2 only: it may also propose touches of windows.
+    pub touches: bool,
     pub lasts: Duration,
 }
 
@@ -83,6 +85,7 @@ pub(crate) struct Terms {
     pub scope: Scope,
     pub folders: Folders,
     pub rules: Vec<Rule>,
+    pub touches: bool,
 }
 
 impl Terms {
@@ -94,6 +97,7 @@ impl Terms {
             Scope::Level2SignedActionCards => folders && !programs,
             Scope::Level3TimeBoxedGlass => !folders && !programs,
         };
+        let fits = fits && (!grant.touches || grant.scope == Scope::Level2SignedActionCards);
         let lasts = grant.lasts.as_secs() > 0 && grant.lasts <= grant.scope.longest();
         if !fits || !lasts || grant.folders.len() > 32 || grant.programs.len() > 64 {
             return Err(Denied::BadGrant);
@@ -124,6 +128,7 @@ impl Terms {
         Ok(Terms {
             peer: grant.peer,
             scope: grant.scope,
+            touches: grant.touches,
             folders: Folders(
                 (grant.folders.iter())
                     .map(folder)

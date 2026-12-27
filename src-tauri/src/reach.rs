@@ -26,6 +26,28 @@ pub(crate) struct Tray {
 }
 
 pub(crate) const STOP: &str = "reach-stop";
+/// How an agent starts Bloop: as nothing but the way to the one that runs.
+pub(crate) const PILOT: &str = "--pilot";
+pub(crate) fn carry() -> i32 {
+    let done = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(anyhow::Error::from)
+        .and_then(|runtime| {
+            let (from, to) = (tokio::io::stdin(), tokio::io::stdout());
+            let done = runtime.block_on(transfer_core::reach::pilot::carry(&home(), from, to));
+            // Reading may still wait for an agent that says nothing more.
+            runtime.shutdown_background();
+            done
+        });
+    match done {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("{e}");
+            1
+        }
+    }
+}
 const KEYS: (&str, &str) = if cfg!(target_os = "macos") {
     ("Control+Alt+Super+K", "⌃⌥⌘K")
 } else {
@@ -45,6 +67,9 @@ fn begin(app: &AppHandle, n: &Node) -> (Arc<Reach>, On) {
     // Only how: the screen, mouse and keyboard are used under a lease alone.
     if let (Some(eyes), Some(hands)) = (screen::eyes(), screen::hands()) {
         reach.set_glass(eyes, hands);
+    }
+    if let Some(reader) = screen::tree::reader() {
+        reach.set_reader(reader);
     }
     let item = MenuItem::with_id(app, STOP, "Stop Reach now", true, None::<&str>)
         .expect("a menu item can be made");
@@ -182,6 +207,10 @@ pub(crate) fn view(d: &Desktop) -> Option<Value> {
     let mut view = json!(now);
     view["shortcut"] = json!(shortcut.then_some(KEYS.1));
     view["damaged"] = json!(damaged);
+    if view["agent"].is_object() {
+        // What an agent has to start. Shown to copy.
+        view["agent"]["program"] = json!(std::env::current_exe().ok());
+    }
     Some(view)
 }
 
@@ -201,6 +230,37 @@ struct Ask {
     #[serde(default)]
     yes: bool,
 }
+/// What the person here says about an agent: `allow`, `end`, `pause`, `resume`.
+#[derive(Deserialize)]
+struct AskAgent {
+    #[serde(rename = "do")]
+    what: String,
+    #[serde(default)]
+    id: String,
+}
+async fn agent(n: &Node, reach: Arc<Reach>, ask: AskAgent) -> Result<()> {
+    match ask.what.as_str() {
+        "allow" => {
+            anyhow::ensure!(
+                n.people.lock().unwrap().own(&ask.id),
+                "Reach is only for your own devices. Mark this one as yours first."
+            );
+            let done = tokio::task::spawn_blocking(move || reach.allow_agent(&ask.id)).await?;
+            done.map_err(|e| {
+                eprintln!("No agent was allowed: {e:#}");
+                anyhow::anyhow!(
+                    "Your phone can’t approve for an agent yet. Allow it to run commands and set up approving there, then try again."
+                )
+            })
+        }
+        "end" => Ok(tokio::task::spawn_blocking(move || reach.end_agent()).await?),
+        "pause" | "resume" => {
+            let on = ask.what == "pause";
+            Ok(tokio::task::spawn_blocking(move || reach.pause_agent(on)).await?)
+        }
+        _ => anyhow::bail!("Choose what the agent may do"),
+    }
+}
 pub(crate) async fn run(d: &Desktop, n: &Arc<Node>, op: Op, value: String) -> Result<()> {
     let reach = d.reach.reach().context("Bloop Reach is off.")?;
     match op {
@@ -218,6 +278,7 @@ pub(crate) async fn run(d: &Desktop, n: &Arc<Node>, op: Op, value: String) -> Re
             let _ = reach.stop_run(&value);
         }
         Op::ReachEnd => tokio::task::spawn_blocking(move || reach.end(&value)).await??,
+        Op::ReachAgent => agent(n, reach, serde_json::from_str(&value)?).await?,
         Op::ReachAnswer => {
             let ask: Ask = serde_json::from_str(&value)?;
             let done =

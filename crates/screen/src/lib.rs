@@ -9,6 +9,8 @@
 //!   device needs a decoder for 4:4:4.
 //! - What may never be shown is decided in [`privacy`], before anything is
 //!   captured and again for every picture.
+//! - What a window says, in words and only when asked, is read in [`tree`], and
+//!   [`still`] takes one picture of a part of it. Neither can touch anything.
 //! - On a weak line the picture gives way to the voice ([`pace`]).
 //!
 //! Nothing here opens anything until [`Eyes::open`] is called, and dropping what
@@ -22,6 +24,8 @@ pub mod patch;
 mod pixels;
 pub mod privacy;
 pub mod sharpen;
+pub mod still;
+pub mod tree;
 #[cfg(all(feature = "capture", windows))]
 mod windows;
 

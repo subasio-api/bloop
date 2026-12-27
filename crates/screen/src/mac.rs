@@ -35,6 +35,13 @@ unsafe extern "C" {
         to: *mut c_void,
     ) -> i32;
     fn bloop_encoder_close(e: *mut c_void);
+    fn bloop_tree(
+        pid: i32,
+        place: *const f64,
+        title: *const c_char,
+        most: i32,
+        why: *mut i32,
+    ) -> *mut c_char;
     fn bloop_hands_allowed() -> i32;
     fn bloop_person_watch(notice: Tell, to: *mut c_void) -> *mut c_void;
     fn bloop_person_leave(person: *mut c_void);
@@ -237,6 +244,33 @@ impl Drop for H264 {
     fn drop(&mut self) {
         // SAFETY: once, and nothing uses it afterwards.
         unsafe { bloop_encoder_close(self.e) };
+    }
+}
+
+impl tree::Reader for Mac {
+    fn read(&self, window: &Window) -> Result<Vec<tree::Raw>, Blind> {
+        let place = window.place.map(f64::from);
+        // A zero in a title would end it early.
+        let title = std::ffi::CString::new(window.title.replace('\0', "")).unwrap_or_default();
+        let mut why = 3;
+        // SAFETY: both pointers outlive the call. The text is ours, ends with a
+        // zero, and is freed once.
+        let all = unsafe {
+            let pid = window.pid as i32;
+            let most = tree::MOST as i32;
+            let text = bloop_tree(pid, place.as_ptr(), title.as_ptr(), most, &mut why);
+            if text.is_null() {
+                return Err(match why {
+                    1 => Blind::NotAllowed,
+                    2 => Blind::Gone,
+                    _ => Blind::Failed,
+                });
+            }
+            let all = serde_json::from_slice(CStr::from_ptr(text).to_bytes());
+            free(text.cast());
+            all
+        };
+        all.map_err(|_| Blind::Failed)
     }
 }
 

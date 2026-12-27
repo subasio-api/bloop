@@ -1135,6 +1135,9 @@ button.danger:hover {
 .reach-part .line {
   margin: 12px 0 0;
 }
+.reach-part details {
+  margin: 12px 0 0;
+}
 .reach-part .line .primary {
   flex: 1;
   justify-content: center;

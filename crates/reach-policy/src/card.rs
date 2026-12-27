@@ -1,5 +1,5 @@
 //! One exact action, for a person to approve.
-use crate::{Denied, Id, LeaseId, Nonce, PeerKey, text};
+use crate::{Denied, Id, LeaseId, Nonce, PeerKey, TouchCard, text};
 use serde::{Deserialize, Serialize};
 
 /// What a device asks for: a program and its arguments, one by one. There is
@@ -93,6 +93,53 @@ impl ActionCard {
             program: self.program.clone(),
             args: self.args.clone(),
             cwd: self.cwd.clone(),
+        }
+    }
+}
+
+/// What a person can sign: a command or a touch, and nothing from outside.
+pub trait Signable: sealed::Sealed {
+    #[doc(hidden)]
+    fn bytes_to_sign(&self) -> Vec<u8>;
+}
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for super::ActionCard {}
+    impl Sealed for crate::TouchCard {}
+}
+impl Signable for ActionCard {
+    fn bytes_to_sign(&self) -> Vec<u8> {
+        self.signing_bytes()
+    }
+}
+
+/// What a lease waits to have signed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Card {
+    Action(ActionCard),
+    Touch(TouchCard),
+}
+impl From<&ActionCard> for Card {
+    fn from(c: &ActionCard) -> Card {
+        Card::Action(c.clone())
+    }
+}
+impl From<&TouchCard> for Card {
+    fn from(c: &TouchCard) -> Card {
+        Card::Touch(c.clone())
+    }
+}
+impl Card {
+    pub fn nonce(&self) -> Nonce {
+        match self {
+            Card::Action(c) => c.nonce,
+            Card::Touch(c) => c.nonce,
+        }
+    }
+    pub fn expires_at(&self) -> u64 {
+        match self {
+            Card::Action(c) => c.expires_at,
+            Card::Touch(c) => c.expires_at,
         }
     }
 }

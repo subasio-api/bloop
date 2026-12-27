@@ -76,6 +76,31 @@ pub enum Ask {
         lease: String,
         window: u32,
     },
+    /// The person signed what the agent at the computer waits for. `lease` is
+    /// the phone's own, for commands.
+    AgentApprove {
+        lease: String,
+        nonce: String,
+        approval: Value,
+    },
+    /// The person said no to it.
+    AgentDecline {
+        lease: String,
+        nonce: String,
+    },
+    /// The person takes over, or lets the agent go on.
+    AgentPause {
+        lease: String,
+        on: bool,
+    },
+    /// Give the agent a picture of this window, as it is now, and maybe a
+    /// question about it. `lease` is the one for windows.
+    AgentShow {
+        lease: String,
+        window: u32,
+        #[serde(default)]
+        text: String,
+    },
 }
 
 /// A key that signs approvals, as the page made it.
@@ -113,6 +138,9 @@ pub enum Answer {
         approves: String,
         runs: Vec<Run>,
         notices: Vec<Notice>,
+        /// The agent at the computer that works with this device's yes.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent: Option<Agent>,
     },
     Pulse(Pulse),
     Card {
@@ -175,6 +203,52 @@ pub struct Window {
     pub id: u32,
     pub app: String,
     pub title: String,
+}
+/// A program at the computer that asks there for what it wants to do, and what it
+/// did. All of its words, and those of windows, are untrusted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Agent {
+    /// What it calls itself.
+    pub name: String,
+    /// `away`, `working`, `waiting` or `paused`.
+    pub state: String,
+    /// What it last said it does.
+    pub says: String,
+    /// The window it last read or wants to touch.
+    pub window: Option<Window>,
+    /// The one thing that waits for the person.
+    pub card: Option<AgentCard>,
+    /// The last things it did, the newest at the end.
+    pub steps: Vec<Step>,
+    /// The programs that run for it now.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<AgentRun>,
+}
+/// A program that a person signed for an agent, until it has ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentRun {
+    pub id: String,
+    /// Its name without the folder. [`Ask::Stop`] with the id ends it.
+    pub program: String,
+    pub began: u64,
+    /// `running`, or `stopping` once somebody stopped it.
+    pub state: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AgentCard {
+    /// `run` or `touch`: which of the two kinds of card this is.
+    pub kind: String,
+    pub card: Value,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Step {
+    pub at: u64,
+    /// `windows`, `read`, `picture`, `press`, `write`, `run`, `no` or `asked`.
+    /// `clicked` is a `write` that ended before the typing, and `maybe` a touch
+    /// of which a part was done and nobody knows how much.
+    pub what: String,
+    /// What it was about.
+    pub text: String,
 }
 /// Something a rule was waiting for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -250,6 +324,21 @@ mod tests {
                 Ask::Glass {
                     lease: "a".into(),
                     window: 7,
+                },
+            ),
+            (
+                r#"{"ask":"agent-pause","lease":"a","on":true}"#,
+                Ask::AgentPause {
+                    lease: "a".into(),
+                    on: true,
+                },
+            ),
+            (
+                r#"{"ask":"agent-show","lease":"a","window":7,"text":"why"}"#,
+                Ask::AgentShow {
+                    lease: "a".into(),
+                    window: 7,
+                    text: "why".into(),
                 },
             ),
             (

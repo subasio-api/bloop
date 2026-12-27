@@ -1,7 +1,7 @@
 // Bloop Reach on the computer: off shows nothing, allowing takes a click here,
 // and while anything is allowed every screen says so and can stop it.
 import { expect, test, type Page } from "@playwright/test";
-import { command, reachable } from "../../ui/reach-view.tsx";
+import { command, connecting, reachable } from "../../ui/reach-view.tsx";
 
 const DESKTOP = process.env.BLOOP_TEST_DESKTOP ?? "http://localhost:4174/";
 const PHONE = "cd".repeat(32);
@@ -132,6 +132,20 @@ async function launch(page: Page) {
           if (JSON.parse(value).yes) d.approves = d.offer.origin;
           d.offer = null;
         }
+        if (op === "reach-agent") {
+          const what = JSON.parse(value).do;
+          if (what === "allow")
+            s.reach.agent = {
+              phone: JSON.parse(value).id,
+              name: "",
+              state: "away",
+              says: "",
+              until,
+              program: "/Applications/Bloop.app/Contents/MacOS/bloop",
+            };
+          else if (what === "end") s.reach.agent = null;
+          else s.reach.agent.state = what === "pause" ? "paused" : "working";
+        }
         if (op === "reach-stop") s.reach.devices = [];
         return null;
       },
@@ -238,6 +252,97 @@ test("allowing, approving and stopping, with the sign on every screen", async ({
   await sign.getByRole("button", { name: "Stop now" }).click();
   await expect(sign).toHaveCount(0);
   expect(await calls(page, "reach-stop")).toHaveLength(1);
+});
+
+test("an agent can be let in once the phone approves, and stopped at once", async ({
+  page,
+}) => {
+  await launch(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("checkbox", { name: "Bloop Reach" }).check();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Reach for My phone" }).click();
+  const dialog = page.getByRole("dialog", { name: "Reach for My phone" });
+  const part = dialog.getByRole("region", { name: "Let an agent help" });
+  await dialog
+    .getByRole("button", { name: "Choose a folder and allow" })
+    .click();
+  await expect(dialog).toContainText("In /work/site");
+  // Nobody could say yes for it yet.
+  await expect(part).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as any).__snapshot.reach.devices[0].approves = "https://x";
+  });
+  await part.getByRole("button", { name: "Let an agent help" }).click();
+  await expect(part).toContainText("No agent is here yet");
+  await expect(part).toContainText(
+    'claude mcp add --scope user bloop -- "/Applications/Bloop.app/Contents/MacOS/bloop" --pilot',
+  );
+  await part.getByRole("button", { name: "Copy for Codex" }).click();
+  expect((await calls(page, "copy"))[0].value).toMatch(/^codex mcp add bloop/);
+  const sign = dialog.getByRole("status", { name: "Reach is live" });
+  await expect(sign.getByRole("button", { name: "Take over" })).toHaveCount(0);
+
+  await page.evaluate(() => {
+    Object.assign((window as any).__snapshot.reach.agent, {
+      name: "claude-code",
+      state: "working",
+      says: "<b>Fixing</b> the tests",
+    });
+  });
+  await expect(part).toContainText("claude-code is here");
+  await expect(part).toContainText("<b>Fixing</b> the tests");
+  await expect(sign).toContainText("claude-code is working here");
+  if (process.env.BLOOP_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BLOOP_SHOTS}/agent-dialog.png`,
+    });
+  const run = (state: string) =>
+    page.evaluate((state) => {
+      const { agent } = (window as any).__snapshot.reach;
+      const began = Date.now();
+      agent.runs = state ? [{ id: "r1", program: "sleep", began, state }] : [];
+    }, state);
+  await run("running");
+  await expect(sign).toContainText("1 command running");
+  await expect(part).toContainText("Running since");
+  const stop = part.getByRole("button", { name: "Stop", exact: true });
+  await stop.click();
+  expect((await calls(page, "reach-run-stop"))[0].value).toBe("r1");
+
+  // It is not called stopped while its program still runs.
+  await sign.getByRole("button", { name: "Take over" }).click();
+  await run("stopping");
+  await expect(sign).toContainText("claude-code is being stopped");
+  await expect(part).toContainText("Stopping what claude-code runs");
+  await expect(stop).toBeDisabled();
+  await run("");
+  await expect(stop).toHaveCount(0);
+  await expect(part).toContainText("claude-code waits for you");
+  await expect(sign).toContainText("waits until you let it go on");
+  await part.getByRole("button", { name: "Let it go on" }).click();
+  await part.getByRole("button", { name: "End for the agent" }).click();
+  await expect(
+    part.getByRole("button", { name: "Let an agent help" }),
+  ).toBeVisible();
+  expect(
+    (await calls(page, "reach-agent")).map((c) => JSON.parse(c.value)),
+  ).toEqual([
+    { do: "allow", id: PHONE },
+    { do: "pause" },
+    { do: "resume", id: PHONE },
+    { do: "end", id: PHONE },
+  ]);
+});
+
+test("what an agent has to start is quoted for each of them", () => {
+  const program = "C:\\Program Files\\Bloop\\bloop.exe";
+  const all = Object.fromEntries(connecting(program));
+  expect(JSON.parse(all.OpenCode).mcp.bloop.command).toEqual([
+    program,
+    "--pilot",
+  ]);
+  expect(all.Codex).toBe(`codex mcp add bloop -- "${program}" --pilot`);
 });
 
 test("turning Reach off closes its place and takes it all away", async ({

@@ -316,6 +316,122 @@ int32_t bloop_encode(Encoder *e, const uint8_t *bgra, int32_t anew, int32_t kbps
     }
 }
 
+// Reads one window through the system's accessibility interface, once. Every
+// handle is made here and gone when this is back. It only ever copies: nothing
+// here sets a value or performs an action.
+static id attribute(AXUIElementRef e, CFStringRef name) {
+    CFTypeRef v = NULL;
+    if (AXUIElementCopyAttributeValue(e, name, &v) != kAXErrorSuccess) return nil;
+    return CFBridgingRelease(v);
+}
+static CGRect placed(id at, id size) {
+    CGRect r = CGRectZero;
+    if (at && CFGetTypeID((__bridge CFTypeRef)at) == AXValueGetTypeID())
+        AXValueGetValue((__bridge AXValueRef)at, kAXValueCGPointType, &r.origin);
+    if (size && CFGetTypeID((__bridge CFTypeRef)size) == AXValueGetTypeID())
+        AXValueGetValue((__bridge AXValueRef)size, kAXValueCGSizeType, &r.size);
+    return r;
+}
+static NSString *words(id v) {
+    NSString *s = [v isKindOfClass:NSString.class]             ? v
+                  : [v isKindOfClass:NSAttributedString.class] ? [v string]
+                  : [v isKindOfClass:NSNumber.class]           ? [v stringValue]
+                                                               : @"";
+    if (s.length <= 2000) return s;
+    // Never through the middle of a letter.
+    return [s substringToIndex:[s rangeOfComposedCharacterSequenceAtIndex:2000].location];
+}
+static int clamped(double x) { return isfinite(x) ? (int)MAX(-1e6, MIN(1e6, x)) : 0; }
+static void gather(AXUIElementRef e, int depth, CGRect window, NSMutableArray *out, int most,
+                   CFAbsoluteTime until) {
+    if (depth > 60 || (int)out.count >= most || CFAbsoluteTimeGetCurrent() > until) return;
+    AXUIElementSetMessagingTimeout(e, 0.5);
+    NSArray *names = @[
+        (id)kAXRoleAttribute, (id)kAXSubroleAttribute, (id)kAXTitleAttribute,
+        (id)kAXDescriptionAttribute, (id)kAXPositionAttribute, (id)kAXSizeAttribute,
+        (id)kAXEnabledAttribute, (id)kAXChildrenAttribute
+    ];
+    CFArrayRef got = NULL;
+    if (AXUIElementCopyMultipleAttributeValues(e, (__bridge CFArrayRef)names, 0, &got) !=
+            kAXErrorSuccess ||
+        !got)
+        return;
+    NSArray *v = CFBridgingRelease(got);
+    if (v.count != names.count) return;
+    NSString *role = words(v[0]);
+    CGRect at = placed(v[4], v[5]);
+    // What was scrolled away is not on the screen, and neither is what is in it.
+    if (at.size.width > 0 && at.size.height > 0 && !CGRectIntersectsRect(at, window)) return;
+    BOOL secret = [words(v[1]) isEqual:(id)kAXSecureTextFieldSubrole];
+    // What is in a field for a password is not even asked for.
+    id value = secret ? nil : attribute(e, kAXValueAttribute);
+    NSString *title = words(v[2]);
+    [out addObject:@{
+        @"depth" : @(depth),
+        @"role" : role,
+        @"name" : title.length ? title : words(v[3]),
+        @"value" : words(value),
+        @"place" : @[
+            @(clamped(at.origin.x)), @(clamped(at.origin.y)), @(clamped(at.size.width)),
+            @(clamped(at.size.height))
+        ],
+        @"enabled" : @([v[6] isKindOfClass:NSNumber.class] ? [v[6] boolValue] : YES),
+        @"secret" : @(secret),
+    }];
+    if (secret || ![v[7] isKindOfClass:NSArray.class]) return;
+    for (id child in v[7])
+        if (CFGetTypeID((__bridge CFTypeRef)child) == AXUIElementGetTypeID())
+            gather((__bridge AXUIElementRef)child, depth + 1, window, out, most, until);
+}
+// `why`: 1 not allowed, 2 gone, 3 failed. The text is freed with `free`.
+char *bloop_tree(int32_t pid, const double *place, const char *title, int32_t most, int32_t *why) {
+    @autoreleasepool {
+        *why = 1;
+        // The system asks the person the first time.
+        NSDictionary *ask = @{(__bridge id)kAXTrustedCheckOptionPrompt : @YES};
+        if (!AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)ask)) return NULL;
+        *why = 2;
+        CGRect want = CGRectMake(place[0], place[1], place[2], place[3]);
+        NSString *called = [NSString stringWithUTF8String:title] ?: @"";
+        id app = CFBridgingRelease(AXUIElementCreateApplication(pid));
+        if (!app) return NULL;
+        AXUIElementSetMessagingTimeout((__bridge AXUIElementRef)app, 1);
+        NSArray *windows = attribute((__bridge AXUIElementRef)app, kAXWindowsAttribute);
+        if (![windows isKindOfClass:NSArray.class]) return NULL;
+        // The system has no public way from a window's number to this, so it must
+        // be the only one at that place, or with that title there.
+        id found = nil;
+        int here = 0, same = 0;
+        id named = nil;
+        for (id w in windows) {
+            AXUIElementRef e = (__bridge AXUIElementRef)w;
+            CGRect at = placed(attribute(e, kAXPositionAttribute), attribute(e, kAXSizeAttribute));
+            if (fabs(at.origin.x - want.origin.x) > 2 || fabs(at.origin.y - want.origin.y) > 2 ||
+                fabs(at.size.width - want.size.width) > 2 ||
+                fabs(at.size.height - want.size.height) > 2)
+                continue;
+            here++;
+            found = w;
+            if ([words(attribute(e, kAXTitleAttribute)) isEqual:called]) {
+                same++;
+                named = w;
+            }
+        }
+        if (here > 1) found = same == 1 ? named : nil;
+        if (!found) return NULL;
+        *why = 3;
+        NSMutableArray *out = [NSMutableArray new];
+        gather((__bridge AXUIElementRef)found, 0, want, out, most, CFAbsoluteTimeGetCurrent() + 4);
+        NSData *json = [NSJSONSerialization isValidJSONObject:out]
+                           ? [NSJSONSerialization dataWithJSONObject:out options:0 error:nil]
+                           : nil;
+        if (!json) return NULL;
+        char *text = calloc(json.length + 1, 1);
+        if (text) memcpy(text, json.bytes, json.length);
+        return text;
+    }
+}
+
 int32_t bloop_hands_allowed(void) {
     return CGPreflightPostEventAccess() || CGRequestPostEventAccess();
 }

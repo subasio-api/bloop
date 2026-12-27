@@ -26,7 +26,7 @@ Automated checks cover what is below: Rust tests between two real engines, and b
 - **Previews and choosing files.** A request lists every file with its size and small previews from saved devices. Only the ticked files are asked for.
 - **Notes, replies and history.** A transfer can carry a short note, and the other side can reply. History shows the person, the device, the route and the files. **Send again** names files that were moved or deleted.
 - **Slow relays are named.** When a large transfer runs over a shared public relay, Bloop says so and suggests the same Wi-Fi or a hotspot.
-- **Your own relay.** Type its address in Settings, or build with `BLOOP_RELAYS`. Bloop tries it before the public ones and goes back to it once it answers and nothing is moving. Device codes never name your relay. Bloop 0.4.2 devices reach a device with your relay as home only directly. See [relay/README.md](relay/README.md). No relay is deployed.
+- **Your own relay.** Run one at home from `deploy/self-hosted-relay/`. Type its address in Settings, or build with `BLOOP_RELAYS`. Bloop tries it before the public ones and goes back to it once it answers and nothing is moving. Device codes never name your relay. Bloop 0.4.2 devices reach a device with your relay as home only directly. See [relay/README.md](relay/README.md). No relay is deployed.
 
 ### Free, with no servers of ours
 
@@ -39,7 +39,7 @@ Planned after 0.6.0, in this order. None of it is in 0.6.0, and nothing in the a
 1. **Message**: encrypted messages between trusted friends, with replies, files, search and voice notes recorded on a phone. Built for 0.7.0, which is not released; off until turned on in Settings.
 2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status. Built for 0.8.0, which is not released; off until turned on in Settings.
 3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
-4. **Reach Pilot**: acting on your own devices from another one, within those rules.
+4. **Reach Pilot**: lets an agent you already use on your computer read windows there; you approve each click, text and command on your phone. Bloop has no model, prompt or key of its own. Built for 1.0.0, which is not released; off until turned on.
 
 ## Develop
 

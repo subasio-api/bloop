@@ -29,8 +29,28 @@ export type Allowed = {
   /** The program whose window it sees right now. */
   sees?: string | null;
 };
+/** The agent at this computer that the person let work. */
+export type Agent = {
+  /** The phone that says yes for it. */
+  phone: string;
+  /** What it calls itself; nothing before one was there. */
+  name: string;
+  state: "away" | "working" | "waiting" | "paused";
+  says: string;
+  until: number;
+  /** What runs for it, until it has ended. */
+  runs?: {
+    id: string;
+    program: string;
+    began: number;
+    state: "running" | "stopping";
+  }[];
+  /** What an agent starts to get here. */
+  program: string | null;
+};
 export type Reach = {
   devices: Allowed[];
+  agent?: Agent | null;
   /** The keys that stop everything; missing when another app has them. */
   shortcut: string | null;
   damaged: boolean;
@@ -78,6 +98,20 @@ export const command = (words: string[]) =>
     .map((w, i) => (i ? w : (basename(w) ?? w)))
     .map((w) => (/^[\w@%+=:,./-]+$/.test(w) ? w : JSON.stringify(w)))
     .join(" ");
+/** How to tell an agent of this computer about Bloop, for the ones people use. */
+export const connecting = (program: string): [who: string, text: string][] => [
+  ["Claude Code", `claude mcp add --scope user bloop -- "${program}" --pilot`],
+  ["Codex", `codex mcp add bloop -- "${program}" --pilot`],
+  [
+    "OpenCode",
+    JSON.stringify({
+      mcp: {
+        bloop: { type: "local", command: [program, "--pilot"], enabled: true },
+      },
+    }),
+  ],
+];
+export type AgentDoes = "allow" | "end" | "pause" | "resume";
 const list = (names: string[]) =>
   names.length < 2
     ? names.join("")
@@ -91,6 +125,7 @@ export function ReachLive({
   stop,
   manage,
   answer,
+  agent,
 }: {
   reach: Reach | undefined;
   name: (id: string) => string;
@@ -98,11 +133,14 @@ export function ReachLive({
   /** Missing where the place to manage it is already open. */
   manage?: (id: string) => unknown;
   answer: (id: string, key: string, yes: boolean) => unknown;
+  agent: (what: AgentDoes) => unknown;
 }) {
   if (!reach?.devices.length) return null;
-  const busy = reach.devices.flatMap(running).length;
+  const busy =
+    reach.devices.flatMap(running).length + (reach.agent?.runs?.length ?? 0);
   const may = (what: Lease["may"]) =>
     reach.devices.some((d) => d.leases.some((l) => l.may === what));
+  const helper = reach.agent;
   const can = [
     may("glass") && "see and use windows here",
     may("run") && "ask to run commands here",
@@ -126,7 +164,28 @@ export function ReachLive({
                 </small>
               ),
           )}
+          {helper && helper.state !== "away" && (
+            <small>
+              {helper.name || "An agent"}{" "}
+              {helper.state === "paused"
+                ? helper.runs?.length
+                  ? "is being stopped"
+                  : "waits until you let it go on"
+                : helper.state === "waiting"
+                  ? `waits for a yes on ${name(helper.phone)}`
+                  : "is working here"}
+            </small>
+          )}
         </div>
+        {helper && helper.state !== "away" && (
+          <button
+            onClick={() =>
+              agent(helper.state === "paused" ? "resume" : "pause")
+            }
+          >
+            {helper.state === "paused" ? "Let it go on" : "Take over"}
+          </button>
+        )}
         {manage && (
           <button
             className="plain"
@@ -227,6 +286,127 @@ function Permission({
   );
 }
 
+/** One program that runs, with the way to end it. */
+function RunLine({
+  words,
+  began,
+  ends,
+  stop,
+}: {
+  words: string;
+  began: number;
+  ends?: boolean;
+  stop: () => unknown;
+}) {
+  return (
+    <div className="line">
+      <div className="grow">
+        <code className="clip">{words}</code>
+        <small>{ends ? "Stopping…" : `Running since ${clock(began)}`}</small>
+      </div>
+      <button disabled={ends} onClick={stop}>
+        Stop
+      </button>
+    </div>
+  );
+}
+
+function AgentPart({
+  agent,
+  name,
+  does,
+  stopRun,
+  copy,
+}: {
+  agent: Agent | undefined;
+  name: string;
+  does: (what: AgentDoes) => unknown;
+  stopRun: (run: string) => unknown;
+  copy: (text: string) => Promise<unknown>;
+}) {
+  const [copied, setCopied] = useState("");
+  return (
+    <section className="reach-part" aria-label="Let an agent help">
+      <h3>Let an agent help</h3>
+      <small>
+        An agent that you already use on this computer, such as Claude Code, can
+        read your windows without asking, but never a browser, a password
+        manager or a file with secrets. What it reads goes wherever that agent
+        sends it. You approve each click, text and command on {name}.
+      </small>
+      {!agent ? (
+        <div className="line">
+          <button className="primary" onClick={() => does("allow")}>
+            Let an agent help
+          </button>
+        </div>
+      ) : (
+        <>
+          <p role="status">
+            <strong>
+              {agent.state === "away"
+                ? "No agent is here yet"
+                : agent.state === "paused"
+                  ? agent.runs?.length
+                    ? `Stopping what ${agent.name || "the agent"} runs`
+                    : `${agent.name || "The agent"} waits for you`
+                  : `${agent.name || "An agent"} is here`}
+            </strong>
+            {agent.says && agent.state !== "away" && (
+              <small>It says: {agent.says}</small>
+            )}
+            <small>Until {clock(agent.until)}</small>
+          </p>
+          {agent.runs?.map((r) => (
+            <RunLine
+              key={r.id}
+              words={r.program}
+              began={r.began}
+              ends={r.state === "stopping" || agent.state === "paused"}
+              stop={() => stopRun(r.id)}
+            />
+          ))}
+          <div className="line">
+            {agent.state !== "away" && (
+              <button
+                onClick={() =>
+                  does(agent.state === "paused" ? "resume" : "pause")
+                }
+              >
+                {agent.state === "paused" ? "Let it go on" : "Take over"}
+              </button>
+            )}
+            <button onClick={() => does("end")}>End for the agent</button>
+          </div>
+          {agent.program && (
+            <details open={agent.state === "away"}>
+              <summary>Connect your agent once</summary>
+              {connecting(agent.program).map(([who, text]) => (
+                <div className="line" key={who}>
+                  <div className="grow">
+                    <small>
+                      {who === "OpenCode"
+                        ? "OpenCode, also with Ollama or llama-server: in opencode.json"
+                        : `${who}: in a terminal`}
+                    </small>
+                    <code className="clip">{text}</code>
+                  </div>
+                  <button
+                    aria-label={`Copy for ${who}`}
+                    onClick={() => void copy(text).then(() => setCopied(who))}
+                  >
+                    {copied === who ? "Copied" : "Copy"}
+                  </button>
+                </div>
+              ))}
+            </details>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 /** What one device may do here, and the way to change it. */
 export function ReachDevice({
   reach,
@@ -236,6 +416,8 @@ export function ReachDevice({
   end,
   stopRun,
   newRecord,
+  agent,
+  copy,
 }: {
   reach: Reach;
   id: string;
@@ -244,6 +426,8 @@ export function ReachDevice({
   end: () => unknown;
   stopRun: (run: string) => unknown;
   newRecord: () => unknown;
+  agent: (what: AgentDoes) => unknown;
+  copy: (text: string) => Promise<unknown>;
 }) {
   const device = reach.devices.find((d) => d.key === id);
   const lease = (may: Lease["may"]) =>
@@ -300,14 +484,22 @@ export function ReachDevice({
             : `Open Reach on ${name} to set up approving.`}
         </small>
       )}
+      {lease("run") && device?.approves && (
+        <AgentPart
+          agent={reach.agent?.phone === id ? reach.agent : undefined}
+          name={name}
+          does={agent}
+          stopRun={stopRun}
+          copy={copy}
+        />
+      )}
       {now.map((r) => (
-        <div className="line" key={r.id}>
-          <div className="grow">
-            <code className="clip">{command(r.words)}</code>
-            <small>Running since {clock(r.began)}</small>
-          </div>
-          <button onClick={() => stopRun(r.id)}>Stop</button>
-        </div>
+        <RunLine
+          key={r.id}
+          words={command(r.words)}
+          began={r.began}
+          stop={() => stopRun(r.id)}
+        />
       ))}
       {device && (
         <button className="wide" onClick={end}>

@@ -579,6 +579,14 @@ fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         .build()
 }
 fn main() {
+    // An agent started this to speak with the Bloop that runs. It opens no
+    // window, reads no settings and is not a second Bloop.
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == reach::PILOT)
+    {
+        std::process::exit(reach::carry());
+    }
     let (prefs, warning) = settings_or_default(&home());
     // Before anything reads the relay list: the engine, the watcher, Settings.
     use_personal_relay(&prefs.relay);

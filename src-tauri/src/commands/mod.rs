@@ -254,7 +254,8 @@ pub(crate) async fn execute(
         | Op::ReachAnswer
         | Op::ReachRunStop
         | Op::ReachStop
-        | Op::ReachRecord => reach::run(d, &n, op, value).await?,
+        | Op::ReachRecord
+        | Op::ReachAgent => reach::run(d, &n, op, value).await?,
         Op::Call
         | Op::CallAnswer
         | Op::CallEnd

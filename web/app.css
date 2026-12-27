@@ -754,6 +754,13 @@ legend {
   border: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
+.pulse .card.asks {
+  display: grid;
+  gap: 12px;
+}
+.pulse .card.asks h2 {
+  margin: 0;
+}
 .pulse .asked {
   overflow-wrap: anywhere;
 }
@@ -820,6 +827,41 @@ legend {
   position: absolute;
   inset: 0;
   touch-action: none;
+}
+/* Where an agent would press, over the picture. It takes no taps. */
+.ghost-place {
+  grid-area: 1 / 1;
+  position: relative;
+  pointer-events: none;
+}
+.ghost {
+  position: absolute;
+  width: 0;
+  height: 0;
+  transition:
+    left 0.4s,
+    top 0.4s;
+}
+.ghost > svg {
+  display: block;
+  /* The tip of the arrow is the place. */
+  margin: -4px 0 0 -4px;
+  width: 28px;
+  height: 28px;
+  fill: #fff;
+  stroke: #111;
+}
+.ghost::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border: 2px solid #e5484d;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ghost {
+    transition: none;
+  }
 }
 .pulse form.typed {
   grid-template-columns: 1fr auto;

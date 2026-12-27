@@ -2,10 +2,11 @@
 // computer decides about everything here; this only shows it and says what was
 // touched.
 import { useEffect, useRef, useState, type PointerEvent } from "react";
-import { ChevronLeft } from "lucide-react";
+import { ChevronLeft, MousePointer2 } from "lucide-react";
 import { overWords } from "../ui/call-words";
 import { Glass, type Up } from "../ui/glass";
 import { GlassView, placeOf } from "../ui/glass-view";
+import { AgentCard, AgentState, useAct } from "./agent";
 import type { Pulse, Window } from "./pulse";
 
 /** A finger that stayed about there is a click, and a long one the other
@@ -92,6 +93,16 @@ export function WindowPage({
   back(): void;
 }) {
   const { name } = pulse.device;
+  const agent = pulse.allowed?.agent;
+  const helps = agent && agent.state !== "away" ? agent : undefined;
+  const { asked } = pulse;
+  const wants =
+    asked?.kind === "touch" && asked.card.touch.window === shown.id
+      ? asked.card.touch
+      : undefined;
+  const [question, setQuestion] = useState("");
+  const [sent, setSent] = useState(false);
+  const { busy, act, trouble } = useAct();
   const [, redraw] = useState(0);
   const [glass, setGlass] = useState<Glass>();
   const [text, setText] = useState("");
@@ -177,7 +188,62 @@ export function WindowPage({
               onPointerCancel={() => fingers.current?.cancel()}
               onContextMenu={(e) => e.preventDefault()}
             />
+            {helps && wants && glass.drawn && (
+              <div className="ghost-place" aria-hidden="true">
+                <span
+                  className="ghost"
+                  data-at={wants.at.join()}
+                  style={{
+                    left: `${(wants.at[0] / 65535) * 100}%`,
+                    top: `${(wants.at[1] / 65535) * 100}%`,
+                  }}
+                >
+                  <MousePointer2 />
+                </span>
+              </div>
+            )}
           </GlassView>
+          {helps && (
+            <section className="panel" aria-label="The agent">
+              <AgentState agent={helps} pulse={pulse} busy={busy} act={act} />
+              <AgentCard pulse={pulse} busy={busy} act={act} />
+              <form
+                className="typed"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setSent(false);
+                  void act("show", () =>
+                    pulse.showAgent(shown.id, question.trim()),
+                  ).then((ok) => {
+                    if (!ok) return;
+                    setQuestion("");
+                    setSent(true);
+                  });
+                }}
+              >
+                <input
+                  type="text"
+                  aria-label="Question for the agent"
+                  placeholder="A question, if you like"
+                  maxLength={500}
+                  value={question}
+                  onChange={(e) => {
+                    setQuestion(e.target.value);
+                    setSent(false);
+                  }}
+                />
+                <button disabled={!!busy}>
+                  {busy === "show" ? "Sending…" : "Ask about this"}
+                </button>
+              </form>
+              <small role="status">
+                {sent
+                  ? "A picture of this window waits for the agent."
+                  : "The agent gets one picture of this window."}
+              </small>
+              {trouble}
+            </section>
+          )}
           <form
             className="typed"
             onSubmit={(e) => {
@@ -222,6 +288,7 @@ export function WindowPage({
           <small>
             Tap to click, hold for the other button, drag to scroll. Whoever is
             at {name} takes over by moving the mouse.
+            {helps && " Using it yourself stops the agent until you let it go on."}
           </small>
         </>
       )}

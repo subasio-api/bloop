@@ -15,7 +15,10 @@ pub struct World {
     pub touched: Mutex<Vec<Touch>>,
     pub let_go: AtomicUsize,
     pub gripped: AtomicUsize,
+    /// What happens right after this many touches, once.
+    pub then: Mutex<Option<(usize, Then)>>,
 }
+pub type Then = Box<dyn FnOnce() + Send>;
 pub struct Fake(pub Arc<World>);
 pub fn window(id: u32, program: &str, title: &str) -> Window {
     Window {
@@ -56,6 +59,7 @@ impl World {
             touched: Mutex::default(),
             let_go: AtomicUsize::new(0),
             gripped: AtomicUsize::new(0),
+            then: Mutex::default(),
         })
     }
     pub fn draw(&self, n: usize) {
@@ -65,6 +69,12 @@ impl World {
     pub fn title(&self, id: u32, title: &str) {
         let mut all = self.windows.lock().unwrap();
         all.iter_mut().find(|w| w.id == id).unwrap().title = title.into();
+    }
+    pub fn title_if_there(&self, id: u32, title: &str) {
+        let mut all = self.windows.lock().unwrap();
+        if let Some(w) = all.iter_mut().find(|w| w.id == id) {
+            w.title = title.into();
+        }
     }
     pub fn close(&self, id: u32) {
         self.windows.lock().unwrap().retain(|w| w.id != id);
@@ -161,7 +171,15 @@ impl Grip for Held {
         if self.0.behind.load(SeqCst) {
             return Done::NotInFront;
         }
-        self.0.touched.lock().unwrap().push(touch.clone());
+        let count = {
+            let mut touched = self.0.touched.lock().unwrap();
+            touched.push(touch.clone());
+            touched.len()
+        };
+        let then = (self.0.then.lock().unwrap()).take_if(|(at, _)| *at == count);
+        if let Some((_, then)) = then {
+            then();
+        }
         Done::Yes
     }
     fn let_go(&mut self) {

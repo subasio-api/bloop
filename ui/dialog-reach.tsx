@@ -14,6 +14,7 @@ export function ReachSign({ app }: { app: Model }) {
       answer={(id, key, yes) =>
         act("reach-answer", JSON.stringify({ id, key, yes }))
       }
+      agent={(what) => act("reach-agent", JSON.stringify({ do: what }))}
     />
   );
 }
@@ -41,6 +42,8 @@ export function ReachDialog({ app }: { app: Model }) {
       end={() => act("reach-end", id)}
       stopRun={(run) => act("reach-run-stop", run)}
       newRecord={() => act("reach-record")}
+      agent={(what) => act("reach-agent", JSON.stringify({ do: what, id }))}
+      copy={(text) => cmd("copy", text).catch(report)}
     />
   );
 }

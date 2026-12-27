@@ -63,6 +63,7 @@ export const OPS = [
   "reach-run-stop",
   "reach-stop",
   "reach-record",
+  "reach-agent",
   "call",
   "call-answer",
   "call-end",

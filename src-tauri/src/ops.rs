@@ -78,6 +78,7 @@ ops! {
     ReachRunStop = "reach-run-stop",
     ReachStop = "reach-stop",
     ReachRecord = "reach-record",
+    ReachAgent = "reach-agent",
     Call = "call",
     CallAnswer = "call-answer",
     CallEnd = "call-end",

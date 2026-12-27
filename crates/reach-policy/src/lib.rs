@@ -20,7 +20,7 @@
 //! |---|---|
 //! | [`Level0Observe`] | see that it is allowed to look, and when files in its folders change |
 //! | [`Level1SandboxedOperator`] | run listed programs with listed arguments, reading listed folders, in the system's sandbox. They change nothing. Anything that can start other code needs a signed card |
-//! | [`Level2SignedActionCards`] | propose one exact action in a listed folder, and run it once a person signed it |
+//! | [`Level2SignedActionCards`] | propose one exact action in a listed folder, and run it once a person signed it. If the lease says so, also one exact touch of a window |
 //! | [`Level3TimeBoxedGlass`] | get permits for mouse and keyboard, for at most 20 minutes |
 //!
 //! # What does not compile
@@ -75,6 +75,17 @@
 //! ```compile_fail,E0423
 //! let permit = reach_policy::InputPermit(std::marker::PhantomData);
 //! ```
+//! A touch of a window comes only from a signed card, and only once:
+//! ```compile_fail,E0423
+//! fn forge(touch: reach_policy::Touching) { let _ = reach_policy::TouchPermit(touch); }
+//! ```
+//! ```compile_fail,E0599
+//! fn twice(permit: reach_policy::TouchPermit) { let _ = (permit.clone(), permit); }
+//! ```
+//! ```compile_fail,E0599
+//! use reach_policy::*;
+//! fn touch(s: &Session<Level0Observe>, t: &Touching) { let _ = s.propose_touch(t); }
+//! ```
 //! ```compile_fail,E0277
 //! struct Mine;
 //! impl reach_policy::Level for Mine {
@@ -100,9 +111,10 @@ mod session;
 #[cfg(test)]
 mod tests;
 mod text;
+mod touch;
 
 pub use approval::{Approval, ApproverKey, KeyKind, Origin, PublicKey};
-pub use card::{Action, ActionCard};
+pub use card::{Action, ActionCard, Signable};
 pub use denied::Denied;
 pub use id::{Id, LeaseId, Nonce, PeerKey};
 pub use lease::{Arg, Folder, Grant, ProgramRule, Scope};
@@ -113,3 +125,4 @@ pub use session::{
     WatchedFile,
 };
 pub use text::hidden;
+pub use touch::{Act, MOST_TYPED, TouchCard, TouchPermit, Touching};

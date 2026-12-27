@@ -12,7 +12,7 @@ use ::windows::{
         Graphics::{Direct3D::*, Direct3D11::*, Dwm::*, Dxgi::Common::*, Dxgi::*, Gdi::*},
         Media::MediaFoundation::*,
         System::{Com::*, LibraryLoader::GetModuleHandleW, Threading::*},
-        UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
+        UI::{Accessibility::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
     },
     core::{BOOL, Interface, PWSTR, Result},
 };
@@ -653,6 +653,119 @@ struct Hand {
 }
 /// One at a time, as the mouse is one.
 static ONE: Mutex<bool> = Mutex::new(false);
+/// COM on this thread for as long as this is there.
+struct Com(bool);
+impl Com {
+    fn begin() -> Com {
+        // SAFETY: undone once below, on this same thread, if it was done.
+        Com(unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok())
+    }
+}
+impl Drop for Com {
+    fn drop(&mut self) {
+        if self.0 {
+            // SAFETY: see above.
+            unsafe { CoUninitialize() };
+        }
+    }
+}
+/// Reads through UI Automation. It only ever reads: nothing here sets a
+/// value or presses something, and every handle is gone afterwards.
+impl tree::Reader for Pc {
+    fn read(&self, window: &Window) -> std::result::Result<Vec<tree::Raw>, Blind> {
+        let _com = Com::begin();
+        let mut out = vec![];
+        // SAFETY: COM is there until all of these are dropped, before `_com`.
+        unsafe {
+            if !IsWindow(Some(handle(window.id))).as_bool() {
+                return Err(Blind::Gone);
+            }
+            let mut read = || -> Result<()> {
+                let all: IUIAutomation =
+                    CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)?;
+                if let Ok(timed) = all.cast::<IUIAutomation2>() {
+                    let _ = timed.SetConnectionTimeout(1000);
+                    let _ = timed.SetTransactionTimeout(1000);
+                }
+                let cache = all.CreateCacheRequest()?;
+                for what in [
+                    UIA_NamePropertyId,
+                    UIA_ControlTypePropertyId,
+                    UIA_BoundingRectanglePropertyId,
+                    UIA_IsEnabledPropertyId,
+                    UIA_IsPasswordPropertyId,
+                    UIA_IsOffscreenPropertyId,
+                ] {
+                    cache.AddProperty(what)?;
+                }
+                let walker = all.ControlViewWalker()?;
+                let top = all.ElementFromHandleBuildCache(handle(window.id), &cache)?;
+                let until = Instant::now() + Duration::from_secs(4);
+                gather(&walker, &cache, &top, 0, &mut out, until);
+                Ok(())
+            };
+            read().map_err(|_| Blind::Failed)?;
+        }
+        Ok(out)
+    }
+}
+/// SAFETY: only while COM is there on this thread.
+unsafe fn gather(
+    walker: &IUIAutomationTreeWalker,
+    cache: &IUIAutomationCacheRequest,
+    e: &IUIAutomationElement,
+    depth: u16,
+    out: &mut Vec<tree::Raw>,
+    until: Instant,
+) {
+    if depth > 60 || out.len() >= tree::MOST || Instant::now() > until {
+        return;
+    }
+    // SAFETY: as promised above.
+    unsafe {
+        // What was scrolled away is not on the screen. What it is in may still
+        // say so while its parts are there.
+        let away = e.CachedIsOffscreen().is_ok_and(|b| b.as_bool());
+        // Not knowing counts as a password.
+        let secret =
+            e.CachedIsPassword().is_ok_and(|b| b.as_bool()) || e.CachedIsPassword().is_err();
+        if !away {
+            let r = e.CachedBoundingRectangle().unwrap_or_default();
+            // Asked for only now, so that a password is never even read.
+            let value = match secret {
+                true => String::new(),
+                false => (e.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId))
+                    .and_then(|v| v.CurrentValue())
+                    .map(|v| v.to_string().chars().take(2000).collect())
+                    .unwrap_or_default(),
+            };
+            out.push(tree::Raw {
+                depth,
+                role: e.CachedControlType().unwrap_or_default().0.to_string(),
+                name: (e.CachedName().unwrap_or_default().to_string())
+                    .chars()
+                    .take(2000)
+                    .collect(),
+                value,
+                place: [r.left, r.top, r.right - r.left, r.bottom - r.top],
+                enabled: e.CachedIsEnabled().is_ok_and(|b| b.as_bool()),
+                secret,
+            });
+        }
+        if secret {
+            return;
+        }
+        let mut next = walker.GetFirstChildElementBuildCache(e, cache).ok();
+        while let Some(child) = next {
+            gather(walker, cache, &child, depth + 1, out, until);
+            if out.len() >= tree::MOST || Instant::now() > until {
+                return;
+            }
+            next = walker.GetNextSiblingElementBuildCache(&child, cache).ok();
+        }
+    }
+}
+
 impl Hands for Pc {
     fn begin(&self) -> std::result::Result<Box<dyn Grip>, Blind> {
         let mut one = ONE.lock().map_err(|_| Blind::Failed)?;

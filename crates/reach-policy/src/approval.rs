@@ -1,5 +1,5 @@
 //! Whether a person's own key signed exactly this card, on the right page.
-use crate::card::{ActionCard, put};
+use crate::card::{Signable, put};
 use crate::id::base64url;
 use crate::{Denied, PeerKey, text};
 use ring::{digest, signature as ring_signature};
@@ -165,15 +165,15 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
 
 impl Approval {
     /// What a passkey is asked to sign: SHA-256 of the card's signing bytes.
-    pub fn challenge(card: &ActionCard) -> [u8; 32] {
-        sha256(&card.signing_bytes())
+    pub fn challenge(card: &impl Signable) -> [u8; 32] {
+        sha256(&card.bytes_to_sign())
     }
     /// What a WebCrypto key signs: a first line, the length of the origin in 4
     /// bytes, the origin, then the card's signing bytes.
-    pub fn web_crypto_bytes(card: &ActionCard, origin: &str) -> Vec<u8> {
+    pub fn web_crypto_bytes(card: &impl Signable, origin: &str) -> Vec<u8> {
         let mut out = b"bloop/reach/webcrypto/1\n".to_vec();
         put(&mut out, origin);
-        out.extend(card.signing_bytes());
+        out.extend(card.bytes_to_sign());
         out
     }
 }
@@ -195,7 +195,7 @@ impl Approver {
 /// Finds the approver of this approval, if it is good for this card.
 pub(crate) fn verify<'a>(
     approvers: &'a mut [Approver],
-    card: &ActionCard,
+    card: &impl Signable,
     approval: &Approval,
 ) -> Result<&'a ApproverKey, Denied> {
     let (kind, id) = match approval {

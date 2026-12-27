@@ -12,8 +12,11 @@
 //!   allow anything.
 //!
 //! A window is shown and touched only through `glass`, under a lease of its own.
+//! `pilot` carries what an agent at this computer asks for: it holds a lease like
+//! any device, and what it wants to do waits for the person's signature.
 mod board;
 mod glass;
+pub mod pilot;
 mod place;
 mod pulse;
 mod rules;
@@ -94,6 +97,8 @@ pub enum May {
 pub struct Overview {
     /// Only devices that are allowed something.
     pub devices: Vec<Allowed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<Helper>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Allowed {
@@ -106,6 +111,21 @@ pub struct Allowed {
     pub runs: Vec<wire::Run>,
     /// The program whose window it sees right now.
     pub sees: Option<String>,
+}
+/// The agent the person let work here.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Helper {
+    /// The phone it needs a yes from.
+    pub phone: String,
+    pub name: String,
+    /// `away`, `working`, `waiting` or `paused`.
+    pub state: String,
+    pub says: String,
+    /// Milliseconds since 1970.
+    pub until: u64,
+    /// The programs that run for it now.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<wire::AgentRun>,
 }
 
 struct Offer {
@@ -138,6 +158,7 @@ struct Desk {
     sees: Option<(PeerKey, String)>,
     offers: Vec<Offer>,
     files: Vec<Seen>,
+    pilot: Option<pilot::Seat>,
     /// Gone with the desk, which ends the task that keeps watch on it.
     here: Arc<()>,
 }
@@ -174,6 +195,16 @@ impl Desk {
     }
     /// Let go of all that belongs to leases that ended. Whether any are left.
     fn tidy(&mut self) -> bool {
+        // An agent works only while a phone can say yes to it.
+        if let Some(seat) = &self.pilot {
+            let answers =
+                |g: &Given| g.peer == seat.pilot.phone && g.scope == Scope::Level2SignedActionCards;
+            let given = self.owner.leases();
+            if !given.iter().any(answers) || !given.iter().any(|g| g.id == seat.pilot.lease) {
+                let _ = self.owner.revoke(seat.pilot.lease);
+                self.pilot = None;
+            }
+        }
         let given = self.owner.leases();
         let holds = |id: &LeaseId| given.iter().any(|g| g.id == *id);
         self.looks.retain(|id, _| holds(id));
@@ -191,6 +222,11 @@ impl Desk {
             keep
         });
         !given.is_empty()
+    }
+    fn end_pilot(&mut self) {
+        if let Some(seat) = self.pilot.take() {
+            let _ = self.owner.revoke(seat.pilot.lease);
+        }
     }
     fn watch(&mut self, now: Instant) {
         for f in &mut self.files {
@@ -225,6 +261,11 @@ pub struct Reach {
     glass: Mutex<Option<glass::Way>>,
     /// One window for one device at a time: there is one mouse.
     showing: Arc<Semaphore>,
+    reader: Mutex<Option<Arc<dyn screen::tree::Reader>>>,
+    /// Who has the mouse and keyboard now, if anybody.
+    grip: Mutex<Weak<glass::Holding>>,
+    /// The agent at work, beside the desk so that taking over never waits.
+    pilot: Mutex<Weak<pilot::Pilot>>,
 }
 
 impl Reach {
@@ -243,6 +284,9 @@ impl Reach {
             connections: Semaphore::new(CONNECTIONS),
             glass: Mutex::default(),
             showing: Arc::new(Semaphore::new(1)),
+            reader: Mutex::default(),
+            grip: Mutex::default(),
+            pilot: Mutex::default(),
         })
     }
     /// Counts up whenever [`Reach::overview`] or a device's view changes.
@@ -316,6 +360,7 @@ impl Reach {
             scope,
             folders,
             programs: vec![],
+            touches: false,
             lasts,
         };
         let given = at.owner.grant(&grant);
@@ -363,6 +408,7 @@ impl Reach {
             sees: None,
             offers: vec![],
             files: vec![],
+            pilot: None,
             here: Arc::default(),
         })
     }
@@ -386,8 +432,14 @@ impl Reach {
     }
     /// The same for every device that `own` does not know as the person's.
     pub fn keep_only(&self, own: impl Fn(&str) -> bool) {
-        let given = self.desk(|d| Ok(d.owner.leases())).unwrap_or_default();
-        for g in given {
+        let given = self.desk(|d| {
+            // The agent is no device. It ends with its phone.
+            let agent = d.pilot.as_ref().map(|seat| seat.pilot.peer);
+            let mut given = d.owner.leases();
+            given.retain(|g| Some(g.peer) != agent);
+            Ok(given)
+        });
+        for g in given.unwrap_or_default() {
             let device = g.peer.0.to_string();
             if !own(&device) {
                 let _ = self.end(&device);
@@ -456,15 +508,108 @@ impl Reach {
     }
     /// Stops one program.
     pub fn stop_run(&self, run: &str) -> Result<()> {
-        Ok(self.desk(|d| {
+        self.desk(|d| {
             d.board.find(run).ok_or(Denied::NoLease)?.stop();
             Ok(())
-        })?)
+        })?;
+        self.change();
+        Ok(())
+    }
+    /// The same for a device: what it started itself, and what runs for the
+    /// agent that works with its yes, while it may still give one.
+    fn stop_run_of(&self, peer: PeerKey, run: &str) -> Result<Answer, Denied> {
+        self.desk(|d| {
+            let run = d.board.find(run).ok_or(Denied::NoLease)?;
+            let runs = |g: &Given| g.scope == Scope::Level2SignedActionCards;
+            let for_it = (d.pilot.as_ref())
+                .is_some_and(|s| s.pilot.phone == peer && s.pilot.peer == run.peer);
+            if run.peer != peer && !(for_it && d.gate.leases_of(peer).iter().any(runs)) {
+                return Err(Denied::NoLease);
+            }
+            run.stop();
+            Ok(())
+        })?;
+        self.change();
+        Ok(Answer::Done)
+    }
+    /// Lets one agent at this computer work with the yes of this phone, in the
+    /// phone's folder and for as long as the phone may approve commands. Only for
+    /// code that acts on the click of the person here. An agent of before ends.
+    pub fn allow_agent(self: &Arc<Self>, device: &str) -> Result<()> {
+        let phone = peer_key(device)?;
+        let done = self.desk(|d| {
+            d.end_pilot();
+            // Without a key that counts nobody could ever say yes.
+            if !d.offers.iter().any(|o| o.peer == phone && o.taken) {
+                return Err(Denied::UnknownKey);
+            }
+            let runs = |g: &Given| g.scope == Scope::Level2SignedActionCards;
+            let given = d.gate.leases_of(phone).into_iter().find(runs);
+            let given = given.ok_or(Denied::NoLease)?;
+            // A key of its own, which nothing connects with.
+            let peer = PeerKey::new(rand::random());
+            let left = given.expires_at.saturating_sub(now_ms() / 1000);
+            let lease = d.owner.grant(&Grant {
+                peer,
+                scope: Scope::Level2SignedActionCards,
+                folders: given
+                    .folders
+                    .iter()
+                    .map(|f| Folder::Any(f.into()))
+                    .collect(),
+                programs: vec![],
+                touches: true,
+                lasts: Duration::from_secs(left),
+            })?;
+            let seat = (d.gate.open(peer, lease)).and_then(|session| {
+                let folder = given.folders.first().cloned().unwrap_or_default();
+                let pilot = pilot::Pilot::new(self, session, lease, phone, folder, &d.board);
+                pilot::Seat::take(pilot, &self.store).map_err(|_| Denied::CouldNotStart)
+            });
+            match seat {
+                Ok(seat) => {
+                    *self.pilot.lock().unwrap() = Arc::downgrade(&seat.pilot);
+                    d.pilot = Some(seat);
+                    Ok(())
+                }
+                Err(why) => {
+                    let _ = d.owner.revoke(lease);
+                    Err(why)
+                }
+            }
+        });
+        self.change();
+        Ok(done?)
+    }
+    /// Takes back what the agent was allowed. What it runs ends.
+    pub fn end_agent(&self) {
+        let _ = self.desk(|d| {
+            d.end_pilot();
+            d.tidy();
+            Ok(())
+        });
+        // Its line may take a moment to let go of it.
+        *self.pilot.lock().unwrap() = Weak::new();
+        self.change();
+    }
+    /// The person here takes over, or lets the agent go on.
+    pub fn pause_agent(&self, on: bool) {
+        if let Some(pilot) = self.pilot() {
+            pilot.pause(on);
+        }
+    }
+    fn pilot(&self) -> Option<Arc<pilot::Pilot>> {
+        self.pilot.lock().unwrap().upgrade()
     }
     pub fn overview(&self) -> Overview {
         let view = self.desk(|d| {
             let mut devices: Vec<Allowed> = vec![];
+            let mut agent = None;
             for g in d.owner.leases() {
+                if let Some(seat) = d.pilot.as_ref().filter(|s| s.pilot.peer == g.peer) {
+                    agent = Some(seat.pilot.helper(g.expires_at));
+                    continue;
+                }
                 let key = g.peer.0.to_string();
                 if let Some(a) = devices.iter_mut().find(|a| a.key == key) {
                     a.leases.push(lease(&g));
@@ -481,11 +626,9 @@ impl Reach {
                         .and_then(|(p, app)| (*p == g.peer).then(|| app.clone())),
                 });
             }
-            Ok(devices)
+            Ok(Overview { devices, agent })
         });
-        Overview {
-            devices: view.unwrap_or_default(),
-        }
+        view.unwrap_or_default()
     }
 
     // From here on, for the other device. Each of these may wait for the disk.
@@ -501,6 +644,9 @@ impl Reach {
                 approves: approves.unwrap_or("no").into(),
                 runs: d.board.runs_of(peer),
                 notices: d.board.notices_of(peer),
+                agent: (d.pilot.as_ref())
+                    .filter(|seat| seat.pilot.phone == peer)
+                    .map(|seat| seat.pilot.view()),
             })
         });
         view.unwrap_or_else(|_| Answer::Allowed {
@@ -508,6 +654,7 @@ impl Reach {
             approves: "no".into(),
             runs: vec![],
             notices: vec![],
+            agent: None,
         })
     }
     fn answer(&self, peer: PeerKey, ask: Ask) -> Answer {
@@ -533,16 +680,49 @@ impl Reach {
                 approval,
                 rules,
             } => self.run(peer, &lease, card, approval, rules),
-            Ask::Stop { run } => self.desk(|d| {
-                let run = d.board.find(&run).filter(|r| r.peer == peer);
-                run.ok_or(Denied::NoLease)?.stop();
-                Ok(Answer::Done)
+            Ask::AgentApprove {
+                lease,
+                nonce,
+                approval,
+            } => (self.pilot_of(peer, &lease)).and_then(|p| p.approve(&nonce, approval)),
+            Ask::AgentDecline { lease, nonce } => {
+                (self.pilot_of(peer, &lease)).map(|p| p.decline(&nonce))
+            }
+            Ask::AgentPause { lease, on } => self.pilot_of(peer, &lease).map(|p| {
+                p.pause(on);
+                Answer::Done
             }),
+            Ask::AgentShow {
+                lease,
+                window,
+                text,
+            } => self.show_agent(peer, &lease, window, &text),
+            Ask::Stop { run } => self.stop_run_of(peer, &run),
         };
         answer.unwrap_or_else(why)
     }
     fn run_session(&self, peer: PeerKey, lease: &str) -> Result<Watcher, Denied> {
         self.desk(|d| d.session(peer, lease))
+    }
+    /// The agent that waits for this phone, which must still be allowed to say
+    /// yes to commands.
+    fn pilot_of(&self, peer: PeerKey, lease: &str) -> Result<Arc<pilot::Pilot>, Denied> {
+        self.run_session(peer, lease)?.check()?;
+        let pilot = self.pilot().filter(|p| p.phone == peer);
+        pilot.ok_or(Denied::NoLease)
+    }
+    fn show_agent(
+        &self,
+        peer: PeerKey,
+        lease: &str,
+        window: u32,
+        text: &str,
+    ) -> Result<Answer, Denied> {
+        // Only who may see the window can hand on what is in it.
+        let session = self.desk(|d| d.session::<Level3TimeBoxedGlass>(peer, lease))?;
+        session.observe("one picture of a window, for the agent")?;
+        let pilot = self.pilot().filter(|p| p.phone == peer);
+        pilot.ok_or(Denied::NoLease)?.shown(window, text)
     }
     fn watch(&self, peer: PeerKey, lease: &str, path: &str) -> Result<Answer, Denied> {
         let session = self.run_session(peer, lease)?;

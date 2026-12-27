@@ -3,6 +3,7 @@
 //! lines, `p` and base64, and what was touched as `t` and JSON. The other lines stand for the person at the computer.
 //!
 //!     reach_host <folder> <key of the phone>
+//!     reach_host --pilot <folder>             as `bloop --pilot`, for an agent
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -35,6 +36,14 @@ impl Grip for Paper {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+    if args[1] == "--pilot" {
+        let runtime = tokio::runtime::Runtime::new()?;
+        let store = PathBuf::from(&args[2]).join("store");
+        let (from, to) = (tokio::io::stdin(), tokio::io::stdout());
+        let done = runtime.block_on(transfer_core::reach::pilot::carry(&store, from, to));
+        runtime.shutdown_background();
+        return done;
+    }
     let (dir, phone) = (PathBuf::from(&args[1]), args[2].clone());
     let runtime = tokio::runtime::Runtime::new()?;
     runtime.block_on(async {
@@ -58,6 +67,7 @@ fn main() -> anyhow::Result<()> {
         node.set_reach(reach.clone());
         let made = window::Made::default();
         reach.set_glass(Arc::new(made.clone()), Arc::new(Paper));
+        reach.set_reader(Arc::new(made.clone()));
         let mut channel = node.lab_attach(phone.parse()?);
         let inlet = channel.inlet();
         println!("id {me}");
@@ -88,6 +98,7 @@ fn main() -> anyhow::Result<()> {
                 "run" => {
                     tokio::task::spawn_blocking(move || reach.allow(&phone, May::Run(work), hour))
                 }
+                "agent" => tokio::task::spawn_blocking(move || reach.allow_agent(&phone)),
                 "yes" => tokio::task::spawn_blocking(move || {
                     let device = reach.overview().devices.remove(0);
                     let offer = device.offer.expect("a key was offered");

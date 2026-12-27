@@ -20,6 +20,27 @@ export type Card = {
   args: string[];
   cwd: string;
 };
+/** One press, or a press and typed text, that an agent at the computer asks for:
+    `TouchCard` in crates/reach-policy. */
+export type TouchCard = {
+  host: string;
+  peer: string;
+  lease: string;
+  nonce: string;
+  made_at: number;
+  expires_at: number;
+  touch: {
+    window: number;
+    app: string;
+    title: string;
+    role: string;
+    name: string;
+    /** Where in the window, from 0 to 65535. */
+    at: [number, number];
+    act: "press" | "write";
+    text: string;
+  };
+};
 export type Way = "passkey" | "web-crypto";
 /** What the computer is told, and the phone keeps. The secret half is not here. */
 export type Key = { kind: Way; id: string; point: string; origin: string };
@@ -100,11 +121,40 @@ export function readCard(x: unknown): Card | undefined {
   return good ? c : undefined;
 }
 
-/** The bytes that stand for this card, as `ActionCard::signing_bytes` in
-    crates/reach-policy makes them. */
-export function signingBytes(c: Card): Uint8Array<ArrayBuffer> {
+/** The same for a touch. */
+export function readTouchCard(x: unknown): TouchCard | undefined {
+  const c = x as TouchCard;
+  const t = c?.touch;
+  if (!t || typeof t !== "object") return undefined;
+  const has = (o: object, names: string[]) =>
+    Object.keys(o).sort().join() === [...names].sort().join();
+  const words = (o: object, names: string[]) =>
+    names.every((n) => typeof (o as Record<string, unknown>)[n] === "string");
+  const whole = (n: unknown, most: number) =>
+    Number.isSafeInteger(n) && (n as number) >= 0 && (n as number) <= most;
+  const ids = ["host", "peer", "lease", "nonce"];
+  const says = ["app", "title", "role", "name", "text"];
+  const good =
+    has(c, [...ids, "made_at", "expires_at", "touch"]) &&
+    words(c, ids) &&
+    [c.made_at, c.expires_at].every((n) => whole(n, Number.MAX_SAFE_INTEGER)) &&
+    has(t, [...says, "window", "at", "act"]) &&
+    words(t, says) &&
+    whole(t.window, 0xffffffff) &&
+    Array.isArray(t.at) &&
+    t.at.length === 2 &&
+    t.at.every((n) => whole(n, 65535)) &&
+    (t.act === "press" ? t.text === "" : t.act === "write" && t.text !== "");
+  return good ? c : undefined;
+}
+
+/** The bytes that stand for this card, as `signing_bytes` in crates/reach-policy
+    makes them. The two kinds begin differently, so one is never the other. */
+export function signingBytes(c: Card | TouchCard): Uint8Array<ArrayBuffer> {
   const parts: Uint8Array[] = [
-    new TextEncoder().encode("bloop/reach/card/1\n"),
+    new TextEncoder().encode(
+      "touch" in c ? "bloop/reach/touch/1\n" : "bloop/reach/card/1\n",
+    ),
   ];
   const number = (n: number, size: 4 | 8) => {
     const b = new DataView(new ArrayBuffer(8));
@@ -124,6 +174,15 @@ export function signingBytes(c: Card): Uint8Array<ArrayBuffer> {
   );
   number(c.made_at, 8);
   number(c.expires_at, 8);
+  if ("touch" in c) {
+    const t = c.touch;
+    number(t.window, 4);
+    [t.app, t.title, t.role, t.name].forEach(text);
+    t.at.forEach((n) => number(n, 4));
+    text(t.act);
+    text(t.text);
+    return join(parts);
+  }
   text(c.program);
   parts.push(hex(c.program_hash, 32));
   number(c.args.length, 4);
@@ -141,7 +200,7 @@ function join(parts: Uint8Array[]) {
   return out;
 }
 /** What a WebCrypto key signs: the page as well as the card. */
-export function webCryptoBytes(c: Card, origin: string) {
+export function webCryptoBytes(c: Card | TouchCard, origin: string) {
   const page = new TextEncoder().encode(origin);
   const size = new Uint8Array(4);
   new DataView(size.buffer).setUint32(0, page.length);
@@ -250,7 +309,10 @@ const stopped = (e: unknown) =>
 
 /** Signs exactly this card. A passkey asks the person, so call it from their
     tap. Rejects with a sentence for them. */
-export async function approve(card: Card, key: Key): Promise<object> {
+export async function approve(
+  card: Card | TouchCard,
+  key: Key,
+): Promise<object> {
   if (wayOf(location) !== key.kind || location.origin !== key.origin)
     throw new Error(INSECURE);
   if (key.kind === "web-crypto") {
@@ -282,7 +344,7 @@ export async function approve(card: Card, key: Key): Promise<object> {
     });
   } catch {
     throw new Error(
-      "It was not approved, so nothing ran. Try again if you meant to.",
+      "It was not approved, so nothing happened. Try again if you meant to.",
     );
   }
   const c = got as PublicKeyCredential;

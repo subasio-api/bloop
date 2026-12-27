@@ -20,4 +20,4 @@ Planned after 0.6.0, in this order. None of it is in 0.6.0, and nothing in the a
 1. **Message**: encrypted messages between trusted friends, with replies, files, search and voice notes recorded on a phone. Built for 0.7.0, which is not released; off until turned on in Settings.
 2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status.
 3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
-4. **Reach Pilot**: acting on your own devices from another one, within those rules.
+4. **Reach Pilot**: an agent the person already uses may read windows, and does only what they sign on their phone.

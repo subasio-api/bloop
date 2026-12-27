@@ -1,7 +1,15 @@
 // Bloop Reach on the phone: what one computer allows, how it is doing, and what
 // runs there. It exists while its page is open and on screen, and asks nothing
 // otherwise.
-import { approve, makeKey, readCard, type Card, type Key } from "./approve";
+import {
+  approve,
+  makeKey,
+  readCard,
+  readTouchCard,
+  type Card,
+  type Key,
+  type TouchCard,
+} from "./approve";
 import { REACH_KEY } from "./keys";
 import type { Device } from "./line";
 
@@ -25,7 +33,26 @@ export type Notice = {
   run: string | null;
   text: string;
 };
+/** An agent at the computer that waits for this phone's yes. Its words, and
+    those of windows, may say anything. */
+export type Agent = {
+  name: string;
+  state: "away" | "working" | "waiting" | "paused";
+  says: string;
+  window: Window | null;
+  card: { kind: string; card: unknown } | null;
+  steps: { at: number; what: string; text: string }[];
+  /** What runs for it, until it has ended. */
+  runs?: AgentRun[];
+};
+export type AgentRun = {
+  id: string;
+  program: string;
+  began: number;
+  state: "running" | "stopping";
+};
 export type Allowed = {
+  agent?: Agent | null;
   leases: Lease[];
   approves: "yes" | "waiting" | "no";
   runs: Run[];
@@ -179,8 +206,49 @@ const WHY: Record<string, string> = {
   "screen-not-allowed":
     "The computer doesn’t let Bloop see its windows. Allow Bloop there, in its settings under Screen Recording.",
   "could-not-start": "The computer could not start it. Check the command.",
+  person: "Somebody is using that computer right now. Try again in a moment.",
+  changed:
+    "That window changed, so nothing was done. The agent has to look again.",
+  private:
+    "That window shows something private now, so nothing was done there.",
+  gone: "That window is closed. Choose another one.",
+  "not-usable-now":
+    "That can’t be used right now, so nothing was done. The agent has to look again.",
+  paused: "The agent is stopped, so nothing was done. Let it go on first.",
+  behind:
+    "Another window is in front of that one. Move it away on the computer, then try again.",
+  "hands-not-allowed":
+    "The computer doesn’t let Bloop use its windows. Allow Bloop there, in its settings under Accessibility.",
   audit: "The computer can’t keep its record. Open Reach there.",
   busy: "The computer is busy with other requests. Try again in a moment.",
+};
+/** The same reasons, where an agent asked and not the person: a yes counts
+    once, so only the agent can ask again. */
+const AGENT: Record<string, string> = {
+  ...Object.fromEntries(
+    ["unknown-card", "card-used", "card-expired", "card-changed"].map((why) => [
+      why,
+      "The agent no longer waits for that. Let it ask again.",
+    ]),
+  ),
+  // The yes was used up, and nothing came of it.
+  "too-many-running":
+    "Four programs run already, so this one was not started. Stop one, then let the agent ask again.",
+  "program-changed":
+    "That program changed after the agent asked, so it was not started. Let the agent ask again.",
+  "outside-folders":
+    "The folder for that is gone or was moved, so nothing was started. Let the agent ask again.",
+  "could-not-start":
+    "The computer could not start that program, so nothing ran. Let the agent ask again.",
+  "partly-done":
+    "It clicked there but did not type. Look at the window before you go on.",
+  "maybe-done":
+    "Only a part of that may have been done. Look at the window before you go on.",
+  "person-came":
+    "Somebody is using that computer, so nothing was done. Let the agent ask again.",
+  behind:
+    "Another window is in front of that one, so nothing was done. Move it away on the computer, then let the agent ask again.",
+  failed: "The computer could not do that. Let the agent ask again.",
 };
 export const sentence = (why: string) =>
   WHY[why] ?? "The computer refused this. Open Reach there, then try again.";
@@ -195,6 +263,13 @@ export type Waiting = {
   /** When it stops being good, by this phone's own clock. */
   ends: number;
 };
+/** What an agent waits for. */
+export type Asked = { ends: number; nonce: string } & (
+  | { kind: "run"; card: Card }
+  | { kind: "touch"; card: TouchCard }
+  /** Not one this phone can show, so not one to approve. */
+  | { kind: "odd" }
+);
 /** What one program wrote, as far as this page has it. */
 export type Shown = {
   run: Run;
@@ -216,6 +291,8 @@ export class Pulse {
   numbers?: Numbers;
   /** The command that waits for the person. */
   waiting?: Waiting;
+  /** What the agent there waits for. */
+  asked?: Asked;
   /** The program whose output is open, and that output. */
   open?: Shown;
   /** The one output being followed. */
@@ -268,6 +345,7 @@ export class Pulse {
       this.way = "here";
       this.wait = 1000;
       this.allowed = a;
+      this.hearAgent();
       const look = this.lease("look");
       if (!look) this.numbers = undefined;
       else if (this.looking !== look.id) void this.look(look.id);
@@ -290,6 +368,7 @@ export class Pulse {
     this.numbers = undefined;
     if (this.way !== "not-yours") this.way = how === "off" ? "off" : "away";
     this.allowed = undefined;
+    this.asked = undefined;
     this.changed();
     if (document.hidden) return;
     this.timer = window.setTimeout(() => void this.hello(), this.wait);
@@ -309,14 +388,18 @@ export class Pulse {
     this.allowed?.leases.find((l) => l.may === may);
 
   /** One question with one answer. Rejects with a sentence for the person. */
-  private async ask(ask: object): Promise<any> {
+  private async ask(
+    ask: object,
+    words: Record<string, string> = {},
+  ): Promise<any> {
     let answer: any;
     const how = await this.stream(ask, (a) => {
       answer = a;
       return false;
     });
     if (!answer) throw new Error(how === "off" ? OFF : AWAY);
-    if (answer.say === "no") throw new Error(sentence(answer.why));
+    if (answer.say === "no")
+      throw new Error(words[answer.why] ?? sentence(answer.why));
     return answer;
   }
   private runLease() {
@@ -394,6 +477,51 @@ export class Pulse {
         nonce: card.nonce,
       }).catch(() => {});
   }
+  /** Keeps what the agent waits for, with the time it has by this phone's own
+      clock from when it came. */
+  private hearAgent() {
+    const asks = this.allowed!.agent?.card;
+    if (!asks) return void (this.asked = undefined);
+    const card =
+      asks.kind === "run"
+        ? readCard(asks.card)
+        : asks.kind === "touch"
+          ? readTouchCard(asks.card)
+          : undefined;
+    const nonce = String((asks.card as Card)?.nonce);
+    if (this.asked?.nonce === nonce) return;
+    if (!card || card.host !== this.device.id)
+      this.asked = { kind: "odd", nonce, ends: 0 };
+    else {
+      const lasts = Math.min(Math.max(card.expires_at - card.made_at, 0), 300);
+      const ends = Date.now() + lasts * 1000;
+      this.asked =
+        "touch" in card
+          ? { kind: "touch", nonce, ends, card }
+          : { kind: "run", nonce, ends, card };
+    }
+  }
+  /** Signs what the agent waits for, which is what is shown and nothing else. */
+  async approveAgent(asked: Asked) {
+    const lease = this.runLease().id;
+    const key = reachChoice().key;
+    if (!key) throw new Error(sentence("unknown-key"));
+    if (asked.kind === "odd") throw new Error(AGENT["card-changed"]);
+    const approval = await approve(asked.card, key);
+    const { nonce } = asked;
+    await this.ask({ ask: "agent-approve", lease, nonce, approval }, AGENT);
+  }
+  declineAgent = ({ nonce }: Asked) =>
+    this.ask({ ask: "agent-decline", lease: this.runLease().id, nonce }, AGENT);
+  /** Takes over from the agent, or lets it go on. */
+  pauseAgent = (on: boolean) =>
+    this.ask({ ask: "agent-pause", lease: this.runLease().id, on });
+  /** Hands the agent one picture of a window, with a question about it. */
+  showAgent = (window: number, text: string) => {
+    const l = this.lease("glass");
+    if (!l) throw new Error(sentence("no-lease"));
+    return this.ask({ ask: "agent-show", lease: l.id, window, text });
+  };
   /** The windows that may be seen. */
   windows = async (): Promise<Window[]> => {
     const l = this.lease("glass");

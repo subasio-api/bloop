@@ -14,10 +14,10 @@ const ON: Modules = Modules {
     reach: true,
     ..Modules::NONE
 };
-const HOUR: Duration = Duration::from_secs(3600);
+pub(super) const HOUR: Duration = Duration::from_secs(3600);
 const PAGE: &str = "https://192.168.1.20:8443";
 
-async fn bind(dir: &Path, modules: Modules) -> Arc<Node> {
+pub(super) async fn bind(dir: &Path, modules: Modules) -> Arc<Node> {
     let flow = lab::Flow {
         alone: true,
         ..Default::default()
@@ -27,15 +27,15 @@ async fn bind(dir: &Path, modules: Modules) -> Arc<Node> {
         .0
 }
 /// A computer with Reach on, and a phone of the same person.
-struct Two {
+pub(super) struct Two {
     dir: tempfile::TempDir,
-    host: Arc<Node>,
-    reach: Arc<Reach>,
+    pub host: Arc<Node>,
+    pub reach: Arc<Reach>,
     phone: Arc<Node>,
-    me: String,
+    pub me: String,
 }
 impl Two {
-    async fn new() -> Two {
+    pub async fn new() -> Two {
         let dir = tempfile::tempdir().unwrap();
         let host = bind(&dir.path().join("host"), ON).await;
         let phone = bind(&dir.path().join("phone"), Modules::NONE).await;
@@ -56,13 +56,13 @@ impl Two {
             me,
         }
     }
-    fn work(&self) -> PathBuf {
+    pub fn work(&self) -> PathBuf {
         self.dir.path().join("work").canonicalize().unwrap()
     }
-    async fn call(&self) -> Connection {
+    pub async fn call(&self) -> Connection {
         dial(&self.phone, &self.host).await.unwrap()
     }
-    async fn allow(&self, may: May, lasts: Duration) -> Result<()> {
+    pub async fn allow(&self, may: May, lasts: Duration) -> Result<()> {
         let (reach, me) = (self.reach.clone(), self.me.clone());
         spawn_blocking(move || {
             // As in the app, on a thread of its own.
@@ -78,7 +78,7 @@ async fn dial(from: &Node, to: &Node) -> Result<Connection> {
     let asked = from.endpoint.connect(at, protocol::REACH_ALPN);
     Ok(timeout(Duration::from_secs(10), asked).await??)
 }
-async fn open(c: &Connection, ask: &Ask) -> (SendStream, RecvStream) {
+pub(super) async fn open(c: &Connection, ask: &Ask) -> (SendStream, RecvStream) {
     let (mut s, r) = c.open_bi().await.unwrap();
     wire::put(&mut s, ask).await.unwrap();
     (s, r)
@@ -87,20 +87,20 @@ async fn next(r: &mut RecvStream) -> Answer {
     let frame = timeout(Duration::from_secs(15), wire::take(r)).await;
     frame.expect("an answer in time").unwrap().unwrap()
 }
-async fn ask(c: &Connection, a: Ask) -> Answer {
+pub(super) async fn ask(c: &Connection, a: Ask) -> Answer {
     next(&mut open(c, &a).await.1).await
 }
-fn no(why: &str) -> Answer {
+pub(super) fn no(why: &str) -> Answer {
     Answer::no(why)
 }
-async fn leases(c: &Connection) -> Vec<wire::Lease> {
+pub(super) async fn leases(c: &Connection) -> Vec<wire::Lease> {
     match ask(c, Ask::Hello).await {
         Answer::Allowed { leases, .. } => leases,
         other => panic!("{other:?}"),
     }
 }
 /// What `hello` says once `fits` agrees.
-async fn hears(r: &mut RecvStream, fits: impl Fn(&Answer) -> bool) -> Answer {
+pub(super) async fn hears(r: &mut RecvStream, fits: impl Fn(&Answer) -> bool) -> Answer {
     loop {
         let a = next(r).await;
         if fits(&a) {
@@ -111,14 +111,14 @@ async fn hears(r: &mut RecvStream, fits: impl Fn(&Answer) -> bool) -> Answer {
 }
 
 /// The page's key, as WebCrypto makes one.
-struct Page(sign::EcdsaKeyPair);
+pub(super) struct Page(sign::EcdsaKeyPair);
 impl Page {
-    fn new() -> Page {
+    pub fn new() -> Page {
         let (form, random) = (&sign::ECDSA_P256_SHA256_FIXED_SIGNING, SystemRandom::new());
         let saved = sign::EcdsaKeyPair::generate_pkcs8(form, &random).unwrap();
         Page(sign::EcdsaKeyPair::from_pkcs8(form, saved.as_ref(), &random).unwrap())
     }
-    fn key(&self) -> Key {
+    pub fn key(&self) -> Key {
         Key {
             kind: "web-crypto".into(),
             id: URL_SAFE_NO_PAD.encode(b"page"),
@@ -129,7 +129,10 @@ impl Page {
     #[cfg(unix)]
     fn sign(&self, card: &Value) -> Value {
         let card: policy::ActionCard = serde_json::from_value(card.clone()).unwrap();
-        let bytes = Approval::web_crypto_bytes(&card, PAGE);
+        self.sign_card(&card)
+    }
+    pub fn sign_card(&self, card: &impl policy::Signable) -> Value {
+        let bytes = Approval::web_crypto_bytes(card, PAGE);
         let signature = self.0.sign(&SystemRandom::new(), &bytes).unwrap();
         serde_json::to_value(Approval::WebCrypto {
             id: b"page".to_vec(),
@@ -331,17 +334,27 @@ fn nothing_here_can_capture_the_screen_or_make_input() {
         include_str!("board.rs"),
         include_str!("pulse.rs"),
         include_str!("rules.rs"),
+        include_str!("pilot/mod.rs"),
+        include_str!("pilot/mcp.rs"),
+        include_str!("pilot/line.rs"),
     ];
     assert!(!others.concat().contains("show::touch"));
     let glass = include_str!("glass.rs");
     assert_eq!(glass.matches("show::touch(").count(), 1);
     assert_eq!(glass.matches("session.input()").count(), 1);
+    // An agent's touch has one way there, and a signature is on it.
+    assert_eq!(others.concat().matches("signed_touch(").count(), 1);
+    assert_eq!(others.concat().matches("touch_signed(").count(), 1);
+    assert!(!others.concat().contains("session.input()"));
     let all = [
         include_str!("mod.rs"),
         include_str!("board.rs"),
         include_str!("pulse.rs"),
         include_str!("rules.rs"),
         include_str!("glass.rs"),
+        include_str!("pilot/mod.rs"),
+        include_str!("pilot/mcp.rs"),
+        include_str!("pilot/line.rs"),
         include_str!("../../Cargo.toml"),
         include_str!("../../../../src-tauri/src/main.rs"),
         include_str!("../../../../src-tauri/src/reach.rs"),
