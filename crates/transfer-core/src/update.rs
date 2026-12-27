@@ -5,10 +5,8 @@
 //! only the downloads are. So nothing in the feed can make an update
 //! mandatory. The rule lives in this build instead:
 //!
-//! - a release on a newer release line (a higher `major.minor`) than this
-//!   copy is required: this copy is older than the minimum supported release;
-//! - a newer release on the same line is optional and installs on Quit, as
-//!   before;
+//! - every newer release is required, a patch as well (the owner's decision for
+//!   1.0.0; until 0.6.0 a patch was optional and installed on Quit);
 //! - the release must be signed for exactly the version the feed names, so a
 //!   feed cannot pass an old signed download off as a newer one.
 //!
@@ -77,9 +75,7 @@ impl std::fmt::Display for Release {
 pub enum Need {
     /// Not newer than this copy; ignored.
     None,
-    /// Newer on the same line; installs on Quit.
-    Optional,
-    /// A newer line: this copy is below the minimum supported release.
+    /// Newer: this copy is below the minimum supported release.
     Required,
 }
 
@@ -115,10 +111,8 @@ pub fn judge(running: &str, offered: &str, signature: &str) -> Result<Need> {
     );
     Ok(if offered <= running {
         Need::None
-    } else if offered.line() > running.line() {
-        Need::Required
     } else {
-        Need::Optional
+        Need::Required
     })
 }
 
@@ -187,8 +181,8 @@ impl UpdateStatus {
         self.required |= need == Need::Required;
         self.error.clear();
     }
-    /// Checking, downloading or installing went wrong. An optional update
-    /// goes quiet and is tried again later; a required one stays on screen.
+    /// Checking, downloading or installing went wrong. One that was
+    /// not verified yet goes quiet and is tried again; a required one stays.
     pub fn failed(&mut self, error: impl Into<String>) {
         if self.required {
             self.phase = Phase::Failed;
@@ -209,8 +203,6 @@ impl UpdateStatus {
         self.error = "The update did not install. Your files, history and devices are unchanged. \
                       Try again, or download Bloop from GitHub."
             .into();
-        // Install is only offered for a downloaded release, so the failure is
-        // worth showing even for an optional one.
     }
     /// Sending and pairing stop until the required release is installed.
     pub fn blocks(&self) -> bool {
@@ -418,11 +410,12 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_release_line_is_required_and_a_patch_is_optional() -> Result<()> {
+    fn every_newer_release_is_required() -> Result<()> {
         let sig = |v: &str| signature(&format!("timestamp:1\tfile:Bloop.app.tar.gz\tversion:{v}"));
         assert_eq!(judge("0.4.2", "0.5.0", &sig("0.5.0"))?, Need::Required);
         assert_eq!(judge("0.4.2", "1.0.0", &sig("1.0.0"))?, Need::Required);
-        assert_eq!(judge("0.5.0", "0.5.1", &sig("0.5.1"))?, Need::Optional);
+        assert_eq!(judge("1.0.0", "1.0.1", &sig("1.0.1"))?, Need::Required);
+        assert_eq!(judge("1.0.0-rc.1", "1.0.0", &sig("1.0.0"))?, Need::Required);
         // Never a downgrade, never the same release again.
         assert_eq!(judge("0.5.0", "0.5.0", &sig("0.5.0"))?, Need::None);
         assert_eq!(judge("0.5.1", "0.4.9", &sig("0.4.9"))?, Need::None);
@@ -514,19 +507,6 @@ mod tests {
         ] {
             assert!(!gated(op), "{op} must keep working");
         }
-    }
-
-    #[test]
-    fn an_optional_update_never_blocks() {
-        let v = Release::parse("0.5.1").unwrap();
-        let mut s = UpdateStatus::default();
-        s.downloading(v);
-        s.ready(v, Need::Optional);
-        assert_eq!(s.phase, Phase::Ready);
-        assert!(!s.blocks());
-        assert!(ensure_current(&s).is_ok());
-        s.nothing();
-        assert_eq!(s, UpdateStatus::default());
     }
 
     #[test]

@@ -116,7 +116,7 @@ writeFileSync(
 - **Apple silicon Mac** — Download Bloop_${version}_aarch64.dmg and drag Bloop into Applications.
 - **Windows x64** — Download Bloop_${version}_x64-setup.exe. An MSI is also available for managed installs.
 
-Quit any older copy from the tray before replacing it. Versions through 0.3.0 need a manual install. Starting with 0.4.0, Bloop checks for signed updates in normal mode and installs a ready update on idle tray Quit. The installers have no Apple notarization or Windows publisher certificate. Check SHA256SUMS.txt before opening. The .sig files and latest.json are for the updater.
+Quit any older copy from the tray before replacing it. Versions through 0.3.0 need a manual install. Starting with 0.4.0, Bloop checks for signed updates in normal mode and installs a ready update. The installers have no Apple notarization or Windows publisher certificate. Check SHA256SUMS.txt before opening. The .sig files and latest.json are for the updater.
 
 ## Changes
 

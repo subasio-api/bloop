@@ -9,7 +9,7 @@ Transfer files and folders between macOS and Windows with a Tauri desktop app or
 - **Mac with Apple silicon** — Choose the aarch64 DMG and drag Bloop into Applications.
 - **Windows x64** — Choose the setup EXE for a standard installation or the MSI for managed installation.
 
-Quit Bloop from the tray before manually replacing an older version. Versions through 0.3.0 need one manual upgrade. Starting with 0.4.0, Bloop checks for updates at launch and every six hours outside offline-only mode. A ready, verified update installs when you choose **Quit Bloop** from the tray with transfers and phone sharing stopped. Closing the window keeps Bloop running.
+Quit Bloop from the tray before manually replacing an older version. Versions through 0.3.0 need one manual upgrade. Starting with 0.4.0, Bloop checks for updates at launch and every six hours outside offline-only mode. From 1.0.0 every update is required: once it is downloaded and verified, Bloop shows a full-screen update screen and starts no new transfers or pairing until you install it. Running transfers finish first. Closing the window keeps Bloop running.
 
 The updater verifies signatures and version numbers. These builds lack Apple notarization and Windows publisher certificates, so your OS may warn or block installation. Only download installers from this repository. The archive, signatures and latest.json are for the updater.
 
