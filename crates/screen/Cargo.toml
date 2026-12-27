@@ -37,6 +37,10 @@ windows={version="0.62",optional=true,features=[
   "Win32_UI_WindowsAndMessaging",
 ]}
 
+# A test reads what a tree looks like as JSON, on every system.
+[dev-dependencies]
+serde_json.workspace=true
+
 # Builds `src/mac.m`, as it builds libopus. Only on a Mac.
 [build-dependencies]
 cc={version="1",optional=true}
