@@ -11,10 +11,29 @@ pub struct Presence {
 pub(super) struct Entry {
     result: Presence,
     checked: Instant,
-    hint: EndpointAddr,
+    pub(super) hint: EndpointAddr,
     running: bool,
 }
 impl Node {
+    /// As after a check that found the device at `hint`.
+    #[cfg(test)]
+    pub(super) fn found_at(&self, hint: EndpointAddr) {
+        let id = hint.id.to_string();
+        let result = Presence {
+            state: "Reachable",
+            route: String::new(),
+            rtt: 0,
+        };
+        let entry = Entry {
+            result,
+            checked: Instant::now(),
+            hint,
+            running: false,
+        };
+        self.presence.lock().unwrap().insert(id.clone(), entry);
+        self.nudge(&id);
+    }
+
     /// Merge fresh LAN discoveries with the stored hint; never use relays in direct-only mode.
     pub(super) fn route_to(&self, mut addr: EndpointAddr) -> EndpointAddr {
         if let Some(peer) = self.peers.lock().unwrap().get(&addr.id.to_string())
@@ -176,6 +195,9 @@ impl Node {
                     r = node.probe(addr) => r,
                     _ = node.endpoint.closed() => return,
                 };
+                if result.is_ok() {
+                    node.nudge(&id);
+                }
                 if let Some(e) = node.presence.lock().unwrap().get_mut(&id) {
                     e.running = false;
                     e.checked = Instant::now();

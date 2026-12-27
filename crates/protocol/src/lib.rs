@@ -5,8 +5,10 @@ pub mod direct;
 mod files;
 pub mod messages;
 mod more;
+pub mod msg;
 pub mod note;
 pub mod pairing;
+pub mod ratchet;
 mod routes;
 
 pub use browser::*;

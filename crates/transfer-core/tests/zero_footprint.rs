@@ -89,7 +89,8 @@ async fn a_switch_that_is_off_overrides_a_trusted_friend() {
             (What::Message, Module::Message),
             (What::Call, Module::Interact),
         ] {
-            assert_eq!(node.may(&friend, what), modules.on(module), "{what:?}");
+            let on = modules.finished().on(module);
+            assert_eq!(node.may(&friend, what), on, "{what:?}");
         }
         // The core's own permissions do not depend on any switch.
         assert!(node.may(&friend, What::Notes) && node.may(&friend, What::Thumbnails));

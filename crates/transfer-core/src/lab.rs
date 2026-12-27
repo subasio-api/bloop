@@ -43,6 +43,9 @@ pub struct Flow {
     pub channels_only: bool,
     /// Speak only `bloop/1`, as versions before 0.6 do.
     pub old: bool,
+    /// Neither look for devices on the local network nor be found there. Many
+    /// nodes on one computer otherwise drown each other's packets.
+    pub alone: bool,
 }
 impl Default for Flow {
     fn default() -> Self {
@@ -53,6 +56,7 @@ impl Default for Flow {
             pace: Pace::Cubic,
             channels_only: false,
             old: false,
+            alone: false,
         }
     }
 }

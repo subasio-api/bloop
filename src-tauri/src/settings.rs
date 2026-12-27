@@ -120,6 +120,7 @@ impl Settings {
             .store(self.known_only, std::sync::atomic::Ordering::Relaxed);
         n.keep_history(!self.no_history);
         *n.hold_after.lock().unwrap() = hold::hold_after_secs(self.hold_after_secs);
+        n.people_loaded();
     }
     pub(crate) fn forget(&mut self, id: &str) {
         self.saved.remove(id);

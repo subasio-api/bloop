@@ -3,6 +3,7 @@ mod files;
 pub mod hold;
 #[doc(hidden)]
 pub mod lab;
+pub mod message;
 pub mod modules;
 mod notes;
 mod pairing;
@@ -447,6 +448,8 @@ pub struct Node {
     /// The optional modules this run started with. Changing one means
     /// binding again, because the offered protocols are fixed here.
     modules: Modules,
+    /// The messages, while that module is on.
+    messages: Option<message::Messages>,
 }
 /// An endpoint waiting on the relays of `home`, with its direct channel to
 /// phones. A fresh channel each time, so a closed endpoint keeps nothing.
@@ -471,14 +474,16 @@ async fn open_endpoint(
         builder = builder.clear_ip_transports();
     }
     let direct = Direct::default();
-    let mut alpns = vec![
+    // This order decides when a device offers several, so a module comes
+    // before what stands in for it: messages before notes.
+    let mut alpns = modules.alpns();
+    alpns.extend([
         PRESENCE_ALPN.to_vec(),
         ALPN2.to_vec(),
         ALPN.to_vec(),
         DIRECT_ALPN.to_vec(),
         NOTE_ALPN.to_vec(),
-    ];
-    alpns.extend(modules.alpns());
+    ]);
     let endpoint = builder
         .secret_key(secret)
         .add_custom_transport(Arc::new(direct.clone()))
@@ -588,7 +593,7 @@ impl Node {
             advertised,
             own_dropped,
             flow,
-            modules,
+            modules.finished(),
         )
         .await
     }
@@ -599,7 +604,7 @@ impl Node {
         advertised: String,
         own_dropped: bool,
         flow: lab::Flow,
-        modules: Modules,
+        mut modules: Modules,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
         fs::create_dir_all(&store)?;
         let key = store.join("identity");
@@ -614,6 +619,19 @@ impl Node {
         }
         let secret =
             SecretKey::from_bytes(&fs::read(key)?.try_into().ok().context("Invalid identity")?);
+        // Messages that do not open are left alone and said. The rest of Bloop
+        // works, and other devices see one without messages.
+        let mut warnings = vec![];
+        let messages = match (modules.on(Module::Message)).then(|| message::Messages::open(&store))
+        {
+            Some(Ok(m)) => Some(m),
+            Some(Err(e)) => {
+                modules.set(Module::Message, false);
+                warnings.push(format!("Messages are unavailable. {e:#}."));
+                None
+            }
+            None => None,
+        };
         // The owner's relay is the home when this build lists one. If it does
         // not answer in time (down, blocked, or this device is not on its
         // allowlist), wait on the public relays instead, as before.
@@ -636,7 +654,7 @@ impl Node {
         // Multicast can be unavailable on restricted networks. It must not
         // prevent the internet transport or manually paired devices from working.
         // Unit tests of internet mode must not take the shortcut across this computer.
-        let mdns = (offline || !cfg!(test)).then(|| {
+        let mdns = ((offline || !cfg!(test)) && !flow.alone).then(|| {
             MdnsAddressLookup::builder()
                 .service_name("bloop")
                 .build(endpoint.id())
@@ -664,7 +682,7 @@ impl Node {
             peers: Default::default(),
             presence: Default::default(),
             discovery_available,
-            restore_warnings: Default::default(),
+            restore_warnings: Mutex::new(warnings),
             jobs: Default::default(),
             folder: Mutex::new(folder),
             trusted: Default::default(),
@@ -690,7 +708,11 @@ impl Node {
             release: Default::default(),
             heard: Default::default(),
             modules,
+            messages,
         });
+        if node.messages.is_some() {
+            tokio::spawn(node.clone().send_messages());
+        }
         if let Some(mut stream) = stream {
             let n = node.clone();
             tokio::spawn(async move {
@@ -711,6 +733,7 @@ impl Node {
                 let n = n.clone();
                 tokio::spawn(async move {
                     if let Ok(c) = incoming.await {
+                        n.nudge(&c.remote_id().to_string());
                         if c.alpn() == PRESENCE_ALPN {
                             // The authenticated handshake is the presence proof.
                             let _ = timeout(Duration::from_secs(5), c.closed()).await;
@@ -723,6 +746,11 @@ impl Node {
                         } else if c.alpn() == NOTE_ALPN {
                             if let Err(e) = n.take_note(&c).await {
                                 eprintln!("Note not received: {e:#}");
+                            }
+                            c.close(0u32.into(), b"");
+                        } else if c.alpn() == protocol::MSG_ALPN {
+                            if let Err(e) = n.take_messages(&c).await {
+                                eprintln!("Message not received: {e:#}");
                             }
                             c.close(0u32.into(), b"");
                         } else if let Err(e) = n.handle(c.clone()).await {
@@ -772,6 +800,8 @@ impl Node {
                 if peers.len() < 1024 || peers.contains_key(&id.to_string()) {
                     peers.insert(id.to_string(), Peer { name, id, route });
                     self.discovered.send_replace(id);
+                    drop(peers);
+                    self.nudge(&id.to_string());
                 }
             }
             DiscoveryEvent::Expired { endpoint_id } => {

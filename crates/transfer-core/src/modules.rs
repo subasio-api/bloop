@@ -91,16 +91,20 @@ impl Modules {
             Module::Reach => self.reach = on,
         }
     }
-    fn chosen(&self, m: Module) -> bool {
+    pub fn on(&self, m: Module) -> bool {
         match m {
             Module::Message => self.message,
             Module::Interact => self.interact,
             Module::Reach => self.reach,
         }
     }
-    /// Switched on, and finished in this version.
-    pub fn on(&self, m: Module) -> bool {
-        self.chosen(m) && m.built()
+    /// The same switches, with every module this version has not finished off.
+    /// [`crate::Node::bind_modules`] starts with these, whatever was saved.
+    pub fn finished(mut self) -> Self {
+        for m in Module::ALL {
+            self.set(m, self.on(m) && m.built());
+        }
+        self
     }
     /// The protocols to offer besides the core ones.
     pub(crate) fn alpns(&self) -> Vec<Vec<u8>> {
@@ -134,7 +138,7 @@ mod tests {
     #[test]
     fn an_unfinished_module_stays_off_whatever_the_settings_say() {
         for m in Module::ALL {
-            assert_eq!(EVERY.on(m), m.built(), "{m:?}");
+            assert_eq!(EVERY.finished().on(m), m.built(), "{m:?}");
             assert_eq!(Module::offered().contains(&m.name()), m.built(), "{m:?}");
         }
         // Not in 0.7.0. Changing this line is a decision to release them.

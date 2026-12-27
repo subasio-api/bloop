@@ -36,6 +36,17 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - Off costs nothing: no protocol, task, thread, file or element beyond those of 0.6.0, and `settings.json` does not mention modules. `npm run test:footprint` compares the engine with v0.6.0 on the same computer (add `-- --app` for the Mac app), and `web/e2e/zero-footprint.spec.ts` compares the window.
 - Turning a module on or off restarts the network, so it waits until no files are moving and no request is waiting.
 
+## Message: `bloop/msg/1` (0.7.0, engine only, no screen yet)
+- For trusted friends. Both the switch and the person's permission are checked for every message, on both sides. While Bloop is starting and has not loaded its people yet, a device waits for its answer instead of being refused.
+- A stream carries one framed `Ask` (`Keys`; `Take` with an id and the sealed bytes; `Holds`, `Hold` and `Carry`, below) and its `Answer` (`Refused`, `Keys`, `Kept`, `Unreadable`, `Held`). Frames are at most 64 KiB, text at most 4,000 characters. New variants and fields go at the end only.
+- Sealing is Olm (3DH and Double Ratchet, `vodozemac`). Keys are asked for over the authenticated connection, so the first message to a device needs both on at the same time. Nothing is held by a server.
+- A message is sealed once, in the same transaction that saves the ratchet, and the same bytes are sent until answered `Kept`, which is said only once it is on disk. The receiver knows a repeat by its id. `Unreadable` means a new line and a new seal under the same id.
+- It waits up to 30 days per device, at most 500 per device, then shows as expired. A device is tried when it shows itself, otherwise every 30 seconds slowing to 10 minutes. One that turns out to have arrived after all changes from expired to delivered.
+- When another device now has a friend's old address and answers there, each known network address is called by itself, so a wrong answer at one does not end the call at the right one.
+- Another of your own computers can hold messages while this one is off. It is off until turned on there. It keeps the sealed bytes, which it cannot open, at most 500 for each device and no longer than the message would wait, and deletes them once delivered. The message still shows as waiting until the author hears that it arrived. The friend takes one only from a computer saved as the same person as its author, and only on a line the author already opened.
+- A device without messages gets text of up to 500 characters as a `bloop/note/1` note, never if it was already sent as a message. A note has no id, so one without an answer is shown as unsure and not sent again.
+- `messages.db` is SQLCipher with full-text search. Its key is `message.key`, readable by this user only, or on Windows an entry in Credential Manager. That protects a copied database, not against someone who can read this user's files. Without its key the database is left as it is and Message stays off.
+
 ## Transfers: `bloop/2`, with `bloop/1` for 0.4.2
 - Computers offer `bloop/2` and `bloop/1`; `bloop/2` is used when both have it. `bloop/1` is unchanged for 0.4.2.
 - The file list is sent without hashing anything. A file's hash in it stands for name, size and date only. A sender talking to `bloop/1` reads and hashes every file first and redials.

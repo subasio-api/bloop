@@ -650,6 +650,14 @@ impl People {
         self.vouched(key).is_some_and(|p| p.tier == Tier::Own)
     }
 
+    /// Your own computers, with nothing about them in doubt.
+    pub fn own_computers(&self) -> Vec<String> {
+        (self.people.iter().flat_map(|p| &p.devices))
+            .filter(|d| d.kind == Kind::Computer && self.own(&d.key))
+            .map(|d| d.key.clone())
+            .collect()
+    }
+
     /// What to do with a transfer from this key. `away` means nobody answered
     /// in time or the computer is locked.
     pub fn incoming(&self, key: &str, away: bool) -> Arrival {
