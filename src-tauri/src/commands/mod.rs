@@ -240,7 +240,13 @@ pub(crate) async fn execute(
         | Op::Module => settings::run(&app, d, &n, op, value).await?,
         Op::People => people::run(d, &n, value).await?,
         Op::PairShow | Op::PairJoin | Op::PairEnd => pairing::run(&app, d, n, op, value).await?,
-        Op::Messages | Op::MessageSend | Op::MessageRead | Op::MessageTyping | Op::MessageHold => {
+        Op::Messages
+        | Op::MessageSend
+        | Op::MessageRead
+        | Op::MessageTyping
+        | Op::MessageHold
+        | Op::MessageRing
+        | Op::MessageVoice => {
             return message::run(d, n, op, value, paths).await;
         }
         Op::UnpackHeld | Op::DiscardHeld => return held::run(n, op, value).await,

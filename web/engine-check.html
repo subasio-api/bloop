@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The real engine and the real message store without any screen, for the
+         offline browser checks. It may ask nobody but this computer. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="robots" content="noindex" />
+    <title>Bloop engine check</title>
+  </head>
+  <body>
+    <script type="module" src="./engine-check.ts"></script>
+  </body>
+</html>

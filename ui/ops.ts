@@ -55,6 +55,8 @@ export const OPS = [
   "message-read",
   "message-typing",
   "message-hold",
+  "message-ring",
+  "message-voice",
   "copy",
   "reveal-file",
   "reveal",

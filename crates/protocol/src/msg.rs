@@ -10,7 +10,7 @@
 //! So a retry can be recognised without opening it.
 //!
 //! Later versions add variants at the end of the enums and fields after
-//! [`Content`], as [`Files`] already is. This one answers [`Answer::Refused`] to an ask it does not
+//! [`Content`], as [`Files`] and [`Voice`] already are. This one answers [`Answer::Refused`] to an ask it does not
 //! know, and ignores what follows a content. Nothing here is trusted before
 //! [`Content::checked`].
 use crate::ratchet::Sealed;
@@ -64,6 +64,11 @@ pub enum Ask {
     Read {
         ids: Vec<MessageId>,
     },
+    /// Where to ring this phone when something waits for it while it is away,
+    /// or `None` to stop. See [`Push`].
+    Wake {
+        push: Option<Push>,
+    },
 }
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -82,6 +87,50 @@ pub enum Answer {
     Held,
 }
 
+/// How to make a phone show that something is waiting. The phone's browser gave
+/// it an address at Apple, Google or Mozilla, which shows a notice only for
+/// whoever holds this key. The phone made the key itself, for nothing else. What
+/// is sent there has no content at all, so nobody can put any in.
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Push {
+    pub endpoint: String,
+    /// The P-256 key pair: the point, uncompressed, and the number behind it.
+    pub public: Vec<u8>,
+    pub private: [u8; 32],
+}
+impl std::fmt::Debug for Push {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Push")
+    }
+}
+impl Push {
+    /// The services browsers use. Nothing else is ever called, whatever a phone
+    /// says: a computer must not be made to knock on doors for somebody.
+    const SERVICES: [&str; 4] = [
+        "push.apple.com",
+        "fcm.googleapis.com",
+        "push.services.mozilla.com",
+        "notify.windows.com",
+    ];
+    pub fn checked(self) -> Option<Self> {
+        (self.origin().is_some() && self.public.len() == 65 && self.public[0] == 4).then_some(self)
+    }
+    /// The service it belongs to, as `https://host`.
+    pub fn origin(&self) -> Option<String> {
+        let at = url::Url::parse(&self.endpoint).ok()?;
+        let host = at.host_str()?;
+        let known = (Self::SERVICES.iter()).any(|s| {
+            host.strip_suffix(s)
+                .is_some_and(|x| x.is_empty() || x.ends_with('.'))
+        });
+        let plain = at.scheme() == "https"
+            && at.port().is_none()
+            && at.username().is_empty()
+            && at.password().is_none();
+        (known && plain && self.endpoint.len() <= 2048).then(|| format!("https://{host}"))
+    }
+}
+
 /// What a sealed message says.
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub struct Content {
@@ -97,6 +146,51 @@ pub struct Content {
     /// only for that kind.
     #[serde(skip)]
     pub files: Option<Files>,
+    /// What a [`Content::VOICE`] brings, written the same way.
+    #[serde(skip)]
+    pub voice: Option<Voice>,
+}
+/// A piece of a voice note. A note is sent while it is being spoken, so it is
+/// several messages, each kept and acknowledged like any other. The pieces of
+/// one note, put together in order, are one Opus recording.
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct Voice {
+    /// The note it belongs to: the id of the message with the first piece.
+    pub note: MessageId,
+    pub part: u16,
+    /// Nothing comes after it. Such a piece may be empty.
+    pub last: bool,
+    /// How long the note is up to here, in milliseconds.
+    pub ms: u32,
+    pub bytes: Vec<u8>,
+}
+impl Voice {
+    /// The most bytes of one piece. With its seal it fits a frame.
+    pub const PART: usize = 40 * 1024;
+    /// The most pieces of one note.
+    pub const PARTS: u16 = 300;
+    /// The longest note that is recorded. A little more is read.
+    pub const LENGTH: u32 = 2 * 60 * 1000;
+
+    /// The container a recording starts with, as browsers name it. Only what
+    /// browsers record Opus in.
+    pub fn kind(bytes: &[u8]) -> Option<&'static str> {
+        match bytes {
+            [0x1a, 0x45, 0xdf, 0xa3, ..] => Some("audio/webm"),
+            [b'O', b'g', b'g', b'S', ..] => Some("audio/ogg"),
+            _ => None,
+        }
+    }
+    fn checked(self, id: &MessageId) -> Option<Self> {
+        let first = self.part == 0;
+        (self.bytes.len() <= Self::PART
+            && (self.last || !self.bytes.is_empty())
+            && self.part < Self::PARTS
+            && self.ms <= 2 * Self::LENGTH
+            && first == (self.note == *id)
+            && (!first || Self::kind(&self.bytes).is_some()))
+        .then_some(self)
+    }
 }
 /// Files sent along with a message. They travel as an ordinary transfer, which
 /// is offered, accepted and verified like any other; this only says which one
@@ -135,11 +229,13 @@ impl Files {
 impl Content {
     pub const TEXT: u8 = 0;
     pub const FILES: u8 = 1;
+    pub const VOICE: u8 = 2;
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        Ok(match &self.files {
-            Some(files) => postcard::to_stdvec(&(self, files))?,
-            None => postcard::to_stdvec(self)?,
+        Ok(match (&self.files, &self.voice) {
+            (Some(files), _) => postcard::to_stdvec(&(self, files))?,
+            (_, Some(voice)) => postcard::to_stdvec(&(self, voice))?,
+            _ => postcard::to_stdvec(self)?,
         })
     }
     /// The content in these bytes, checked.
@@ -148,6 +244,10 @@ impl Content {
         if content.kind == Self::FILES {
             let (files, _later) = postcard::take_from_bytes::<Files>(later).ok()?;
             content.files = Some(files.checked()?);
+        }
+        if content.kind == Self::VOICE {
+            let (voice, _later) = postcard::take_from_bytes::<Voice>(later).ok()?;
+            content.voice = Some(voice.checked(&content.id)?);
         }
         content.checked()
     }
@@ -219,6 +319,7 @@ mod tests {
             re: Some([8; 16]),
             text: text.into(),
             files: None,
+            voice: None,
         }
     }
     fn files() -> Files {
@@ -237,6 +338,136 @@ mod tests {
             files: Some(files),
             ..content("")
         }
+    }
+
+    fn spoken(voice: Voice) -> Content {
+        Content {
+            kind: Content::VOICE,
+            voice: Some(voice),
+            ..content("")
+        }
+    }
+    fn voice() -> Voice {
+        Voice {
+            note: [7; 16],
+            part: 0,
+            last: false,
+            ms: 1000,
+            bytes: vec![0x1a, 0x45, 0xdf, 0xa3],
+        }
+    }
+
+    #[test]
+    fn a_piece_of_a_voice_note_is_checked() {
+        let sent = spoken(voice());
+        let bytes = sent.encode().unwrap();
+        assert_eq!(Content::decode(&bytes), Some(sent.clone()));
+        let later = [bytes.clone(), vec![9; 5]].concat();
+        assert_eq!(Content::decode(&later), Some(sent));
+        assert_eq!(Content::decode(&bytes[..bytes.len() - 1]), None);
+        let next = Voice {
+            note: [1; 16],
+            part: 1,
+            bytes: vec![1],
+            ..voice()
+        };
+        // The end may bring nothing more.
+        let end = Voice {
+            last: true,
+            bytes: vec![],
+            ..next.clone()
+        };
+        for good in [next.clone(), end] {
+            assert!(Content::decode(&spoken(good).encode().unwrap()).is_some());
+        }
+        for bad in [
+            // No recording, or one of another kind.
+            Voice {
+                bytes: b"<svg onload=x>".to_vec(),
+                ..voice()
+            },
+            // The first piece names the note, and no other does.
+            Voice {
+                note: [1; 16],
+                ..voice()
+            },
+            Voice {
+                note: [7; 16],
+                ..next.clone()
+            },
+            Voice {
+                bytes: vec![],
+                ..next.clone()
+            },
+            Voice {
+                bytes: vec![1; Voice::PART + 1],
+                ..next.clone()
+            },
+            Voice {
+                part: Voice::PARTS,
+                ..next.clone()
+            },
+            Voice {
+                ms: u32::MAX,
+                ..next
+            },
+        ] {
+            let bytes = spoken(bad.clone()).encode().unwrap();
+            assert_eq!(Content::decode(&bytes), None, "{} {}", bad.part, bad.ms);
+        }
+    }
+
+    #[test]
+    fn only_the_browsers_own_services_are_rung() {
+        let push = |endpoint: &str| Push {
+            endpoint: endpoint.into(),
+            public: [vec![4], vec![1; 64]].concat(),
+            private: [3; 32],
+        };
+        for (good, origin) in [
+            (
+                "https://web.push.apple.com/QGuQyavXutnMH",
+                "https://web.push.apple.com",
+            ),
+            (
+                "https://fcm.googleapis.com/fcm/send/a:b",
+                "https://fcm.googleapis.com",
+            ),
+            (
+                "https://updates.push.services.mozilla.com/wpush/v2/x",
+                "https://updates.push.services.mozilla.com",
+            ),
+            (
+                "https://wns2-am3p.notify.windows.com/w/?token=x",
+                "https://wns2-am3p.notify.windows.com",
+            ),
+        ] {
+            assert_eq!(push(good).origin().as_deref(), Some(origin));
+            assert!(push(good).checked().is_some());
+        }
+        for bad in [
+            "http://web.push.apple.com/x",
+            "https://evilpush.apple.com.example/x",
+            "https://notpush.apple.com/x",
+            "https://web.push.apple.com:8443/x",
+            "https://me@web.push.apple.com/x",
+            "https://127.0.0.1/x",
+            "https://192.168.1.1/x",
+            "file:///etc/passwd",
+            "",
+        ] {
+            assert!(push(bad).checked().is_none(), "{bad}");
+        }
+        let key = Push {
+            public: vec![4; 64],
+            ..push("https://web.push.apple.com/x")
+        };
+        assert!(key.checked().is_none());
+        // It never ends up in a log.
+        assert_eq!(
+            format!("{:?}", push("https://web.push.apple.com/x")),
+            "Push"
+        );
     }
 
     #[test]
@@ -287,6 +518,11 @@ mod tests {
         };
         // Sealing adds a few hundred bytes at most.
         assert!(most.encode().unwrap().len() + 1024 < FRAME);
+        let piece = spoken(Voice {
+            bytes: vec![0x1a; Voice::PART],
+            ..voice()
+        });
+        assert!(piece.encode().unwrap().len() + 1024 < FRAME);
         let ids = Ask::Read {
             ids: vec![[9; 16]; READS],
         };
@@ -361,6 +597,13 @@ mod tests {
         );
         assert_eq!(ask(&Ask::Typing), "05");
         assert_eq!(ask(&Ask::Read { ids: vec![id] }), format!("0601{seven}"));
+        assert_eq!(ask(&Ask::Wake { push: None }), "0700");
+        let push = Some(Push {
+            endpoint: "e".into(),
+            public: vec![4, 5],
+            private: other,
+        });
+        assert_eq!(ask(&Ask::Wake { push }), format!("07010165020405{nine}"));
         let answer = |a: &Answer| hex(&postcard::to_stdvec(a).unwrap());
         assert_eq!(answer(&Answer::Refused), "00");
         let keys = Answer::Keys {
@@ -384,6 +627,13 @@ mod tests {
             format!(
                 "01{}0501{}00{one}{two}05612e6a706701ac0204ffd8ffe0",
                 "07".repeat(16),
+                "08".repeat(16)
+            )
+        );
+        assert_eq!(
+            hex(&spoken(voice()).encode().unwrap()),
+            format!(
+                "02{seven}0501{}00{seven}0000e807041a45dfa3",
                 "08".repeat(16)
             )
         );

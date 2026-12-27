@@ -1061,3 +1061,19 @@ dialog.talk {
 .compose button {
   min-height: 44px;
 }
+.voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 220px;
+}
+.voice progress {
+  flex: 1;
+  width: 0;
+  min-width: 60px;
+  margin: 0;
+}
+.voice > small {
+  flex-basis: 100%;
+}

@@ -150,6 +150,26 @@ export function SettingsDialog({ app }: { app: Model }) {
                 </small>
               </>
             )}
+          {snap?.messages && (
+            <>
+              <label>
+                Let phones know when a message waits
+                <input
+                  type="checkbox"
+                  checked={!!snap.messages.rings}
+                  onChange={(e) =>
+                    act("message-ring", e.target.checked ? "on" : "off")
+                  }
+                />
+              </label>
+              <small>
+                For phones that asked for it. This computer then calls the
+                phone’s notification service, run by Apple, Google, Microsoft
+                or Mozilla. It learns this computer’s internet address and the
+                time, never who writes or what.
+              </small>
+            </>
+          )}
           <button className="wide" onClick={() => open("Devices")}>
             Manage devices
           </button>

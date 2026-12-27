@@ -9,6 +9,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Check,
+  File as FileIcon,
   Laptop,
   MessageSquare,
   Pencil,
@@ -27,6 +28,7 @@ import { Request } from "./request";
 import {
   admitReadable,
   confirmRemove,
+  count,
   deliver,
   discarded,
   ending,
@@ -60,6 +62,10 @@ import {
 } from "./history";
 import { relayNotice } from "./home";
 import { HISTORY_KEY } from "./keys";
+import { smallPicture } from "./picture";
+import { MessageSettings, Thread } from "./talk-view";
+import type { Shown } from "./messages";
+import { overText, unknownText } from "../ui/message-rules";
 import { slowPhoneHint } from "../ui/route";
 import { standing } from "./people";
 import {
@@ -293,6 +299,40 @@ function App({
   const [disconnecting, setDisconnecting] = useState<string>();
   /** The id of the computer whose quick note form is open. */
   const [noting, setNoting] = useState<string>();
+  /** The computer whose messages are open. */
+  const [talking, setTalking] = useState<string>();
+  const talk = bloop.talk;
+  /** Files sent from messages that no computer was offered yet, with what was
+      written with them. The message follows once the offer arrived, so it never
+      names files the computer knows nothing of. A retry keeps the same list. */
+  const intents = useRef(
+    new Map<
+      File[],
+      { text: string; re?: string; picture: Promise<Uint8Array | undefined> }
+    >(),
+  );
+  useEffect(() => {
+    for (const [files, intent] of intents.current) {
+      const t = transfers.find((t) => t.again?.files === files);
+      if (t && !t.transfer) continue;
+      intents.current.delete(files);
+      if (!t || !talk) continue;
+      const { transfer, total = 0 } = t;
+      const about = {
+        transfer: transfer!,
+        name: files[0].name,
+        count: files.length,
+        total,
+      };
+      void intent.picture
+        .then((picture) =>
+          talk.attach(t.again!.to.id, about, intent, picture),
+        )
+        .catch(() =>
+          setNotice("The files are on their way, but not in your messages."),
+        );
+    }
+  }, [transfers, talk]);
   const picker = useRef<HTMLInputElement>(null);
   /** The computer tapped before any files were chosen, if any. Set on every
       opening of the picker, so a dismissed picker leaves nothing behind. */
@@ -331,6 +371,16 @@ function App({
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
   }, [pairing]);
+
+  // Back from the messages, the keyboard is at the button that opened them.
+  const left = useRef<string>(undefined);
+  useEffect(() => {
+    if (talking) left.current = talking;
+    else if (left.current)
+      document
+        .querySelector<HTMLElement>(`[data-talk="${left.current}"]`)
+        ?.focus();
+  }, [talking]);
 
   if (!devices.length || connecting)
     return (
@@ -374,6 +424,113 @@ function App({
     start(to, list, message);
     setMessage("");
   }
+  /** One transfer, wherever it is shown. */
+  const row = (t: Transfer, reply?: ReactNode, m?: Shown) => (
+    <Row
+      key={t.id}
+      t={t}
+      bloop={bloop}
+      remove={() => act.remove(t.id)}
+      reply={reply}
+      retry={
+        retryable(t, saved)
+          ? () => {
+              const a = t.again!;
+              act.remove(t.id);
+              // From a message it goes as a new one: it is a new transfer.
+              if (m)
+                intents.current.set(a.files, {
+                  text: m.text,
+                  picture: smallPicture(a.files),
+                });
+              start(a.to, a.files, a.message);
+            }
+          : undefined
+      }
+    />
+  );
+  const request = (t: Transfer, reply?: ReactNode) => (
+    <Request
+      key={t.id}
+      t={t}
+      from={nameOf(t.from)}
+      accept={(id, only) => bloop.accept(id, only)}
+      decline={(id) => bloop.decline(id)}
+      reply={reply}
+      choose
+    />
+  );
+  const partner = talk && devices.find((d) => d.id === talking);
+  if (talk && partner && talk.may(partner.id)) {
+    const { id, name } = partner;
+    const all = talk.store.list(id);
+    const belongs = (t: Transfer, m: Shown) =>
+      t.transfer === m.files?.transfer &&
+      t.sending === m.mine &&
+      (t.sending ? t.again?.to.id : t.from) === id;
+    return (
+      <Thread
+        key={id}
+        bloop={bloop}
+        talk={talk}
+        device={partner}
+        back={() => setTalking(undefined)}
+        above={transfers
+          .filter(
+            (t) =>
+              t.state === "Request" && !all.some((m) => m.files && belongs(t, m)),
+          )
+          .map((t) => request(t))}
+        files={(m) => {
+          const t = transfers.find((t) => belongs(t, m));
+          // The words are the message's already.
+          if (t?.state === "Request") return request({ ...t, message: "" });
+          if (t) return row(t, undefined, m);
+          const f = m.files!;
+          const p = past.find(
+            (p) =>
+              p.re === f.transfer && p.device === id && p.sending === m.mine,
+          );
+          return (
+            <>
+              <div className="line">
+                <FileIcon aria-hidden />
+                <span className="grow">
+                  <strong className="clip">{f.name}</strong>
+                  <small>
+                    {f.count > 1 && `${count(f.count)} · `}
+                    {size(f.total)}
+                  </small>
+                </span>
+              </div>
+              <small>
+                {p
+                  ? p.sending
+                    ? overText(
+                        { ...p, error: "", failed: 0, held: false } as never,
+                        name,
+                      )
+                    : "Received"
+                  : m.mine
+                    ? unknownText(m.to, name, Date.now())
+                    : f.here
+                      ? "Not here yet, or no longer listed"
+                      : "Sent to another device"}
+              </small>
+            </>
+          );
+        }}
+        pending={transfers
+          .filter((t) => t.again && intents.current.has(t.again.files))
+          .filter((t) => t.again!.to.id === id)
+          .map((t) => row(t))}
+        sendFiles={(files, text, re) => {
+          intents.current.set(files, { text, re, picture: smallPicture(files) });
+          start(partner, files, text);
+        }}
+      />
+    );
+  }
   // The live list already shows what is on it.
   const live = new Set(transfers.map((t) => t.id));
   const recent = past.filter((p) => !live.has(p.id));
@@ -388,28 +545,19 @@ function App({
       <QuickNotes nameOf={nameOf} />
       {transfers
         .filter((t) => t.state === "Request")
-        .map((t) => (
-          <Request
-            key={t.id}
-            t={t}
-            from={nameOf(t.from)}
-            accept={(id, only) => bloop.accept(id, only)}
-            decline={(id) => bloop.decline(id)}
-            reply={
-              t.from &&
-              saved.includes(t.from) &&
-              isTransfer(t.transfer) && (
-                <ReplyBox
-                  to={nameOf(t.from)}
-                  device={t.from}
-                  re={t.transfer}
-                  send={(text) => bloop.reply(t.from!, t.transfer!, text)}
-                />
-              )
-            }
-            choose
-          />
-        ))}
+        .map((t) =>
+          request(
+            t,
+            t.from && saved.includes(t.from) && isTransfer(t.transfer) && (
+              <ReplyBox
+                to={nameOf(t.from)}
+                device={t.from}
+                re={t.transfer}
+                send={(text) => bloop.reply(t.from!, t.transfer!, text)}
+              />
+            ),
+          ),
+        )}
 
       <input
         ref={picker}
@@ -581,6 +729,8 @@ function App({
                 <p className="grow">
                   Disconnect <strong className="clip">{d.name}</strong>? You can
                   connect it again with a new code.
+                  {talk?.may(d.id) &&
+                    " Your messages with it go from this phone."}
                 </p>
                 <button
                   className="primary"
@@ -650,14 +800,32 @@ function App({
                   <ArrowUpFromLine className="go" aria-hidden />
                 )}
               </button>
-              <button
-                className="icon"
-                aria-label={`Send a note to ${d.name}`}
-                aria-expanded={noting === d.id}
-                onClick={() => setNoting(noting === d.id ? undefined : d.id)}
-              >
-                <MessageSquare />
-              </button>
+              {talk?.may(d.id) ? (
+                <button
+                  className="icon"
+                  data-talk={d.id}
+                  aria-label={`Messages with ${d.name}${
+                    talk.store.unread(d.id)
+                      ? `, ${talk.store.unread(d.id)} new`
+                      : ""
+                  }`}
+                  onClick={() => setTalking(d.id)}
+                >
+                  <MessageSquare />
+                  {talk.store.unread(d.id) > 0 && (
+                    <span className="badge">{talk.store.unread(d.id)}</span>
+                  )}
+                </button>
+              ) : (
+                <button
+                  className="icon"
+                  aria-label={`Send a note to ${d.name}`}
+                  aria-expanded={noting === d.id}
+                  onClick={() => setNoting(noting === d.id ? undefined : d.id)}
+                >
+                  <MessageSquare />
+                </button>
+              )}
               <button
                 className="icon"
                 aria-label={`Rename ${d.name}`}
@@ -696,40 +864,27 @@ function App({
 
       {transfers
         .filter((t) => t.state !== "Request")
-        .map((t) => (
-          <Row
-            key={t.id}
-            t={t}
-            bloop={bloop}
-            remove={() => act.remove(t.id)}
-            reply={(() => {
-              // Once the computer has written about this transfer, its
-              // words and a Reply field show on the row itself.
-              const device = t.sending ? t.again?.to.id : t.from;
-              if (!device || !saved.includes(device) || !isTransfer(t.transfer))
-                return undefined;
-              if (!said(device, t.transfer).some((s) => s.mine === false))
-                return undefined;
-              return (
-                <ReplyBox
-                  to={nameOf(device)}
-                  device={device}
-                  re={t.transfer}
-                  send={(text) => bloop.reply(device, t.transfer!, text)}
-                />
-              );
-            })()}
-            retry={
-              retryable(t, saved)
-                ? () => {
-                    const a = t.again!;
-                    act.remove(t.id);
-                    start(a.to, a.files, a.message);
-                  }
-                : undefined
-            }
-          />
-        ))}
+        .map((t) => {
+          // Once the computer has written about this transfer, its words and a
+          // Reply field show on the row itself.
+          const device = t.sending ? t.again?.to.id : t.from;
+          const wrote =
+            device &&
+            saved.includes(device) &&
+            isTransfer(t.transfer) &&
+            said(device, t.transfer).some((s) => s.mine === false);
+          return row(
+            t,
+            wrote ? (
+              <ReplyBox
+                to={nameOf(device)}
+                device={device}
+                re={t.transfer!}
+                send={(text) => bloop.reply(device, t.transfer!, text)}
+              />
+            ) : undefined,
+          );
+        })}
       {transfers.some((t) => !over(t) && t.state !== "Request") && (
         <p className="hint" role="status" data-screen={screen}>
           {screen === "on"
@@ -850,6 +1005,7 @@ function App({
           })}
         </section>
       }
+      <MessageSettings bloop={bloop} />
       <RelaySettings bloop={bloop} />
     </main>
   );

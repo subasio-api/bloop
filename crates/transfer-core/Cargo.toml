@@ -29,6 +29,10 @@ walkdir="2"
 sanitize-filename="0.6"
 fs2="0.4"
 libc="0.2"
+# For telling a phone that a message waits. Both are already part of iroh: one
+# signs with the phone's key, the other calls its notification service.
+ring="0.17"
+reqwest={version="0.13",default-features=false,features=["rustls-no-provider"]}
 
 # Bloop Message's encrypted, searchable store: SQLCipher, built in. It uses the
 # Mac's own cryptography there, and brings OpenSSL along everywhere else.

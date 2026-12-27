@@ -4,6 +4,7 @@
 import type { Person } from "./people-view";
 import { expiryText } from "./people-rules";
 import type { Held, Job } from "./types";
+import type { Voice } from "./voice-player";
 
 /** How a message of mine stands with one device. The core's `State`. */
 export type Delivery = {
@@ -42,13 +43,20 @@ export type Message = {
   quote: { mine: boolean; text: string } | null;
   to: Delivery[];
   files: MessageFiles | null;
+  /** Something spoken, as far as it is here. Its id is the message's. */
+  voice?: Voice | null;
 };
+/** What a message is called where it is only mentioned. */
+export const mention = (m: Pick<Message, "text" | "files" | "voice">) =>
+  m.text || m.files?.name || (m.voice ? "Voice note" : "");
 /** What the snapshot says while messages are on. */
 export type Overview = {
   changes: number;
   unread: Record<string, number>;
   typing: string[];
   holds: boolean;
+  /** Phones that asked for it are told that something waits. */
+  rings?: boolean;
 };
 
 /** The core's limits, in characters. It refuses longer ones as well. */

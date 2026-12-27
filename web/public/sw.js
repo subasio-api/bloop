@@ -50,3 +50,29 @@ async function tidy(cache, page) {
   if (!builds.some((r) => r.url.endsWith(entry)))
     await Promise.all(builds.map((r) => cache.delete(r)));
 }
+// A computer asked the phone's notification service to show that something
+// waits. The request carries nothing, and anything in one is ignored, so these
+// words are always the same. Only for someone who turned this on.
+self.addEventListener("push", (e) =>
+  e.waitUntil(
+    registration.showNotification("Bloop", {
+      body: "Something is waiting for you. Open Bloop to get it.",
+      tag: "bloop",
+      icon: "icon-192.png",
+    }),
+  ),
+);
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(
+    (async () => {
+      const open = await clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      // Other projects may be open at the same host.
+      const ours = open.find((c) => c.url.startsWith(registration.scope));
+      return ours ? ours.focus() : clients.openWindow(registration.scope);
+    })(),
+  );
+});

@@ -8,7 +8,7 @@
 use super::{key, step};
 use anyhow::{Context, Result, ensure};
 use protocol::{
-    msg::{Content, Files, MessageId},
+    msg::{Content, Files, MessageId, Push, Voice},
     ratchet::{Keys, Line, Sealed},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -105,10 +105,22 @@ pub struct Message {
     /// What `re` names, while it is here.
     pub quote: Option<Quote>,
     pub files: Option<Files>,
+    pub voice: Option<Spoken>,
     /// When it was written here, or arrived here.
     pub at: u64,
     /// For a message of mine: how it stands with each device.
     pub to: Vec<Delivery>,
+}
+/// What is here of a voice note. Its sound is asked for apart, see
+/// [`Store::voice`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Spoken {
+    /// How long it is so far, in milliseconds.
+    pub ms: u32,
+    /// How many pieces arrived, in order from the first.
+    pub parts: u32,
+    /// Nothing is missing and nothing more comes.
+    pub whole: bool,
 }
 /// The next message for a device.
 pub struct Next {
@@ -188,6 +200,23 @@ CREATE TRIGGER words_out AFTER DELETE ON messages BEGIN
   INSERT INTO words(words,rowid,text,name) VALUES('delete',old.seq,old.text,old.name); END;
 PRAGMA user_version=1;";
 
+// The pieces of voice notes, and the phones that asked to be rung. `rung` is
+// when a phone was last rung since it was there, and `newest` what waited then.
+const LATER: &str = "
+CREATE TABLE IF NOT EXISTS voice(
+  author TEXT NOT NULL, id BLOB NOT NULL, note BLOB NOT NULL, part INTEGER NOT NULL,
+  last INTEGER NOT NULL, ms INTEGER NOT NULL, sound BLOB NOT NULL,
+  PRIMARY KEY(author,note,part), UNIQUE(author,id)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS rings(
+  device TEXT PRIMARY KEY, push BLOB NOT NULL, rung INTEGER NOT NULL DEFAULT 0,
+  newest INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS switches(name TEXT PRIMARY KEY) WITHOUT ROWID;";
+/// The switch for [`Store::rings`].
+const RINGS: &str = "rings";
+/// A phone that was rung and did not come is rung again for something new only
+/// after this.
+pub const RING_APART: Duration = Duration::from_secs(60 * 60);
+
 impl Store {
     /// Open the messages in `dir`, making an empty database the first time.
     /// A database that does not open is left exactly as it is.
@@ -222,6 +251,7 @@ impl Store {
                     [Keys::new().save()?],
                 )?;
             }
+            t.execute_batch(LATER)?;
             // Bloop stopped while handing over a note: nobody knows.
             t.execute("UPDATE deliveries SET state=4 WHERE state=3", [])?;
             Ok(())
@@ -294,6 +324,8 @@ impl Store {
                             re: r.get(4)?,
                             at: r.get::<_, i64>(5)? as u64,
                             files: files(r.get(10)?),
+                            // Only phones record voice notes.
+                            voice: None,
                         };
                         let sealed = match r.get::<_, Option<Vec<u8>>>(8)? {
                             Some(bytes) => Some(Sealed {
@@ -608,7 +640,10 @@ impl Store {
     ) -> Result<Taken> {
         self.change(|t| {
             let here: bool = t.query_row(
-                "SELECT EXISTS(SELECT 1 FROM messages WHERE author=? AND id=?)",
+                // A note is listed under its first piece's id, also when another
+                // piece came first.
+                "SELECT EXISTS(SELECT 1 FROM messages WHERE author=?1 AND id=?2 AND kind<>2)
+                 OR EXISTS(SELECT 1 FROM voice WHERE author=?1 AND id=?2)",
                 params![device, id],
                 |r| r.get(0),
             )?;
@@ -646,7 +681,10 @@ impl Store {
                 anyhow::bail!("Not a message");
             };
             keep_line(t, device, &line)?;
-            insert(t, device, &content, now)?;
+            match &content.voice {
+                Some(piece) => keep_piece(t, device, &content, piece, now)?,
+                None => drop(insert(t, device, &content, now)?),
+            }
             Ok(Taken::New)
         })
     }
@@ -714,15 +752,19 @@ impl Store {
                     re: r.get(5)?,
                     quote: None,
                     files: files(r.get(7)?),
+                    voice: None,
                     at: r.get::<_, i64>(6)? as u64,
                     to: vec![],
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         all.reverse();
+        for m in all.iter_mut().filter(|m| m.kind == Content::VOICE) {
+            m.voice = Some(self.spoken(&m.author, m.id)?);
+        }
         let mut q = (self.0).prepare(
-            "SELECT author,CASE text WHEN '' THEN name ELSE substr(text,1,140) END
-             FROM messages WHERE id=? LIMIT 1",
+            "SELECT author,CASE WHEN kind=2 THEN 'Voice note' WHEN text='' THEN name
+             ELSE substr(text,1,140) END FROM messages WHERE id=? LIMIT 1",
         )?;
         for m in &mut all {
             let Some(re) = m.re else { continue };
@@ -752,12 +794,123 @@ impl Store {
         }
         Ok(all)
     }
+    /// What is here of a voice note, without a gap.
+    fn spoken(&self, author: &str, note: MessageId) -> Result<Spoken> {
+        let mut out = Spoken {
+            ms: 0,
+            parts: 0,
+            whole: false,
+        };
+        let mut q = (self.0)
+            .prepare("SELECT part,last,ms FROM voice WHERE author=? AND note=? ORDER BY part")?;
+        let mut rows = q.query(params![author, note])?;
+        while let Some(r) = rows.next()? {
+            if r.get::<_, u32>(0)? != out.parts || out.whole {
+                break;
+            }
+            (out.parts, out.whole, out.ms) = (out.parts + 1, r.get(1)?, r.get(2)?);
+        }
+        Ok(out)
+    }
+    /// The sound of a voice note, as far as it is here without a gap.
+    pub fn voice(&self, author: &str, note: MessageId) -> Result<Vec<u8>> {
+        let mut out = vec![];
+        let mut q = (self.0).prepare(
+            "SELECT sound FROM voice WHERE author=? AND note=? AND part<? ORDER BY part",
+        )?;
+        let parts = self.spoken(author, note)?.parts;
+        let mut rows = q.query(params![author, note, parts])?;
+        while let Some(r) = rows.next()? {
+            out.extend(r.get::<_, Vec<u8>>(0)?);
+        }
+        Ok(out)
+    }
+
+    /// Whether phones that asked for it are rung when something waits.
+    pub fn rings(&self) -> Result<bool> {
+        let sql = "SELECT EXISTS(SELECT 1 FROM switches WHERE name=?)";
+        Ok((self.0).query_row(sql, [RINGS], |r| r.get(0))?)
+    }
+    /// Turning it off forgets how to ring anyone.
+    pub fn set_rings(&mut self, on: bool) -> Result<()> {
+        self.change(|t| {
+            t.execute(
+                match on {
+                    true => "INSERT OR IGNORE INTO switches VALUES(?)",
+                    false => "DELETE FROM switches WHERE name=?",
+                },
+                [RINGS],
+            )?;
+            if !on {
+                t.execute("DELETE FROM rings", [])?;
+            }
+            Ok(())
+        })
+    }
+    /// Remember how to ring `device`, or forget it. `false` when this computer
+    /// rings nobody.
+    pub fn set_ring(&mut self, device: &str, push: Option<&Push>) -> Result<bool> {
+        if push.is_some() && !self.rings()? {
+            return Ok(false);
+        }
+        self.change(|t| {
+            t.execute("DELETE FROM rings WHERE device=?", [device])?;
+            if let Some(push) = push {
+                t.execute(
+                    "INSERT INTO rings(device,push) VALUES(?,?)",
+                    params![device, postcard::to_stdvec(push)?],
+                )?;
+            }
+            Ok(true)
+        })
+    }
+    /// How to ring `device`, if it is to be rung now: something waits for it,
+    /// and it was not rung since it was last there, or that was long ago and
+    /// something new came. That it was is remembered with the answer.
+    pub fn ring(&mut self, device: &str, now: u64) -> Result<Option<Push>> {
+        self.change(|t| {
+            let newest: Option<i64> = t.query_row(
+                "SELECT max(message) FROM deliveries WHERE device=? AND state=0",
+                [device],
+                |r| r.get(0),
+            )?;
+            let Some(newest) = newest else {
+                return Ok(None);
+            };
+            let before = now.saturating_sub(RING_APART.as_millis() as u64) as i64;
+            let push: Option<Vec<u8>> = t
+                .query_row(
+                    "SELECT push FROM rings WHERE device=?
+                     AND (rung=0 OR (rung<=? AND newest<?))",
+                    params![device, before, newest],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(push) = push else {
+                return Ok(None);
+            };
+            t.execute(
+                "UPDATE rings SET rung=?,newest=? WHERE device=?",
+                params![now as i64, newest, device],
+            )?;
+            Ok(postcard::from_bytes(&push).ok())
+        })
+    }
+    /// `device` was here, so the next thing that waits for it rings it again.
+    pub fn came(&self, device: &str) -> Result<()> {
+        let sql = "UPDATE rings SET rung=0 WHERE device=? AND rung<>0";
+        (self.0).execute(sql, [device])?;
+        Ok(())
+    }
+
     /// The words of a message of `author`, for a notice. `None` for files,
-    /// which have their own, and for what this version cannot show.
+    /// which have their own, for the later pieces of a voice note, and for what
+    /// this version cannot show.
     pub fn words_of(&self, author: &str, id: MessageId) -> Result<Option<String>> {
         Ok((self.0)
             .query_row(
-                "SELECT text FROM messages WHERE author=? AND id=? AND kind=0",
+                "SELECT CASE kind WHEN 2 THEN 'Voice note' ELSE text END
+                 FROM messages WHERE author=? AND id=? AND kind IN(0,2)",
                 params![author, id],
                 |r| r.get(0),
             )
@@ -790,6 +943,29 @@ fn insert(t: &Transaction, author: &str, c: &Content, now: u64) -> Result<i64> {
         ],
     )?;
     Ok(t.last_insert_rowid())
+}
+/// Keep a piece of a voice note. The first to arrive lists the note.
+fn keep_piece(t: &Transaction, author: &str, c: &Content, v: &Voice, now: u64) -> Result<()> {
+    // A second piece for the same place is not used, but it did arrive.
+    t.execute(
+        "INSERT OR IGNORE INTO voice(author,id,note,part,last,ms,sound) VALUES(?,?,?,?,?,?,?)",
+        params![author, c.id, v.note, v.part, v.last, v.ms, v.bytes],
+    )?;
+    let listed: bool = t.query_row(
+        "SELECT EXISTS(SELECT 1 FROM messages WHERE author=? AND id=?)",
+        params![author, v.note],
+        |r| r.get(0),
+    )?;
+    if !listed {
+        let note = Content {
+            id: v.note,
+            text: String::new(),
+            voice: None,
+            ..c.clone()
+        };
+        insert(t, author, &note, now)?;
+    }
+    Ok(())
 }
 /// The line used last, which the other side has most surely kept.
 fn newest(t: &Transaction, device: &str) -> Result<Option<Line>> {
@@ -829,6 +1005,20 @@ mod tests {
             re: None,
             text: text.into(),
             files: None,
+            voice: None,
+        }
+    }
+    fn piece(n: u8, part: u16, last: bool, bytes: &[u8]) -> Content {
+        Content {
+            kind: Content::VOICE,
+            voice: Some(Voice {
+                note: [n; 16],
+                part,
+                last,
+                ms: 1000 * (u32::from(part) + 1),
+                bytes: bytes.into(),
+            }),
+            ..content(n + part as u8, "")
         }
     }
     fn names(d: &str) -> Vec<String> {
@@ -1176,6 +1366,146 @@ mod tests {
         );
         let found = b.search(&names("a"), "holi", 9).unwrap();
         assert_eq!(found.len(), 1);
+    }
+
+    const WEBM: [u8; 5] = [0x1a, 0x45, 0xdf, 0xa3, 0];
+
+    /// A phone sends a note while it is being spoken.
+    #[test]
+    fn a_voice_note_grows_and_is_one_message() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("identity"), "b").unwrap();
+        let mut b = Store::open(dir.path()).unwrap();
+        let mut phone = protocol::lines::Lines::new().unwrap();
+        let (identity, one) = b.give_keys().unwrap();
+        phone.start("b", identity, one).unwrap();
+        let mut take = |b: &mut Store, c: &Content| {
+            let sealed = phone.seal("b", &c.encode().unwrap()).unwrap().unwrap();
+            let got = b.take("p", c.id, &sealed, false, 2).unwrap();
+            assert_eq!(b.take("p", c.id, &sealed, false, 2).unwrap(), Taken::Again);
+            got
+        };
+        let spoken = |b: &Store| {
+            let all = b.thread(&names("p"), i64::MAX, 9).unwrap();
+            assert_eq!(all.len(), 1);
+            let v = all[0].voice.unwrap();
+            (v.parts, v.ms, v.whole)
+        };
+        assert_eq!(take(&mut b, &piece(10, 0, false, &WEBM)), Taken::New);
+        assert_eq!(spoken(&b), (1, 1000, false));
+        assert_eq!(b.words_of("p", [10; 16]).unwrap().unwrap(), "Voice note");
+        // One is missing: what comes after it is kept, and not played yet.
+        take(&mut b, &piece(10, 2, true, &[3]));
+        assert_eq!(spoken(&b), (1, 1000, false));
+        assert_eq!(b.voice("p", [10; 16]).unwrap(), WEBM);
+        take(&mut b, &piece(10, 1, false, &[2]));
+        assert_eq!(b.words_of("p", [11; 16]).unwrap(), None);
+        assert_eq!(spoken(&b), (3, 3000, true));
+        assert_eq!(
+            b.voice("p", [10; 16]).unwrap(),
+            [&WEBM[..], &[2, 3]].concat()
+        );
+        assert_eq!(b.unread().unwrap(), [("p".to_owned(), 1)]);
+        // Nobody else's note is under that name, and an answer quotes it.
+        assert!(b.voice("q", [10; 16]).unwrap().is_empty());
+        let answer = Content {
+            re: Some([10; 16]),
+            ..content(50, "ok")
+        };
+        b.write(&names("p"), &answer, 3).unwrap();
+        let all = b.thread(&names("p"), i64::MAX, 9).unwrap();
+        assert_eq!(all[1].quote.as_ref().unwrap().text, "Voice note");
+    }
+
+    /// A phone keeps its lines another way (`protocol::lines`). Whoever starts,
+    /// both open what the other sealed, also after the phone's page was closed.
+    #[test]
+    fn a_computer_and_a_phone_open_what_the_other_sealed() {
+        use protocol::lines::Lines;
+        for phone_starts in [true, false] {
+            let (_dir, mut pc, _) = pair();
+            let mut phone = Lines::new().unwrap();
+            if phone_starts {
+                let (identity, one) = pc.give_keys().unwrap();
+                phone.start("pc", identity, one).unwrap();
+            } else {
+                let (identity, one) = phone.give_keys().unwrap();
+                pc.start("p", identity, one).unwrap();
+            }
+            for turn in 0..6u8 {
+                phone = Lines::load(&phone.save().unwrap()).unwrap();
+                if (turn % 2 == 0) == phone_starts {
+                    let sent = content(100 + turn, "from the phone");
+                    let sealed = (phone.seal("pc", &sent.encode().unwrap()))
+                        .unwrap()
+                        .unwrap();
+                    let got = pc.take("p", sent.id, &sealed, false, 2).unwrap();
+                    assert_eq!(got, Taken::New);
+                } else {
+                    let sent = content(100 + turn, "from the computer");
+                    pc.write(&names("p"), &sent, 2).unwrap();
+                    let next = pc.next("p", 0, true).unwrap().unwrap();
+                    let text = phone.open("pc", &next.sealed.unwrap()).unwrap().unwrap();
+                    let got = Content::decode(&text).unwrap();
+                    assert_eq!((got.id, got.text), (sent.id, sent.text));
+                    pc.mark(next.seq, "p", State::Delivered, Why::Away).unwrap();
+                }
+            }
+            assert_eq!(pc.thread(&names("p"), i64::MAX, 9).unwrap().len(), 6);
+        }
+    }
+
+    #[test]
+    fn a_note_whose_first_piece_comes_later_is_still_whole() {
+        let (_dir, _a, mut b) = pair();
+        let t = |b: &mut Store, c: Content| {
+            b.change(|t| keep_piece(t, "p", &c, c.voice.as_ref().unwrap(), 1))
+        };
+        t(&mut b, piece(10, 1, true, &[2])).unwrap();
+        let v = b.thread(&names("p"), i64::MAX, 9).unwrap()[0]
+            .voice
+            .unwrap();
+        assert_eq!((v.parts, v.whole), (0, false));
+        t(&mut b, piece(10, 0, false, &WEBM)).unwrap();
+        let v = b.thread(&names("p"), i64::MAX, 9).unwrap()[0]
+            .voice
+            .unwrap();
+        assert_eq!((v.parts, v.whole), (2, true));
+    }
+
+    #[test]
+    fn a_phone_is_rung_only_when_asked_and_not_over_and_over() {
+        let (dir, mut a, _b) = pair();
+        let push = Push {
+            endpoint: "https://web.push.apple.com/x".into(),
+            public: vec![4; 65],
+            private: [1; 32],
+        };
+        let hour = RING_APART.as_millis() as u64;
+        // Off at first: nothing is even remembered.
+        assert!(!a.rings().unwrap() && !a.set_ring("b", Some(&push)).unwrap());
+        a.set_rings(true).unwrap();
+        assert!(a.set_ring("b", Some(&push)).unwrap());
+        assert!(a.ring("b", hour).unwrap().is_none(), "nothing waits");
+        a.write(&names("b"), &content(1, "hi"), 1).unwrap();
+        assert!(a.ring("c", hour).unwrap().is_none());
+        assert_eq!(a.ring("b", hour).unwrap(), Some(push.clone()));
+        // Bloop starting again is no reason to ring again.
+        drop(a);
+        let mut a = Store::open(&dir.path().join("a")).unwrap();
+        a.write(&names("b"), &content(2, "more"), 1).unwrap();
+        assert!(a.ring("b", hour + 1).unwrap().is_none(), "too soon");
+        assert!(a.ring("b", 2 * hour).unwrap().is_some());
+        assert!(a.ring("b", 9 * hour).unwrap().is_none(), "nothing new");
+        a.came("b").unwrap();
+        assert!(a.ring("b", 9 * hour).unwrap().is_some());
+        a.came("b").unwrap();
+        a.set_ring("b", None).unwrap();
+        assert!(a.ring("b", 20 * hour).unwrap().is_none());
+        a.set_ring("b", Some(&push)).unwrap();
+        a.set_rings(false).unwrap();
+        a.set_rings(true).unwrap();
+        assert!(a.ring("b", 20 * hour).unwrap().is_none(), "forgotten");
     }
 
     #[test]

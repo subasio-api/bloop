@@ -25,6 +25,7 @@ import {
   TEXT_MAX,
   chars,
   linked,
+  mention,
   movingText,
   overDetail,
   overText,
@@ -37,6 +38,7 @@ import { expiryText, heldExpiresAt } from "./people-rules";
 import { plural, size, type Person } from "./people-view";
 import { HeldCard, Preview, RequestCard } from "./request-cards";
 import type { Model } from "./model";
+import { VoicePlayer } from "./voice-player";
 
 const PAGE = 50;
 type Page = { messages: Message[]; more: boolean };
@@ -44,6 +46,15 @@ type Draft = { text: string; files: string[]; re?: Message };
 /** What was typed and not sent, by person, until Bloop's window closes. */
 const drafts = new Map<string, Draft>();
 
+/** What was said in a voice note, as far as it is here. */
+const sound = async (person: string, author: string, note: string) => {
+  const { type, data } = await cmd<{ type: string; data: string }>(
+    "message-voice",
+    JSON.stringify({ person, author, note }),
+  );
+  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type });
+};
 const toggled = (all: number[], k: number) =>
   all.includes(k) ? all.filter((x) => x !== k) : [...all, k];
 
@@ -271,7 +282,7 @@ function Thread({ app, person }: { app: Model; person: Person }) {
                   <small>
                     {m.mine ? "You" : who} · {day(m.at)}, {clock(m.at)}
                   </small>
-                  <span>{m.text || m.files?.name}</span>
+                  <span>{mention(m)}</span>
                 </button>
               </li>
             ))}
@@ -358,7 +369,7 @@ function Thread({ app, person }: { app: Model; person: Person }) {
             <div className="line answering">
               <small className="clip">
                 Reply to {re.mine ? "yourself" : who}:{" "}
-                {re.text || re.files?.name}
+                {mention(re)}
               </small>
               <IconButton
                 label="Don’t reply"
@@ -512,6 +523,12 @@ function Bubble({
             loaded={loaded}
           />
         )}
+        {m.voice && (
+          <VoicePlayer
+            voice={m.voice}
+            load={() => sound(person.id, m.author, m.id)}
+          />
+        )}
         {m.text && <p className="message">{m.text}</p>}
         {!m.known && (
           <p>This was sent by a newer Bloop. Update Bloop to see it.</p>
@@ -530,7 +547,7 @@ function Bubble({
       </div>
       {answer && m.known && (
         <IconButton
-          label={`Reply to: ${(m.text || m.files?.name || "").slice(0, 60)}`}
+          label={`Reply to: ${mention(m).slice(0, 60)}`}
           onClick={() => answer(m)}
         >
           <CornerUpLeft />

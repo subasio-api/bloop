@@ -377,6 +377,7 @@ async fn a_message_already_on_its_way_never_goes_twice_as_a_note() {
         re: None,
         text: "second".into(),
         files: None,
+        voice: None,
     };
     let (to, m) = (vec![to_b.clone()], a.messages().unwrap());
     m.with(move |s| s.write(&to, &content, now_ms()))
@@ -605,6 +606,7 @@ async fn only_my_own_computer_that_agreed_holds_or_carries() {
             re: None,
             text: text.into(),
             files: None,
+            voice: None,
         };
         let (to, s) = (to_b.clone(), a.messages().unwrap());
         async move {
@@ -1233,4 +1235,33 @@ async fn calling_many_old_addresses_opens_few_files_and_still_gets_through() {
     eprintln!("{most} open files at most");
     assert!(done.is_ok(), "the device that is there was not reached");
     assert!(most <= 170, "{most} open files");
+}
+
+/// Only a friend may ask to be rung, only at a browser's own service, and only
+/// once this computer's person turned it on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_asks_to_be_rung_and_is_told_no_until_that_is_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, _b, to_b, _) = pair(dir.path(), ON, ON).await;
+    let push = |endpoint: &str| msg::Push {
+        endpoint: endpoint.into(),
+        public: vec![4; 65],
+        private: [1; 32],
+    };
+    let wake = |push| Some(Ask::Wake { push });
+    let good = || wake(Some(push("https://web.push.apple.com/x")));
+    assert_eq!(a.answer(&to_b, good()).await.unwrap(), Answer::Refused);
+    a.set_rings_phones(true).await.unwrap();
+    assert!(a.messages_overview().await.unwrap().unwrap().rings);
+    let stranger = "e".repeat(64);
+    assert_eq!(a.answer(&stranger, good()).await.unwrap(), Answer::Refused);
+    let inside = wake(Some(push("https://192.168.1.1/x")));
+    assert_eq!(a.answer(&to_b, inside).await.unwrap(), Answer::Refused);
+    assert_eq!(a.answer(&to_b, good()).await.unwrap(), Answer::Kept);
+    a.write_message(&to_b, "hi", None).await.unwrap();
+    let asked = |d: String| (a.messages().unwrap()).with(move |s| s.ring(&d, now_ms()));
+    until(&a, &to_b, &[DELIVERED]).await;
+    // It was there, so there was nothing to ring for.
+    assert!(asked(to_b.clone()).await.unwrap().is_none());
+    assert_eq!(a.answer(&to_b, wake(None)).await.unwrap(), Answer::Kept);
 }

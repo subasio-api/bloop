@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { forget, limitMemory, store, type Opener } from "./bloop";
 import { limitHomeWait } from "./home";
 import { Shell } from "./main";
+import type { Talk } from "./talk";
 
 // The real phone screens on a stand-in engine, for the offline browser
 // checks only. Nothing here keys, stores or sends anything. The page lets the
@@ -64,6 +65,20 @@ type Mock = {
   /** When set, the engine refuses any relay address with this reason, as the
       real one refuses a shared public relay. */
   refuseRelay: string;
+  /** Bloop Message as the page opened it; nothing while it is off. */
+  talk?: Talk;
+  /** Whether the computers can be reached at all. */
+  there: boolean;
+  /** When set, a computer that is there takes no messages, for this reason. */
+  stuck: string;
+  /** Whether computers agree to ring this phone. */
+  rings: boolean;
+  /** The messages taken to a computer, as the engine read them. */
+  taken: { item: Record<string, unknown>; bytes: number }[];
+  /** What computers were told about ringing this phone. */
+  woken: { route: string; endpoint: string; sizes: number[] }[];
+  /** Hands the page a message from a computer, as the engine does. */
+  arrive(what: object, bytes?: number[]): Promise<void>;
 };
 const mock: Mock = {
   push: () => {},
@@ -84,6 +99,25 @@ const mock: Mock = {
   ownBack: false,
   relays: [],
   refuseRelay: "",
+  there: false,
+  stuck: "",
+  rings: true,
+  taken: [],
+  woken: [],
+  arrive: (what, bytes) =>
+    mock.talk!.store.commit(
+      JSON.stringify({
+        do: "take",
+        id: [...crypto.getRandomValues(new Uint8Array(16))]
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join(""),
+        kind: 0,
+        text: "",
+        ...what,
+      }),
+      undefined,
+      bytes && new Uint8Array(bytes),
+    ),
   retryAfter: (ms) => limitHomeWait(300, 50, ms),
   lose: (id) => forget(id),
   receive: async (id, name, text) => {
@@ -111,6 +145,7 @@ const startMock = async (
   tell: (text: string) => boolean | void,
   ownDropped = false,
   again = false,
+  talk?: Talk,
 ) => {
   let kept: unknown = "";
   try {
@@ -124,6 +159,17 @@ const startMock = async (
   else mock.opens.push(ownDropped);
   if ((ownDropped || again) && mock.failOpen) throw new Error("offline");
   mock.push = (change) => tell(JSON.stringify(change));
+  mock.talk = talk;
+  if (talk)
+    talk.mail ??= {
+      friends() {},
+      forget: (device: string) =>
+        talk.store.commit(JSON.stringify({ do: "forget", device })),
+    } as unknown as NonNullable<Talk["mail"]>;
+  const idOf = (route: string) =>
+    JSON.parse(localStorage.getItem("bloop.devices")!).find(
+      (d: { route: string }) => d.route === route,
+    ).id as string;
   const note = (what: string) =>
     mock.asked.push(what);
   // Fixed when it starts, as a real engine's home is.
@@ -141,7 +187,36 @@ const startMock = async (
     saved: () => {},
     // No relay: the channel code treats a refusal as the computer being away.
     details: () => Promise.reject(new Error("offline")),
-    reach: () => Promise.reject(new Error("offline")),
+    reach: () =>
+      mock.there ? Promise.resolve("Relay") : Promise.reject(new Error("offline")),
+    // What the real engine does with the page's store, without sealing.
+    hand_over: async (route: string) => {
+      if (!mock.there) return "away";
+      const device = idOf(route);
+      const tell = (what: object) =>
+        talk!.store.commit(JSON.stringify({ device, ...what }));
+      if (mock.stuck) {
+        await tell({ do: "hold", why: mock.stuck });
+        return mock.stuck;
+      }
+      for (;;) {
+        const next = await talk!.store.next(device, 0, true);
+        if (!next) return "done";
+        const item = JSON.parse(next.item);
+        mock.taken.push({ item, bytes: next.bytes?.length ?? 0 });
+        await tell({ do: "mark", id: item.id, state: "delivered", why: "away" });
+      }
+    },
+    wake_me: async (
+      route: string,
+      endpoint: string,
+      open: Uint8Array,
+      secret: Uint8Array,
+    ) => {
+      if (!mock.there) throw new Error("offline");
+      mock.woken.push({ route, endpoint, sizes: [open.length, secret.length] });
+      return mock.rings;
+    },
     channel: () => ({ received() {}, free() {} }),
     // What the real engine receives: an absent list, or a Uint32Array.
     accept: (id: string, only?: Uint32Array) =>

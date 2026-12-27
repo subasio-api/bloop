@@ -412,7 +412,7 @@ test("page code never reloads or navigates itself on a service worker update", a
   }
 });
 
-test("service worker listens only to fetch, so updates wait for the next launch", async ({
+test("service worker never forces an update, so a new version waits for the next launch", async ({
   page,
 }) => {
   const source = await (
@@ -468,7 +468,7 @@ test("service worker listens only to fetch, so updates wait for the next launch"
     net,
   );
   // No install, activate or message handler: nothing can force an early takeover.
-  expect(heard).toEqual(["fetch"]);
+  expect(heard).toEqual(["fetch", "push", "notificationclick"]);
 
   const ask = async (url: string, method = "GET", mode = "cors") => {
     let answer: Promise<unknown> | undefined;
@@ -512,8 +512,8 @@ test("service worker listens only to fetch, so updates wait for the next launch"
   const offline = new Function("self", "registration", "caches", "fetch", source);
   offline(
     {
-      addEventListener: (_: string, fn: (e: Ev) => void) => {
-        handlers.fetch = fn;
+      addEventListener: (name: string, fn: (e: Ev) => void) => {
+        handlers[name] = fn;
       },
     },
     { scope },
@@ -528,8 +528,8 @@ test("service worker listens only to fetch, so updates wait for the next launch"
   const failing = new Function("self", "registration", "caches", "fetch", source);
   failing(
     {
-      addEventListener: (_: string, fn: (e: Ev) => void) => {
-        handlers.fetch = fn;
+      addEventListener: (name: string, fn: (e: Ev) => void) => {
+        handlers[name] = fn;
       },
     },
     { scope },
@@ -608,4 +608,50 @@ test("no wake lock is taken and no cue shows while nothing is paired", async ({
   expect(locks.open).toBe(0);
   await expect(page.locator(".hint")).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("a notice says the same words whatever is sent, and opens only Bloop", async ({
+  page,
+}) => {
+  const source = await (
+    await page.request.get(new URL("sw.js", ORIGIN).href)
+  ).text();
+  const scope = "https://host.test/bloop/";
+  const shown: unknown[] = [];
+  const did: string[] = [];
+  let windows: { url: string; focus(): void }[] = [];
+  const handlers: Record<string, (e: object) => void> = {};
+  new Function("self", "registration", "clients", source)(
+    { addEventListener: (n: string, f: () => void) => (handlers[n] = f) },
+    { scope, showNotification: async (...a: unknown[]) => shown.push(a) },
+    {
+      matchAll: async () => windows,
+      openWindow: async (url: string) => did.push(`open ${url}`),
+    },
+  );
+  const fire = async (name: string, more: object) => {
+    let all: Promise<unknown> | undefined;
+    handlers[name]({ waitUntil: (p: Promise<unknown>) => (all = p), ...more });
+    await all;
+  };
+  await fire("push", { data: null });
+  await fire("push", { data: { text: () => "Maya: a secret", json: () => ({}) } });
+  expect(shown).toHaveLength(2);
+  expect(shown[1]).toEqual(shown[0]);
+  expect(shown[0]).toEqual([
+    "Bloop",
+    {
+      body: "Something is waiting for you. Open Bloop to get it.",
+      tag: "bloop",
+      icon: "icon-192.png",
+    },
+  ]);
+  const click = () => fire("notificationclick", { notification: { close() {} } });
+  // Another project at the same host is not Bloop.
+  const other = { url: "https://host.test/other/", focus: () => did.push("other") };
+  windows = [other];
+  await click();
+  windows = [other, { url: scope, focus: () => did.push("focus") }];
+  await click();
+  expect(did).toEqual([`open ${scope}`, "focus"]);
 });

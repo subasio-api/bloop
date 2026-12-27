@@ -16,6 +16,8 @@ iroh={version="1.7.0",default-features=false,features=["tls-ring-ml-kem","unstab
 n0-future="0.3"
 tokio={version="1",default-features=false,features=["io-util","sync","macros"]}
 blake3="1"
+# The sealed bytes the page keeps, in the form they have on the wire.
+postcard={version="1",features=["use-std"]}
 ruzstd="0.9"
 js-sys="0.3"
 # Must match the `wasm-bindgen` program that packs the result (scripts/build-web.sh).

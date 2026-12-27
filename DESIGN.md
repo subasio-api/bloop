@@ -15,3 +15,5 @@ Operate mode. The user specified a quiet native utility with a device toolbar, f
 - Files in a thread use the same request and held cards as the main screen, and show their own progress with pause, resume and cancel.
 - Under each message of yours is one honest line: "Waiting for Maya · Expires in 30 days", "Delivered", "Read". Never "Sent" for something nobody confirmed.
 - What was typed stays when sending fails or the thread is closed.
+- On the phone a thread is a page of its own with a way back. Only the messages scroll. The microphone takes the place of Send while nothing is typed. While recording: the time, where it goes, and Stop. A note that has not gone out yet can be deleted; one that goes out as it is spoken cannot, and the page does not offer it.
+- A notice on a locked phone always says the same: "Something is waiting for you. Open Bloop to get it." Never who or what.

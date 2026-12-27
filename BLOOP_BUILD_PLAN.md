@@ -353,7 +353,9 @@ What was measured on this Mac. These are not promises:
 
 ## 8. Not in scope
 
-Accounts, cloud storage, sending to someone whose computer is off by storing the file elsewhere, group chats, rooms, contacts sync, telemetry, ads, an organiser, Tor, Bluetooth, Wi-Fi Direct, a native iPhone or Android app, web push notifications (they need a server), and a "boost" switch. Propose these only if the owner raises them.
+Accounts, cloud storage, sending to someone whose computer is off by storing the file elsewhere, group chats, rooms, contacts sync, telemetry, ads, an organiser, Tor, Bluetooth, Wi-Fi Direct, a native iPhone or Android app, and a "boost" switch. Propose these only if the owner raises them.
+
+Web push was on this list because it was thought to need a server. The owner has since asked for it for 0.7.0, without one: a computer calls the phone's notification service itself, with no content, and it is off by default. See `SPEC.md`.
 
 **About a native iPhone app:** the web app was chosen because it avoids the yearly Apple membership and weekly reinstalls. A native app is the only way to get the share sheet and possibly background sending. Reconsider it only if the owner finds the web app's limits too annoying.
 

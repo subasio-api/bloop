@@ -65,3 +65,25 @@ must be paired once more.
 - [x] The real Bloop opens afterwards exactly as before.
 
 The in-app update from 0.4.2 cannot be tested until a signed release exists.
+
+# 0.7.0 device tests
+
+Not run yet. The automated checks use stand-ins or one computer, so every line here
+is open. Use a test build with its own data, and a phone added to the Home Screen.
+
+## Bloop Message on the iPhone
+- [ ] Off at first. Turn it on, allow one computer, and make the phone a trusted friend there.
+- [ ] Text and a reply both ways. Close Bloop on the computer, write, open it: delivered.
+- [ ] A photo and a large file both ways, inside the messages.
+- [ ] Record a voice note: iOS asks for the microphone once. It plays on the Mac and the PC
+      while it is still being spoken. A voice note from Android plays on the iPhone.
+- [ ] Do not allow the microphone: a clear sentence, and writing works.
+- [ ] Lock the phone or take a call while recording: what was said is kept, the orange dot goes.
+- [ ] Turn on "Show when a message waits" on the phone and "Let phones know" on the computer.
+      Close Bloop on the phone, write to it: one notice with no name or words. Tap it: Bloop opens.
+- [ ] Turn it off on either side: no more notices.
+- [ ] Restart the phone: the messages are still there.
+- [ ] The keyboard does not hide the field. VoiceOver reads the messages and buttons.
+
+## Mac signing
+- [ ] `docs/mac-signing.md`, the permission across two updates.

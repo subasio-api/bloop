@@ -70,6 +70,8 @@ ops! {
     MessageRead = "message-read",
     MessageTyping = "message-typing",
     MessageHold = "message-hold",
+    MessageRing = "message-ring",
+    MessageVoice = "message-voice",
     Copy = "copy",
     RevealFile = "reveal-file",
     Reveal = "reveal",

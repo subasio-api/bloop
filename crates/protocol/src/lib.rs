@@ -3,6 +3,7 @@
 mod browser;
 pub mod direct;
 mod files;
+pub mod lines;
 pub mod messages;
 mod more;
 pub mod msg;

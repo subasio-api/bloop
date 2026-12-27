@@ -85,6 +85,34 @@ fn local(node: &Node) -> EndpointAddr {
         .port();
     EndpointAddr::new(node.endpoint.id()).with_ip_addr(([127, 0, 0, 1], port).into())
 }
+/// Can this program hear itself at the computer's own network address? A firewall
+/// that asks before a new program may be reached (the Mac's does) drops those
+/// packets until someone answers, and every changed build is a new program.
+fn own_network_open(node: &Node) -> bool {
+    let Some(ip) = node
+        .endpoint
+        .addr()
+        .ip_addrs()
+        .map(|a| a.ip())
+        .find(|ip| ip.is_ipv4() && !ip.is_loopback())
+    else {
+        return false;
+    };
+    let heard = || -> std::io::Result<bool> {
+        let here = std::net::UdpSocket::bind("0.0.0.0:0")?;
+        here.set_read_timeout(Some(Duration::from_millis(300)))?;
+        let port = here.local_addr()?.port();
+        let from = std::net::UdpSocket::bind("0.0.0.0:0")?;
+        for _ in 0..3 {
+            from.send_to(b"bloop", (ip, port))?;
+            if here.recv(&mut [0; 8]).is_ok() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    heard().unwrap_or(false)
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_and_push() -> anyhow::Result<()> {
     timeout(Duration::from_secs(30), async {
@@ -652,6 +680,14 @@ async fn queued_delivery_after_both_restart() -> anyhow::Result<()> {
             .lock()
             .unwrap()
             .push(mac.endpoint.id().to_string());
+        // The queue knows only who the other device is; local discovery says
+        // where. With this program shut off from the network, say it here.
+        if !own_network_open(&pc) {
+            eprintln!("A firewall blocks this program: the address is given over loopback");
+            mac.endpoint
+                .address_lookup()?
+                .add(iroh::address_lookup::memory::MemoryLookup::from_endpoint_info([local(&pc)]));
+        }
         job.wait().await?;
         assert_eq!(fs::read(file)?, fs::read(out.join("queued.txt"))?);
         pc.endpoint.close().await;

@@ -127,6 +127,7 @@ textarea {
 }
 button,
 input[type="text"],
+input[type="search"],
 input[type="url"] {
   font: inherit;
   color: inherit;
@@ -476,4 +477,232 @@ form {
 .code {
   font-family: ui-monospace, Menlo, monospace;
   overflow-wrap: anywhere;
+}
+
+/* Bloop Message: a page of its own that fills the screen. Only what was said
+   scrolls, so the way back and the field stay in reach. */
+main.talk {
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: calc(env(safe-area-inset-top) + 8px) 12px
+    calc(env(safe-area-inset-bottom) + 8px);
+}
+.talk > * {
+  flex: none;
+}
+.talk h1 {
+  font-size: 22px;
+}
+.talk h1:focus-visible {
+  outline: none;
+}
+.talk input[type="search"] {
+  width: 100%;
+  min-width: 0;
+}
+.talk > .panel {
+  max-height: 50dvh;
+  overflow-y: auto;
+}
+.talk .log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 4px;
+}
+.log ol {
+  list-style: none;
+  padding: 0;
+  gap: 10px;
+}
+.log > .quiet {
+  width: 100%;
+}
+.log > .kept {
+  padding: 4px 8px 12px;
+  text-align: center;
+}
+.log ol > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.log ol > li.mine {
+  flex-direction: row-reverse;
+}
+.log h2 {
+  flex-basis: 100%;
+  margin: 12px 0 8px;
+  font-size: 15px;
+  text-align: center;
+  color: var(--muted);
+}
+.bubble {
+  max-width: calc(100% - 48px);
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 8px 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.mine > .bubble {
+  background: color-mix(in srgb, var(--panel), var(--ink) 6%);
+}
+.bubble .said {
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+.bubble blockquote span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+}
+.bubble .line {
+  flex-wrap: wrap;
+}
+.bubble .line > .grow {
+  flex: 1 1 140px;
+}
+/* The bubble is already the frame of what is in it. */
+.bubble .panel,
+.bubble .transfer {
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.picture {
+  max-width: 100%;
+  max-height: 220px;
+  justify-self: start;
+  border-radius: 10px;
+}
+.stands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.hit {
+  display: block;
+  width: 100%;
+  margin-top: 8px;
+  padding: 10px 14px;
+  text-align: left;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: min(220px, 60vw);
+}
+.voice progress {
+  flex: 1;
+  width: 0;
+  min-width: 60px;
+  margin: 0;
+}
+.voice code,
+.speaking code {
+  font: inherit;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+.voice > small {
+  flex-basis: 100%;
+}
+.composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+}
+.compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  max-height: 30dvh;
+  padding: 11px 14px;
+  resize: none;
+  field-sizing: content;
+}
+/* The whole square opens the chooser, and the keyboard reaches it. */
+.attach {
+  position: relative;
+  height: 48px;
+  display: grid;
+  place-items: center;
+}
+.attach input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 0;
+}
+.attach:focus-within:has(:focus-visible) {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+.speaking {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.icon:has(> .badge) {
+  position: relative;
+}
+.badge {
+  position: absolute;
+  top: 2px;
+  right: 0;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: 13px;
+  line-height: 20px;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  cursor: pointer;
+}
+input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  accent-color: var(--blue);
+}
+fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+legend {
+  padding: 0;
+  font-weight: 600;
 }

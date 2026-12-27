@@ -1,8 +1,9 @@
 // The browser half of the phone app: identity, storage and the direct channel.
 // Everything that touches files or keys on the wire is in the engine.
-import init, { Engine } from "./engine/phone.js";
+import init, { Engine, Mail } from "./engine/phone.js";
 import { Line, type Device } from "./line";
-import { DEVICES_KEY, IDENTITY_KEY } from "./keys";
+import { DEVICES_KEY, IDENTITY_KEY, MESSAGE_KEY } from "./keys";
+import { choice, Talk } from "./talk";
 import type { StoreRequest } from "./store.worker";
 import { isHeard, type Heard } from "./reply";
 import { blocksPhoneMove, homeCheckEvery, homeOf, HomeMover } from "./home";
@@ -198,6 +199,8 @@ export type Opener = ((
       put. Set when the phone tries its own relay again, or its relay was
       changed (see home.ts). */
   again?: boolean,
+  /** Bloop Message, while it is on. The engine then offers it as well. */
+  talk?: Talk,
 ) => Promise<Engine>) & {
   /** The engine's own refusal of a personal relay address, or "" when it
       takes it (see `engineRelayProblem`). Without it only the page checks. */
@@ -207,6 +210,7 @@ const startEngine = async (
   tell: (text: string) => boolean | void,
   ownDropped = false,
   again = false,
+  talk?: Talk,
 ): Promise<Engine> => {
   await init();
   let identity = keep.read<number[] | null>(IDENTITY_KEY, null);
@@ -217,24 +221,15 @@ const startEngine = async (
   }
   const key = new Uint8Array(identity);
   applyPersonalRelay(Engine, keep.read<unknown>(RELAY_KEY, ""));
-  if (ownDropped || again) {
-    // Typed here, so the page still builds against an engine built before it.
-    const start = (
-      Engine as unknown as {
-        start_home?(
-          identity: Uint8Array,
-          tell: unknown,
-          store: unknown,
-          ownDropped: boolean,
-        ): Promise<Engine>;
-      }
-    ).start_home;
-    if (typeof start !== "function") throw new Error("Engine cannot move");
-    // A second engine: received files the page still holds stay put.
-    return start.call(Engine, key, tell, store, ownDropped);
+  // A second engine: received files the page still holds stay put.
+  if (!ownDropped && !again) void disk({ do: "clear" }).catch(() => {});
+  if (talk) {
+    // One for all engines, so that two at once never seal with the same key.
+    talk.mail ??= Mail.open(talk.store, await talk.store.lines());
+    const mail = talk.mail.share();
+    return Engine.start_with(key, tell, store, ownDropped, mail);
   }
-  void disk({ do: "clear" }).catch(() => {});
-  return Engine.start(key, tell, store);
+  return Engine.start_home(key, tell, store, ownDropped);
 };
 const openEngine: Opener = Object.assign(startEngine, {
   // Only asked while an engine runs, so the module is loaded.
@@ -250,17 +245,21 @@ export class Bloop {
   /** The last state the engine reported for each transfer. */
   private states = new Map<string, string>();
   private mover: HomeMover<Engine>;
+  /** Bloop Message, while it is on. */
+  talk?: Talk;
   private constructor(
     private engine: Engine,
     private changed: () => void,
     tell: (text: string) => boolean | void,
     private open: Opener,
+    talk?: Talk,
   ) {
+    this.talk = talk;
     this.mover = new HomeMover<Engine>({
       engine: () => this.engine,
       busy: () => [...this.states.values()].some(blocksPhoneMove),
-      open: () => open(tell, true),
-      reopen: () => open(tell, false, true),
+      open: () => open(tell, true, false, this.talk),
+      reopen: () => open(tell, false, true, this.talk),
       swap: (next) => this.swap(next),
     });
     this.sync();
@@ -289,10 +288,89 @@ export class Bloop {
         states?.set(c.id, c.state);
       tell(c);
     };
-    const bloop = new Bloop(await open(told), changed, told, open);
+    let bloop: Bloop | undefined;
+    const talk = choice(keep.read<unknown>(MESSAGE_KEY, null)).on
+      ? await Bloop.openTalk(() => bloop, changed)
+      : undefined;
+    const engine = await open(told, false, false, talk);
+    bloop = new Bloop(engine, changed, told, open, talk);
     states = bloop.states;
+    bloop.beginTalk();
     return bloop;
   }
+  /** Opens the messages. Without a database they stay off for this visit, and
+      the switch says so. */
+  private static async openTalk(of: () => Bloop | undefined, changed: () => void) {
+    return Talk.open({
+      engine: () => of()!.engine,
+      devices: () => of()?.devices ?? [],
+      changed,
+    }).catch(() => undefined);
+  }
+  private beginTalk() {
+    this.talk?.allow(this.messageChoice().with);
+    // Computers removed while messages were off take theirs along now. An empty
+    // list says nothing: the browser may just not have given it out.
+    const saved = this.devices.map((d) => d.id);
+    if (saved.length)
+      for (const id of this.talk?.store.devices() ?? [])
+        if (!saved.includes(id)) void this.talk!.forget(id).catch(() => {});
+    this.talk?.begin();
+  }
+  messageChoice = () => choice(keep.read<unknown>(MESSAGE_KEY, null));
+  /** Turns Bloop Message on or off. What the engine offers is fixed when it
+      starts, so it starts again, under the same rule as a new relay. Rejects
+      with a sentence for the person, and then nothing changed. */
+  async setMessage(on: boolean): Promise<void> {
+    if (on === !!this.talk) {
+      if (this.messageChoice().on !== on)
+        keep.write(MESSAGE_KEY, { ...this.messageChoice(), on });
+      return this.changed();
+    }
+    if ([...this.states.values()].some(blocksPhoneMove))
+      throw new Error(
+        "Wait until no files are moving and no request is waiting, then try again.",
+      );
+    const old = this.talk;
+    const next = on ? await Bloop.openTalk(() => this, this.changed) : undefined;
+    if (on && !next)
+      throw new Error(
+        "This browser can’t keep messages. Open Bloop from your Home Screen, or leave them off.",
+      );
+    // The computers chosen before are chosen again.
+    if (!keep.write(MESSAGE_KEY, { ...this.messageChoice(), on })) {
+      await next?.close();
+      throw new Error("This browser won’t remember that, so nothing changed.");
+    }
+    this.talk = next;
+    if ((await this.mover.restart()) !== "restarted") {
+      this.talk = old;
+      keep.write(MESSAGE_KEY, { ...this.messageChoice(), on: !on });
+      await next?.close();
+      this.changed();
+      throw new Error("That didn’t work. Check your connection and try again.");
+    }
+    if (old) {
+      await old.alerts.turnOff().catch(() => {});
+      await old.close();
+    }
+    this.beginTalk();
+    this.changed();
+  }
+  /** Whether messages may go to and come from one computer. */
+  setFriend(id: string, on: boolean) {
+    const now = this.messageChoice();
+    const others = now.with.filter((x) => x !== id);
+    now.with = on ? [...others, id] : others;
+    keep.write(MESSAGE_KEY, now);
+    this.talk?.allow(now.with);
+    if (on) this.talk?.wake();
+    else void this.talk?.alerts.without(id);
+    if (on && this.there(id)) this.talk?.shown(id);
+    this.changed();
+  }
+  /** Reached a moment ago, directly or through a relay. */
+  there = (id: string) => !["Looking", "Away"].includes(this.state(id));
   /** Use a new engine with the same identity. Lines reopen on it; received
       files, saved computers and history are the page's and stay. */
   private swap(next: Engine) {
@@ -313,8 +391,12 @@ export class Bloop {
       if (!this.lines.has(d.id))
         this.lines.set(
           d.id,
-          new Line(this.engine, d, this.changed, () => this.seen(d.id)),
+          new Line(this.engine, d, () => this.moved(d.id), () => this.seen(d.id)),
         );
+    this.changed();
+  }
+  private moved(id: string) {
+    if (this.there(id)) this.talk?.shown(id);
     this.changed();
   }
   /** Notes that this computer just answered or finished a transfer. Stored
@@ -333,6 +415,7 @@ export class Bloop {
   home = () => homeOf(this.engine)?.home;
   wake() {
     for (const line of this.lines.values()) line.wake();
+    this.talk?.wake();
   }
   /** The personal relay kept on this phone ("" for none). */
   relay = () => storedRelay(keep.read<unknown>(RELAY_KEY, ""));
@@ -381,6 +464,10 @@ export class Bloop {
   remove(id: string) {
     this.devices = this.devices.filter((d) => d.id !== id);
     this.sync();
+    const now = this.messageChoice();
+    if (now.with.includes(id))
+      keep.write(MESSAGE_KEY, { ...now, with: now.with.filter((x) => x !== id) });
+    void this.talk?.forget(id).catch(() => {});
   }
   send(id: string, to: Device, files: File[], message: string) {
     this.engine.send(id, to.route, files, message);

@@ -29,9 +29,10 @@ fn view(m: &Message, me: &[u8; 32]) -> Value {
         "mine": m.author.is_empty(),
         "author": m.author,
         // Something a later version may send, which this one cannot show.
-        "known": m.kind == 0 || m.files.is_some(),
+        "known": m.kind == 0 || m.files.is_some() || m.voice.is_some(),
         "text": m.text,
         "at": m.at,
+        "voice": m.voice,
         "quote": m.quote.as_ref().map(|q| json!({
             "mine": q.author.is_empty(),
             "text": q.text,
@@ -110,6 +111,11 @@ struct Ask {
     /// Search instead of listing.
     #[serde(default)]
     find: Option<String>,
+    /// The voice note to play, by its author and its id.
+    #[serde(default)]
+    author: String,
+    #[serde(default)]
+    note: String,
     /// The newest message that was looked at.
     #[serde(default)]
     seq: i64,
@@ -125,6 +131,10 @@ pub(crate) async fn run(
     if op == Op::MessageHold {
         // The state wanted, so a repeat changes nothing.
         n.set_holds_messages(value == "on").await?;
+        return Ok(Value::Null);
+    }
+    if op == Op::MessageRing {
+        n.set_rings_phones(value == "on").await?;
         return Ok(Value::Null);
     }
     let ask: Ask = serde_json::from_str(&value).context("Bloop did not understand that.")?;
@@ -171,6 +181,10 @@ pub(crate) async fn run(
                 )
                 .await?;
             return Ok(json!(hex(&id)));
+        }
+        Op::MessageVoice => {
+            let (kind, data) = n.voice_note(&ask.author, message_id(&ask.note)?).await?;
+            return Ok(json!({"type": kind, "data": data}));
         }
         Op::MessageRead => n.read_messages(person, ask.seq).await?,
         Op::MessageTyping => n.typing_to(person)?,
@@ -243,6 +257,7 @@ mod tests {
             re: None,
             quote: None,
             files: None,
+            voice: None,
             at: 5,
             to: vec![],
         };

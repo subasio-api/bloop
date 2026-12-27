@@ -287,6 +287,49 @@ test("a personal relay keeps its port and path", async ({ phone, tab }) => {
   expect(dotted(seen)).toEqual([]);
 });
 
+test("messages work under /bloop/, and keep to their own name on the shared host", async ({
+  host,
+  phone,
+  tab,
+}) => {
+  await phone.addInitScript((id) => {
+    if (localStorage.getItem("bloop.devices")) return;
+    localStorage.setItem(
+      "bloop.devices",
+      JSON.stringify([{ id, name: "Maya’s Mac", route: id }]),
+    );
+  }, "ab".repeat(32));
+  const bad = problems(tab);
+  await tab.goto(APP);
+  await expect(tab.getByRole("heading", { name: "Bloop", exact: true })).toBeVisible();
+  const kept = () =>
+    tab.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  // Off, and nothing of it is there.
+  expect(await kept()).toEqual([]);
+  await expect(tab.getByRole("button", { name: /^Messages with/ })).toHaveCount(0);
+  await tab.locator("[data-message-settings] summary").click();
+  await tab.getByRole("switch", { name: "Bloop Message" }).click();
+  // The real engine started again with messages.
+  await expect(tab.getByRole("switch", { name: "Bloop Message" })).toBeChecked({
+    timeout: 15_000,
+  });
+  await tab.getByRole("checkbox", { name: "Maya’s Mac" }).check();
+  await tab.getByRole("button", { name: /^Messages with/ }).click();
+  await tab.getByRole("textbox", { name: "Message to Maya’s Mac" }).fill("Hello");
+  await tab.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(tab.getByRole("log")).toContainText("Waiting for Maya’s Mac");
+  expect(await kept()).toEqual(["bloop-messages"]);
+  expect(
+    await tab.evaluate(() => Object.keys(localStorage).filter((k) => !k.startsWith("bloop."))),
+  ).toEqual([]);
+  // The next launch, with the messages it was left with.
+  await tab.reload();
+  await tab.getByRole("button", { name: /^Messages with/ }).click();
+  await expect(tab.getByRole("log")).toContainText("Hello");
+  expect(host.asked.filter((a) => a.status !== 200)).toEqual([]);
+  expect(bad).toEqual([]);
+});
+
 test("nothing but the app is published", () => {
   expect(existsSync(DIST)).toBe(true);
   const names = [...published().keys()].sort();

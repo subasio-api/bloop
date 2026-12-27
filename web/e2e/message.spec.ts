@@ -836,3 +836,72 @@ for (const light of [true, false])
       path: `target/shots/message-${light ? "light" : "dark"}.png`,
     });
   });
+
+test("a voice note from a phone plays, grows while it is spoken, and is answered", async ({
+  page,
+}) => {
+  const errors = await launch(page);
+  // A real sound: the browser records a tone, as the phone app would.
+  const sound = await page.evaluate(async () => {
+    const c = new AudioContext();
+    const [o, d] = [c.createOscillator(), c.createMediaStreamDestination()];
+    o.connect(d);
+    o.start();
+    const r = new MediaRecorder(d.stream, {
+      mimeType: "audio/webm;codecs=opus",
+    });
+    const parts: Blob[] = [];
+    r.ondataavailable = (e) => parts.push(e.data);
+    r.start();
+    await new Promise((ok) => setTimeout(ok, 1200));
+    await new Promise((ok) => ((r.onstop = ok), r.stop()));
+    const bytes = new Uint8Array(await new Blob(parts).arrayBuffer());
+    return btoa(String.fromCharCode(...bytes));
+  });
+  await page.evaluate((data) => {
+    const inner = (window as any).__TAURI_INTERNALS__;
+    const before = inner.invoke;
+    inner.invoke = async (cmd: string, a: any = {}) => {
+      const out = await before(cmd, a);
+      return a.op === "message-voice" ? { type: "audio/webm", data } : out;
+    };
+  }, sound);
+  await core(page, (c) =>
+    c.arrive({ voice: { ms: 1000, parts: 1, whole: false } }),
+  );
+  await talk(page);
+  await expect(log(page)).toContainText("Still speaking or on its way");
+  await core(page, (c) => {
+    c.messages[0].voice = { ms: 1200, parts: 2, whole: true };
+    c.push();
+  });
+  await expect(log(page)).not.toContainText("Still speaking");
+  await page.getByRole("button", { name: "Play voice note, 0:01" }).click();
+  await expect(
+    page.getByRole("button", { name: "Pause voice note" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Play voice note/ }),
+  ).toBeVisible({ timeout: 10_000 });
+  await expect(log(page).getByRole("alert")).toHaveCount(0);
+  expect((await asked(page, "message-voice"))[0].value).toMatchObject({
+    person: "p1",
+    author: KEY,
+  });
+  await page.getByRole("button", { name: "Reply to: Voice note" }).click();
+  await expect(page.getByText("Reply to Maya: Voice note")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("letting phones know is offered only with messages on, and starts off", async ({
+  page,
+}) => {
+  await launch(page, { on: false });
+  await page.getByRole("button", { name: "Settings" }).click();
+  const choice = page.getByRole("checkbox", { name: /^Let phones know/ });
+  await expect(choice).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Bloop Message" }).check();
+  await expect(choice).not.toBeChecked();
+  await choice.click();
+  expect((await asked(page, "message-ring"))[0].value).toBe("on");
+});

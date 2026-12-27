@@ -2,6 +2,7 @@
 //! its own identity: it speaks `bloop/1`, so a computer needs nothing special to
 //! send to it or receive from it.
 #![cfg(all(target_family = "wasm", target_os = "unknown"))]
+mod message;
 mod receive;
 mod send;
 
@@ -46,16 +47,19 @@ enum Wish {
     Cancel,
 }
 /// An endpoint waiting on the relays of `home`, with a fresh direct channel.
-async fn open_endpoint(secret: &[u8; 32], home: Home) -> Result<(Endpoint, Direct)> {
+/// `mail` offers messages as well; without it every device that brings one is
+/// refused before a byte is read.
+async fn open_endpoint(secret: &[u8; 32], home: Home, mail: bool) -> Result<(Endpoint, Direct)> {
     let direct = Direct::default();
+    let mut alpns = vec![PRESENCE_ALPN.to_vec(), ALPN.to_vec(), NOTE_ALPN.to_vec()];
+    if mail {
+        // First, so a computer that offers both brings messages and not notes.
+        alpns.insert(0, protocol::MSG_ALPN.to_vec());
+    }
     let endpoint = browser_endpoint(home)
         .secret_key(SecretKey::from_bytes(secret))
         .add_custom_transport(Arc::new(direct.clone()))
-        .alpns(vec![
-            PRESENCE_ALPN.to_vec(),
-            ALPN.to_vec(),
-            NOTE_ALPN.to_vec(),
-        ])
+        .alpns(alpns)
         .transport_config(
             QuicTransportConfig::builder()
                 .stream_receive_window((8u32 << 20).into())
@@ -88,6 +92,8 @@ struct Shared {
     /// The release each saved computer said after its last offer, for this
     /// session only. Bounded by the saved computers.
     heard: RefCell<HashMap<EndpointId, String>>,
+    /// The messages, while they are on.
+    mail: Option<message::Mail>,
 }
 /// Connections closed with this are dialed again, and files continue.
 const AGAIN: u32 = 1;
@@ -264,6 +270,16 @@ impl Engine {
         store: Function,
         own_dropped: bool,
     ) -> Js<Engine> {
+        Self::start_with(identity, tell, store, own_dropped, None).await
+    }
+    /// Like `start_home`, with Bloop Message on when `mail` is given.
+    pub async fn start_with(
+        identity: Vec<u8>,
+        tell: Function,
+        store: Function,
+        own_dropped: bool,
+        mail: Option<message::Mail>,
+    ) -> Js<Engine> {
         console_error_panic_hook::set_once();
         let secret: [u8; 32] = identity
             .try_into()
@@ -274,13 +290,17 @@ impl Engine {
         if own_dropped {
             home = settle_home(home, false);
         }
-        let (mut endpoint, mut direct) = open_endpoint(&secret, home).await.map_err(js)?;
+        let (mut endpoint, mut direct) = open_endpoint(&secret, home, mail.is_some())
+            .await
+            .map_err(js)?;
         if home == Home::Own {
             let reached = timeout(OWN_HOME_WAIT, endpoint.online()).await.is_ok();
             home = settle_home(home, reached);
             if home == Home::Fallback {
                 endpoint.close().await;
-                (endpoint, direct) = open_endpoint(&secret, home).await.map_err(js)?;
+                (endpoint, direct) = open_endpoint(&secret, home, mail.is_some())
+                    .await
+                    .map_err(js)?;
             }
         }
         let shared = Rc::new(Shared {
@@ -296,9 +316,14 @@ impl Engine {
             opening: Default::default(),
             via: Default::default(),
             heard: Default::default(),
+            mail,
         });
         spawn_local(listen(shared.clone()));
         Ok(Self(shared))
+    }
+    /// The code other devices save for this phone.
+    pub fn code(&self) -> String {
+        device_code(&self.0.endpoint.addr())
     }
     pub async fn online(&self) {
         self.0.endpoint.online().await
@@ -579,6 +604,12 @@ async fn listen(shared: Rc<Shared>) {
                 if take_note(&shared, &c).await.is_err() {
                     hang_up(&c, FAILED, "Not delivered");
                 }
+            } else if c.alpn() == protocol::MSG_ALPN {
+                // Offered only while messages are on.
+                if let Some(mail) = &shared.mail {
+                    let _ = mail.take(&shared, &c).await;
+                }
+                hang_up(&c, 0, "");
             } else if let Err(e) = receive::handle(&shared, &c).await {
                 hang_up(&c, FAILED, &e.to_string());
             }

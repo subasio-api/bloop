@@ -10,6 +10,7 @@
 //! answer to a note is lost, that is said, and it is not sent again.
 mod key;
 mod outbox;
+mod push;
 pub mod store;
 use super::*;
 use protocol::{
@@ -64,6 +65,8 @@ pub struct Overview {
     pub typing: Vec<String>,
     /// Whether this computer holds messages for the person's others.
     pub holds: bool,
+    /// Whether it makes phones that asked for it show that something waits.
+    pub rings: bool,
 }
 impl Messages {
     pub fn open(dir: &std::path::Path) -> Result<Self> {
@@ -214,6 +217,7 @@ impl Node {
             re,
             text,
             files,
+            voice: None,
         };
         let id = content.id;
         let to = devices.clone();
@@ -313,7 +317,8 @@ impl Node {
             return Ok(None);
         };
         let changes = *messages.changed.borrow();
-        let (counts, holds) = messages.with(|s| Ok((s.unread()?, s.mirror()?))).await?;
+        let (counts, holds, rings) =
+            (messages.with(|s| Ok((s.unread()?, s.mirror()?, s.rings()?)))).await?;
         let mut writing: Vec<String> = {
             let mut typing = messages.typing.lock().unwrap();
             typing.retain(|_, at| at.elapsed() < TYPING);
@@ -334,6 +339,7 @@ impl Node {
             unread,
             typing: writing,
             holds,
+            rings,
         }))
     }
 
@@ -345,6 +351,28 @@ impl Node {
     pub async fn set_holds_messages(&self, on: bool) -> Result<()> {
         let messages = self.messages()?;
         messages.with(move |s| s.set_mirror(on)).await?;
+        messages.change();
+        Ok(())
+    }
+    /// The voice note `note` from `author`, as far as it is here: its type and
+    /// its sound in base64.
+    pub async fn voice_note(
+        &self,
+        author: &str,
+        note: MessageId,
+    ) -> Result<(&'static str, String)> {
+        let author = author.to_owned();
+        let sound = (self.messages()?)
+            .with(move |s| s.voice(&author, note))
+            .await?;
+        let kind = msg::Voice::kind(&sound).context("This voice note is not here.")?;
+        Ok((kind, protocol::base64(&sound)))
+    }
+    /// Whether phones that asked for it are told that something waits, through
+    /// the notification service of their browser. Off at first.
+    pub async fn set_rings_phones(&self, on: bool) -> Result<()> {
+        let messages = self.messages()?;
+        messages.with(move |s| s.set_rings(on)).await?;
         messages.change();
         Ok(())
     }
@@ -414,6 +442,17 @@ impl Node {
                     messages.change();
                 }
                 Answer::Kept
+            }
+            Some(Ask::Wake { push }) => {
+                let push = match push.map(msg::Push::checked) {
+                    Some(None) => return Ok(Answer::Refused),
+                    push => push.flatten(),
+                };
+                let set = move |s: &mut Store| s.set_ring(&device, push.as_ref());
+                match messages.with(set).await? {
+                    true => Answer::Kept,
+                    false => Answer::Refused,
+                }
             }
             Some(Ask::Holds { to }) => {
                 let to = blake3::Hash::from(to).to_hex();

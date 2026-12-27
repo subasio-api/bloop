@@ -7,3 +7,7 @@ export const HISTORY_KEY = "bloop.history";
 export const RELAY_KEY = "bloop.relay";
 /** The private folder received files wait in until they are saved. */
 export const RECEIVED_FOLDER = "bloop-received";
+/** Whether messages are on, and with which computers. Absent until turned on. */
+export const MESSAGE_KEY = "bloop.message";
+/** The encrypted messages. Made only when messages are turned on. */
+export const MESSAGES_DB = "bloop-messages";

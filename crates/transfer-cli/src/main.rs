@@ -52,6 +52,7 @@ async fn main() -> Result<()> {
                 node,
                 std::path::Path::new(&args[1]),
                 parse_device(&args[3])?,
+                &home().join("cli"),
             )
             .await;
         }
@@ -143,6 +144,7 @@ async fn watch_folder(
     node: Arc<Node>,
     dir: &std::path::Path,
     destination: EndpointAddr,
+    store: &std::path::Path,
 ) -> Result<()> {
     use notify::{RecursiveMode, Watcher};
     let dir = dir.canonicalize()?;
@@ -163,10 +165,7 @@ async fn watch_folder(
         }
     })?;
     watcher.watch(&dir, RecursiveMode::NonRecursive)?;
-    let receipts = home()
-        .join("cli")
-        .join("sent")
-        .join(destination.id.to_string());
+    let receipts = store.join("sent").join(destination.id.to_string());
     std::fs::create_dir_all(&receipts)?;
     eprintln!(
         "Watching for completed files for {}. Press Ctrl+C to stop.",
@@ -208,5 +207,71 @@ async fn watch_folder(
         rx.recv()
             .await
             .ok_or_else(|| anyhow::anyhow!("Watcher stopped"))??;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    /// The same folder watch as `watch_sends_completed_files_only` in
+    /// `tests/friends.rs`, over loopback, so no firewall can decide the result.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_watched_folder_sends_completed_files_only() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let folder = root.path().join("Outbox");
+        let out = root.path().join("Received");
+        let store = root.path().join("sender");
+        fs::create_dir(&folder)?;
+        fs::write(folder.join("draft.part"), b"unfinished")?;
+        let (receiver, mut events) =
+            Node::bind(root.path().join("receiver"), out.clone(), true).await?;
+        let (sender, _sent) = Node::bind(store.clone(), out.clone(), true).await?;
+        let id = receiver.endpoint.id();
+        let port = receiver
+            .endpoint
+            .bound_sockets()
+            .iter()
+            .find(|a| a.is_ipv4())
+            .unwrap()
+            .port();
+        let to = EndpointAddr::new(id).with_ip_addr(([127, 0, 0, 1], port).into());
+        let watching = tokio::spawn({
+            let (sender, folder, store) = (sender.clone(), folder.clone(), store.clone());
+            async move { watch_folder(sender, &folder, to, &store).await }
+        });
+        timeout(Duration::from_secs(35), async {
+            for file in ["first.txt", "second.txt"] {
+                let draft = folder.join("staging.tmp");
+                fs::write(&draft, file)?;
+                fs::rename(draft, folder.join(file))?;
+                loop {
+                    let event = events.recv().await.unwrap();
+                    assert_eq!(event.file, file);
+                    if event.state == "Request" {
+                        receiver.jobs.lock().unwrap()[&event.id]
+                            .action
+                            .send_replace(Action::Accept);
+                    }
+                    if event.state == "Complete" {
+                        break;
+                    }
+                }
+                assert_eq!(fs::read_to_string(out.join(file))?, file);
+            }
+            // One receipt each is what keeps a file from being sent again.
+            let receipts = store.join("sent").join(id.to_string());
+            while fs::read_dir(&receipts)?.count() < 2 {
+                sleep(Duration::from_millis(10)).await;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+        assert!(!watching.is_finished());
+        watching.abort();
+        sender.endpoint.close().await;
+        receiver.endpoint.close().await;
+        Ok(())
     }
 }

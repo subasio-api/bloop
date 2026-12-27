@@ -160,7 +160,12 @@ impl Node {
     /// this person that holds messages, unless the device shows up meanwhile.
     async fn attempt(&self, device: &str, shown: &Notify) -> Result<End> {
         let end = self.hand_over(device, shown).await?;
-        if matches!(end, End::Away) {
+        let messages = self.messages()?;
+        if !matches!(end, End::Away) {
+            let d = device.to_owned();
+            messages.with(move |s| s.came(&d)).await?;
+        } else {
+            self.ring(messages, device).await?;
             tokio::select! {
                 left = self.leave_with_own(device) => if let Err(e) = left {
                     eprintln!("Message not left with your other computer: {e:#}");
@@ -169,6 +174,41 @@ impl Node {
             }
         }
         Ok(end)
+    }
+    /// Make the phone `device` show that something waits, if it asked for that.
+    async fn ring(&self, messages: &Messages, device: &str) -> Result<()> {
+        if self.offline || !self.may(device, people::What::Message) {
+            return Ok(());
+        }
+        let d = device.to_owned();
+        let Some(push) = messages.with(move |s| s.ring(&d, now_ms())).await? else {
+            return Ok(());
+        };
+        let (store, d) = (messages.store.clone(), device.to_owned());
+        // It has nothing to do with the delivery, so that does not wait for it.
+        tokio::spawn(async move {
+            match super::push::ring(&push).await {
+                Ok(true) => {}
+                // The phone turned it off, or its browser forgot it.
+                Ok(false) => drop(
+                    spawn_blocking(move || {
+                        let mut s = store.lock().unwrap_or_else(|e| e.into_inner());
+                        s.set_ring(&d, None)
+                    })
+                    .await,
+                ),
+                // It was not rung, so the next try does it.
+                Err(e) => {
+                    eprintln!("Phone not told that something waits: {e:#}");
+                    let again = move || {
+                        let s = store.lock().unwrap_or_else(|e| e.into_inner());
+                        s.came(&d)
+                    };
+                    let _ = spawn_blocking(again).await;
+                }
+            }
+        });
+        Ok(())
     }
     /// The first of this person's computers that agrees keeps everything that
     /// waits for `device`. It also says what it already delivered. Until it
@@ -561,7 +601,7 @@ impl Node {
                     _ => End::Stuck(Why::Away),
                 }));
             };
-            if next.kind != Content::TEXT && next.sealed.is_none() {
+            if next.kind == Content::FILES && next.sealed.is_none() {
                 // The offer of the files says all of it to a device without
                 // messages, so there is nothing to hand over.
                 *after = next.seq;
@@ -634,7 +674,7 @@ impl Node {
 
 /// Why this message cannot go as a note, if it cannot.
 fn no_note(next: &Next) -> Option<Why> {
-    if next.sealed.is_some() {
+    if next.sealed.is_some() || next.kind != Content::TEXT {
         // It may have arrived as a message with only the answer lost. A note
         // would then be a second one.
         Some(Why::Off)
