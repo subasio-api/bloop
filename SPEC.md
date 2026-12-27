@@ -1,6 +1,6 @@
 # Bloop 0.6.0 behaviour
 
-What the 0.6.0 release candidate does. Automated checks cover it; real devices are still to be tried (`DEVICE_TESTS.md`).
+What 0.6.0 does. Automated checks cover it, and the device tests passed on Mac, Windows and iPhone (`DEVICE_TESTS.md`). Android has not been tried.
 
 ## Desktop workflow
 - Two devices connect with a short code (`4821-violet-lantern-moss`). For 0.4.2, use device codes and compare the grouped 16-hex identifier on both screens before saving. Save upserts a route. Forget removes the route, trust and personalization. Only an explicit choice enables auto-accept.

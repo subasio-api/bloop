@@ -1,7 +1,7 @@
 # Bloop
 A local-first file transfer utility for people moving files between personal computers, friends and phones on home, hotspot and campus networks. Devices talk over authenticated, end-to-end encrypted QUIC. Keep sharing immediate, permission visible and recovery predictable.
 
-## 0.6.0 (release candidate; automated checks only until [DEVICE_TESTS.md](DEVICE_TESTS.md) is done)
+## 0.6.0 (device tests in [DEVICE_TESTS.md](DEVICE_TESTS.md); Android not tried)
 - Transfers start at once, small files travel in bundles and interrupted files continue where they stopped (`bloop/2`). 0.4.2 devices keep working through `bloop/1`.
 - Phone web app, free on GitHub Pages at `https://subasio-api.github.io/bloop/`, with a cue to keep Bloop open during transfers. That address is permanent.
 - People and trust: devices group under a person with one of four tiers (My device, Trusted friend, Known contact, One-time guest). A changed identity key is never accepted silently. Devices saved by 0.4.2 load as one-device people.

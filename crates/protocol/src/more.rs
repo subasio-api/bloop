@@ -130,7 +130,7 @@ pub fn release_label(text: &str) -> Option<String> {
 
 /// The release of this Bloop build. The phone page states it after its offers
 /// (the desktop states its package version, which a test keeps equal).
-pub const RELEASE: &str = "0.6.0-rc.1";
+pub const RELEASE: &str = "0.6.0";
 /// The oldest peer release this build works with, for the phone page. The
 /// desktop's `transfer_core::update::MIN_PEER` is the same number, which a test
 /// keeps equal; raising the minimum is the owner's decision.

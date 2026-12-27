@@ -15,11 +15,11 @@ The updater verifies signatures and version numbers. These builds lack Apple not
 
 Maintainers can follow the [one-command release guide](RELEASING.md).
 
-## What is new in 0.6.0 (release candidate, not released)
+## What is new in 0.6.0
 
-0.4.2 is the latest release. Automated checks pass for everything below: Rust tests between two real engines, and browser tests. Trying it on real Macs, Windows PCs and iPhones is what remains before release ([DEVICE_TESTS.md](DEVICE_TESTS.md)).
+Automated checks cover what is below: Rust tests between two real engines, and browser tests. The release candidate was also tried on a real Mac, Windows PC and iPhone, and against 0.4.2 ([DEVICE_TESTS.md](DEVICE_TESTS.md)). Android has not been tried.
 
-- **Phone app.** Open <https://subasio-api.github.io/bloop/> on an iPhone or Android phone and add it to the Home Screen. It pairs with the same short code, then sends, receives, keeps a history and replies. Keep Bloop on screen while files move: iPhone Safari pauses pages in the background.
+- **Phone app.** Open <https://subasio-api.github.io/bloop/> on an iPhone and add it to the Home Screen. It pairs with the same short code, then sends, receives, keeps a history and replies. Keep Bloop on screen while files move: iPhone Safari pauses pages in the background.
 - **Faster transfers (`bloop/2`).** Sending starts at once instead of reading every file first. Small files travel in bundles: 5,000 of them moved at about 60 MB/s between two engines on one Mac, up from about 8. An interrupted file continues from its last verified piece, and starts over by itself if the beginning changed. With a 0.4.2 device Bloop uses `bloop/1` automatically.
 - **People and trust.** Devices sit under a person, and each person has a tier: My device, Trusted friend, Known contact or One-time guest. Two switches, accept automatically and hold while away, appear only where the tier allows them. A changed identity key shows a warning and locks that person's switches until you confirm or reject it. Mute, Pause holding, Revoke (one device) and Remove (a person) are single buttons in Manage devices. Devices saved by 0.4.2 load as one-device people.
 - **Away holding.** If someone you allowed gets no answer within 60 seconds (Settings offers 30 seconds to 10 minutes), the files go to `Held.noindex` in Bloop's data folder instead. Held files are encrypted with a key per transfer, readable only by your user account, and skipped by Spotlight and Windows Search. The key sits beside the files, so this does not protect them from someone who can already read your files. Limits: 2 GB per person and 10 GB in total, held for 7 days, all adjustable. **Ready to accept** lets you tick the files you want. Unticked files are deleted without being saved. If the disk is full, nothing is lost: the files stay held. Dates are kept, and programs stay programs only from your own devices.

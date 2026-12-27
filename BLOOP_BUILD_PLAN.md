@@ -1,8 +1,8 @@
 # Bloop: vision and build plan
 
-Written 24 December 2026, for an AI coding agent that will finish Bloop. Read all of it before changing anything. Updated 26 December 2026 for the 0.6.0 release candidate.
+Written 24 December 2026, for an AI coding agent that will finish Bloop. Read all of it before changing anything. Updated 26 December 2026 for 0.6.0.
 
-**Where it stands.** The code for Stages 0 to 4 is built and passes its automated checks. It ships as **0.6.0**, not 0.5.0, which was never released. What is left before release is section 9 on real devices, with the steps in `DEVICE_TESTS.md`, and the rest of Stage 5. `SPEC.md` says exactly how 0.6.0 behaves; where the stages below planned something else, `SPEC.md` is right.
+**Where it stands.** The code for Stages 0 to 4 is built and passes its automated checks. It ships as **0.6.0**, not 0.5.0, which was never released. The device tests in `DEVICE_TESTS.md` passed on 0.6.0-rc.1. The rest of Stage 5 is left. `SPEC.md` says exactly how 0.6.0 behaves; where the stages below planned something else, `SPEC.md` is right.
 
 **How to read the labels**
 
@@ -158,7 +158,7 @@ Invariants:
 ### 4.2 State on 26 December 2026
 
 - **Released:** 0.4.2.
-- **0.6.0-rc.1:** on `codex/0.6.0-rc`. Automated checks pass; the device tests have not been run.
+- **0.6.0:** prepared on `codex/desktop-preview`. Automated checks pass, and the device tests passed on 0.6.0-rc.1.
 - **Phone app address:** `https://subasio-api.github.io/bloop/`, published by `.github/workflows/pages.yml` once Pages is turned on in the repository's settings.
 - **Test builds** are named "Bloop RC", with their own identifier and data folder.
 
