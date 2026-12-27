@@ -18,6 +18,7 @@ use transfer_core::*;
 mod commands;
 mod live;
 mod ops;
+mod reach;
 mod settings;
 mod snapshot;
 mod updates;
@@ -41,6 +42,8 @@ struct Desktop {
     /// Selections being read right now.
     preparing: Mutex<Vec<Arc<Preparing>>>,
     pairing: Mutex<Option<Pairing>>,
+    /// Bloop Reach, while that module is on.
+    reach: transfer_core::reach::Place<reach::On>,
     /// Something to tell the person about this launch.
     warning: Option<String>,
 }
@@ -96,6 +99,7 @@ async fn start_home(app: &AppHandle, d: &Desktop, own_dropped: bool) -> Result<(
             }
         });
     }
+    reach::follow(app, d, &n);
     n.restore()?;
     tidy(&home().join("clipboard"), |p| n.needs(p));
     *current = Some(n);
@@ -586,6 +590,7 @@ fn main() {
             bridge: Default::default(),
             preparing: Default::default(),
             pairing: Default::default(),
+            reach: Default::default(),
             warning,
             args: Mutex::new(
                 std::env::args_os()
@@ -661,7 +666,10 @@ fn main() {
                 .text("stop-phone", "Stop phone sharing")
                 .text("quit", "Quit Bloop")
                 .build()?;
-            TrayIconBuilder::new()
+            let tray_menu = menu.clone();
+            #[cfg(not(target_os = "macos"))]
+            let shown = pixels.clone().into_raw();
+            let icon = TrayIconBuilder::new()
                 .icon_templated(tauri::image::Image::new_owned(pixels.into_raw(), 64, 64))
                 .menu(&menu)
                 .show_menu_on_left_click(false)
@@ -688,6 +696,7 @@ fn main() {
                     "stop-phone" => {
                         app.state::<Desktop>().bridge.lock().unwrap().take();
                     }
+                    reach::STOP => reach::stop_now(app),
                     "quit" => quit(app),
                     _ => {}
                 })
@@ -704,6 +713,12 @@ fn main() {
                     }
                 })
                 .build(app)?;
+            app.manage(reach::Tray {
+                icon,
+                menu: tray_menu,
+                #[cfg(not(target_os = "macos"))]
+                pixels: shown,
+            });
             Ok(())
         })
         .on_window_event(|w, e| {
@@ -736,6 +751,9 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("Could not launch Bloop")
         .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                reach::before_quit(app);
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
                 show(app)
@@ -889,6 +907,8 @@ fn quit(app: &AppHandle) {
     });
 }
 fn finish_quit(app: &AppHandle) {
+    // Installing an update can end Bloop without another word.
+    reach::before_quit(app);
     let d = app.state::<Desktop>();
     let idle = d.node.try_read().is_ok_and(|node| {
         node.as_ref().is_some_and(|n| {

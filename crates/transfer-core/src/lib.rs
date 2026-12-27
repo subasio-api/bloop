@@ -9,6 +9,7 @@ mod notes;
 mod pairing;
 pub mod people;
 mod presence;
+pub mod reach;
 pub mod settings_file;
 mod tree;
 pub mod update;
@@ -450,6 +451,8 @@ pub struct Node {
     modules: Modules,
     /// The messages, while that module is on.
     messages: Option<message::Messages>,
+    /// What the person allows their own devices, once the app has set it.
+    reach: watch::Sender<Option<Arc<reach::Reach>>>,
 }
 /// An endpoint waiting on the relays of `home`, with its direct channel to
 /// phones. A fresh channel each time, so a closed endpoint keeps nothing.
@@ -709,6 +712,7 @@ impl Node {
             heard: Default::default(),
             modules,
             messages,
+            reach: watch::channel(None).0,
         });
         if node.messages.is_some() {
             tokio::spawn(node.clone().send_messages());
@@ -751,6 +755,11 @@ impl Node {
                         } else if c.alpn() == protocol::MSG_ALPN {
                             if let Err(e) = n.take_messages(&c).await {
                                 eprintln!("Message not received: {e:#}");
+                            }
+                            c.close(0u32.into(), b"");
+                        } else if c.alpn() == protocol::REACH_ALPN {
+                            if let Err(e) = n.take_reach(&c).await {
+                                eprintln!("Request not answered: {e:#}");
                             }
                             c.close(0u32.into(), b"");
                         } else if let Err(e) = n.handle(c.clone()).await {

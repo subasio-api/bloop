@@ -29,8 +29,8 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - Relay: the one typed in Settings, or the `BLOOP_RELAYS` built in, is each device's home relay and comes before the public ones. If it does not answer within 8 seconds of starting, or stays away for 45, the device waits on the public relays and goes back once it answers and nothing is moving. Device codes name only public relays, because a reader refuses a whole code over one relay it does not list. 0.4.2 devices, which only use public relays, then reach that device directly or not at all.
 - A public relay is shown as "Relay (slower)". With 50 MB or more left to move, Bloop suggests the same Wi-Fi or a hotspot.
 
-## Optional modules (0.7.0, in progress)
-- `crates/transfer-core/src/modules.rs` lists them: `message`, `interact`, `reach`. All start off. Only `message` is finished, so Settings offers only that, and a settings file that names another turns nothing on.
+## Optional modules
+- `crates/transfer-core/src/modules.rs` lists them: `message`, `interact`, `reach`. All start off. `message` and `reach` are finished, so Settings offers those two, and a settings file that names `interact` turns nothing on.
 - `Module::built` says a module is whole: engine, tested screen and all. Until then it offers no protocol and Settings does not list it.
 - A module's switch comes before what a person is allowed (`Node::may`).
 - Off costs nothing: no protocol, task, thread, file or element beyond those of 0.6.0, and `settings.json` does not mention modules. `npm run test:footprint` compares the engine with v0.6.0 on the same computer (add `-- --app` for the Mac app), and `web/e2e/zero-footprint.spec.ts` compares the window.
@@ -59,8 +59,28 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - A message about files is written once the computer was offered them. The files are an ordinary transfer.
 - Recording needs a browser that records Opus. Without the microphone, or without Opus, the app says why and writing still works. The microphone is let go when the note ends, when the page is left, and when the app goes to the background.
 
-## Reach: the rules (`crates/reach-policy`, not connected to anything)
-- Nothing in Bloop uses this yet: no protocol, no screen, no switch, and it is in no build of the app. It decides and records what one of your devices may ask of another, and assumes that whoever asks is hostile.
+## Reach on the computer (`crates/transfer-core/src/reach/`, `src-tauri/src/reach.rs`)
+- Off by default. While it is on, no device is allowed anything until the person at this computer allows it, for one of their own phones and for a time. Until then there is no task, thread or file of it. A device that is a friend's, blocked, or has a new key in doubt is refused, and loses what it had.
+- Two things can be allowed. "See how this computer is doing" is level 0, for 1, 4 or 12 hours: processor, memory, disk, time since start, the busiest programs and the programs with a window. Names only: no arguments, window titles or contents. "Run commands you approve" is level 2, for 15 to 60 minutes, starting in one chosen folder. Levels 1 and 3 are not offered.
+- `bloop/reach/1` (`crates/protocol/src/reach.rs`) is offered only while the switch is on. A phone never offers it. Each ask is a stream of length-framed JSON, at most 128 KiB a frame. An ask that is not known gets `no`. At most 8 connections, 16 asks at once on each, 4 readers of numbers and 8 watched files for each device.
+- The phone offers a key to approve with; it counts only after the person at the computer allows it, one key for each device, in memory only. A passkey counts from an `https://` page with a name. A WebCrypto key counts only from an `https://` page at a private address or a `.local` name. Nothing counts from `http://`, `localhost` included.
+- A command is a program and its arguments; there is no shell. A bare name is looked for in the system's usual folders only, never in the folder it works on, and the card shows the full path.
+- On the Mac and Linux a command gets a terminal of its own (100 by 50, `TERM=dumb`), on Windows pipes. Nothing can be typed into it: that was not signed. It goes on when the phone is gone and can be picked up again. The last 256 KiB of its output are kept, in memory. It ends when it is done, stopped, its lease ends, or Bloop quits.
+- Notices follow plain rules, with no model: a line fits a pattern (at most 200 characters, 20 lines), it ended, it wrote nothing for 5 seconds to an hour, a file in the folder changed (looked at once a second, told at most every 10). The last 40 are kept, in memory.
+- Everything can be stopped at once in the window, by "Stop Reach now" in the tray menu, and by ⌃⌥⌘K (Ctrl+Alt+Shift+K elsewhere). If another app has the shortcut, the window says so. Turning the switch off ends everything too, also while files move; the network then lets go of the protocol once nothing is moving.
+- Stopping waits for nothing: from that moment everything is refused, also while Reach is busy with the disk or the window is reading what is allowed. `Place` keeps Reach for the app, and its lock is never held while either works. What was being allowed when the stop came is not allowed.
+- While anything is allowed, the window says "Reach is live" on every screen, and the tray says so too: words on the Mac, a red dot elsewhere, and who it is in the tooltip.
+- The record is `reach-log/reach.log`. If it was changed by somebody, nothing can be allowed until the person starts a new one; the old one is kept beside it.
+
+## Reach on the phone (`web/pulse.ts`, `web/approve.ts`)
+- Off by default, at the end of the page. It asks a computer only while its page for that computer is open and on the screen.
+- What is signed is built from the card that is shown, and only if the card is for this computer, this phone, this lease and the arguments that were typed. Each word is shown apart, in quotes, with everything but plain ASCII spelled out.
+- Open output is followed by one stream at a time, from the first byte the page does not have. After the page was hidden or the connection broke, it goes on there once the computer says again that commands are allowed, up to the end of a command that ended meanwhile. If the computer no longer keeps what is missing, the page says so and marks the place with `…`. If it refuses, the page says why and does not claim that the command still runs.
+- Output is shown as text without colors, cursor moves or characters nobody can see.
+- Turning Reach off deletes a WebCrypto key. A passkey stays in the phone's own list, and is used again.
+
+## Reach: the rules (`crates/reach-policy`)
+- It decides and records what one of your devices may ask of another, and assumes that whoever asks is hostile.
 - `Policy::start` gives an `Owner` (grants, takes back, adds approvers; for the person's own clicks only), a `Gate` (all that code talking to other devices may have) and a `KillSwitch`. Only `Gate::open` makes a `Session`, whose type is its level; what a level may not do does not exist on its type.
 - A lease names one device key, one level, folders, programs and an end: at most 12 hours for level 0, 4 hours for level 1, 1 hour for level 2, 20 minutes for level 3. It ends by the wall clock or by a clock nobody can set, whichever is first. Leases, cards and approvers are in memory only, so a restart ends them all.
 - These folders cannot be granted: the top of any disk, the home folder and anything above it, and folders with keys and Bloop's own folder, with anything above or below those. Links are followed before every comparison.
@@ -69,6 +89,7 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - Level 1 runs listed programs with listed arguments and only reads: on the Mac inside `sandbox-exec`, with no writing, network, second process or anything outside the lease's folders. Shells, interpreters, `git`, `cargo`, scripts and the like give a card to sign instead. So does everything on Windows and Linux, where there is no tested sandbox.
 - Level 2 runs one exact action once a person signed its card: real program path and the hash of the file, each argument, real folder, both devices, lease, a nonce used once, and an end 5 minutes later. A signed action is not in the sandbox. `ActionCard::signing_bytes` says which bytes are signed; `signed_bytes_stay_the_same` holds an example.
 - An approval is a passkey's (user verification required, origin and host checked) or a WebCrypto key's, P-256 or Ed25519. Only `https://` pages count. That a WebCrypto key cannot be read, and which page it is on, is what the page says; Bloop cannot check it.
+- A card can be declined; it is then worth nothing, and that is recorded. If the home folder cannot be found, no folder can be granted.
 - Level 3 gives permits for mouse and keyboard events and nothing else. Nothing makes such events yet.
 - The kill switch and taking back a lease refuse everything from that moment and end what runs, with its process group (on Windows its job). A program that leaves its group on purpose escapes that; the sandbox does not let it, a signature does.
 - The log is a chain of BLAKE3 hashes. A line is written before the thing happens, and what cannot be written does not happen. After about 2,000 refusals for one lease, further ones are refused without a line. Lines missing from the end show only against an earlier `Head`, and somebody who can write this person's files could make a new log.

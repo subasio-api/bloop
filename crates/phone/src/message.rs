@@ -485,8 +485,8 @@ async fn ask(c: &Connection, ask: &Ask) -> Result<Answer> {
     })
     .await?
 }
-/// The computer is there, and its Bloop knows neither messages nor notes.
-fn speaks_neither(e: &ConnectError) -> bool {
+/// The computer is there, and its Bloop knows nothing that was asked for.
+pub(super) fn speaks_neither(e: &ConnectError) -> bool {
     // TLS alert 120, "no application protocol".
     let none = TransportErrorCode::crypto(120);
     let broken = match e {

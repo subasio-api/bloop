@@ -79,8 +79,42 @@ type Mock = {
   woken: { route: string; endpoint: string; sizes: number[] }[];
   /** Hands the page a message from a computer, as the engine does. */
   arrive(what: object, bytes?: number[]): Promise<void>;
+  /** What the page asked of a computer over Reach, and how that goes: its
+      answers by the name of the ask. `hello` stays open and can say more. */
+  reach: {
+    asks: Record<string, unknown>[];
+    ends: number;
+    answers: Record<
+      string,
+      object | ((ask: Record<string, unknown>) => object) | undefined
+    >;
+    how: string;
+    /** How many outputs the page follows now, and the most it ever did at once. */
+    follows: number;
+    most: number;
+    /** The connection breaks, though nobody hung up. */
+    drop(): void;
+    /** Hands every open answer of this kind to the page. */
+    say(ask: string, answer: object): void;
+  };
 };
+const listening = new Map<string, (text: string) => boolean>();
+let hangUp: (() => void)[] = [];
+let leave = () => {};
 const mock: Mock = {
+  reach: {
+    asks: [],
+    ends: 0,
+    answers: {},
+    how: "away",
+    follows: 0,
+    most: 0,
+    drop: () => {
+      for (const f of hangUp.splice(0)) f();
+      listening.clear();
+    },
+    say: (ask, answer) => void listening.get(ask)?.(JSON.stringify(answer)),
+  },
   push: () => {},
   asked: [],
   sent: [],
@@ -181,6 +215,45 @@ const startMock = async (
         : "fallback"
       : mock.home;
   const engine = {
+    code: () => `${"5".repeat(64)}@`,
+    reach_end: () => {
+      mock.reach.ends++;
+      mock.reach.drop();
+    },
+    reach_leave: () => leave(),
+    reach_ask: async (
+      _route: string,
+      ask: string,
+      on: (text: string) => boolean,
+    ) => {
+      const asked = JSON.parse(ask);
+      mock.reach.asks.push(asked);
+      const made = mock.reach.answers[asked.ask];
+      const answer = typeof made === "function" ? made(asked) : made;
+      if (!answer) return mock.reach.how;
+      if (asked.ask !== "follow") {
+        if (!on(JSON.stringify(answer))) return "done";
+        listening.set(asked.ask, on);
+        await new Promise<void>((ok) => hangUp.push(ok));
+        return "away";
+      }
+      // As the real engine does: a new one takes the place of the last.
+      leave();
+      mock.reach.most = Math.max(mock.reach.most, ++mock.reach.follows);
+      const how = await new Promise<string>((ok) => {
+        leave = () => ok("done");
+        hangUp.push(() => ok("away"));
+        const hear = (text: string) => {
+          const more = on(text);
+          if (!more) ok("done");
+          return more;
+        };
+        listening.set("follow", hear);
+        hear(JSON.stringify(answer));
+      });
+      mock.reach.follows--;
+      return how;
+    },
     home: () => (ownDropped || again ? home : mock.home),
     connected: () => (ownDropped || again ? true : mock.connected),
     close: async () => void mock.closed++,

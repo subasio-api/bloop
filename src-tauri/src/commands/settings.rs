@@ -17,6 +17,7 @@ pub(crate) async fn run(
     };
     let (folder, _guard) = after_picking(&d.mutations, folder).await;
     let mut p = d.prefs.lock().unwrap().clone();
+    let mut restart = true;
     match op {
         Op::Folder => {
             if let Some(f) = folder {
@@ -107,12 +108,19 @@ pub(crate) async fn run(
             if next == p.modules {
                 return Ok(());
             }
+            // Taking Reach back never waits for anything.
+            let stopping = p.modules.on(Module::Reach) && !next.on(Module::Reach);
+            if stopping {
+                reach::off(app, d);
+            }
             // Offered protocols are fixed when the network starts, so this
             // restarts it, under the same rule as changing the relay.
+            let busy = n.home_move_blocked();
             anyhow::ensure!(
-                !n.home_move_blocked(),
+                !busy || stopping,
                 "Wait until no files are moving and no request is waiting, then try again."
             );
+            restart = !busy;
             p.modules = next;
         }
         Op::Alias => {
@@ -234,8 +242,36 @@ pub(crate) async fn run(
         use_personal_relay(&relay);
     }
     if matches!(op, Op::Offline | Op::Relay | Op::Module) {
-        start(app, d).await?;
+        if restart {
+            start(app, d).await?;
+        } else {
+            tauri::async_runtime::spawn(restart_when_quiet(app.clone()));
+        }
     }
 
     Ok(())
+}
+
+/// Reach was turned off while files were moving. It is over already; the network
+/// lets go of its name once that harms nothing.
+async fn restart_when_quiet(app: AppHandle) {
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+        let d = app.state::<Desktop>();
+        let _guard = d.mutations.lock().await;
+        let wanted = d.prefs.lock().unwrap().modules.finished();
+        let Some(n) = d.node.read().await.clone() else {
+            return;
+        };
+        if n.modules() == wanted {
+            return;
+        }
+        if !n.home_move_blocked() {
+            drop(n);
+            if let Err(e) = start(&app, &d).await {
+                eprintln!("Bloop network restart failed: {e:#}");
+            }
+            return;
+        }
+    }
 }

@@ -5,7 +5,7 @@ use crate::card::{Action, ActionCard};
 use crate::id::base64url;
 use crate::lease::Terms;
 use crate::path::{Program, text_of};
-use crate::run::{Job, Runner, System};
+use crate::run::{Finish, Job, Listener, Runner, System};
 use crate::{Approval, ApproverKey, Denied, Grant, KeyKind, LeaseId, Nonce, PeerKey};
 use crate::{RunOutput, Scope};
 use std::{
@@ -112,6 +112,27 @@ impl Shared {
         }
         Ok(lease)
     }
+    /// The leases that hold now and that `which` wants.
+    fn given(&self, which: impl Fn(&Terms) -> bool) -> Vec<Given> {
+        let Ok(mut state) = self.state() else {
+            return vec![];
+        };
+        let ids: Vec<LeaseId> = state.leases.keys().copied().collect();
+        let mut given: Vec<Given> = (ids.into_iter())
+            .filter_map(|id| {
+                let lease = self.lease(&mut state, &id).ok()?;
+                which(&lease.terms).then(|| Given {
+                    id,
+                    peer: lease.terms.peer,
+                    scope: lease.terms.scope,
+                    expires_at: lease.expires_at,
+                    folders: lease.terms.folders.0.iter().map(|f| text_of(f)).collect(),
+                })
+            })
+            .collect();
+        given.sort_by_key(|g| (g.expires_at, g.id.0));
+        given
+    }
     /// Writes down a refusal, also after the lease has ended.
     fn refuse(
         &self,
@@ -186,6 +207,17 @@ impl Policy {
             KillSwitch(shared),
         ))
     }
+}
+
+/// A lease that holds, as a person or its device may see it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Given {
+    pub id: LeaseId,
+    pub peer: PeerKey,
+    pub scope: Scope,
+    /// Seconds since 1970.
+    pub expires_at: u64,
+    pub folders: Vec<String>,
 }
 
 /// The person at this computer. Only code that acts on their own click may
@@ -305,6 +337,10 @@ impl Owner {
         let id = base64url::encode(id);
         self.0.write(Event::ApproverRemoved { id }, true)
     }
+    /// Everything that is allowed now, the first to end first.
+    pub fn leases(&self) -> Vec<Given> {
+        self.0.given(|_| true)
+    }
     /// Where the log ends now, to compare with later.
     pub fn log_head(&self) -> Result<Head, Denied> {
         Ok(self.0.log.lock().map_err(|_| Denied::Audit)?.head())
@@ -361,6 +397,11 @@ levels! {
 pub struct Gate(Arc<Shared>);
 
 impl Gate {
+    /// What this device is allowed now. `peer` must be the key the connection
+    /// proved. It opens nothing.
+    pub fn leases_of(&self, peer: PeerKey) -> Vec<Given> {
+        self.0.given(|terms| terms.peer == peer)
+    }
     /// Opens a lease for the device it was given to, at the level it was given.
     /// `peer` must be the key the connection proved.
     pub fn open<L: Level>(&self, peer: PeerKey, lease: LeaseId) -> Result<Session<L>, Denied> {
@@ -442,6 +483,28 @@ impl<L: Level> Session<L> {
             let lease = self.lease;
             (self.shared).write(Event::Observed { lease, subject }, false)
         })
+    }
+
+    /// Asks to be told when a file in the lease's folders changes, and writes
+    /// that down. The file need not stay there: many programs replace a file
+    /// instead of writing to it.
+    pub fn watch_file(&self, path: &str) -> Result<WatchedFile, Denied> {
+        self.answer(None, None, self.asked()).and_then(|()| {
+            let found = self.terms.folders.find(path, None);
+            let path = self.answer(None, None, found)?;
+            let (lease, text) = (self.lease, text_of(&path));
+            (self.shared).write(Event::Watching { lease, path: text }, false)?;
+            Ok(WatchedFile { path })
+        })
+    }
+    /// When it was last changed and how long it is, or `None` while it is not
+    /// there, or is somewhere else through a link.
+    pub fn modified(&self, file: &WatchedFile) -> Result<Option<(SystemTime, u64)>, Denied> {
+        self.check()?;
+        let found = self.terms.folders.find(&text_of(&file.path), None);
+        let there = found.ok().filter(|p| *p == file.path);
+        let meta = there.and_then(|p| std::fs::metadata(p).ok());
+        Ok(meta.and_then(|m| Some((m.modified().ok()?, m.len()))))
     }
 
     /// Counts a request. A device that asks without end loses its lease.
@@ -543,7 +606,19 @@ impl<L: Level> Session<L> {
         shared.write(event, true)
     }
 
-    fn signed(&self, card: &ActionCard, approval: &Approval) -> Result<RunOutput, Denied> {
+    /// Uses up a card without doing what it says.
+    fn refuse_card(&self, nonce: Nonce) -> Result<(), Denied> {
+        self.asked()?;
+        let mut state = self.shared.state()?;
+        let lease = self.shared.lease(&mut state, &self.lease)?;
+        lease.waiting.remove(&nonce).ok_or(Denied::UnknownCard)?;
+        lease.used.push(nonce);
+        let lease = self.lease;
+        self.shared.write(Event::Declined { lease, nonce }, true)
+    }
+
+    /// Uses up a card, and gives the job a person signed.
+    fn signed(&self, card: &ActionCard, approval: &Approval) -> Result<Job, Denied> {
         self.asked()?;
         self.redeem(card, approval)?;
         // The disk may have changed since the card was made.
@@ -558,16 +633,16 @@ impl<L: Level> Session<L> {
         if cwd != Path::new(&card.cwd) {
             return Err(Denied::OutsideFolders);
         }
-        let job = Job {
+        Ok(Job {
             program,
             args: card.args.clone(),
             cwd,
             sandbox: None,
-        };
-        self.carry_out(&job, Some(card.nonce))
+        })
     }
 
-    fn carry_out(&self, job: &Job, nonce: Option<Nonce>) -> Result<RunOutput, Denied> {
+    /// Writes down that a job starts, and counts it until this is dropped.
+    fn begin(&self, job: &Job, nonce: Option<Nonce>) -> Result<Running, Denied> {
         let shared = &self.shared;
         {
             let mut state = shared.state()?;
@@ -588,31 +663,64 @@ impl<L: Level> Session<L> {
             shared.write(event, true)?;
             lease.running += 1;
         }
-        let _running = Running(self);
-        let stop = || shared.check(&self.lease).is_err();
-        let ran = match stop() {
-            true => Err(self.check().err().unwrap_or(Denied::Broken)),
-            false => (shared.runner.run(job, &stop)).map_err(|_| Denied::CouldNotStart),
-        };
+        Ok(Running(shared.clone(), self.lease))
+    }
+    fn finish(&self, ran: Result<Finish, Denied>) -> Result<(), Denied> {
         let event = Event::Finished {
             lease: self.lease,
-            how: ran.as_ref().ok().map(|r| r.how),
-            code: ran.as_ref().ok().and_then(|r| r.code),
+            how: ran.ok().map(|r| r.how),
+            code: ran.ok().and_then(|r| r.code),
         };
-        shared.write(event, false)?;
+        self.shared.write(event, false)
+    }
+    fn carry_out(&self, job: &Job, nonce: Option<Nonce>) -> Result<RunOutput, Denied> {
+        let shared = &self.shared;
+        let _running = self.begin(job, nonce)?;
+        let stop = || shared.check(&self.lease).is_err();
+        let ran = match self.check() {
+            Err(why) => Err(why),
+            Ok(()) => (shared.runner.run(job, &stop)).map_err(|_| Denied::CouldNotStart),
+        };
+        let finish = |r: &RunOutput| Finish {
+            how: r.how,
+            code: r.code,
+        };
+        self.finish(ran.as_ref().map(finish).map_err(|why| *why))?;
         ran
     }
 }
 
 /// Counts a running program down again, also after a panic.
-struct Running<'a, L: Level>(&'a Session<L>);
-impl<L: Level> Drop for Running<'_, L> {
+struct Running(Arc<Shared>, LeaseId);
+impl Drop for Running {
     fn drop(&mut self) {
-        if let Ok(mut state) = self.0.shared.state()
-            && let Some(lease) = state.leases.get_mut(&self.0.lease)
+        if let Ok(mut state) = self.0.state()
+            && let Some(lease) = state.leases.get_mut(&self.1)
         {
             lease.running = lease.running.saturating_sub(1);
         }
+    }
+}
+
+/// A file that a session may be told about. See [`Session::watch_file`].
+#[derive(Clone, Debug)]
+pub struct WatchedFile {
+    path: PathBuf,
+}
+impl WatchedFile {
+    /// Its real place.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// Ends one live program. It ends as well when its lease does, or by the kill
+/// switch; dropping this does nothing.
+#[derive(Clone, Debug, Default)]
+pub struct Stop(Arc<AtomicBool>);
+impl Stop {
+    pub fn stop(&self) {
+        self.0.store(true, Ordering::SeqCst);
     }
 }
 
@@ -631,7 +739,13 @@ impl Session<Level1SandboxedOperator> {
     }
     /// Runs the action of a card that [`Session::run`] gave, once.
     pub fn run_signed(&self, card: &ActionCard, a: &Approval) -> Result<RunOutput, Denied> {
-        self.answer(None, Some(card.nonce), self.signed(card, a))
+        let nonce = Some(card.nonce);
+        let ran = (self.signed(card, a)).and_then(|job| self.carry_out(&job, nonce));
+        self.answer(None, nonce, ran)
+    }
+    /// A person said no to a card. It can never be used again.
+    pub fn decline(&self, nonce: Nonce) -> Result<(), Denied> {
+        self.answer(None, Some(nonce), self.refuse_card(nonce))
     }
 
     fn plan(&self, action: &Action) -> Result<Job, Denied> {
@@ -676,7 +790,50 @@ impl Session<Level2SignedActionCards> {
     }
     /// Runs the action of a card that [`Session::propose`] gave, once.
     pub fn run_signed(&self, card: &ActionCard, a: &Approval) -> Result<RunOutput, Denied> {
-        self.answer(None, Some(card.nonce), self.signed(card, a))
+        let nonce = Some(card.nonce);
+        let ran = (self.signed(card, a)).and_then(|job| self.carry_out(&job, nonce));
+        self.answer(None, nonce, ran)
+    }
+    /// A person said no to a card. It can never be used again.
+    pub fn decline(&self, nonce: Nonce) -> Result<(), Denied> {
+        self.answer(None, Some(nonce), self.refuse_card(nonce))
+    }
+}
+
+impl Session<Level2SignedActionCards> {
+    /// Starts the action of a card, once, and comes back while it runs. It
+    /// runs until it ends by itself, is stopped, or the lease ends. An error
+    /// here means that nothing was started.
+    pub fn start_signed(
+        self: &Arc<Self>,
+        card: &ActionCard,
+        approval: &Approval,
+        to: Arc<dyn Listener>,
+    ) -> Result<Stop, Denied> {
+        let nonce = Some(card.nonce);
+        let started = self.signed(card, approval).and_then(|job| {
+            let running = self.begin(&job, nonce)?;
+            let (session, stop) = (self.clone(), Stop::default());
+            let asked = stop.clone();
+            let work = move || {
+                let end = || asked.0.load(Ordering::SeqCst) || session.check().is_err();
+                let ran = match session.check() {
+                    Err(why) => Err(why),
+                    Ok(()) => (session.shared.runner)
+                        .run_live(&job, &end, &to)
+                        .map_err(|_| Denied::CouldNotStart),
+                };
+                drop(running);
+                // It ran, whether or not that can still be written down.
+                let _ = session.finish(ran);
+                // Whoever hears of the end finds nothing of it left here.
+                drop(session);
+                to.ended(ran);
+            };
+            (std::thread::Builder::new().spawn(work)).map_err(|_| Denied::CouldNotStart)?;
+            Ok(stop)
+        });
+        self.answer(None, nonce, started)
     }
 }
 

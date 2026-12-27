@@ -9,6 +9,7 @@ anyhow.workspace=true
 serde.workspace=true
 serde_json.workspace=true
 protocol={path="../protocol"}
+reach-policy={path="../reach-policy"}
 iroh = "1.7.0"
 # Already part of iroh. Named here only to choose a congestion controller.
 noq-proto = "1.7"
@@ -29,6 +30,11 @@ walkdir="2"
 sanitize-filename="0.6"
 fs2="0.4"
 libc="0.2"
+# For Bloop Reach. `regex` is already part of the desktop app; its patterns take
+# time in step with the text, whatever somebody writes. `sysinfo` reads load and
+# processes on all three systems.
+regex="1"
+sysinfo={version="0.40",default-features=false,features=["system"]}
 # For telling a phone that a message waits. Both are already part of iroh: one
 # signs with the phone's key, the other calls its notification service.
 ring="0.17"

@@ -55,6 +55,32 @@ pub(crate) trait Runner: Send + Sync {
     /// runs unsigned.
     fn has_sandbox(&self) -> bool;
     fn run(&self, job: &Job, stop: &dyn Fn() -> bool) -> std::io::Result<RunOutput>;
+    /// The same without a limit of its own, telling `to` what the program
+    /// writes while it runs.
+    fn run_live(
+        &self,
+        job: &Job,
+        stop: &dyn Fn() -> bool,
+        to: &Arc<dyn Listener>,
+    ) -> std::io::Result<Finish>;
+}
+
+/// How a program ended, and its code unless it was ended from outside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Finish {
+    pub how: Ended,
+    pub code: Option<i32>,
+}
+
+/// Who hears what a live program does. Everything it writes is as untrusted as
+/// the program.
+pub trait Listener: Send + Sync {
+    /// Both of its outputs, in the order they were written.
+    fn heard(&self, bytes: &[u8]);
+    /// Many times a second while it runs.
+    fn tick(&self) {}
+    /// Once, after the last [`Listener::heard`].
+    fn ended(&self, how: Result<Finish, crate::Denied>);
 }
 
 pub(crate) struct System;
@@ -90,7 +116,8 @@ fn profile(program: &Path, folders: &[PathBuf]) -> (String, Vec<(String, PathBuf
     (text, names)
 }
 
-fn command(job: &Job) -> Command {
+/// `group`: it leads a process group of its own.
+fn command(job: &Job, #[cfg_attr(windows, expect(unused))] group: bool) -> Command {
     let mut command = match &job.sandbox {
         None => Command::new(&job.program.path),
         // `Runner::has_sandbox` is asked first; elsewhere this file is missing
@@ -115,7 +142,9 @@ fn command(job: &Job) -> Command {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
-        command.process_group(0);
+        if group {
+            command.process_group(0);
+        }
         command.env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
         command.env("LC_ALL", "C");
     }
@@ -246,6 +275,117 @@ impl Runner for System {
         };
         run_for(job, stop, limit)
     }
+    fn run_live(
+        &self,
+        job: &Job,
+        stop: &dyn Fn() -> bool,
+        to: &Arc<dyn Listener>,
+    ) -> std::io::Result<Finish> {
+        let (command, from) = live(job)?;
+        let mut family = Family::start(command)?;
+        let from: Vec<Box<dyn Read + Send>> = match from {
+            Some(terminal) => vec![Box::new(terminal)],
+            None => [
+                (family.child.stdout.take()).map(|o| Box::new(o) as Box<dyn Read + Send>),
+                (family.child.stderr.take()).map(|e| Box::new(e) as Box<dyn Read + Send>),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+        };
+        let readers = from.len();
+        let (done, all) = mpsc::channel();
+        // Once this is false, a reader that outlives the program says nothing.
+        let open = Arc::new(Mutex::new(true));
+        for mut from in from {
+            let (done, to, open) = (done.clone(), to.clone(), open.clone());
+            std::thread::spawn(move || {
+                let mut buffer = [0; 8192];
+                while let Ok(read @ 1..) = from.read(&mut buffer) {
+                    let open = open.lock().unwrap_or_else(PoisonError::into_inner);
+                    if !*open {
+                        break;
+                    }
+                    to.heard(&buffer[..read]);
+                }
+                let _ = done.send(());
+            });
+        }
+        let finish = loop {
+            if stop() {
+                let how = Ended::Stopped;
+                break Finish { how, code: None };
+            }
+            if let Some(status) = family.child.try_wait()? {
+                break Finish {
+                    how: Ended::Itself,
+                    code: status.code(),
+                };
+            }
+            to.tick();
+            std::thread::sleep(LOOK_EVERY);
+        };
+        drop(family);
+        for _ in 0..readers {
+            let _ = all.recv_timeout(Duration::from_millis(500));
+        }
+        *open.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        Ok(finish)
+    }
+}
+
+/// The program with a terminal to write to, so that it writes line by line as
+/// it goes, and the end of that terminal to read from. It cannot be typed into:
+/// what is typed was never signed. The program is ended with the terminal, so
+/// nothing is left running if Bloop itself is killed.
+#[cfg(unix)]
+fn live(job: &Job) -> std::io::Result<(Command, Option<std::fs::File>)> {
+    use std::os::{
+        fd::{AsRawFd as _, FromRawFd as _, OwnedFd},
+        unix::process::CommandExt as _,
+    };
+    let (mut ours, mut theirs) = (0, 0);
+    let mut size = libc::winsize {
+        ws_row: 50,
+        ws_col: 100,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    let none = std::ptr::null_mut();
+    // SAFETY: room for two numbers, no name, no settings, and a size. What it
+    // opened belongs to nobody else.
+    let (ours, theirs) = unsafe {
+        #[allow(clippy::unnecessary_mut_passed)]
+        if libc::openpty(&mut ours, &mut theirs, none, none.cast(), &mut size) != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        (OwnedFd::from_raw_fd(ours), OwnedFd::from_raw_fd(theirs))
+    };
+    for end in [&ours, &theirs] {
+        // SAFETY: an open file. No other program gets it.
+        if unsafe { libc::fcntl(end.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    let mut command = command(job, false);
+    command.env("TERM", "dumb");
+    command.stdout(theirs.try_clone()?).stderr(theirs);
+    // SAFETY: two calls to the system, which are allowed between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            // A session of its own, which is also a process group of its own.
+            if libc::setsid() == -1 || libc::ioctl(1, libc::TIOCSCTTY as _, 0) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok((command, Some(ours.into())))
+}
+/// Without a terminal: a program here may keep its words until it ends.
+#[cfg(not(unix))]
+fn live(job: &Job) -> std::io::Result<(Command, Option<std::fs::File>)> {
+    Ok((command(job, true), None))
 }
 
 pub(crate) fn run_for(
@@ -253,7 +393,7 @@ pub(crate) fn run_for(
     stop: &dyn Fn() -> bool,
     limit: Duration,
 ) -> std::io::Result<RunOutput> {
-    let mut family = Family::start(command(job))?;
+    let mut family = Family::start(command(job, true))?;
     let (done, both) = mpsc::channel();
     let (out, err) = (family.child.stdout.take(), family.child.stderr.take());
     let out = out.map(|o| keep(o, done.clone()));

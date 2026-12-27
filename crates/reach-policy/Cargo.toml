@@ -2,7 +2,7 @@
 name = "reach-policy"
 version = "0.1.0"
 edition = "2024"
-description = "The rules for what one of your devices may ask of another. Nothing in Bloop uses it yet."
+description = "The rules for what one of your devices may ask of another."
 
 [dependencies]
 serde.workspace=true
@@ -17,7 +17,8 @@ ring="0.17"
 ed25519-dalek={version="3",default-features=false,features=["fast"]}
 
 [target.'cfg(unix)'.dependencies]
-# Ends a whole process group at once, and lists the disks on the Mac.
+# Ends a whole process group at once, opens a terminal for a live program, and
+# lists the disks on the Mac.
 libc="0.2"
 
 [target.'cfg(windows)'.dependencies]

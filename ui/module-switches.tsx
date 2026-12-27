@@ -2,12 +2,16 @@
 // ones this version has whole; one that is missing here has no words either,
 // so an unfinished part cannot show up by accident. Shows nothing at all when
 // there is nothing to offer.
-export type ModuleName = "message";
+export type ModuleName = "message" | "reach";
 
 const WORDS: Record<ModuleName, [title: string, detail: string]> = {
   message: [
     "Bloop Message",
     "Write to trusted friends, encrypted all the way to their devices. While it is off, none of it runs.",
+  ],
+  reach: [
+    "Bloop Reach",
+    "Check on this computer from your own phone, and run commands you approve there. Nothing is allowed until you allow it, and all of it ends by itself.",
   ],
 };
 const known = (name: string): name is ModuleName => Object.hasOwn(WORDS, name);

@@ -1,8 +1,9 @@
 //! What one of your devices may ask of another, and nothing more.
 //!
 //! This crate decides and records. It has no network, no screen and no
-//! settings, and nothing in Bloop uses it yet. It assumes the worst of whoever
-//! asks: a program whose every word may be chosen by an attacker.
+//! settings; `transfer-core`'s `reach` module connects it to those. It assumes
+//! the worst of whoever asks: a program whose every word may be chosen by an
+//! attacker.
 //!
 //! - [`Policy::start`] gives three separate things. [`Owner`] grants and takes
 //!   back leases and must stay with the person at this computer. [`Gate`] is all
@@ -17,7 +18,7 @@
 //!
 //! | Level | May |
 //! |---|---|
-//! | [`Level0Observe`] | see that it is allowed to look |
+//! | [`Level0Observe`] | see that it is allowed to look, and when files in its folders change |
 //! | [`Level1SandboxedOperator`] | run listed programs with listed arguments, reading listed folders, in the system's sandbox. They change nothing. Anything that can start other code needs a signed card |
 //! | [`Level2SignedActionCards`] | propose one exact action in a listed folder, and run it once a person signed it |
 //! | [`Level3TimeBoxedGlass`] | get permits for mouse and keyboard, for at most 20 minutes |
@@ -40,6 +41,12 @@
 //! ```compile_fail,E0599
 //! use reach_policy::*;
 //! fn signed(s: &Session<Level0Observe>, c: &ActionCard, a: &Approval) { let _ = s.run_signed(c, a); }
+//! ```
+//! ```compile_fail,E0599
+//! use reach_policy::*;
+//! fn start(s: &std::sync::Arc<Session<Level0Observe>>, c: &ActionCard, a: &Approval, l: std::sync::Arc<dyn Listener>) {
+//!     let _ = s.start_signed(c, a, l);
+//! }
 //! ```
 //! ```compile_fail,E0599
 //! use reach_policy::*;
@@ -99,8 +106,10 @@ pub use card::{Action, ActionCard};
 pub use denied::Denied;
 pub use id::{Id, LeaseId, Nonce, PeerKey};
 pub use lease::{Arg, Folder, Grant, ProgramRule, Scope};
-pub use run::{Ended, RunOutput};
+pub use run::{Ended, Finish, Listener, RunOutput};
 pub use session::{
-    Gate, InputPermit, KillSwitch, Level, Level0Observe, Level1SandboxedOperator,
-    Level2SignedActionCards, Level3TimeBoxedGlass, Outcome, Owner, Policy, Session,
+    Gate, Given, InputPermit, KillSwitch, Level, Level0Observe, Level1SandboxedOperator,
+    Level2SignedActionCards, Level3TimeBoxedGlass, Outcome, Owner, Policy, Session, Stop,
+    WatchedFile,
 };
+pub use text::hidden;

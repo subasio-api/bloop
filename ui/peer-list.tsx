@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  Activity,
   MessageCircle,
   Monitor,
   Plus,
@@ -9,6 +10,7 @@ import {
 } from "lucide-react";
 import { personToMessage } from "./message-rules";
 import { safety } from "./people-view";
+import { reachable } from "./reach-view";
 import type { Model } from "./model";
 
 export function PeerList({ app }: { app: Model }) {
@@ -24,7 +26,9 @@ export function PeerList({ app }: { app: Model }) {
     send,
     open,
     presenceLabel,
+    deviceName,
     openMessages,
+    openReach,
   } = app;
   const [query, search] = useState(""),
     [group, filter] = useState("");
@@ -139,6 +143,20 @@ export function PeerList({ app }: { app: Model }) {
                   </span>
                 </button>
               );
+              // A person's own phone, while Reach is on.
+              if (snap?.reach && reachable(snap.people?.people, phoneIds, p.id))
+                return (
+                  <div className="peer-line" key={p.id}>
+                    {device}
+                    <button
+                      aria-label={`Reach for ${deviceName(p.id)}`}
+                      onClick={() => openReach(p.id)}
+                    >
+                      <Activity />
+                      Reach
+                    </button>
+                  </div>
+                );
               // Without messages, or for anyone else, the device alone.
               const person =
                 snap?.messages && personToMessage(snap.people?.people, p.id);

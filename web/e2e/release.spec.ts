@@ -51,5 +51,6 @@ test("the app's release notes describe this release", () => {
   expect(notes).toContain(
     "Canceling on the receiving device now always shows Canceled on the sender.",
   );
-  expect(notes.join(" ")).not.toMatch(/Interact|Reach/);
+  expect(notes.join(" ")).toMatch(/Bloop Reach: .* off until you turn it on/);
+  expect(notes.join(" ")).not.toMatch(/Interact/);
 });

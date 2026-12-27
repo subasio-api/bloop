@@ -3,6 +3,7 @@
 //! send to it or receive from it.
 #![cfg(all(target_family = "wasm", target_os = "unknown"))]
 mod message;
+mod reach;
 mod receive;
 mod send;
 
@@ -26,7 +27,7 @@ use protocol::{
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::spawn_local;
 
@@ -94,6 +95,10 @@ struct Shared {
     heard: RefCell<HashMap<EndpointId, String>>,
     /// The messages, while they are on.
     mail: Option<message::Mail>,
+    /// The open line to each computer the page looks after with Bloop Reach.
+    reaching: RefCell<HashMap<EndpointId, Connection>>,
+    /// Dropped to stop the one `follow` there is.
+    following: RefCell<Option<oneshot::Sender<()>>>,
 }
 /// Connections closed with this are dialed again, and files continue.
 const AGAIN: u32 = 1;
@@ -317,6 +322,8 @@ impl Engine {
             via: Default::default(),
             heard: Default::default(),
             mail,
+            reaching: Default::default(),
+            following: Default::default(),
         });
         spawn_local(listen(shared.clone()));
         Ok(Self(shared))

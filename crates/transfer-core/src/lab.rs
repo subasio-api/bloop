@@ -95,16 +95,17 @@ impl Node {
         folder: PathBuf,
         flow: Flow,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
-        Self::bind_flow(
-            store,
-            folder,
-            true,
-            "Bench".into(),
-            false,
-            flow,
-            Modules::NONE,
-        )
-        .await
+        Self::bind_lab_with(store, folder, flow, Modules::NONE).await
+    }
+    /// The same with modules on, for the end-to-end tests.
+    pub async fn bind_lab_with(
+        store: PathBuf,
+        folder: PathBuf,
+        flow: Flow,
+        modules: Modules,
+    ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
+        let name = "Bench".into();
+        Self::bind_flow(store, folder, true, name, false, flow, modules).await
     }
     /// The channel this node uses for packets to `id`.
     pub fn lab_attach(&self, id: EndpointId) -> Channel {

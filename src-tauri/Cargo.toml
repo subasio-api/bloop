@@ -18,7 +18,7 @@ rfd="0.17"
 arboard="3"
 # "jpeg" is for the small pictures in Bloop Message. Its decoder was already
 # part of the build, through the clipboard's image support.
-image= {version="0.25",default-features=false,features= ["png","jpeg"] }
+image= {version="0.25",default-features=false,features= ["png", "jpeg"] }
 qrcode="0.14"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater="2"

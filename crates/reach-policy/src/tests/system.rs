@@ -108,6 +108,74 @@ fn a_program_that_runs_or_writes_without_end_is_cut() {
     assert_eq!(ran.how, Ended::Stopped);
 }
 
+/// Starts a shell with these words, signed for, as a live program.
+fn live(w: &World, script: &str) -> (Arc<Heard>, Stop) {
+    let person = Signer::new(KeyKind::WebCrypto, true, "x");
+    let _ = w.owner.remove_approver(KeyKind::WebCrypto, b"x");
+    w.owner.add_approver(person.public()).unwrap();
+    let s = Arc::new(w.open::<Level2SignedActionCards>());
+    let card = s.propose(&Action {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), script.into()],
+        cwd: text(&w.work),
+    });
+    let (card, heard) = (card.unwrap(), Arc::<Heard>::default());
+    let stop = s.start_signed(&card, &person.sign(&card), heard.clone());
+    (heard, stop.unwrap())
+}
+
+#[test]
+fn a_live_program_is_heard_while_it_runs_and_cannot_be_typed_into() {
+    let w = real_world();
+    let go = w.work.join("go");
+    let script = "test -t 1 && echo terminal; cat; while [ ! -e go ]; do sleep 0.05; done; exit 3";
+    let (heard, _) = live(&w, script);
+    // `cat` finds an end and not a keyboard.
+    heard.until(|h| h.text().contains("terminal").then_some(()));
+    assert!(heard.end.lock().unwrap().is_none());
+    std::fs::write(go, "").unwrap();
+    let end = heard.end().unwrap();
+    assert_eq!((end.how, end.code), (Ended::Itself, Some(3)));
+}
+
+#[test]
+fn nothing_a_live_program_wrote_last_is_lost() {
+    let w = real_world();
+    for _ in 0..10 {
+        let (heard, _) = live(&w, "seq 1 20000; echo the end");
+        assert_eq!(heard.end().unwrap().code, Some(0));
+        let text = heard.text();
+        assert_eq!(text.lines().count(), 20_001);
+        assert!(
+            text.ends_with("the end\r\n"),
+            "{:?}",
+            text.get(text.len() - 40..)
+        );
+    }
+}
+
+#[test]
+fn a_live_program_ends_by_its_stop_its_lease_and_the_kill_switch() {
+    let script = "(sleep 2; echo late > late) & echo started; sleep 60";
+    let ends: [fn(&World, &Stop); 3] = [
+        |_, stop| stop.stop(),
+        |w, _| w.owner.revoke_device(PEER).unwrap(),
+        |w, _| w.kill.kill().unwrap(),
+    ];
+    for end in ends {
+        let w = real_world();
+        let (heard, stop) = live(&w, script);
+        heard.until(|h| h.text().contains("started").then_some(()));
+        let since = Instant::now();
+        end(&w, &stop);
+        assert_eq!(heard.end().unwrap().how, Ended::Stopped);
+        assert!(since.elapsed() < Duration::from_secs(1), "{since:?}");
+        std::thread::sleep(Duration::from_millis(2300));
+        assert!(!w.work.join("late").exists());
+        audit::verify(&w.log, None).unwrap();
+    }
+}
+
 /// The sandbox by itself, given programs that the rules would never let in.
 #[cfg(target_os = "macos")]
 mod sandbox {

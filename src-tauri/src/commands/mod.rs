@@ -249,6 +249,12 @@ pub(crate) async fn execute(
         | Op::MessageVoice => {
             return message::run(d, n, op, value, paths).await;
         }
+        Op::ReachAllow
+        | Op::ReachEnd
+        | Op::ReachAnswer
+        | Op::ReachRunStop
+        | Op::ReachStop
+        | Op::ReachRecord => reach::run(d, &n, op, value).await?,
         Op::UnpackHeld | Op::DiscardHeld => return held::run(n, op, value).await,
         Op::ShareTicket
         | Op::Retry

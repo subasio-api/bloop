@@ -1,0 +1,945 @@
+//! Bloop Reach: the person's own devices look after this computer. Off by
+//! default, and while it is on, nothing is allowed until the person at this
+//! computer allows it, for one device and for a time.
+//!
+//! What may happen is decided and written down by `reach-policy` alone. This
+//! module carries requests to it and answers back:
+//!
+//! - [`Reach`] is the side of the person here. It outlives a restart of the
+//!   network and is given to the [`Node`] of the moment. While nothing is
+//!   allowed it has no task, no thread and no open file.
+//! - [`Node::take_reach`] is the side of the other device. It has no way to
+//!   allow anything.
+//!
+//! Nothing here captures the screen, or makes events of the mouse or keyboard.
+mod board;
+mod place;
+mod pulse;
+mod rules;
+#[cfg(test)]
+mod tests;
+
+use super::*;
+use board::{Board, Run};
+pub use place::Place;
+use protocol::reach::{self as wire, Answer, Ask, Key, Rules};
+use reach_policy::{
+    self as policy, Action as Command, Approval, ApproverKey, Denied, Folder, Gate, Given, Grant,
+    KeyKind, KillSwitch, LeaseId, Level, Level0Observe, Level2SignedActionCards, Nonce, Origin,
+    Owner, PeerKey, Policy, Scope, Session, WatchedFile,
+};
+use std::{
+    collections::HashMap,
+    sync::{
+        Weak,
+        atomic::{AtomicU64, Ordering::SeqCst},
+    },
+    time::SystemTime,
+};
+use tokio::{
+    sync::Semaphore,
+    task::{JoinSet, spawn_blocking},
+};
+
+/// Tells which programs have a window on the screen: their process numbers,
+/// the front one first. The app has this, since only it talks to the screen.
+pub type Windows = fn() -> Vec<u32>;
+
+/// The log of everything that was asked, allowed and refused.
+pub const RECORD: &str = "reach-log";
+
+const TICK: Duration = Duration::from_secs(1);
+/// Between two answers to `look`.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
+const ANSWER: Duration = Duration::from_secs(8);
+const IDLE: Duration = Duration::from_secs(60);
+const CONNECTIONS: usize = 8;
+/// Asks answered at once on one connection.
+const AT_ONCE: usize = 16;
+const LOOKS: usize = 4;
+const FILES: usize = 8;
+/// A file that keeps changing is told of this often.
+const FILE_AGAIN: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
+
+/// Text from elsewhere on one short line, without what nobody can see.
+fn plain(text: &str, most: usize) -> String {
+    (text.chars().filter(|c| !policy::hidden(*c)))
+        .take(most)
+        .collect()
+}
+fn why(denied: Denied) -> Answer {
+    let name = serde_json::to_value(denied).ok();
+    Answer::no(name.as_ref().and_then(|n| n.as_str()).unwrap_or("broken"))
+}
+fn peer_key(device: &str) -> Result<PeerKey> {
+    let id: EndpointId = device.parse()?;
+    Ok(PeerKey::new(*id.as_bytes()))
+}
+
+/// What a person can allow a device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum May {
+    /// See how this computer is doing.
+    Look,
+    /// Ask to run commands in this folder, each approved by the person.
+    Run(PathBuf),
+}
+
+/// What this computer's own window shows. `None` of it while Reach is off.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Overview {
+    /// Only devices that are allowed something.
+    pub devices: Vec<Allowed>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Allowed {
+    pub key: String,
+    pub leases: Vec<wire::Lease>,
+    /// A key it wants to approve with, until the person here says yes or no.
+    pub offer: Option<Key>,
+    /// The page its approvals come from.
+    pub approves: Option<String>,
+    pub runs: Vec<wire::Run>,
+}
+
+struct Offer {
+    peer: PeerKey,
+    key: Key,
+    checked: ApproverKey,
+    /// The person at this computer said yes.
+    taken: bool,
+}
+struct Seen {
+    peer: PeerKey,
+    lease: LeaseId,
+    session: Watcher,
+    file: WatchedFile,
+    last: Option<(SystemTime, u64)>,
+    told: Option<Instant>,
+}
+/// Only a session of a lease with a folder can watch a file in it.
+type Watcher = Arc<Session<Level2SignedActionCards>>;
+
+/// Everything there is while something is allowed.
+struct Desk {
+    owner: Owner,
+    gate: Gate,
+    board: Arc<Board>,
+    looks: HashMap<LeaseId, Arc<Session<Level0Observe>>>,
+    runs: HashMap<LeaseId, Watcher>,
+    offers: Vec<Offer>,
+    files: Vec<Seen>,
+    /// Gone with the desk, which ends the task that keeps watch on it.
+    here: Arc<()>,
+}
+/// The sessions of one level, kept so that a lease is opened once.
+trait Kept: Level + Sized {
+    fn of(desk: &mut Desk) -> &mut HashMap<LeaseId, Arc<Session<Self>>>;
+}
+impl Kept for Level0Observe {
+    fn of(desk: &mut Desk) -> &mut HashMap<LeaseId, Arc<Session<Self>>> {
+        &mut desk.looks
+    }
+}
+impl Kept for Level2SignedActionCards {
+    fn of(desk: &mut Desk) -> &mut HashMap<LeaseId, Arc<Session<Self>>> {
+        &mut desk.runs
+    }
+}
+impl Desk {
+    /// The policy judges the first time and refuses what is not `peer`'s.
+    fn session<L: Kept>(&mut self, peer: PeerKey, lease: &str) -> Result<Arc<Session<L>>, Denied> {
+        let id = LeaseId::parse(lease).ok_or(Denied::NoLease)?;
+        if let Some(s) = L::of(self).get(&id).filter(|s| s.peer() == peer) {
+            s.check()?;
+            return Ok(s.clone());
+        }
+        let session = Arc::new(self.gate.open::<L>(peer, id)?);
+        L::of(self).insert(id, session.clone());
+        Ok(session)
+    }
+    /// Let go of all that belongs to leases that ended. Whether any are left.
+    fn tidy(&mut self) -> bool {
+        let given = self.owner.leases();
+        let holds = |id: &LeaseId| given.iter().any(|g| g.id == *id);
+        self.looks.retain(|id, _| holds(id));
+        self.runs.retain(|id, _| holds(id));
+        self.files.retain(|f| holds(&f.lease));
+        self.board.forget(|run| !holds(&run.lease));
+        let owner = &self.owner;
+        self.offers.retain(|o| {
+            let runs = |g: &Given| g.peer == o.peer && g.scope == Scope::Level2SignedActionCards;
+            let keep = given.iter().any(runs);
+            if !keep && o.taken {
+                let _ = owner.remove_approver(o.checked.kind, &o.checked.id);
+            }
+            keep
+        });
+        !given.is_empty()
+    }
+    fn watch(&mut self, now: Instant) {
+        for f in &mut self.files {
+            let Ok(new) = f.session.modified(&f.file) else {
+                continue;
+            };
+            if new == f.last || f.told.is_some_and(|t| now - t < FILE_AGAIN) {
+                continue;
+            }
+            (f.last, f.told) = (new, Some(now));
+            let path = f.file.path().to_string_lossy();
+            (self.board).tell(f.peer, "file", None, plain(&path, 1024));
+        }
+    }
+}
+
+/// This computer's side of Reach, in the hands of the person at it. Drop it,
+/// or [`Reach::stop`] it, and nothing of it is left.
+pub struct Reach {
+    host: PeerKey,
+    store: PathBuf,
+    windows: Option<Windows>,
+    desk: Mutex<Option<Desk>>,
+    /// Beside the desk, so that stopping never waits for work on it.
+    kill: Mutex<Option<KillSwitch>>,
+    /// How often it was stopped.
+    stops: AtomicU64,
+    changed: watch::Sender<u64>,
+    looks: Semaphore,
+    connections: Semaphore,
+}
+
+impl Reach {
+    /// `device` is this computer's own key. Nothing starts, and no file is made
+    /// in `store`, until something is allowed.
+    pub fn new(device: &EndpointId, store: PathBuf, windows: Option<Windows>) -> Arc<Reach> {
+        Arc::new(Reach {
+            host: PeerKey::new(*device.as_bytes()),
+            store,
+            windows,
+            desk: Mutex::default(),
+            kill: Mutex::default(),
+            stops: AtomicU64::new(0),
+            changed: watch::channel(0).0,
+            looks: Semaphore::new(LOOKS),
+            connections: Semaphore::new(CONNECTIONS),
+        })
+    }
+    /// Counts up whenever [`Reach::overview`] or a device's view changes.
+    pub fn changed(&self) -> watch::Receiver<u64> {
+        self.changed.subscribe()
+    }
+    fn change(&self) {
+        self.changed.send_modify(|n| *n += 1);
+    }
+    fn desk<T>(&self, f: impl FnOnce(&mut Desk) -> Result<T, Denied>) -> Result<T, Denied> {
+        // After a panic nobody knows what is still true.
+        let mut desk = self.desk.lock().map_err(|_| Denied::Broken)?;
+        f(desk.as_mut().ok_or(Denied::NoLease)?)
+    }
+    fn record(&self) -> PathBuf {
+        self.store.join(RECORD).join("reach.log")
+    }
+    /// Whether the record was changed by somebody else, so that nothing can be
+    /// allowed until a new one is begun.
+    pub fn record_damaged(&self) -> bool {
+        self.record().exists() && policy::audit::read(&self.record()).is_err()
+    }
+    /// Puts a damaged record aside, for the person to look into, and lets a
+    /// new one begin. A good one is never moved.
+    pub fn new_record(&self) -> Result<()> {
+        let _desk = self.desk.lock().map_err(|_| Denied::Broken)?;
+        if self.record_damaged() {
+            let aside = format!("damaged-{}.log", now_ms());
+            fs::rename(self.record(), self.store.join(RECORD).join(aside))?;
+        }
+        Ok(())
+    }
+
+    /// Allows a device of this person something, for a time. Only for code that
+    /// acts on the click of the person at this computer. The same thing allowed
+    /// before is replaced. It may take a moment, so not on a thread that
+    /// answers others.
+    pub fn allow(self: &Arc<Self>, device: &str, may: May, lasts: Duration) -> Result<()> {
+        let peer = peer_key(device)?;
+        let (scope, folders) = match may {
+            May::Look => (Scope::Level0Observe, vec![]),
+            May::Run(at) => (Scope::Level2SignedActionCards, vec![Folder::Any(at)]),
+        };
+        // What the person clicked before a stop does not outlast it.
+        let stops = self.stops.load(SeqCst);
+        let stopped = || self.stops.load(SeqCst) != stops;
+        let mut desk = self.desk.lock().map_err(|_| Denied::Broken)?;
+        if stopped() {
+            return Err(Denied::Killed.into());
+        }
+        // Used by itself, or everything ended just now.
+        if (self.kill.lock().unwrap().as_ref()).is_some_and(KillSwitch::was_used) {
+            *desk = None;
+        }
+        let began = desk.is_none();
+        let at = match &mut *desk {
+            Some(at) => at,
+            None => {
+                let new = self.begin()?;
+                // From here on a stop finds the switch. Before, it did not.
+                if stopped() {
+                    self.close(&mut desk);
+                    return Err(Denied::Killed.into());
+                }
+                desk.insert(new)
+            }
+        };
+        let grant = Grant {
+            peer,
+            scope,
+            folders,
+            programs: vec![],
+            lasts,
+        };
+        let given = at.owner.grant(&grant);
+        if let Ok(new) = &given {
+            let old = at.gate.leases_of(peer);
+            for g in old.iter().filter(|g| g.scope == scope && g.id != *new) {
+                let _ = at.owner.revoke(g.id);
+            }
+        }
+        let left = at.tidy();
+        if !left {
+            self.close(&mut desk);
+        } else if began {
+            tokio::spawn(keep(Arc::downgrade(self), Arc::downgrade(&at.here)));
+        }
+        drop(desk);
+        self.change();
+        given.map(|_| ()).map_err(Into::into)
+    }
+    /// Whether [`Reach::allow`] failed because the person stopped it meanwhile.
+    pub fn was_stopped(why: &anyhow::Error) -> bool {
+        why.downcast_ref() == Some(&Denied::Killed)
+    }
+    fn begin(&self) -> Result<Desk, Denied> {
+        let folder = self.store.join(RECORD);
+        fs::create_dir_all(&folder).map_err(|_| Denied::Audit)?;
+        // What was stopped a moment ago may still be writing its last line.
+        let until = Instant::now() + Duration::from_secs(3);
+        let (owner, gate, kill) = loop {
+            match Policy::start(self.host, &self.record()) {
+                Err(Denied::Audit) if Instant::now() < until && !self.record_damaged() => {
+                    std::thread::sleep(Duration::from_millis(50))
+                }
+                started => break started?,
+            }
+        };
+        *self.kill.lock().unwrap() = Some(kill);
+        Ok(Desk {
+            owner,
+            gate,
+            board: Arc::new(Board::new(self.changed.clone())),
+            looks: HashMap::new(),
+            runs: HashMap::new(),
+            offers: vec![],
+            files: vec![],
+            here: Arc::default(),
+        })
+    }
+    fn close(&self, desk: &mut Option<Desk>) {
+        *desk = None;
+        *self.kill.lock().unwrap() = None;
+    }
+    /// Takes back everything one device was allowed. What it runs ends.
+    pub fn end(&self, device: &str) -> Result<()> {
+        let peer = peer_key(device)?;
+        let ended = self.desk(|d| {
+            let ended = d.owner.revoke_device(peer);
+            d.tidy();
+            ended
+        });
+        self.change();
+        match ended {
+            Err(Denied::NoLease) => Ok(()),
+            ended => Ok(ended?),
+        }
+    }
+    /// The same for every device that `own` does not know as the person's.
+    pub fn keep_only(&self, own: impl Fn(&str) -> bool) {
+        let given = self.desk(|d| Ok(d.owner.leases())).unwrap_or_default();
+        for g in given {
+            let device = g.peer.0.to_string();
+            if !own(&device) {
+                let _ = self.end(&device);
+            }
+        }
+    }
+    /// Everything ends now: all that was allowed, and all that runs. It asks
+    /// nobody, and refusing begins before anything here can wait.
+    pub fn stop(&self) {
+        self.refuse();
+        let mut desk = self.desk.lock().unwrap_or_else(|e| e.into_inner());
+        // Whatever was being allowed at that moment.
+        self.refuse();
+        self.close(&mut desk);
+        drop(desk);
+        self.change();
+    }
+    /// The part of stopping that never waits for work on the desk: from here on
+    /// everything is refused, and what runs is being ended.
+    fn refuse(&self) {
+        self.stops.fetch_add(1, SeqCst);
+        let switch = self.kill.lock().unwrap_or_else(|e| e.into_inner());
+        // It counts even if it could not be written down.
+        let _ = switch.as_ref().map(KillSwitch::kill);
+    }
+    /// [`Reach::stop`], and wait until no program is left, for when Bloop itself
+    /// is about to end. Whether they all ended in time.
+    pub fn stop_and_wait(&self, most: Duration) -> bool {
+        self.refuse();
+        let board = self.desk(|d| Ok(d.board.clone()));
+        self.stop();
+        let until = Instant::now() + most;
+        while board.as_ref().is_ok_and(|b| b.running() > 0) {
+            if Instant::now() > until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        true
+    }
+    /// The person here says whether a device may approve with the key it
+    /// offered. `id` is the key they saw.
+    pub fn answer_offer(&self, device: &str, id: &str, yes: bool) -> Result<()> {
+        let peer = peer_key(device)?;
+        let done = self.desk(|d| {
+            let at = (d.offers.iter())
+                .position(|o| o.peer == peer && o.key.id == id && !o.taken)
+                .ok_or(Denied::UnknownKey)?;
+            if !yes {
+                d.offers.remove(at);
+                return Ok(());
+            }
+            // One key for each device: the new one stands for the old.
+            for old in d.offers.iter().filter(|o| o.peer == peer && o.taken) {
+                (d.owner).remove_approver(old.checked.kind, &old.checked.id)?;
+            }
+            d.offers.retain(|o| o.peer != peer || o.key.id == id);
+            let offer = d.offers.iter_mut().find(|o| o.peer == peer);
+            let offer = offer.ok_or(Denied::Broken)?;
+            d.owner.add_approver(offer.checked.clone())?;
+            offer.taken = true;
+            Ok(())
+        });
+        self.change();
+        Ok(done?)
+    }
+    /// Stops one program.
+    pub fn stop_run(&self, run: &str) -> Result<()> {
+        Ok(self.desk(|d| {
+            d.board.find(run).ok_or(Denied::NoLease)?.stop();
+            Ok(())
+        })?)
+    }
+    pub fn overview(&self) -> Overview {
+        let view = self.desk(|d| {
+            let mut devices: Vec<Allowed> = vec![];
+            for g in d.owner.leases() {
+                let key = g.peer.0.to_string();
+                if let Some(a) = devices.iter_mut().find(|a| a.key == key) {
+                    a.leases.push(lease(&g));
+                    continue;
+                }
+                let of = |taken| (d.offers.iter()).find(|o| o.peer == g.peer && o.taken == taken);
+                devices.push(Allowed {
+                    key,
+                    leases: vec![lease(&g)],
+                    offer: of(false).map(|o| o.key.clone()),
+                    approves: of(true).map(|o| o.key.origin.clone()),
+                    runs: d.board.runs_of(g.peer),
+                });
+            }
+            Ok(devices)
+        });
+        Overview {
+            devices: view.unwrap_or_default(),
+        }
+    }
+
+    // From here on, for the other device. Each of these may wait for the disk.
+
+    fn hello(&self, peer: PeerKey) -> Answer {
+        let view = self.desk(|d| {
+            let approves = match d.offers.iter().filter(|o| o.peer == peer) {
+                mut all if all.clone().any(|o| o.taken) => all.next().map(|_| "yes"),
+                mut all => all.next().map(|_| "waiting"),
+            };
+            Ok(Answer::Allowed {
+                leases: d.gate.leases_of(peer).iter().map(lease).collect(),
+                approves: approves.unwrap_or("no").into(),
+                runs: d.board.runs_of(peer),
+                notices: d.board.notices_of(peer),
+            })
+        });
+        view.unwrap_or_else(|_| Answer::Allowed {
+            leases: vec![],
+            approves: "no".into(),
+            runs: vec![],
+            notices: vec![],
+        })
+    }
+    fn answer(&self, peer: PeerKey, ask: Ask) -> Answer {
+        let answer = match ask {
+            Ask::Hello | Ask::Look { .. } | Ask::Follow { .. } => return Answer::no("broken"),
+            Ask::Watch { lease, path } => self.watch(peer, &lease, &path),
+            Ask::Offer { key } => self.offer(peer, key),
+            Ask::Propose {
+                lease,
+                words,
+                folder,
+            } => self.propose(peer, &lease, words, folder),
+            Ask::Decline { lease, nonce } => self.run_session(peer, &lease).and_then(|s| {
+                s.decline(Nonce::parse(&nonce).ok_or(Denied::UnknownCard)?)?;
+                Ok(Answer::Done)
+            }),
+            Ask::Run {
+                lease,
+                card,
+                approval,
+                rules,
+            } => self.run(peer, &lease, card, approval, rules),
+            Ask::Stop { run } => self.desk(|d| {
+                let run = d.board.find(&run).filter(|r| r.peer == peer);
+                run.ok_or(Denied::NoLease)?.stop();
+                Ok(Answer::Done)
+            }),
+        };
+        answer.unwrap_or_else(why)
+    }
+    fn run_session(&self, peer: PeerKey, lease: &str) -> Result<Watcher, Denied> {
+        self.desk(|d| d.session(peer, lease))
+    }
+    fn watch(&self, peer: PeerKey, lease: &str, path: &str) -> Result<Answer, Denied> {
+        let session = self.run_session(peer, lease)?;
+        let file = session.watch_file(path)?;
+        let last = session.modified(&file)?;
+        let id = LeaseId::parse(lease).ok_or(Denied::NoLease)?;
+        self.desk(|d| {
+            if d.files
+                .iter()
+                .any(|f| f.lease == id && f.file.path() == file.path())
+            {
+                return Ok(Answer::Done);
+            }
+            if d.files.iter().filter(|f| f.peer == peer).count() >= FILES {
+                return Ok(Answer::no("busy"));
+            }
+            d.files.push(Seen {
+                peer,
+                lease: id,
+                session,
+                file,
+                last,
+                told: None,
+            });
+            Ok(Answer::Done)
+        })
+    }
+    fn offer(&self, peer: PeerKey, key: Key) -> Result<Answer, Denied> {
+        let checked = check_key(&key)?;
+        let said = self.desk(|d| {
+            let runs = |g: &Given| g.scope == Scope::Level2SignedActionCards;
+            if !d.gate.leases_of(peer).iter().any(runs) {
+                return Err(Denied::NoLease);
+            }
+            if d.offers.iter().any(|o| o.peer == peer && o.key == key) {
+                return Ok(Answer::Done);
+            }
+            // The last one asked for is the one the person here is asked about.
+            d.offers.retain(|o| o.peer != peer || o.taken);
+            d.offers.push(Offer {
+                peer,
+                key,
+                checked,
+                taken: false,
+            });
+            Ok(Answer::Done)
+        })?;
+        self.change();
+        Ok(said)
+    }
+    fn propose(
+        &self,
+        peer: PeerKey,
+        lease: &str,
+        mut words: Vec<String>,
+        folder: String,
+    ) -> Result<Answer, Denied> {
+        let session = self.run_session(peer, lease)?;
+        if words.is_empty() {
+            return Err(Denied::Text);
+        }
+        let Some(program) = find_program(&words.remove(0)) else {
+            return Ok(Answer::no("program-not-found"));
+        };
+        let card = session.propose(&Command {
+            program,
+            args: words,
+            cwd: folder,
+        })?;
+        let card = serde_json::to_value(card).map_err(|_| Denied::Broken)?;
+        Ok(Answer::Card { card })
+    }
+    fn run(
+        &self,
+        peer: PeerKey,
+        lease: &str,
+        card: serde_json::Value,
+        approval: serde_json::Value,
+        rules: Rules,
+    ) -> Result<Answer, Denied> {
+        let session = self.run_session(peer, lease)?;
+        // Before the card is used up.
+        let Some(watch) = rules::Watch::new(&rules, Instant::now()) else {
+            return Ok(Answer::no("bad-pattern"));
+        };
+        let card: policy::ActionCard =
+            serde_json::from_value(card).map_err(|_| Denied::CardChanged)?;
+        let approval: Approval =
+            serde_json::from_value(approval).map_err(|_| Denied::BadSignature)?;
+        let board = self.desk(|d| Ok(d.board.clone()))?;
+        let words = std::iter::once(&card.program).chain(&card.args);
+        let run = Run::new(peer, card.lease, words.cloned().collect(), &card.cwd);
+        let to = board.add(run.clone(), watch);
+        match session.start_signed(&card, &approval, to) {
+            Ok(stop) => {
+                run.started(stop);
+                self.change();
+                Ok(Answer::Started {
+                    run: run.id.clone(),
+                })
+            }
+            Err(why) => {
+                board.remove(&run.id);
+                Err(why)
+            }
+        }
+    }
+}
+impl Drop for Reach {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// The one task there is while something is allowed: it notices what ended, and
+/// looks at the files somebody waits for.
+async fn keep(reach: Weak<Reach>, desk: Weak<()>) {
+    let mut before = None;
+    loop {
+        tokio::time::sleep(TICK).await;
+        let Some(reach) = reach.upgrade().filter(|_| desk.strong_count() > 0) else {
+            return;
+        };
+        let looked = spawn_blocking(move || {
+            let mut desk = reach.desk.lock().ok()?;
+            let at = desk.as_mut()?;
+            at.watch(Instant::now());
+            let more = at.tidy();
+            let now: Vec<LeaseId> = at.owner.leases().iter().map(|g| g.id).collect();
+            // Its programs are given the time to end before it goes.
+            if !more && at.board.running() == 0 {
+                reach.close(&mut desk);
+                drop(desk);
+                reach.change();
+                return None;
+            }
+            drop(desk);
+            Some((now, reach))
+        });
+        let Ok(Some((now, reach))) = looked.await else {
+            return;
+        };
+        if before.replace(now.clone()).is_some_and(|b| b != now) {
+            reach.change();
+        }
+    }
+}
+
+fn lease(g: &Given) -> wire::Lease {
+    wire::Lease {
+        id: g.id.to_string(),
+        may: match g.scope {
+            Scope::Level2SignedActionCards => "run",
+            _ => "look",
+        }
+        .into(),
+        until: g.expires_at.saturating_mul(1000),
+        folders: g.folders.clone(),
+    }
+}
+/// A key a page offered. A passkey belongs to a name on the internet. A page
+/// that a computer at home serves cannot have one, so only there a key made
+/// with WebCrypto counts.
+fn check_key(key: &Key) -> Result<ApproverKey, Denied> {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let bytes = |text: &str| {
+        let short = (text.len() <= 1400).then(|| URL_SAFE_NO_PAD.decode(text).ok());
+        short.flatten().ok_or(Denied::BadGrant)
+    };
+    let kind = match key.kind.as_str() {
+        "passkey" => KeyKind::Passkey,
+        "web-crypto" => KeyKind::WebCrypto,
+        _ => return Err(Denied::BadGrant),
+    };
+    let origin = Origin::parse(&key.origin)?;
+    if (kind == KeyKind::WebCrypto) != at_home(&key.origin) {
+        return Err(Denied::WrongOrigin);
+    }
+    let point = bytes(&key.point)?
+        .try_into()
+        .map_err(|_| Denied::BadGrant)?;
+    Ok(ApproverKey {
+        id: bytes(&key.id)?,
+        kind,
+        key: policy::PublicKey::P256(point),
+        origin,
+    })
+}
+fn at_home(origin: &str) -> bool {
+    let host = origin.strip_prefix("https://").unwrap_or_default();
+    let host = host.split(':').next().unwrap_or_default();
+    host.ends_with(".local")
+        || (host.parse::<std::net::Ipv4Addr>())
+            .is_ok_and(|ip| ip.is_private() || ip.is_link_local() || ip.is_loopback())
+}
+/// The program a word means: a full path, or a name in one of the system's
+/// usual folders. Never one beside the files a command works on.
+fn find_program(word: &str) -> Option<String> {
+    if std::path::Path::new(word).is_absolute() {
+        return Some(word.into());
+    }
+    if word.is_empty() || word.contains(['/', '\\', ':']) || word.starts_with('.') {
+        return None;
+    }
+    let (folders, ends): (Vec<PathBuf>, &[&str]) = if cfg!(windows) {
+        let system = std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into());
+        let programs = std::env::var_os("ProgramFiles").unwrap_or("C:\\Program Files".into());
+        let system = PathBuf::from(system).join("System32");
+        let shell = system.join("WindowsPowerShell\\v1.0");
+        let git = PathBuf::from(programs).join("Git\\cmd");
+        (vec![system, shell, git], &["", ".exe"])
+    } else {
+        let usual = "/opt/homebrew/bin /usr/local/bin /usr/bin /bin /usr/sbin /sbin";
+        (usual.split(' ').map(PathBuf::from).collect(), &[""])
+    };
+    let all = folders
+        .iter()
+        .flat_map(|f| (ends.iter()).map(move |end| f.join(format!("{word}{end}"))));
+    all.filter(|p| p.is_file())
+        .find_map(|p| p.into_os_string().into_string().ok())
+}
+
+impl Node {
+    /// Answer the person's own devices from this. Waits for nothing.
+    pub fn set_reach(&self, reach: Arc<Reach>) {
+        self.reach.send_replace(Some(reach));
+        self.reach_only_own();
+    }
+    /// Takes back what a device was allowed that is not the person's any more.
+    pub fn reach_only_own(&self) {
+        let reach = self.reach.borrow().clone();
+        if let Some(reach) = reach {
+            reach.keep_only(|device| self.own_device(device));
+        }
+    }
+    /// A saved device of this person with nothing in doubt about it.
+    fn own_device(&self, peer: &str) -> bool {
+        !self.blocked.lock().unwrap().iter().any(|b| b == peer)
+            && self.people.lock().unwrap().own(peer)
+    }
+    /// Answer what a device asks on [`protocol::REACH_ALPN`] until it is done.
+    pub(super) async fn take_reach(self: &Arc<Self>, c: &Connection) -> Result<()> {
+        let device = c.remote_id().to_string();
+        let peer = peer_key(&device)?;
+        let mut given = self.reach.subscribe();
+        // Until the app has started, everybody still looks like a stranger.
+        let reach = timeout(ANSWER, given.wait_for(Option::is_some))
+            .await
+            .context("Still starting")??
+            .clone()
+            .context("Still starting")?;
+        let _place = (reach.connections.try_acquire()).context("Too many devices at once")?;
+        let mut asks = JoinSet::new();
+        loop {
+            let next = timeout(IDLE, c.accept_bi());
+            tokio::select! {
+                Some(_) = asks.join_next() => {}
+                next = next => match next {
+                    Ok(Ok((s, r))) if asks.len() < AT_ONCE => {
+                        let (n, reach, device) = (self.clone(), reach.clone(), device.clone());
+                        asks.spawn(async move { n.reach_ask(&reach, &device, peer, s, r).await });
+                    }
+                    // Dropping the stream refuses it.
+                    Ok(Ok(_)) => {}
+                    Err(_) if !asks.is_empty() => {}
+                    _ => return Ok(()),
+                }
+            }
+        }
+    }
+    async fn reach_ask(
+        &self,
+        reach: &Arc<Reach>,
+        device: &str,
+        peer: PeerKey,
+        mut s: iroh::endpoint::SendStream,
+        mut r: iroh::endpoint::RecvStream,
+    ) -> Result<()> {
+        let ask = timeout(ANSWER, wire::take::<Ask>(&mut r)).await??;
+        // Asked again for every request: a device can be removed while connected.
+        if !self.own_device(device) {
+            wire::put(&mut s, &Answer::no("not-yours")).await?;
+        } else {
+            match ask {
+                None => wire::put(&mut s, &Answer::no("not-understood")).await?,
+                Some(Ask::Hello) => self.say_hello(reach, device, peer, &mut s).await?,
+                Some(Ask::Look { lease }) => self.look(reach, device, peer, &lease, &mut s).await?,
+                Some(Ask::Follow { run, from }) => {
+                    self.follow(reach, device, peer, &run, from, &mut s).await?
+                }
+                Some(ask) => {
+                    let reach = reach.clone();
+                    let answer = spawn_blocking(move || reach.answer(peer, ask)).await?;
+                    wire::put(&mut s, &answer).await?;
+                }
+            }
+        }
+        s.finish()?;
+        // What was written last still has to get there.
+        let _ = timeout(ANSWER, s.stopped()).await;
+        Ok(())
+    }
+    async fn say_hello(
+        &self,
+        reach: &Reach,
+        device: &str,
+        peer: PeerKey,
+        s: &mut iroh::endpoint::SendStream,
+    ) -> Result<()> {
+        let mut changed = reach.changed();
+        let mut last = None;
+        loop {
+            changed.borrow_and_update();
+            let answer = match self.own_device(device) {
+                true => reach.hello(peer),
+                false => Answer::no("not-yours"),
+            };
+            if last.as_ref() != Some(&answer) {
+                timeout(ANSWER, wire::put(s, &answer)).await??;
+            }
+            if matches!(answer, Answer::No { .. }) {
+                return Ok(());
+            }
+            last = Some(answer);
+            tokio::select! {
+                _ = s.stopped() => return Ok(()),
+                more = changed.changed() => more?,
+            }
+            // Much can change at once.
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+    async fn look(
+        &self,
+        reach: &Arc<Reach>,
+        device: &str,
+        peer: PeerKey,
+        lease: &str,
+        s: &mut iroh::endpoint::SendStream,
+    ) -> Result<()> {
+        let Ok(_place) = reach.looks.try_acquire() else {
+            return wire::put(s, &Answer::no("busy")).await;
+        };
+        let (desk, lease) = (reach.clone(), lease.to_owned());
+        // Nothing is read before the policy has said yes and written it down.
+        let allowed = spawn_blocking(move || {
+            let session = desk.desk(|d| d.session::<Level0Observe>(peer, &lease))?;
+            session.observe("load, memory, disk, names of programs and of windows")?;
+            Ok::<_, Denied>(session)
+        });
+        let session = match allowed.await? {
+            Ok(session) => session,
+            Err(no) => return wire::put(s, &why(no)).await,
+        };
+        let (store, windows) = (reach.store.clone(), reach.windows);
+        let sampler = spawn_blocking(move || pulse::Sampler::new(store, windows)).await?;
+        let Some(mut sampler) = sampler else {
+            return wire::put(s, &Answer::no("broken")).await;
+        };
+        loop {
+            let (back, seen) = spawn_blocking(move || {
+                let seen = sampler.look();
+                (sampler, seen)
+            })
+            .await?;
+            sampler = back;
+            // Asked last, so that nothing leaves after the end.
+            let answer = match session.check() {
+                Err(no) => why(no),
+                Ok(()) if !self.own_device(device) => Answer::no("not-yours"),
+                Ok(()) => Answer::Pulse(seen),
+            };
+            timeout(ANSWER, wire::put(s, &answer)).await??;
+            if matches!(answer, Answer::No { .. }) {
+                return Ok(());
+            }
+            tokio::select! {
+                _ = s.stopped() => return Ok(()),
+                _ = tokio::time::sleep(LOOK_AGAIN) => {}
+            }
+        }
+    }
+    async fn follow(
+        &self,
+        reach: &Reach,
+        device: &str,
+        peer: PeerKey,
+        run: &str,
+        mut from: u64,
+        s: &mut iroh::endpoint::SendStream,
+    ) -> Result<()> {
+        let run = reach.desk(|d| {
+            let run = d.board.find(run).filter(|r| r.peer == peer);
+            let run = run.ok_or(Denied::NoLease)?;
+            let session = d.session::<Level2SignedActionCards>(peer, &run.lease.to_string())?;
+            Ok((run, session))
+        });
+        let (run, session) = match run {
+            Ok(found) => found,
+            Err(no) => return wire::put(s, &why(no)).await,
+        };
+        let mut news = run.news.subscribe();
+        loop {
+            news.borrow_and_update();
+            let answer = match session.check() {
+                Err(no) => why(no),
+                Ok(()) if !self.own_device(device) => Answer::no("not-yours"),
+                Ok(()) => run.output(from),
+            };
+            if let Answer::Output { next, .. } = &answer {
+                from = *next;
+            }
+            timeout(ANSWER, wire::put(s, &answer)).await??;
+            match &answer {
+                Answer::No { .. } => return Ok(()),
+                Answer::Output { more: true, .. } => continue,
+                Answer::Output { run, .. } if run.state != board::RUNNING => return Ok(()),
+                _ => {}
+            }
+            tokio::select! {
+                _ = s.stopped() => return Ok(()),
+                more = news.changed() => more?,
+                // The lease may have ended without a word from the program.
+                _ = tokio::time::sleep(TICK * 5) => continue,
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}

@@ -9,7 +9,7 @@ pub(crate) const MOST_ARGS_TOGETHER: usize = 8192;
 /// A character that a person approving an action could not see, or that shows
 /// the text around it in another order. Also the full-width forms, which some
 /// Windows programs turn into plain quotes and slashes.
-fn hidden(c: char) -> bool {
+pub fn hidden(c: char) -> bool {
     c.is_control()
         || (c.is_whitespace() && c != ' ')
         || matches!(c,

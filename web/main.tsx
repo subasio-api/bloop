@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Activity,
   ArrowDownToLine,
   ArrowUpFromLine,
   Check,
@@ -64,6 +65,7 @@ import { relayNotice } from "./home";
 import { HISTORY_KEY } from "./keys";
 import { smallPicture } from "./picture";
 import { MessageSettings, Thread } from "./talk-view";
+import { PulseView, ReachSettings } from "./pulse-view";
 import type { Shown } from "./messages";
 import { overText, unknownText } from "../ui/message-rules";
 import { slowPhoneHint } from "../ui/route";
@@ -302,6 +304,8 @@ function App({
   /** The computer whose messages are open. */
   const [talking, setTalking] = useState<string>();
   const talk = bloop.talk;
+  /** The computer whose Reach page is open. */
+  const [reaching, setReaching] = useState<string>();
   /** Files sent from messages that no computer was offered yet, with what was
       written with them. The message follows once the offer arrived, so it never
       names files the computer knows nothing of. A retry keeps the same list. */
@@ -460,6 +464,16 @@ function App({
       choose
     />
   );
+  const reached = bloop.reach && devices.find((d) => d.id === reaching);
+  if (reached)
+    return (
+      <PulseView
+        key={reached.id}
+        engine={bloop.asker}
+        device={reached}
+        back={() => setReaching(undefined)}
+      />
+    );
   const partner = talk && devices.find((d) => d.id === talking);
   if (talk && partner && talk.may(partner.id)) {
     const { id, name } = partner;
@@ -826,6 +840,15 @@ function App({
                   <MessageSquare />
                 </button>
               )}
+              {bloop.reach && (
+                <button
+                  className="icon"
+                  aria-label={`Reach ${d.name}`}
+                  onClick={() => setReaching(d.id)}
+                >
+                  <Activity />
+                </button>
+              )}
               <button
                 className="icon"
                 aria-label={`Rename ${d.name}`}
@@ -1006,6 +1029,7 @@ function App({
         </section>
       }
       <MessageSettings bloop={bloop} />
+      <ReachSettings bloop={bloop} />
       <RelaySettings bloop={bloop} />
     </main>
   );

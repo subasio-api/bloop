@@ -25,11 +25,12 @@ export default defineConfig(({ mode }) => {
           // Only the browser checks get these (`--mode test`): request.html
           // holds fixed sample data, and mock-app.html is the real screens on
           // a stand-in engine, and engine-check.html is the real engine without
-          // screens. None of them belongs on the published site.
+          // screens, and reach-check.html has the Reach page over it. None of them belongs on the published site.
           ...(mode === "test" && {
             request: page("request"),
             "mock-app": page("mock-app"),
             "engine-check": page("engine-check"),
+            "reach-check": page("reach-check"),
           }),
         },
       },

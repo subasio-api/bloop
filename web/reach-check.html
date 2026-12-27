@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The real engine and the real Reach page, for the offline browser checks.
+         It may ask nobody but this computer. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Bloop Reach check</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./reach-check.tsx"></script>
+  </body>
+</html>

@@ -10,6 +10,7 @@ pub mod msg;
 pub mod note;
 pub mod pairing;
 pub mod ratchet;
+pub mod reach;
 mod routes;
 
 pub use browser::*;
@@ -31,3 +32,6 @@ pub const NOTE_ALPN: &[u8] = b"bloop/note/1";
 /// Messages between trusted friends. Offered only while that module is on, so
 /// everyone else refuses the handshake and gets a note instead.
 pub const MSG_ALPN: &[u8] = b"bloop/msg/1";
+/// The person's own devices ask how this computer is doing, or to run what the
+/// person approves (see [`reach`]). Offered only while that module is on.
+pub const REACH_ALPN: &[u8] = b"bloop/reach/1";

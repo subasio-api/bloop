@@ -4,6 +4,8 @@ import init, { Engine, Mail } from "./engine/phone.js";
 import { Line, type Device } from "./line";
 import { DEVICES_KEY, IDENTITY_KEY, MESSAGE_KEY } from "./keys";
 import { choice, Talk } from "./talk";
+import { forgetKeys } from "./approve";
+import { keepReachChoice, reachChoice, type Asker } from "./pulse";
 import type { StoreRequest } from "./store.worker";
 import { isHeard, type Heard } from "./reply";
 import { blocksPhoneMove, homeCheckEvery, homeOf, HomeMover } from "./home";
@@ -357,6 +359,23 @@ export class Bloop {
     this.beginTalk();
     this.changed();
   }
+  /** Whether Bloop Reach is on. It only shows a way in: the phone offers
+      nothing to anybody, so the engine stays as it is. */
+  reach = reachChoice().on;
+  /** Returns false when the browser would not keep it; then nothing changed. */
+  setReach(on: boolean): boolean {
+    const now = reachChoice();
+    // A key in the browser goes with it. A passkey stays the phone's own, so
+    // it is used again rather than made twice.
+    const key = !on && now.key?.kind === "web-crypto" ? undefined : now.key;
+    if (!keepReachChoice({ on, ...(key && { key }) })) return false;
+    if (!on && now.key?.kind === "web-crypto") void forgetKeys();
+    this.reach = on;
+    this.changed();
+    return true;
+  }
+  /** The engine of the moment, for what Reach asks. */
+  asker = () => this.engine as unknown as Asker;
   /** Whether messages may go to and come from one computer. */
   setFriend(id: string, on: boolean) {
     const now = this.messageChoice();

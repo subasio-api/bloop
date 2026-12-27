@@ -636,6 +636,119 @@ fn the_kill_switch_and_revoking_end_open_sessions() {
 }
 
 #[test]
+fn a_declined_card_is_worth_nothing_and_written_down() {
+    let w = World::new();
+    let person = Signer::new(KeyKind::Passkey, true, "x");
+    w.owner.add_approver(person.public()).unwrap();
+    let s = w.open::<Two>();
+    let card = s.propose(&w.ask("other", &["a"])).unwrap();
+    // Another session knows nothing of it.
+    assert_eq!(
+        w.open::<Two>().decline(card.nonce),
+        Err(Denied::UnknownCard)
+    );
+    s.decline(card.nonce).unwrap();
+    let signed = person.sign(&card);
+    assert_eq!(s.run_signed(&card, &signed), Err(Denied::CardUsed));
+    assert_eq!(s.decline(card.nonce), Err(Denied::UnknownCard));
+    assert!(w.ran().is_empty());
+    let (lease, nonce) = (card.lease, card.nonce);
+    let said = w.events().contains(&Event::Declined { lease, nonce });
+    assert!(said);
+}
+
+#[test]
+fn a_live_start_needs_the_same_signature_and_counts_once() {
+    let w = World::new();
+    let person = Signer::new(KeyKind::WebCrypto, true, "x");
+    let s = Arc::new(w.open::<Two>());
+    let card = s.propose(&w.ask("other", &["a"])).unwrap();
+    let heard = Arc::<Heard>::default();
+    let start = |card: &ActionCard| s.start_signed(card, &person.sign(card), heard.clone());
+    assert_eq!(start(&card).unwrap_err(), Denied::UnknownKey);
+    w.owner.add_approver(person.public()).unwrap();
+    let mut changed = card.clone();
+    changed.args = vec!["b".into()];
+    assert_eq!(start(&changed).unwrap_err(), Denied::CardChanged);
+    assert!(w.ran().is_empty() && heard.end.lock().unwrap().is_none());
+    start(&card).unwrap();
+    assert_eq!(heard.end().unwrap().code, Some(0));
+    assert_eq!(heard.text(), "ran");
+    assert_eq!(start(&card).unwrap_err(), Denied::CardUsed);
+    assert_eq!(w.ran().len(), 1);
+    w.kill.kill().unwrap();
+    assert_eq!(start(&card).unwrap_err(), Denied::Killed);
+}
+
+#[test]
+fn a_device_sees_its_own_leases_while_they_hold() {
+    let w = World::new();
+    let look = w.owner.grant(&w.grant(Scope::Level0Observe)).unwrap();
+    let mut other = w.grant(Scope::Level2SignedActionCards);
+    other.peer = OTHER;
+    let run = w.owner.grant(&other).unwrap();
+    let ids = |all: Vec<Given>| all.iter().map(|g| g.id).collect::<Vec<_>>();
+    assert_eq!(ids(w.gate.leases_of(PEER)), [look]);
+    let given = w.gate.leases_of(OTHER);
+    assert_eq!(given[0].folders, [text(&w.work)]);
+    assert_eq!(given[0].scope, Scope::Level2SignedActionCards);
+    assert_eq!(ids(w.gate.leases_of(HOST)), []);
+    assert_eq!(w.owner.leases().len(), 2);
+    w.owner.revoke(look).unwrap();
+    assert_eq!(ids(w.owner.leases()), [run]);
+    w.time.pass(20 * 60);
+    assert!(w.owner.leases().is_empty());
+}
+
+#[test]
+fn only_files_in_the_folders_are_watched_and_nothing_of_them_is_read() {
+    let w = World::new();
+    let s = w.open::<Level0Observe>();
+    let inside = text(w.work.join("a.txt"));
+    let file = s.watch_file(&inside).unwrap();
+    let (first, size) = s.modified(&file).unwrap().unwrap();
+    assert_eq!(size, 1);
+    let later = first + Duration::from_secs(5);
+    let open = std::fs::File::options().append(true).open(file.path());
+    open.unwrap().set_modified(later).unwrap();
+    assert_eq!(s.modified(&file).unwrap().unwrap().0, later);
+    let mut outside = vec![
+        text(w.outside.join("secret.txt")),
+        text(w.work.join("../work-outside/secret.txt")),
+        "a.txt".into(),
+    ];
+    if cfg!(unix) {
+        outside.push(text(w.work.join("looks-fine.txt")));
+        outside.push(text(w.work.join("out/secret.txt")));
+    }
+    for path in outside {
+        assert!(s.watch_file(&path).is_err(), "{path}");
+    }
+    // Gone, or a link to somewhere else in its place: nothing is said of that.
+    std::fs::remove_file(file.path()).unwrap();
+    assert_eq!(s.modified(&file), Ok(None));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(w.outside.join("secret.txt"), file.path()).unwrap();
+        assert_eq!(s.modified(&file), Ok(None));
+    }
+    let events = w.events();
+    let watched = |e: &&Event| matches!(e, Event::Watching { path, .. } if *path == inside);
+    assert_eq!(events.iter().filter(watched).count(), 1);
+    // A lease without folders has no files.
+    let mut bare = w.grant(Scope::Level0Observe);
+    bare.folders.clear();
+    let bare = w.owner.grant(&bare).unwrap();
+    let bare = w.gate.open::<Level0Observe>(PEER, bare).unwrap();
+    assert_eq!(
+        bare.watch_file(&inside).unwrap_err(),
+        Denied::OutsideFolders
+    );
+    w.kill.kill().unwrap();
+    assert_eq!(s.modified(&file), Err(Denied::Killed));
+}
+
+#[test]
 fn asking_without_end_ends_the_lease_and_not_the_disk() {
     let w = World::new();
     let two = w.open::<Two>();

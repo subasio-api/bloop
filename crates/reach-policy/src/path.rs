@@ -64,9 +64,13 @@ const SECRET: [&str; 6] = [
 impl Folders {
     /// Refuses a whole disk or a folder with one in it, the home folder or
     /// anything above it, folders with keys, and any folder that touches
-    /// `private`, where Bloop keeps its own. Another name for one of these is
+    /// `private`, where Bloop keeps its own. Without a home folder to compare
+    /// with, everything is refused. Another name for one of these is
     /// refused as well.
     pub fn check(folder: &Path, private: &Path) -> Result<PathBuf, Denied> {
+        Self::check_for(folder, private, std::env::home_dir())
+    }
+    fn check_for(folder: &Path, private: &Path, home: Option<PathBuf>) -> Result<PathBuf, Denied> {
         let folder = real(folder)?;
         let touches = |other: &Path| disks::within(&folder, other) || disks::within(other, &folder);
         // Without a list of the disks, nothing can be granted.
@@ -74,16 +78,17 @@ impl Folders {
         if !folder.is_dir() || folder.parent().is_none() || touches(private) || disk() {
             return Err(Denied::BadGrant);
         }
-        if let Some(home) = std::env::home_dir().and_then(|h| std::fs::canonicalize(h).ok()) {
-            #[cfg(windows)]
-            let home = tidy(home)?;
-            let secret = |s: &str| {
-                let secret = home.join(s);
-                touches(&std::fs::canonicalize(&secret).unwrap_or(secret))
-            };
-            if disks::within(&home, &folder) || SECRET.iter().any(|s| secret(s)) {
-                return Err(Denied::BadGrant);
-            }
+        // Without it nobody knows which folders have keys in them.
+        let home = home.and_then(|h| std::fs::canonicalize(h).ok());
+        let home = home.ok_or(Denied::BadGrant)?;
+        #[cfg(windows)]
+        let home = tidy(home)?;
+        let secret = |s: &str| {
+            let secret = home.join(s);
+            touches(&std::fs::canonicalize(&secret).unwrap_or(secret))
+        };
+        if disks::within(&home, &folder) || SECRET.iter().any(|s| secret(s)) {
+            return Err(Denied::BadGrant);
         }
         Ok(folder)
     }
@@ -385,6 +390,23 @@ fn known_to_start_code(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Without the home folder nobody knows which folders have keys in them.
+    #[test]
+    fn nothing_can_be_granted_when_the_home_folder_is_not_known() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = real(dir.path()).unwrap();
+        let make = |name: &str| {
+            std::fs::create_dir(top.join(name)).unwrap();
+            top.join(name)
+        };
+        let (work, private, home) = (make("work"), make("private"), make("home"));
+        let check = |home| Folders::check_for(&work, &private, home);
+        assert_eq!(check(Some(home)), Ok(work.clone()));
+        assert_eq!(check(None), Err(Denied::BadGrant));
+        assert_eq!(check(Some(top.join("gone"))), Err(Denied::BadGrant));
+        assert_eq!(check(Some(PathBuf::new())), Err(Denied::BadGrant));
+    }
 
     #[test]
     fn programs_that_start_code_are_known_by_any_version() {

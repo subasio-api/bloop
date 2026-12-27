@@ -20,12 +20,14 @@ test("nothing is shown when nothing is offered, whatever was chosen", () => {
 });
 
 test("parts without a screen are never shown, even if offered", () => {
-  expect(html(["interact", "reach", "toString", "later"])).toBe("");
-  expect(html(["interact", "message", "reach"]).match(/<input/g)).toHaveLength(1);
+  expect(html(["interact", "toString", "later"])).toBe("");
+  expect(html(["interact", "message", "reach"]).match(/<input/g)).toHaveLength(
+    2,
+  );
 });
 
 test("a switch starts off and sends the state wanted", () => {
-  expect(html(["message"])).not.toContain("checked");
+  expect(html(["message", "reach"])).not.toContain("checked");
   expect(html(["message"], { message: true })).toContain("checked");
   const sent: string[] = [];
   const set = (s: string) => sent.push(s);

@@ -254,6 +254,23 @@ export function useBloop() {
   useEffect(() => {
     if (modal === "Messages" && !talking) open("");
   }, [modal, talking]);
+  /** The device whose Reach is open. */
+  const [reachFor, setReachFor] = useState("");
+  function openReach(id: string) {
+    setReachFor(id);
+    open("Reach");
+  }
+  // As with messages: while Reach is off nothing is heard of it.
+  const reaching = !!snap?.reach;
+  useEffect(() => {
+    if (!reaching && modal === "Reach") open("");
+    if (!native || !reaching) return;
+    const heard = listen("reach", () => {
+      if (!document.hidden) void refresh().catch(() => {});
+    });
+    heard.catch(() => {});
+    return () => void heard.then((stop) => stop()).catch(() => {});
+  }, [native, reaching]);
   const [release, announce] = useState("");
   useEffect(() => {
     if (!snap?.version) return;
@@ -487,6 +504,8 @@ export function useBloop() {
     running,
     talk,
     openMessages,
+    reachFor,
+    openReach,
     attach,
   };
 }

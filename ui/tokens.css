@@ -1077,3 +1077,71 @@ dialog.talk {
 .voice > small {
   flex-basis: 100%;
 }
+/* Bloop Reach. The sign stays while a device is allowed anything; none of this
+   is on the page while Reach is off. */
+.reach-live {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
+  border-color: #e5484d;
+}
+.reach-live > i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 6px;
+  background: #e5484d;
+}
+.reach-live > div,
+.reach-live + aside > div {
+  flex: 1;
+  min-width: 0;
+}
+.reach-live small,
+.reach-live ~ aside small,
+.reach small {
+  display: block;
+}
+.sheet .reach-live,
+.sheet .reach-live ~ aside {
+  flex-wrap: wrap;
+}
+.sheet .reach-live > div {
+  flex-basis: 200px;
+}
+.sheet .reach-live ~ aside > div {
+  flex-basis: 100%;
+}
+button.danger {
+  background: #c62a2f;
+  border-color: transparent;
+  color: white;
+}
+button.danger:hover {
+  background: #a92328;
+}
+.reach-part {
+  margin: 0 0 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.reach-part h3 {
+  margin: 0 0 4px;
+}
+.reach-part p {
+  margin: 12px 0 0;
+}
+.reach-part .line {
+  margin: 12px 0 0;
+}
+.reach-part .line .primary {
+  flex: 1;
+  justify-content: center;
+}
+.reach-live ~ aside .actions {
+  margin: 0;
+}
+.reach-live ~ aside button:not(.primary) {
+  color: var(--ink);
+}

@@ -6,7 +6,7 @@ mod rules;
 mod system;
 
 use crate::approval::{Approval, ApproverKey, KeyKind, Origin, PublicKey};
-use crate::run::{Ended, Job, RunOutput, Runner};
+use crate::run::{Ended, Finish, Job, Listener, RunOutput, Runner};
 use crate::session::Clock;
 use crate::*;
 use ring::signature::{self as rs, KeyPair as _};
@@ -63,6 +63,53 @@ impl Runner for Recorder {
             stderr: vec![],
             cut: false,
         })
+    }
+    fn run_live(
+        &self,
+        job: &Job,
+        _: &dyn Fn() -> bool,
+        to: &Arc<dyn Listener>,
+    ) -> std::io::Result<Finish> {
+        self.jobs.lock().unwrap().push(job.clone());
+        to.heard(b"ran");
+        Ok(Finish {
+            how: Ended::Itself,
+            code: Some(0),
+        })
+    }
+}
+
+/// Keeps what a live program said, and how it ended.
+#[derive(Default)]
+struct Heard {
+    said: Mutex<Vec<u8>>,
+    end: Mutex<Option<Result<Finish, Denied>>>,
+}
+impl Listener for Heard {
+    fn heard(&self, bytes: &[u8]) {
+        assert!(self.end.lock().unwrap().is_none(), "after the end");
+        self.said.lock().unwrap().extend(bytes);
+    }
+    fn ended(&self, how: Result<Finish, Denied>) {
+        assert!(self.end.lock().unwrap().replace(how).is_none(), "twice");
+    }
+}
+impl Heard {
+    fn until<T>(&self, what: impl Fn(&Self) -> Option<T>) -> T {
+        let since = std::time::Instant::now();
+        loop {
+            if let Some(found) = what(self) {
+                return found;
+            }
+            assert!(since.elapsed() < Duration::from_secs(20), "{}", self.text());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    fn end(&self) -> Result<Finish, Denied> {
+        self.until(|h| *h.end.lock().unwrap())
+    }
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.said.lock().unwrap()).into()
     }
 }
 

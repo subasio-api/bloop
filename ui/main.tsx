@@ -16,6 +16,7 @@ import { PairingDialog } from "./dialog-pairing";
 import { DevicesDialog } from "./dialog-devices";
 import { ShareDialogs } from "./dialog-share";
 import { MessageDialog } from "./message-thread";
+import { ReachDialog, ReachSign } from "./dialog-reach";
 import "./tokens.css";
 
 function App() {
@@ -125,6 +126,7 @@ function App() {
         </div>
       </header>
       <main>
+        {!modal && <ReachSign app={app} />}
         {!modal && warning}
         <UpdateReady update={update} busy={updating} act={updateAct} />
         {!snap && native && error && (
@@ -158,11 +160,14 @@ function App() {
           title={
             (modal === "Messages" &&
               snap?.people?.people.find((p) => p.id === talk)?.name) ||
+            (modal === "Reach" &&
+              `Reach for ${app.deviceName(app.reachFor)}`) ||
             modal
           }
           className={modal === "Messages" ? "talk" : undefined}
           close={close}
         >
+          <ReachSign app={app} />
           {warning}
           <ShareDialogs app={app} />
           <ConnectionDialog app={app} />
@@ -170,6 +175,7 @@ function App() {
           <PairingDialog app={app} />
           <DevicesDialog app={app} />
           <MessageDialog app={app} />
+          <ReachDialog app={app} />
         </Modal>
       )}
     </div>

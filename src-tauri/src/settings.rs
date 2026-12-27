@@ -121,6 +121,8 @@ impl Settings {
         n.keep_history(!self.no_history);
         *n.hold_after.lock().unwrap() = hold::hold_after_secs(self.hold_after_secs);
         n.people_loaded();
+        // Whoever is no longer the person's own device loses what it was allowed.
+        n.reach_only_own();
     }
     pub(crate) fn forget(&mut self, id: &str) {
         self.saved.remove(id);

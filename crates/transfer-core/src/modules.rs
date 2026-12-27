@@ -15,7 +15,7 @@ pub enum Module {
     Message,
     /// Calls and screen sharing. Nothing of it exists yet.
     Interact,
-    /// Your own devices asking things of each other. Nothing of it exists yet.
+    /// Your own devices look after this computer, as far as you allow it.
     Reach,
 }
 
@@ -37,15 +37,16 @@ impl Module {
     /// all. Only then can it be turned on or seen.
     pub const fn built(self) -> bool {
         match self {
-            Module::Message => true,
-            Module::Interact | Module::Reach => false,
+            Module::Message | Module::Reach => true,
+            Module::Interact => false,
         }
     }
     /// The protocol it speaks, for a module that has one.
     const fn alpn(self) -> Option<&'static [u8]> {
         match self {
             Module::Message => Some(protocol::MSG_ALPN),
-            Module::Interact | Module::Reach => None,
+            Module::Reach => Some(protocol::REACH_ALPN),
+            Module::Interact => None,
         }
     }
     /// The module a permission belongs to. The others are part of the core.
@@ -141,8 +142,8 @@ mod tests {
             assert_eq!(EVERY.finished().on(m), m.built(), "{m:?}");
             assert_eq!(Module::offered().contains(&m.name()), m.built(), "{m:?}");
         }
-        // Not in 0.7.0. Changing this line is a decision to release them.
-        assert!(!Module::Interact.built() && !Module::Reach.built());
+        // Changing this line is a decision to release it.
+        assert!(!Module::Interact.built());
     }
 
     #[test]

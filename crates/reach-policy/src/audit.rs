@@ -68,6 +68,16 @@ pub enum Event {
         approver: String,
         kind: KeyKind,
     },
+    /// A person said no. The card is worth nothing from then on.
+    Declined {
+        lease: LeaseId,
+        nonce: Nonce,
+    },
+    /// Told from now on when this file changes, and nothing of what is in it.
+    Watching {
+        lease: LeaseId,
+        path: String,
+    },
     /// About to start.
     Running {
         lease: LeaseId,

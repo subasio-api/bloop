@@ -11,3 +11,8 @@ export const RECEIVED_FOLDER = "bloop-received";
 export const MESSAGE_KEY = "bloop.message";
 /** The encrypted messages. Made only when messages are turned on. */
 export const MESSAGES_DB = "bloop-messages";
+/** Whether Bloop Reach is on, and the public half of the key it approves with.
+    Absent until turned on. */
+export const REACH_KEY = "bloop.reach";
+/** The secret half, where no passkey can be had. The browser never gives it out. */
+export const REACH_DB = "bloop-reach";
