@@ -72,7 +72,13 @@ pub(super) fn refuse(c: &Connection, e: &anyhow::Error) {
 async fn verdict(c: &Connection, j: &Job, e: anyhow::Error) -> End {
     let action = *j.action.borrow();
     match action {
-        Action::Cancel => return End::Canceled(""),
+        // The transfer can see the cancel and stop before the task watching
+        // for it runs, so the other device is told here too. Without this
+        // the connection is only dropped, and it calls back.
+        Action::Cancel => {
+            close(c, CANCELED, "Canceled");
+            return End::Canceled("");
+        }
         Action::Decline => return End::Declined,
         _ => {}
     }

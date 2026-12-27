@@ -114,6 +114,34 @@ async fn receiver_cancel_is_final() {
     }
 }
 
+/// The copy loop can see a cancel and stop before the task watching for it
+/// runs. Setting it without waking the watcher makes that order certain.
+#[tokio::test(flavor = "multi_thread")]
+async fn receiver_cancel_seen_first_by_the_copy_still_reaches_the_sender() {
+    let mut p = Pair::new(false).await;
+    let sent = p.push(vec![p.file("big.mov", &noise(64 * CHUNK))]);
+    assert_eq!(p.events.recv().await.unwrap().state, "Request");
+    p.incoming().action.send_replace(Action::Accept);
+    until("progress", || p.incoming().snapshot().done > 4 << 20).await;
+    let job = p.incoming();
+    job.action.send_if_modified(|a| {
+        *a = Action::Cancel;
+        false
+    });
+    until("receiver to stop", || job.snapshot().state == "Canceled").await;
+    until("sender to stop", || {
+        !matches!(
+            sent.snapshot().state.as_str(),
+            "Transferring" | "Queued" | "Awaiting acceptance"
+        )
+    })
+    .await;
+    assert_eq!(sent.snapshot().state, "Canceled");
+    assert_eq!(sent.snapshot().error, "Canceled on the other device");
+    assert_eq!(list(&p.out), Vec::<String>::new());
+    p.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sender_cancel_cleans_up_the_receiver() {
     let p = Pair::new(true).await;
