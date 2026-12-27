@@ -14,10 +14,10 @@ A local-first file transfer utility for people moving files between personal com
 ## Free, for good
 No account, subscription, advertising, telemetry or Bloop server. GitHub hosts the downloads and the phone app's static files. Finding devices and the fallback relays use iroh's free public services, which are rate limited and not guaranteed.
 
-## Roadmap, 0.7.0 and later
-Planned after 0.6.0, in this order. None of it is in 0.6.0, and nothing in the app offers it.
+## After 0.6.0: built, not released
+None of this is in 0.6.0. Each version is on its own local branch and contains the ones before it. Everything is off until turned on. Automated checks only: no real phone, Windows hardware or second computer has run any of it.
 
-1. **Message**: encrypted messages between trusted friends, with replies, files, search and voice notes recorded on a phone. Built for 0.7.0, which is not released; off until turned on in Settings.
-2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status.
-3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
-4. **Reach Pilot**: an agent the person already uses may read windows, and does only what they sign on their phone.
+1. **0.7.0, Message**: encrypted messages between trusted friends, with replies, files, search and voice notes recorded on a phone.
+2. **0.8.0, Reach Policy and Pulse**: rules for what your own devices may ask of each other, their status, and commands the person signs.
+3. **0.9.0, Interact Voice and Unified Screen (Glass)**: calls, and showing or using one window.
+4. **1.0.0, Reach Pilot**: an agent the person already uses may read windows that are not private, and clicks, types or runs only what they sign on their phone.

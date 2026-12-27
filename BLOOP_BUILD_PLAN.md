@@ -1,8 +1,8 @@
 # Bloop: vision and build plan
 
-Written 24 December 2026, for an AI coding agent that will finish Bloop. Read all of it before changing anything. Updated 26 December 2026 for 0.6.0.
+Written 24 December 2026, for an AI coding agent that will finish Bloop. Read all of it before changing anything. Updated 27 December 2026 for 0.6.0 and the unreleased 0.7.0 to 1.0.0 work.
 
-**Where it stands.** The code for Stages 0 to 4 is built and passes its automated checks. It ships as **0.6.0**, not 0.5.0, which was never released. The device tests in `DEVICE_TESTS.md` passed on 0.6.0-rc.1. The rest of Stage 5 is left. `SPEC.md` says exactly how 0.6.0 behaves; where the stages below planned something else, `SPEC.md` is right.
+**Where it stands.** The code for Stages 0 to 4 is built and passes its automated checks. It ships as **0.6.0**, not 0.5.0, which was never released. The device tests in `DEVICE_TESTS.md` passed on 0.6.0-rc.1. The rest of Stage 5 is left. 0.7.0 to 1.0.0 are built on local branches and not released (section 8). `SPEC.md` says how Bloop behaves, by version; where the stages below planned something else, `SPEC.md` is right.
 
 **How to read the labels**
 
@@ -153,12 +153,12 @@ Invariants:
 | `AUDIT_REPORT.md` | December audit: evidence and reasoning behind most decisions here |
 | branch `claude/iphone-spike`, folder `ios-spike/` | A throwaway native iPhone test. Reference only |
 
-`PRODUCT.md`, `SPEC.md` and `DESIGN.md` describe 0.6.0.
+`PRODUCT.md`, `SPEC.md` and `DESIGN.md` describe 0.6.0, and mark what came later.
 
-### 4.2 State on 26 December 2026
+### 4.2 State on 27 December 2026
 
-- **Released:** 0.4.2.
-- **0.6.0:** prepared on `codex/desktop-preview`. Automated checks pass, and the device tests passed on 0.6.0-rc.1.
+- **Released:** 0.6.0, from `codex/desktop-preview`. The device tests passed on 0.6.0-rc.1. The published installers and the in-app update from 0.4.2 have not been tried.
+- **Not released:** 0.7.0 to 1.0.0, on local branches (section 8).
 - **Phone app address:** `https://subasio-api.github.io/bloop/`, published by `.github/workflows/pages.yml` once Pages is turned on in the repository's settings.
 - **Test builds** are named "Bloop RC", with their own identifier and data folder.
 
@@ -361,14 +361,18 @@ Web push was on this list because it was thought to need a server. The owner has
 
 ### Roadmap: 0.7.0 and later
 
-The owner has since asked for more, after 0.6.0 ships and never inside it, in this order:
+The owner has since asked for more, after 0.6.0 and never inside it. All four are built, on local branches that each contain the one before. None is released, and none has been tried on real devices.
 
-1. **Message**: encrypted messages between trusted friends. On a Mac the key to stored messages is an owner-only file beside Bloop's identity, not a keychain item: without an Apple team ID, macOS ties a keychain item to one build and would ask for a password after every update. On Windows it is in the system credential store. The file protects a copied database, not against someone who can already read the user's files; say so wherever this is described. **[Owner, 26 December 2026]**
-2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status.
-3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
-4. **Reach Pilot**: acting on your own devices from another one, within those rules.
+| Version | Branch | What | Still needed before release |
+|---|---|---|---|
+| 0.7.0 | `feat/0.7.0-message` | **Message**: encrypted messages between trusted friends | `DEVICE_TESTS.md` 0.7.0 rows, deleting a conversation, the Mac signing certificate |
+| 0.8.0 | `feat/0.8.0-reach` | **Reach Policy and Pulse**: rules for what your own devices may ask of each other, their status, signed commands | A real phone and passkey; the shortcut and tray; Windows and Linux runs |
+| 0.9.0 | `feat/0.9.0-interact` | **Interact Voice and Unified Screen (Glass)** | Real microphones, windows, input, two computers, an iPhone, Windows |
+| 1.0.0 | `feat/1.0.0-pilot` | **Reach Pilot**: an agent the person already uses reads windows and acts only on what they sign on their phone. Also the relay folder | A real agent, window and phone; Windows and Linux; building the relay container |
 
-None of it is in 0.6.0, and nothing in the app may offer it before it works.
+On a Mac the key to stored messages is an owner-only file beside Bloop's identity, not a keychain item: without an Apple team ID, macOS ties a keychain item to one build and would ask for a password after every update. On Windows it is in the system credential store. The file protects a copied database, not against someone who can already read the user's files; say so wherever this is described. **[Owner, 26 December 2026]**
+
+The app on these branches already offers the switches, off at first. Do not release a version whose row above is still open without the owner's say.
 
 ---
 

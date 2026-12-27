@@ -1,6 +1,8 @@
-# Bloop 0.6.0 behaviour
+# Bloop behaviour
 
-What 0.6.0 does. Automated checks cover it, and the device tests passed on Mac, Windows and iPhone (`DEVICE_TESTS.md`). Android has not been tried.
+Sections without a version are released behaviour, 0.6.0. Automated checks cover it, and the device tests passed on Mac, Windows and iPhone (`DEVICE_TESTS.md`). Android has not been tried.
+
+Sections that name a later version are **not released**, and have automated checks only: nothing in them has been tried on a real phone, on Windows hardware or between two real computers. This file is as of 1.0.0 (`feat/1.0.0-pilot`); an earlier branch has only the parts up to its own version.
 
 ## Desktop workflow
 - Two devices connect with a short code (`4821-violet-lantern-moss`). For 0.4.2, use device codes and compare the grouped 16-hex identifier on both screens before saving. Save upserts a route. Forget removes the route, trust and personalization. Only an explicit choice enables auto-accept.
@@ -29,7 +31,7 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - Relay: the one typed in Settings, or the `BLOOP_RELAYS` built in, is each device's home relay and comes before the public ones. If it does not answer within 8 seconds of starting, or stays away for 45, the device waits on the public relays and goes back once it answers and nothing is moving. Device codes name only public relays, because a reader refuses a whole code over one relay it does not list. 0.4.2 devices, which only use public relays, then reach that device directly or not at all.
 - A public relay is shown as "Relay (slower)". With 50 MB or more left to move, Bloop suggests the same Wi-Fi or a hotspot.
 
-## Optional modules
+## Optional modules (from 0.7.0)
 - `crates/transfer-core/src/modules.rs` lists them: `message`, `interact`, `reach`. All start off, and Settings offers all three.
 - `Module::built` says a module is whole: engine, tested screen and all. Until then it offers no protocol and Settings does not list it.
 - A module's switch comes before what a person is allowed (`Node::may`).
@@ -59,7 +61,7 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - A message about files is written once the computer was offered them. The files are an ordinary transfer.
 - Recording needs a browser that records Opus. Without the microphone, or without Opus, the app says why and writing still works. The microphone is let go when the note ends, when the page is left, and when the app goes to the background.
 
-## Reach on the computer (`crates/transfer-core/src/reach/`, `src-tauri/src/reach.rs`)
+## Reach on the computer (0.8.0; level 3 from 0.9.0) (`crates/transfer-core/src/reach/`, `src-tauri/src/reach.rs`)
 - Off by default. While it is on, no device is allowed anything until the person at this computer allows it, for one of their own phones and for a time. Until then there is no task, thread or file of it. A device that is a friend's, blocked, or has a new key in doubt is refused, and loses what it had.
 - Three things can be allowed. "See how this computer is doing" is level 0, for 1, 4 or 12 hours: processor, memory, disk, time since start, the busiest programs and the programs with a window. Names only: no arguments, window titles or contents. "Run commands you approve" is level 2, for 15 to 60 minutes, starting in one chosen folder. "See and use a window" is level 3, see below. Level 1 is not offered.
 - `bloop/reach/1` (`crates/protocol/src/reach.rs`) is offered only while the switch is on. A phone never offers it. Each ask is a stream of length-framed JSON, at most 128 KiB a frame. An ask that is not known gets `no`. At most 8 connections, 16 asks at once on each, 4 readers of numbers and 8 watched files for each device.
@@ -72,7 +74,7 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - While anything is allowed, the window says "Reach is live" on every screen, and the tray says so too: words on the Mac, a red dot elsewhere, and who it is in the tooltip.
 - The record is `reach-log/reach.log`. If it was changed by somebody, nothing can be allowed until the person starts a new one; the old one is kept beside it.
 
-## Reach Pilot: an agent at the computer (`crates/transfer-core/src/reach/pilot/`)
+## Reach Pilot: an agent at the computer (1.0.0) (`crates/transfer-core/src/reach/pilot/`)
 - Bloop is not an agent. It has no model, prompt, plan or key to one. An agent that the person already uses, such as Claude Code, Codex or OpenCode, starts `bloop --pilot` and speaks the Model Context Protocol with it, one JSON message a line. That program opens no window and reads no settings; it passes bytes to the Bloop that runs, over a socket in a folder only this person can open (`reach-agent/line`; on Windows a pipe with a random name, kept in that file). Ollama and llama-server do not speak this themselves: an agent such as OpenCode does, with their model.
 - Nothing of it exists until the person at the computer chooses "Let an agent help" for a phone that may run commands and whose key was allowed. It gets a lease of its own, level 2, with a random device key that nothing connects with, the phone's folder and the rest of the phone's time. It ends with the phone's, with Stop, and with "End for the agent". Then the socket is gone too. One agent at a time.
 - **Looking** needs no signature. Each look is written down first. `windows` names windows, `read_window` gives the buttons, fields and texts of one (the Mac's accessibility tree, UI Automation on Windows; at most 600), `picture` gives one PNG of a window or of one element, and only when asked. What `privacy.rs` hides is not named, read or pictured, and is asked about before and after a reading. What is in a password field is never read.
@@ -85,14 +87,14 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - A signature that was used up without a start (four programs run already, the program or folder changed since the card was made, or it could not be started) ends its card: the phone and the agent hear the reason, it is not one of the steps, and the agent has to ask again. A signature that was not good uses nothing up, so the card waits on.
 - Limits: any program of this person can use the socket while an agent is allowed, and the name is what it calls itself. What it reads goes wherever that agent sends it, and Bloop says so. The names on a card come from the window, which may lie; the arrow shows the place. A signed command is not in a sandbox.
 
-## Reach on the phone (`web/pulse.ts`, `web/approve.ts`)
+## Reach on the phone (0.8.0) (`web/pulse.ts`, `web/approve.ts`)
 - Off by default, at the end of the page. It asks a computer only while its page for that computer is open and on the screen.
 - What is signed is built from the card that is shown, and only if the card is for this computer, this phone, this lease and the arguments that were typed. Each word is shown apart, in quotes, with everything but plain ASCII spelled out.
 - Open output is followed by one stream at a time, from the first byte the page does not have. After the page was hidden or the connection broke, it goes on there once the computer says again that commands are allowed, up to the end of a command that ended meanwhile. If the computer no longer keeps what is missing, the page says so and marks the place with `…`. If it refuses, the page says why and does not claim that the command still runs.
 - Output is shown as text without colors, cursor moves or characters nobody can see.
 - Turning Reach off deletes a WebCrypto key. A passkey stays in the phone's own list, and is used again.
 
-## Reach: the rules (`crates/reach-policy`)
+## Reach: the rules (0.8.0) (`crates/reach-policy`)
 - It decides and records what one of your devices may ask of another, and assumes that whoever asks is hostile.
 - `Policy::start` gives an `Owner` (grants, takes back, adds approvers; for the person's own clicks only), a `Gate` (all that code talking to other devices may have) and a `KillSwitch`. Only `Gate::open` makes a `Session`, whose type is its level; what a level may not do does not exist on its type.
 - A lease names one device key, one level, folders, programs and an end: at most 12 hours for level 0, 4 hours for level 1, 1 hour for level 2, 20 minutes for level 3. A level 3 lease moves on: it ends 20 minutes after the last touch that was let through, and after 4 hours whatever happens. A lease ends by the wall clock or by a clock nobody can set, whichever is first. Leases, cards and approvers are in memory only, so a restart ends them all.
@@ -107,7 +109,7 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - The kill switch and taking back a lease refuse everything from that moment and end what runs, with its process group (on Windows its job). A program that leaves its group on purpose escapes that; the sandbox does not let it, a signature does.
 - The log is a chain of BLAKE3 hashes. A line is written before the thing happens, and what cannot be written does not happen. After about 2,000 refusals for one lease, further ones are refused without a line. Lines missing from the end show only against an earlier `Head`, and somebody who can write this person's files could make a new log.
 
-## Windows on another device (`crates/screen`, `crates/transfer-core/src/show.rs`, `ui/glass.ts`)
+## Windows on another device (0.9.0) (`crates/screen`, `crates/transfer-core/src/show.rs`, `ui/glass.ts`)
 - One engine for calls and for Reach. It shows one window, never the whole screen, and nothing of it is open until somebody shows one: then one thread, one capture and one encoder, which end with it. On the Mac ScreenCaptureKit is loaded at that moment.
 - **Private windows** (`privacy.rs`). Never, whoever asks: password managers, the system's own password and login windows, Bloop itself, programs without a name, and any window whose title names a file that usually holds secrets, such as `.env` or a private key. Only after a second yes from the person at the computer, for this one time and in a call: browsers, and windows without a title. Reach shows none of these and does not name them. It is asked before a window is opened and again for each picture before it leaves; when a shown window turns private the capture is closed and the other device wipes its picture. It goes by names and titles: a secret inside an ordinary window is not noticed.
 - **What moves** is H.264 with 4:2:0 color in QUIC datagrams (first byte 2; a voice has 1), with one spare packet for every four. A packet that is missing is asked for once more; after 250 ms a new beginning is asked for. **What stood still for 150 ms** follows as exact points, in tiles of 64, over the stream, which loses nothing. So no device needs a 4:4:4 decoder. Each picture says which tiles are not exact yet, so a lost one repairs itself, and a tile never goes back to something older.
@@ -117,7 +119,7 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - **Reach Glass**: one device and one window at a time. Each touch passes, in this order: nobody at the computer used its mouse or keyboard in the last 3 seconds; the lease gives a permit; the window is there, not private, and in front (keys go nowhere else). Text has at most 500 characters and none that nobody can see. Taking it back, the stop button or the end of the lease close the picture and let go of every button and key at once. When the person at the computer uses its mouse or keyboard, what was held from afar goes up within about a tenth of a second, without waiting for another touch. If the system does not let Bloop notice the person or use the mouse, the window can only be looked at.
 - Pointers and lines fade after 3 seconds and are kept nowhere. Files dropped on the picture, or chosen beside it, are an ordinary transfer to that person.
 
-## Interact: calls, `bloop/interact/1`
+## Interact: calls, `bloop/interact/1` (0.9.0)
 - Off by default, on the computer and on the phone. While it is off there is no protocol, thread, device or changed network setting. Turning it off hangs up.
 - While two talk, each computer can show a window. A phone can watch and point. In a call nobody can use the other's mouse or keyboard.
 - During a call Bloop does not move to another relay, because the call would end.

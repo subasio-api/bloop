@@ -26,20 +26,24 @@ Automated checks cover what is below: Rust tests between two real engines, and b
 - **Previews and choosing files.** A request lists every file with its size and small previews from saved devices. Only the ticked files are asked for.
 - **Notes, replies and history.** A transfer can carry a short note, and the other side can reply. History shows the person, the device, the route and the files. **Send again** names files that were moved or deleted.
 - **Slow relays are named.** When a large transfer runs over a shared public relay, Bloop says so and suggests the same Wi-Fi or a hotspot.
-- **Your own relay.** Run one at home from `deploy/self-hosted-relay/`. Type its address in Settings, or build with `BLOOP_RELAYS`. Bloop tries it before the public ones and goes back to it once it answers and nothing is moving. Device codes never name your relay. Bloop 0.4.2 devices reach a device with your relay as home only directly. See [relay/README.md](relay/README.md). No relay is deployed.
+- **Your own relay.** Run one of your own ([relay/README.md](relay/README.md)). Type its address in Settings, or build with `BLOOP_RELAYS`. Bloop tries it before the public ones and goes back to it once it answers and nothing is moving. Device codes never name your relay. Bloop 0.4.2 devices reach a device with your relay as home only directly. No relay is deployed.
 
 ### Free, with no servers of ours
 
-There is no account, subscription, telemetry or Bloop server. Files go from device to device, end-to-end encrypted. GitHub hosts the downloads and, on GitHub Pages, the phone app's static files; no file you send passes through either. Finding devices and the fallback relays use iroh's free public services, which are rate limited and come with no guarantee.
+There is no account, subscription, telemetry or Bloop server. Files go from device to device, end-to-end encrypted. GitHub hosts the downloads and, on GitHub Pages, the phone app's static files; no file you send passes through either. (In unreleased 0.7.0, the optional notice to a closed phone goes through the phone maker's notification service, with no content.) Finding devices and the fallback relays use iroh's free public services, which are rate limited and come with no guarantee.
 
-### After 0.6.0
+### Built after 0.6.0, not released
 
-Planned after 0.6.0, in this order. None of it is in 0.6.0, and nothing in the app offers it.
+None of this is in the 0.6.0 download. It exists on local development branches, each containing the ones before it. All optional parts are off until turned on.
 
-1. **Message**: encrypted messages between trusted friends, with replies, files, search and voice notes recorded on a phone. Built for 0.7.0, which is not released; off until turned on in Settings.
-2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status. Built for 0.8.0, which is not released; off until turned on in Settings.
-3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
-4. **Reach Pilot**: lets an agent you already use on your computer read windows there; you approve each click, text and command on your phone. Bloop has no model, prompt or key of its own. Built for 1.0.0, which is not released; off until turned on.
+| Version | Branch | What it adds |
+|---|---|---|
+| 0.7.0 | `feat/0.7.0-message` | **Message**: encrypted messages between trusted friends, with replies, files and search; voice notes recorded on a phone |
+| 0.8.0 | `feat/0.8.0-reach` | **Reach**: your own phone sees how a computer is doing and runs commands you approve there |
+| 0.9.0 | `feat/0.9.0-interact` | **Interact**: calls, and showing one window. Reach can also use one window |
+| 1.0.0 | `feat/1.0.0-pilot` | **Reach Pilot**: an agent you already use reads windows that are not private; you approve each click, text and command on your phone. Bloop has no model, prompt or key of its own. Also a Docker folder for your own relay (`deploy/self-hosted-relay/`) |
+
+These have automated checks only. They have **not been tried** on an iPhone or Android phone, between two real computers, on Windows hardware, or with a real passkey, microphone, window, agent or notification service. The relay container has never been built. [SPEC.md](SPEC.md) says how each part behaves.
 
 ## Develop
 

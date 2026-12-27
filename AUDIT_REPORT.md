@@ -95,7 +95,7 @@ A script received through Bloop carried no quarantine mark. On macOS that mark i
 | 6 | **No free-space check.** A large file fails partway through. | no such call in source [code] | Check before accepting |
 | 7 | **Quitting stops active transfers without asking**, and nothing keeps the computer awake during one. | `main.rs:854-884` [code] | Ask first; hold a wake lock while transferring |
 | 8 | **A damaged settings file prevents launch**, with no visible message on Windows. | `main.rs:582` [code] | Start with defaults, keep the bad file |
-| 9 | **Unfriendly device names.** Bloop uses the network hostname. On campus Wi-Fi this Mac would appear as `vl965-…wireless.umass.edu` until renamed. | `lib.rs:37-45` [ran] | Use the computer's own name |
+| 9 | **Unfriendly device names.** Bloop uses the network hostname. On campus Wi-Fi this Mac would appear as `vl965-…wireless.example.edu` until renamed. | `lib.rs:37-45` [ran] | Use the computer's own name |
 | 10 | **The Devices window is crowded**: 19 controls for two devices, twice the window's height. | `main.tsx:1163-1325` [screen] | See [What to remove](#what-to-remove) |
 | 11 | **Internal language on the main screen:** "Relay ready", "Safety ID", "Ticket", "Direct only", "4847 s left", "1 files". | `main.tsx:517-548, 584, 833` [screen] | "Ready", "About 1 h 20 min", "1 file" |
 | 12 | **Every error ends with the same advice** to check your files and connection, even for a mistyped code. Raw errors are shown as is. | `main.tsx:468-480` [code] | A plain sentence and one action per error |
