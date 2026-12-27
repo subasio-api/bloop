@@ -1,0 +1,700 @@
+//! The only place where sessions are made, and where every request passes.
+use crate::approval::{self, Approver};
+use crate::audit::{Event, Head, Log};
+use crate::card::{Action, ActionCard};
+use crate::id::base64url;
+use crate::lease::Terms;
+use crate::path::{Program, text_of};
+use crate::run::{Job, Runner, System};
+use crate::{Approval, ApproverKey, Denied, Grant, KeyKind, LeaseId, Nonce, PeerKey};
+use crate::{RunOutput, Scope};
+use std::{
+    collections::HashMap,
+    fmt,
+    marker::PhantomData,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+/// How long a person has to approve a card.
+pub(crate) const CARD_LASTS: u64 = 5 * 60;
+pub(crate) const MOST_CARDS: usize = 16;
+pub(crate) const MOST_REQUESTS: u32 = 2000;
+const MOST_RUNNING: u32 = 4;
+const MOST_LEASES: usize = 64;
+const MOST_APPROVERS: usize = 64;
+/// Refusals written down for one lease, and for all that belong to none, before
+/// silence. Otherwise a device could fill the disk with them.
+pub(crate) const MOST_REFUSALS: u32 = MOST_REQUESTS + 100;
+
+/// Two clocks: the one on the wall, which goes on while the computer sleeps, and
+/// one that nobody can set back. A lease ends by whichever is first.
+pub(crate) trait Clock: Send + Sync {
+    fn wall(&self) -> u64;
+    fn steady(&self) -> Duration;
+}
+struct Real(Instant);
+impl Clock for Real {
+    fn wall(&self) -> u64 {
+        // Before 1970 the clock is broken, and then everything has ended.
+        (SystemTime::now().duration_since(UNIX_EPOCH)).map_or(u64::MAX, |t| t.as_secs())
+    }
+    fn steady(&self) -> Duration {
+        self.0.elapsed()
+    }
+}
+
+struct Waiting {
+    card: ActionCard,
+    steady_end: Duration,
+}
+
+struct Lease {
+    terms: Arc<Terms>,
+    expires_at: u64,
+    steady_end: Duration,
+    ended: Option<Denied>,
+    asked: u32,
+    refused: u32,
+    running: u32,
+    input_began: bool,
+    waiting: HashMap<Nonce, Waiting>,
+    used: Vec<Nonce>,
+}
+
+#[derive(Default)]
+struct State {
+    leases: HashMap<LeaseId, Lease>,
+    approvers: Vec<Approver>,
+    /// Refusals that belong to no lease.
+    strangers: u32,
+}
+
+struct Shared {
+    host: PeerKey,
+    private: PathBuf,
+    killed: AtomicBool,
+    clock: Box<dyn Clock>,
+    runner: Box<dyn Runner>,
+    /// Taken before `log` when both are needed.
+    state: Mutex<State>,
+    log: Mutex<Log>,
+}
+
+impl Shared {
+    fn state(&self) -> Result<MutexGuard<'_, State>, Denied> {
+        // After a panic nobody knows what is still true.
+        self.state.lock().map_err(|_| Denied::Broken)
+    }
+    fn write(&self, event: Event, surely: bool) -> Result<(), Denied> {
+        let mut log = self.log.lock().map_err(|_| Denied::Audit)?;
+        log.add(self.clock.wall(), event, surely)
+    }
+    fn alive(&self) -> Result<(), Denied> {
+        match self.killed.load(Ordering::SeqCst) {
+            true => Err(Denied::Killed),
+            false => Ok(()),
+        }
+    }
+    fn lease<'a>(&self, state: &'a mut State, id: &LeaseId) -> Result<&'a mut Lease, Denied> {
+        self.alive()?;
+        let lease = state.leases.get_mut(id).ok_or(Denied::NoLease)?;
+        if let Some(why) = lease.ended {
+            return Err(why);
+        }
+        if self.clock.wall() >= lease.expires_at || self.clock.steady() >= lease.steady_end {
+            lease.ended = Some(Denied::Expired);
+            return Err(Denied::Expired);
+        }
+        Ok(lease)
+    }
+    /// Writes down a refusal, also after the lease has ended.
+    fn refuse(
+        &self,
+        state: &mut State,
+        lease: LeaseId,
+        peer: PeerKey,
+        why: Denied,
+        about: (Option<&Action>, Option<Nonce>),
+    ) -> Result<(), Denied> {
+        let count = match state.leases.get_mut(&lease) {
+            // Others may not use up what is written about this lease.
+            Some(l) if l.terms.peer == peer => &mut l.refused,
+            _ => &mut state.strangers,
+        };
+        *count = count.saturating_add(1);
+        let event = match (*count).cmp(&MOST_REFUSALS) {
+            std::cmp::Ordering::Less => Event::Refused {
+                lease,
+                peer,
+                why,
+                action: about.0.map(Action::clipped),
+                nonce: about.1,
+            },
+            std::cmp::Ordering::Equal => Event::RefusalsNotRecorded { lease, peer },
+            std::cmp::Ordering::Greater => return Ok(()),
+        };
+        self.write(event, false)
+    }
+    fn check(&self, id: &LeaseId) -> Result<(), Denied> {
+        self.alive()?;
+        self.lease(&mut *self.state()?, id).map(|_| ())
+    }
+}
+
+/// The start of everything.
+pub struct Policy;
+
+impl Policy {
+    /// `host` is this computer's own key. The log is made if it is not there; a
+    /// log that was changed by somebody is an error, and then nothing can start.
+    /// The folder it is in can never be granted.
+    pub fn start(host: PeerKey, log: &Path) -> Result<(Owner, Gate, KillSwitch), Denied> {
+        Self::start_with(
+            host,
+            log,
+            Box::new(Real(Instant::now())),
+            Box::new(System),
+            true,
+        )
+    }
+    pub(crate) fn start_with(
+        host: PeerKey,
+        log: &Path,
+        clock: Box<dyn Clock>,
+        runner: Box<dyn Runner>,
+        waits_for_disk: bool,
+    ) -> Result<(Owner, Gate, KillSwitch), Denied> {
+        let private = crate::path::real(log.parent().ok_or(Denied::Audit)?)?;
+        let shared = Arc::new(Shared {
+            host,
+            private,
+            killed: AtomicBool::new(false),
+            log: Mutex::new(Log::open(log, clock.wall(), waits_for_disk)?),
+            clock,
+            runner,
+            state: Mutex::default(),
+        });
+        shared.write(Event::Started { host }, true)?;
+        Ok((
+            Owner(shared.clone()),
+            Gate(shared.clone()),
+            KillSwitch(shared),
+        ))
+    }
+}
+
+/// The person at this computer. Only code that acts on their own click may
+/// have this; nothing that reads from another device.
+pub struct Owner(Arc<Shared>);
+
+impl Owner {
+    /// Allows one device something, from now on.
+    pub fn grant(&self, grant: &Grant) -> Result<LeaseId, Denied> {
+        self.0.alive()?;
+        let terms = Terms::check(grant, &self.0.private)?;
+        let id = LeaseId::random()?;
+        let mut state = self.0.state()?;
+        if state.approvers.iter().any(|a| a.is_device(&grant.peer)) {
+            return Err(Denied::BadGrant);
+        }
+        let ids: Vec<LeaseId> = state.leases.keys().copied().collect();
+        for old in ids {
+            if self.0.lease(&mut state, &old).is_err()
+                && state.leases.get(&old).is_some_and(|l| l.running == 0)
+            {
+                state.leases.remove(&old);
+            }
+        }
+        if state.leases.len() >= MOST_LEASES {
+            return Err(Denied::BadGrant);
+        }
+        let expires_at = (self.0.clock.wall())
+            .checked_add(grant.lasts.as_secs())
+            .ok_or(Denied::BadGrant)?;
+        self.0.write(
+            Event::Granted {
+                lease: id,
+                peer: grant.peer,
+                scope: grant.scope,
+                expires_at,
+                folders: terms.folders.0.iter().map(|f| text_of(f)).collect(),
+                programs: (terms.rules.iter())
+                    .map(|r| text_of(&r.program.path))
+                    .collect(),
+            },
+            true,
+        )?;
+        state.strangers = 0;
+        state.leases.insert(
+            id,
+            Lease {
+                terms: Arc::new(terms),
+                expires_at,
+                steady_end: self.0.clock.steady() + grant.lasts,
+                ended: None,
+                asked: 0,
+                refused: 0,
+                running: 0,
+                input_began: false,
+                waiting: HashMap::new(),
+                used: Vec::new(),
+            },
+        );
+        Ok(id)
+    }
+    /// Takes a lease back. What runs under it ends at once. It counts even if
+    /// the log then cannot be written, which is the only error.
+    pub fn revoke(&self, lease: LeaseId) -> Result<(), Denied> {
+        let mut state = self.0.state()?;
+        match state.leases.get_mut(&lease) {
+            Some(l) if l.ended.is_none() => l.ended = Some(Denied::Revoked),
+            _ => return Ok(()),
+        }
+        let why = Denied::Revoked;
+        self.0.write(Event::Revoked { lease, why }, true)
+    }
+    /// Takes back everything a device has, for when it is removed.
+    pub fn revoke_device(&self, peer: PeerKey) -> Result<(), Denied> {
+        let theirs: Vec<LeaseId> = (self.0.state()?.leases.iter())
+            .filter(|(_, l)| l.terms.peer == peer)
+            .map(|(id, _)| *id)
+            .collect();
+        // Every one of them, even if the log fails at the first.
+        let mut all = Ok(());
+        for id in theirs {
+            all = all.and(self.revoke(id));
+        }
+        all
+    }
+    /// From now on this key's signature counts as the person's approval.
+    pub fn add_approver(&self, key: ApproverKey) -> Result<(), Denied> {
+        self.0.alive()?;
+        let approver = Approver::new(key)?;
+        let mut state = self.0.state()?;
+        let key = &approver.key;
+        let known = (state.approvers.iter())
+            .any(|a| a.key.key == key.key || (a.key.kind, &a.key.id) == (key.kind, &key.id));
+        let device = approver.is_device(&self.0.host)
+            || (state.leases.values()).any(|l| approver.is_device(&l.terms.peer));
+        if known || device || state.approvers.len() >= MOST_APPROVERS {
+            return Err(Denied::BadGrant);
+        }
+        self.0.write(
+            Event::ApproverAdded {
+                id: base64url::encode(&key.id),
+                kind: key.kind,
+                origin: key.origin.as_str().into(),
+            },
+            true,
+        )?;
+        state.approvers.push(approver);
+        Ok(())
+    }
+    pub fn remove_approver(&self, kind: KeyKind, id: &[u8]) -> Result<(), Denied> {
+        let mut state = self.0.state()?;
+        let before = state.approvers.len();
+        (state.approvers).retain(|a| (a.key.kind, a.key.id.as_slice()) != (kind, id));
+        if state.approvers.len() == before {
+            return Ok(());
+        }
+        let id = base64url::encode(id);
+        self.0.write(Event::ApproverRemoved { id }, true)
+    }
+    /// Where the log ends now, to compare with later.
+    pub fn log_head(&self) -> Result<Head, Denied> {
+        Ok(self.0.log.lock().map_err(|_| Denied::Audit)?.head())
+    }
+}
+
+/// Ends everything at once, and for good: only [`Policy::start`] and new leases
+/// begin again.
+#[derive(Clone)]
+pub struct KillSwitch(Arc<Shared>);
+
+impl KillSwitch {
+    /// It waits for nothing: from here on every request is refused, and what
+    /// runs is ended within moments. The error says only that this could not be
+    /// written down.
+    pub fn kill(&self) -> Result<(), Denied> {
+        match self.0.killed.swap(true, Ordering::SeqCst) {
+            true => Ok(()),
+            false => self.0.write(Event::Killed, true),
+        }
+    }
+    pub fn was_used(&self) -> bool {
+        self.0.killed.load(Ordering::SeqCst)
+    }
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+/// A level, as a type. There are four, and no other crate can add one.
+pub trait Level: sealed::Sealed {
+    const SCOPE: Scope;
+}
+macro_rules! levels { ($($(#[$doc:meta])* $name:ident),*) => {$(
+    $(#[$doc])*
+    #[derive(Debug)]
+    pub enum $name {}
+    impl sealed::Sealed for $name {}
+    impl Level for $name { const SCOPE: Scope = Scope::$name; }
+)*}}
+levels! {
+    /// Looking, and nothing else.
+    Level0Observe,
+    /// Listed programs in the sandbox.
+    Level1SandboxedOperator,
+    /// Exact actions, each signed by a person.
+    Level2SignedActionCards,
+    /// Mouse and keyboard, for a short time.
+    Level3TimeBoxedGlass
+}
+
+/// What code that talks to other devices gets.
+#[derive(Clone)]
+pub struct Gate(Arc<Shared>);
+
+impl Gate {
+    /// Opens a lease for the device it was given to, at the level it was given.
+    /// `peer` must be the key the connection proved.
+    pub fn open<L: Level>(&self, peer: PeerKey, lease: LeaseId) -> Result<Session<L>, Denied> {
+        let shared = &self.0;
+        let mut state = shared.state()?;
+        let terms = match shared.lease(&mut state, &lease) {
+            Err(why) => Err(why),
+            Ok(l) if l.terms.peer != peer => Err(Denied::WrongDevice),
+            Ok(l) if l.terms.scope != L::SCOPE => Err(Denied::WrongLevel),
+            Ok(l) => Ok(l.terms.clone()),
+        };
+        let opened = terms.and_then(|terms| {
+            let scope = L::SCOPE;
+            shared.write(Event::Opened { lease, peer, scope }, false)?;
+            Ok(terms)
+        });
+        match opened {
+            Ok(terms) => Ok(Session {
+                shared: shared.clone(),
+                lease,
+                terms,
+                level: PhantomData,
+            }),
+            Err(why) => {
+                shared.refuse(&mut state, lease, peer, why, (None, None))?;
+                Err(why)
+            }
+        }
+    }
+}
+
+/// What one device may do now, at level `L`. The lease is looked at again for
+/// every request, so an old session is worth nothing once the lease has ended.
+pub struct Session<L: Level> {
+    shared: Arc<Shared>,
+    lease: LeaseId,
+    terms: Arc<Terms>,
+    level: PhantomData<L>,
+}
+
+impl<L: Level> fmt::Debug for Session<L> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Session({:?}, {})", L::SCOPE, self.lease)
+    }
+}
+
+/// What came of asking a Level 1 session to run something.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Ran(RunOutput),
+    /// It is on the list, but it can start other code, or this system has no
+    /// sandbox. Nothing ran. It runs once if a person signs this card.
+    NeedsApproval(ActionCard),
+}
+
+/// Permission for one event of the mouse or keyboard. Whatever makes such
+/// events must take one of these by value.
+#[derive(Debug)]
+#[must_use]
+pub struct InputPermit<'a>(PhantomData<&'a ()>);
+
+impl<L: Level> Session<L> {
+    pub fn peer(&self) -> PeerKey {
+        self.terms.peer
+    }
+    pub fn scope(&self) -> Scope {
+        L::SCOPE
+    }
+    /// Whether it still holds.
+    pub fn check(&self) -> Result<(), Denied> {
+        self.shared.check(&self.lease)
+    }
+    /// Asks to look at one kind of thing, and writes that down. It reads
+    /// nothing: only after `Ok` may the caller. `subject` is a name in the
+    /// program, never text from the other device.
+    pub fn observe(&self, subject: &'static str) -> Result<(), Denied> {
+        self.answer(None, None, self.asked()).and_then(|()| {
+            let subject = subject.into();
+            let lease = self.lease;
+            (self.shared).write(Event::Observed { lease, subject }, false)
+        })
+    }
+
+    /// Counts a request. A device that asks without end loses its lease.
+    fn asked(&self) -> Result<(), Denied> {
+        let mut state = self.shared.state()?;
+        let lease = self.shared.lease(&mut state, &self.lease)?;
+        lease.asked += 1;
+        if lease.asked <= MOST_REQUESTS {
+            return Ok(());
+        }
+        let why = Denied::TooManyRequests;
+        lease.ended = Some(why);
+        let lease = self.lease;
+        self.shared.write(Event::Revoked { lease, why }, true)?;
+        Err(why)
+    }
+    /// Writes down a refusal and passes it on.
+    fn answer<T>(
+        &self,
+        action: Option<&Action>,
+        nonce: Option<Nonce>,
+        result: Result<T, Denied>,
+    ) -> Result<T, Denied> {
+        let Err(why) = result else { return result };
+        let (lease, peer) = (self.lease, self.terms.peer);
+        let mut state = self.shared.state()?;
+        (self.shared).refuse(&mut state, lease, peer, why, (action, nonce))?;
+        Err(why)
+    }
+
+    fn make_card(&self, job: Job) -> Result<ActionCard, Denied> {
+        let shared = &self.shared;
+        let nonce = Nonce::random()?;
+        let (now, steady) = (shared.clock.wall(), shared.clock.steady());
+        let mut state = shared.state()?;
+        let lease = shared.lease(&mut state, &self.lease)?;
+        (lease.waiting).retain(|_, w| now < w.card.expires_at && steady < w.steady_end);
+        if lease.waiting.len() >= MOST_CARDS {
+            return Err(Denied::TooManyCards);
+        }
+        let card = ActionCard {
+            host: shared.host,
+            peer: self.terms.peer,
+            lease: self.lease,
+            nonce,
+            made_at: now,
+            expires_at: now.saturating_add(CARD_LASTS).min(lease.expires_at),
+            program: text_of(&job.program.path),
+            program_hash: job.program.hash,
+            args: job.args,
+            cwd: text_of(&job.cwd),
+        };
+        let event = Event::CardMade {
+            lease: self.lease,
+            nonce,
+            expires_at: card.expires_at,
+            action: card.action(),
+        };
+        shared.write(event, false)?;
+        let waiting = Waiting {
+            card: card.clone(),
+            steady_end: steady + Duration::from_secs(CARD_LASTS),
+        };
+        lease.waiting.insert(nonce, waiting);
+        Ok(card)
+    }
+
+    /// Uses up a card, if it is ours, unchanged, in time and signed by one of
+    /// the person's keys. From then on it can never be used again, whatever
+    /// happens next.
+    fn redeem(&self, card: &ActionCard, approval: &Approval) -> Result<(), Denied> {
+        let shared = &self.shared;
+        let mut state = shared.state()?;
+        let State {
+            leases, approvers, ..
+        } = &mut *state;
+        shared.alive()?;
+        let lease = leases.get_mut(&self.lease).ok_or(Denied::NoLease)?;
+        if lease.used.contains(&card.nonce) {
+            return Err(Denied::CardUsed);
+        }
+        let waiting = (lease.waiting.get(&card.nonce)).ok_or(Denied::UnknownCard)?;
+        if waiting.card != *card {
+            return Err(Denied::CardChanged);
+        }
+        let late = shared.clock.wall() >= card.expires_at;
+        if late || shared.clock.steady() >= waiting.steady_end {
+            return Err(Denied::CardExpired);
+        }
+        let key = approval::verify(approvers, card, approval)?;
+        let event = Event::Approved {
+            lease: self.lease,
+            nonce: card.nonce,
+            approver: base64url::encode(&key.id),
+            kind: key.kind,
+        };
+        lease.waiting.remove(&card.nonce);
+        lease.used.push(card.nonce);
+        shared.write(event, true)
+    }
+
+    fn signed(&self, card: &ActionCard, approval: &Approval) -> Result<RunOutput, Denied> {
+        self.asked()?;
+        self.redeem(card, approval)?;
+        // The disk may have changed since the card was made.
+        let program = Program {
+            starts_code: false,
+            ..Program::read(Path::new(&card.program)).map_err(|_| Denied::ProgramChanged)?
+        };
+        if program.hash != card.program_hash || program.path != Path::new(&card.program) {
+            return Err(Denied::ProgramChanged);
+        }
+        let cwd = self.terms.folders.find_folder(&card.cwd)?;
+        if cwd != Path::new(&card.cwd) {
+            return Err(Denied::OutsideFolders);
+        }
+        let job = Job {
+            program,
+            args: card.args.clone(),
+            cwd,
+            sandbox: None,
+        };
+        self.carry_out(&job, Some(card.nonce))
+    }
+
+    fn carry_out(&self, job: &Job, nonce: Option<Nonce>) -> Result<RunOutput, Denied> {
+        let shared = &self.shared;
+        {
+            let mut state = shared.state()?;
+            let lease = shared.lease(&mut state, &self.lease)?;
+            if lease.running >= MOST_RUNNING {
+                return Err(Denied::TooManyRunning);
+            }
+            let event = Event::Running {
+                lease: self.lease,
+                action: Action {
+                    program: text_of(&job.program.path),
+                    args: job.args.clone(),
+                    cwd: text_of(&job.cwd),
+                },
+                sandboxed: job.sandbox.is_some(),
+                nonce,
+            };
+            shared.write(event, true)?;
+            lease.running += 1;
+        }
+        let _running = Running(self);
+        let stop = || shared.check(&self.lease).is_err();
+        let ran = match stop() {
+            true => Err(self.check().err().unwrap_or(Denied::Broken)),
+            false => (shared.runner.run(job, &stop)).map_err(|_| Denied::CouldNotStart),
+        };
+        let event = Event::Finished {
+            lease: self.lease,
+            how: ran.as_ref().ok().map(|r| r.how),
+            code: ran.as_ref().ok().and_then(|r| r.code),
+        };
+        shared.write(event, false)?;
+        ran
+    }
+}
+
+/// Counts a running program down again, also after a panic.
+struct Running<'a, L: Level>(&'a Session<L>);
+impl<L: Level> Drop for Running<'_, L> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.shared.state()
+            && let Some(lease) = state.leases.get_mut(&self.0.lease)
+        {
+            lease.running = lease.running.saturating_sub(1);
+        }
+    }
+}
+
+impl Session<Level1SandboxedOperator> {
+    /// Runs a listed program with listed arguments in the sandbox, or gives a
+    /// card for it. Anything not on the list is refused, not offered to sign.
+    pub fn run(&self, action: &Action) -> Result<Outcome, Denied> {
+        let outcome = self.asked().and_then(|()| {
+            let job = self.plan(action)?;
+            match job.sandbox {
+                Some(_) => self.carry_out(&job, None).map(Outcome::Ran),
+                None => self.make_card(job).map(Outcome::NeedsApproval),
+            }
+        });
+        self.answer(Some(action), None, outcome)
+    }
+    /// Runs the action of a card that [`Session::run`] gave, once.
+    pub fn run_signed(&self, card: &ActionCard, a: &Approval) -> Result<RunOutput, Denied> {
+        self.answer(None, Some(card.nonce), self.signed(card, a))
+    }
+
+    fn plan(&self, action: &Action) -> Result<Job, Denied> {
+        action.check_text()?;
+        let Terms { folders, rules, .. } = &*self.terms;
+        let path = crate::path::real(Path::new(&action.program)).map_err(|e| match e {
+            Denied::Text => Denied::Text,
+            _ => Denied::ProgramNotAllowed,
+        })?;
+        let mut rules = rules.iter().filter(|r| r.program.path == path).peekable();
+        if rules.peek().is_none() {
+            return Err(Denied::ProgramNotAllowed);
+        }
+        let cwd = folders.find_folder(&action.cwd)?;
+        let (rule, args) = rules
+            .find_map(|r| Some((r, r.fit(&action.args, &cwd, folders)?)))
+            .ok_or(Denied::ArgumentsNotAllowed)?;
+        rule.program.unchanged()?;
+        let boxed = self.shared.runner.has_sandbox() && !rule.program.starts_code;
+        Ok(Job {
+            program: rule.program.clone(),
+            args,
+            cwd,
+            sandbox: boxed.then(|| folders.0.clone()),
+        })
+    }
+}
+
+impl Session<Level2SignedActionCards> {
+    /// Makes a card for one exact action in one of the folders. Nothing runs.
+    pub fn propose(&self, action: &Action) -> Result<ActionCard, Denied> {
+        let card = self.asked().and_then(|()| {
+            action.check_text()?;
+            self.make_card(Job {
+                program: Program::read(Path::new(&action.program))?,
+                args: action.args.clone(),
+                cwd: self.terms.folders.find_folder(&action.cwd)?,
+                sandbox: None,
+            })
+        });
+        self.answer(Some(action), None, card)
+    }
+    /// Runs the action of a card that [`Session::propose`] gave, once.
+    pub fn run_signed(&self, card: &ActionCard, a: &Approval) -> Result<RunOutput, Denied> {
+        self.answer(None, Some(card.nonce), self.signed(card, a))
+    }
+}
+
+impl Session<Level3TimeBoxedGlass> {
+    /// Permission for one event, to be asked for again before the next. The
+    /// first is written down, and never which keys.
+    pub fn input(&self) -> Result<InputPermit<'_>, Denied> {
+        self.answer(None, None, self.input_allowed())?;
+        Ok(InputPermit(PhantomData))
+    }
+    fn input_allowed(&self) -> Result<(), Denied> {
+        let mut state = self.shared.state()?;
+        let lease = self.shared.lease(&mut state, &self.lease)?;
+        if !lease.input_began {
+            let event = Event::InputBegan { lease: self.lease };
+            self.shared.write(event, true)?;
+            lease.input_began = true;
+        }
+        Ok(())
+    }
+}

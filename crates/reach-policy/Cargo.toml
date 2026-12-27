@@ -1,0 +1,32 @@
+[package]
+name = "reach-policy"
+version = "0.1.0"
+edition = "2024"
+description = "The rules for what one of your devices may ask of another. Nothing in Bloop uses it yet."
+
+[dependencies]
+serde.workspace=true
+serde_json.workspace=true
+base64="0.22"
+blake3="1"
+# Checks P-256 signatures (passkeys and browser keys), hashes with SHA-256 and
+# makes random numbers. Already part of iroh and of transfer-core.
+ring="0.17"
+# Checks Ed25519 signatures strictly: ring accepts a key for which anybody can
+# sign. Already part of iroh.
+ed25519-dalek={version="3",default-features=false,features=["fast"]}
+
+[target.'cfg(unix)'.dependencies]
+# Ends a whole process group at once, and lists the disks on the Mac.
+libc="0.2"
+
+[target.'cfg(windows)'.dependencies]
+# Ends a program together with everything it started, and finds the disk a
+# folder is on. Already part of tokio.
+windows-sys={version="0.61",features=["Win32_Foundation","Win32_Security","Win32_Storage_FileSystem","Win32_System_JobObjects","Win32_System_Threading"]}
+
+[dev-dependencies]
+# Random and hostile input for the security tests, with small counterexamples.
+# Tests only: it is in no build of Bloop.
+proptest={version="1",default-features=false,features=["std"]}
+tempfile="3"
