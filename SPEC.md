@@ -2,7 +2,7 @@
 
 Sections without a version are released behaviour, 0.6.0. Automated checks cover it, and the device tests passed on Mac, Windows and iPhone (`DEVICE_TESTS.md`). Android has not been tried.
 
-Sections that name a later version are **not released**, and have automated checks only: nothing in them has been tried on a real phone, on Windows hardware or between two real computers. This file is as of 1.0.0 (`feat/1.0.0-pilot`); an earlier branch has only the parts up to its own version.
+Sections that name a later version are part of 1.0.0, and have automated checks only: nothing in them has been tried on a real phone, on Windows hardware or between two real computers.
 
 ## Desktop workflow
 - Two devices connect with a short code (`4821-violet-lantern-moss`). For 0.4.2, use device codes and compare the grouped 16-hex identifier on both screens before saving. Save upserts a route. Forget removes the route, trust and personalization. Only an explicit choice enables auto-accept.

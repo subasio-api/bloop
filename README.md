@@ -30,15 +30,15 @@ Automated checks cover what is below: Rust tests between two real engines, and b
 
 ### Free, with no servers of ours
 
-There is no account, subscription, telemetry or Bloop server. Files go from device to device, end-to-end encrypted. GitHub hosts the downloads and, on GitHub Pages, the phone app's static files; no file you send passes through either. (In unreleased 0.7.0, the optional notice to a closed phone goes through the phone maker's notification service, with no content.) Finding devices and the fallback relays use iroh's free public services, which are rate limited and come with no guarantee.
+There is no account, subscription, telemetry or Bloop server. Files go from device to device, end-to-end encrypted. GitHub hosts the downloads and, on GitHub Pages, the phone app's static files; no file you send passes through either. (The optional notice to a closed phone goes through the phone maker's notification service, with no content.) Finding devices and the fallback relays use iroh's free public services, which are rate limited and come with no guarantee.
 
-### Built after 0.6.0, not released
+### New in 1.0.0
 
-None of this is in the 0.6.0 download. It exists on local development branches, each containing the ones before it. All optional parts are off until turned on.
+The phone app at <https://subasio-api.github.io/bloop/> has all of this. A computer needs Bloop 1.0.0 for it too; [Releases](https://github.com/subasio-api/bloop/releases) shows whether that download is out yet. Send, Messages, Calls and Reach each have a place in the app, two phones can send each other files and messages, and all optional parts are off until turned on.
 
 | Version | Branch | What it adds |
 |---|---|---|
-| 0.7.0 | `feat/0.7.0-message` | **Message**: encrypted messages between trusted friends, with replies, files and search; voice notes recorded on a phone |
+| 0.7.0 | `feat/0.7.0-message` | **Message**: encrypted messages between your own devices and trusted friends, with replies, files and search; voice notes recorded on a phone |
 | 0.8.0 | `feat/0.8.0-reach` | **Reach**: your own phone sees how a computer is doing and runs commands you approve there |
 | 0.9.0 | `feat/0.9.0-interact` | **Interact**: calls, and showing one window. Reach can also use one window |
 | 1.0.0 | `feat/1.0.0-pilot` | **Reach Pilot**: an agent you already use reads windows that are not private; you approve each click, text and command on your phone. Bloop has no model, prompt or key of its own. Also a Docker folder for your own relay (`deploy/self-hosted-relay/`) |

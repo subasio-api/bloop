@@ -14,8 +14,8 @@ A local-first file transfer utility for people moving files between personal com
 ## Free, for good
 No account, subscription, advertising, telemetry or Bloop server. GitHub hosts the downloads and the phone app's static files. Finding devices and the fallback relays use iroh's free public services, which are rate limited and not guaranteed.
 
-## After 0.6.0: built, not released
-None of this is in 0.6.0. Each version is on its own local branch and contains the ones before it. Everything is off until turned on. Automated checks only: no real phone, Windows hardware or second computer has run any of it.
+## 1.0.0
+What was built after 0.6.0, by the step it was built in. Everything is off until turned on. Automated checks only: no real phone, Windows hardware or second computer has run any of it.
 
 1. **0.7.0, Message**: encrypted messages between your own devices and trusted friends, with replies, files, search and voice notes recorded on a phone.
 2. **0.8.0, Reach Policy and Pulse**: rules for what your own devices may ask of each other, their status, and commands the person signs.
