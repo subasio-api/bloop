@@ -9,17 +9,17 @@
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, VecDeque},
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
-use tokio::time::{sleep, sleep_until, timeout};
+use tokio::time::{sleep, timeout};
 use transfer_core::{
-    lab::{Channel, Flow, Inlet, Link, Pace, RawEndpoint, fill, raw},
+    lab::{Flow, Link, Net, Pace, RawEndpoint, fill, join, raw},
     *,
 };
 
@@ -31,49 +31,6 @@ static PANICS: AtomicU64 = AtomicU64::new(0);
 /// How long nothing gets through during the `switch` case.
 const OUTAGE: Duration = Duration::from_secs(3);
 
-#[derive(Clone, Copy)]
-struct Net {
-    /// Round trip in ms. Zero with no loss means plain loopback.
-    rtt: u64,
-    /// Lost packets in percent, in both directions.
-    loss: f64,
-    /// Speed of the link in Mbit/s, each way. Zero is unlimited.
-    speed: f64,
-    /// How long a packet may wait at a full link before it is dropped, in ms.
-    /// Home routers range from a few ms to several hundred.
-    queue: u64,
-}
-impl Net {
-    /// `RTT[:LOSS[:MBIT[:QUEUE]]]`
-    fn parse(text: &str) -> Result<Self> {
-        let mut part = text.split(':');
-        let mut next = |or: f64| part.next().map_or(Ok(or), str::parse);
-        Ok(Self {
-            rtt: next(0.)? as u64,
-            loss: next(0.)?,
-            speed: next(0.)?,
-            queue: next(50.)? as u64,
-        })
-    }
-    fn shaped(&self) -> bool {
-        self.rtt > 0 || self.loss > 0. || self.speed > 0.
-    }
-    fn name(&self) -> String {
-        if self.speed > 0. {
-            let Net {
-                rtt,
-                loss,
-                speed,
-                queue,
-            } = self;
-            format!("{rtt}ms/{loss}%/{speed}Mb/q{queue}")
-        } else if self.shaped() {
-            format!("{}ms/{}%", self.rtt, self.loss)
-        } else {
-            "loopback".into()
-        }
-    }
-}
 struct Options {
     runs: usize,
     large: u64,
@@ -140,82 +97,6 @@ fn options(args: &[String]) -> Result<Options> {
     }
     ensure!(o.runs > 0, "--runs must be at least 1");
     Ok(o)
-}
-
-/// What the link between two nodes dropped on purpose.
-#[derive(Default)]
-struct Dropped {
-    /// At random, as on bad Wi-Fi.
-    lost: AtomicU64,
-    /// Because the link was full.
-    queued: AtomicU64,
-    /// Set to stop carrying anything at all, as when a network goes away.
-    cut: AtomicBool,
-    /// Set once the link has become a slower one, as after a handover.
-    moved: AtomicBool,
-}
-impl Dropped {
-    fn view(&self) -> Value {
-        json!({"at_random": self.lost.load(Relaxed), "link_full": self.queued.load(Relaxed)})
-    }
-}
-/// Carry packets one way, late, and leave some out.
-async fn carry(mut from: Channel, to: Inlet, mut net: Net, dropped: Arc<Dropped>, mut seed: u64) {
-    let mut delay = Duration::from_micros(net.rtt * 500);
-    let mut waiting: VecDeque<(tokio::time::Instant, Vec<u8>)> = VecDeque::new();
-    // When the link has sent everything already on it.
-    let mut free = tokio::time::Instant::now();
-    let patience = Duration::from_millis(net.queue);
-    loop {
-        let due = waiting.front().map(|w| w.0);
-        tokio::select! {
-            biased;
-            _ = async { sleep_until(due.unwrap()).await }, if due.is_some() => {
-                let now = tokio::time::Instant::now();
-                while waiting.front().is_some_and(|w| w.0 <= now) {
-                    to.received(waiting.pop_front().unwrap().1);
-                }
-            }
-            bundle = from.next() => {
-                let Some(bundle) = bundle else { return };
-                let now = tokio::time::Instant::now();
-                if dropped.moved.load(Relaxed) && delay == Duration::from_micros(net.rtt * 500) {
-                    // Four times as far and a quarter as fast.
-                    delay *= 4;
-                    net.speed = if net.speed > 0. { net.speed / 4. } else { 100. };
-                }
-                free = free.max(now);
-                let mut kept = Vec::with_capacity(bundle.len());
-                let mut rest = &bundle[..];
-                while rest.len() > 2 {
-                    let n = 2 + u16::from_be_bytes([rest[0], rest[1]]) as usize;
-                    seed ^= seed << 13;
-                    seed ^= seed >> 7;
-                    seed ^= seed << 17;
-                    if dropped.cut.load(Relaxed) {
-                    } else if ((seed % 1_000_000) as f64) < net.loss * 10_000. {
-                        dropped.lost.fetch_add(1, Relaxed);
-                    } else if net.speed > 0. && free - now > patience {
-                        dropped.queued.fetch_add(1, Relaxed);
-                    } else {
-                        if net.speed > 0. {
-                            free += Duration::from_secs_f64(n as f64 * 8. / net.speed / 1e6);
-                        }
-                        kept.extend_from_slice(&rest[..n]);
-                    }
-                    rest = &rest[n..];
-                }
-                waiting.push_back((free + delay, kept));
-            }
-        }
-    }
-}
-fn join(a: Channel, b: Channel, net: Net) -> Arc<Dropped> {
-    let dropped = Arc::new(Dropped::default());
-    let (to_a, to_b) = (a.inlet(), b.inlet());
-    tokio::spawn(carry(a, to_b, net, dropped.clone(), 0x9E37_79B9_7F4A_7C15));
-    tokio::spawn(carry(b, to_a, net, dropped.clone(), 0xD1B5_4A32_D192_ED03));
-    dropped
 }
 
 /// The selected path right now, and the counters that explain its speed.

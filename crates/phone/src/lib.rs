@@ -2,6 +2,7 @@
 //! its own identity: it speaks `bloop/1`, so a computer needs nothing special to
 //! send to it or receive from it.
 #![cfg(all(target_family = "wasm", target_os = "unknown"))]
+mod call;
 mod message;
 mod reach;
 mod receive;

@@ -1,6 +1,7 @@
 //! What two Bloop devices say to each other. The desktop engine and the phone
 //! web app both use this crate, so the two cannot drift apart.
 mod browser;
+pub mod call;
 pub mod direct;
 mod files;
 pub mod lines;
@@ -35,3 +36,6 @@ pub const MSG_ALPN: &[u8] = b"bloop/msg/1";
 /// The person's own devices ask how this computer is doing, or to run what the
 /// person approves (see [`reach`]). Offered only while that module is on.
 pub const REACH_ALPN: &[u8] = b"bloop/reach/1";
+/// Calls between trusted friends and the person's own devices (see [`call`]).
+/// Offered only while that module is on.
+pub const INTERACT_ALPN: &[u8] = b"bloop/interact/1";

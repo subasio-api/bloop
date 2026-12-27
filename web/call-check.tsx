@@ -1,0 +1,62 @@
+// A real call over the phone's real line, for web/e2e/call-engine.spec.ts only.
+// The check passes the two descriptions of the channel to a real computer
+// engine in another process; everything after that goes over the channel.
+// Not part of the app: boot.tsx is.
+import init, { Engine } from "./engine/phone.js";
+import { PhoneCall } from "./call";
+import { Line } from "./line";
+
+let engine: Engine;
+let line: Line;
+let call: PhoneCall | undefined;
+const states: string[] = [];
+const w = window as unknown as {
+  __phone: unknown;
+  __details(sdp: string): Promise<string>;
+};
+w.__phone = {
+  async start(identity: number[]) {
+    await init();
+    engine = await Engine.start(
+      new Uint8Array(identity),
+      () => true,
+      () => Promise.reject(new Error("No files here")),
+    );
+    return engine.code().split("@")[0];
+  },
+  /** The line as the app opens it, but for how the descriptions travel. */
+  open(id: string) {
+    engine.saved([id]);
+    const by = {
+      details: (_: string, sdp: string) => w.__details(sdp),
+      channel: engine.channel.bind(engine),
+      reach: () => Promise.reject(new Error("No relay here")),
+    } as unknown as Engine;
+    line = new Line(by, { id, name: "Studio", route: id }, () => {});
+  },
+  direct: () => line.state === "Direct",
+  call(id: string) {
+    states.length = 0;
+    call = PhoneCall.start(engine, id, line.wire(), () => {
+      const now = call?.why ?? call?.state;
+      if (now && states.at(-1) !== now) states.push(now);
+    });
+  },
+  mute: (on: boolean) => call!.mute(on),
+  end: () => call!.end(),
+  now: () => ({ state: call?.state, why: call?.why, muted: call?.theyMuted, states }),
+  /** What the browser itself says about the sound that arrives. */
+  async sound() {
+    const all = [...(await line.wire()!.getStats()).values()];
+    const heard = all.find((s) => s.type === "inbound-rtp" && s.kind === "audio");
+    return {
+      packets: heard?.packetsReceived ?? 0,
+      energy: heard?.totalAudioEnergy ?? 0,
+      samples: heard?.totalSamplesReceived ?? 0,
+      made_up: heard?.concealedSamples ?? 0,
+      codec: all.find((s) => s.id === heard?.codecId)?.mimeType,
+      places: line.wire()!.getTransceivers().length,
+    };
+  },
+};
+document.title = "ready";

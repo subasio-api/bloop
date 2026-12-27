@@ -1,0 +1,12 @@
+[package]
+name = "sound"
+version = "0.1.0"
+edition = "2024"
+description = "This computer's microphone and speakers, open only during a call."
+
+[dependencies]
+anyhow.workspace=true
+voice={path="../voice"}
+# The microphone and speakers of all three systems. Nothing in Bloop could open
+# them before, and the standard library cannot.
+cpal={version="0.18",default-features=false}

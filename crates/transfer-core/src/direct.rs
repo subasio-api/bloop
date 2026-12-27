@@ -13,9 +13,11 @@ use str0m::{
     Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig,
     change::SdpOffer,
     channel::ChannelId,
+    format::{Codec, PayloadParams},
+    media::{Frequency, MediaKind, MediaTime, Mid},
     net::{Protocol, Receive},
 };
-use tokio::{net::UdpSocket, task::JoinSet};
+use tokio::{net::UdpSocket, sync::oneshot, task::JoinSet};
 
 /// How much may wait inside the channel. Enough for a fast home network
 /// without piling up seconds of delay on a slow one.
@@ -23,10 +25,12 @@ const BUFFER: usize = 1 << 20;
 /// A phone that never opens the channel is not waited for.
 const OPENING: Duration = Duration::from_secs(20);
 
+/// Set by the browser checks, whose program is not a test build.
+pub(super) static ONLY_HERE: AtomicBool = AtomicBool::new(cfg!(test));
 /// Addresses a phone could reach, best guesses first.
 fn interfaces() -> Vec<IpAddr> {
     // A firewall may stop a test program's traffic on a real network.
-    if cfg!(test) {
+    if ONLY_HERE.load(Ordering::Relaxed) {
         return vec![[127, 0, 0, 1].into()];
     }
     let mut ips: Vec<IpAddr> = local_ip_address::list_afinet_netifas()
@@ -127,21 +131,39 @@ impl Node {
             anyhow::Ok((s, take(&mut r).await?))
         })
         .await??;
-        let offer = SdpOffer::from_sdp_string(&readable(std::str::from_utf8(&offer)?).await)?;
+        let answer = self.make_channel(id, std::str::from_utf8(&offer)?).await?;
+        put(&mut s, answer.as_bytes()).await?;
+        s.finish()?;
+        // The phone hangs up once it has read the answer.
+        let _ = timeout(Duration::from_secs(5), c.closed()).await;
+        Ok(())
+    }
+    /// Open a channel to the device `id`, which described its end in `offer`,
+    /// and describe this end.
+    pub(super) async fn make_channel(
+        self: &Arc<Self>,
+        id: EndpointId,
+        offer: &str,
+    ) -> Result<String> {
+        let offer = SdpOffer::from_sdp_string(&readable(offer).await)?;
 
         let mut rtc = RtcConfig::new()
             .set_crypto_provider(Arc::new(str0m::crypto::from_feature_flags()))
             .set_sctp_max_buffered_amount(BUFFER)
+            // Only for a voice, which waits for late packets itself.
+            .set_reordering_size_audio(2)
             .build(Instant::now());
         let sockets = gather(&mut rtc, !self.offline).await?;
         let answer = rtc.sdp_api().accept_offer(offer)?;
-        put(&mut s, answer.to_sdp_string().as_bytes()).await?;
-        s.finish()?;
 
         let node = self.clone();
+        let orders = match &self.calls {
+            Some(calls) => calls.channel(id),
+            None => mpsc::channel(1).1,
+        };
         tokio::spawn(async move {
             tokio::select! {
-                r = carry(&node.direct, id, rtc, sockets, || {
+                r = carry(&node.direct, id, rtc, sockets, orders, || {
                     // Something may be waiting for this phone.
                     node.discovered.send_replace(id);
                 }) => if let Err(e) = r {
@@ -150,9 +172,7 @@ impl Node {
                 _ = node.endpoint.closed() => {}
             }
         });
-        // The phone hangs up once it has read the answer.
-        let _ = timeout(Duration::from_secs(5), c.closed()).await;
-        Ok(())
+        Ok(answer.to_sdp_string())
     }
 }
 /// Open a socket on every network and tell the channel where they are.
@@ -187,12 +207,25 @@ async fn gather(rtc: &mut Rtc, internet: bool) -> Result<Vec<Arc<UdpSocket>>> {
     ensure!(!sockets.is_empty(), "No network");
     Ok(sockets)
 }
+/// What a call asks of an open channel.
+pub(super) enum Order {
+    /// Add a voice: the browser's new description, whom to give what is heard,
+    /// and where the answer goes.
+    Voice(String, Arc<voice::Voice>, oneshot::Sender<Result<String>>),
+    /// Say this: its number and the Opus bytes.
+    Say(u32, Vec<u8>),
+}
+fn add_voice(rtc: &mut Rtc, offer: &str) -> Result<String> {
+    let offer = SdpOffer::from_sdp_string(offer)?;
+    Ok(rtc.sdp_api().accept_offer(offer)?.to_sdp_string())
+}
 /// Run the channel until it closes, passing packets between it and iroh.
 async fn carry(
     direct: &Direct,
     id: EndpointId,
     mut rtc: Rtc,
     sockets: Vec<Arc<UdpSocket>>,
+    mut orders: mpsc::Receiver<Order>,
     opened: impl Fn(),
 ) -> Result<()> {
     let (arrived, mut packets) = mpsc::channel(1024);
@@ -221,6 +254,13 @@ async fn carry(
     rtc.handle_input(Input::Timeout(Instant::now()))?;
     let opening = tokio::time::Instant::now() + OPENING;
     let mut open: Option<(ChannelId, Link)> = None;
+    // The browser keeps one place for a voice and uses it for every call.
+    let mut place: Option<Mid> = None;
+    let mut hears: Option<Arc<voice::Voice>> = None;
+    // The browser has one clock for all calls on this channel, and throws away
+    // what is older than the last it heard. So each call begins after the one
+    // before it: where this one began, and the latest that was said.
+    let (mut began, mut latest) = (0, 0);
     loop {
         let wake = loop {
             match rtc.poll_output()? {
@@ -238,6 +278,15 @@ async fn carry(
                 Output::Event(Event::ChannelData(data)) => {
                     if let Some((_, link)) = &open {
                         link.inlet().received(data.data);
+                    }
+                }
+                Output::Event(Event::MediaAdded(m)) if m.kind == MediaKind::Audio => {
+                    place = Some(m.mid);
+                }
+                Output::Event(Event::MediaData(m)) if Some(m.mid) == place => {
+                    if let Some(voice) = &hears {
+                        let at = m.time.rebase(Frequency::FORTY_EIGHT_KHZ).numer();
+                        voice.take((at / voice::FRAME as u64) as u32, &m.data);
                     }
                 }
                 Output::Event(
@@ -270,6 +319,25 @@ async fn carry(
                     let _ = channel.write(true, &packet)?;
                 }
             }
+            Some(order) = orders.recv() => match order {
+                Order::Voice(offer, voice, answer) => {
+                    hears = Some(voice);
+                    began = latest + voice::RATE as u64;
+                    let _ = answer.send(add_voice(&mut rtc, &offer));
+                }
+                Order::Say(n, opus) => {
+                    if let Some(to) = place.and_then(|mid| rtc.writer(mid)) {
+                        let opus_here = |p: &&PayloadParams| p.spec().codec == Codec::Opus;
+                        let pt = to.payload_params().find(opus_here).map(|p| p.pt());
+                        latest = began + u64::from(n) * voice::FRAME as u64;
+                        let at = MediaTime::new(latest, Frequency::FORTY_EIGHT_KHZ);
+                        if let Some(pt) = pt {
+                            // Before the channel has agreed on keys it is dropped.
+                            let _ = to.write(pt, Instant::now(), at, opus);
+                        }
+                    }
+                }
+            },
             _ = tokio::time::sleep_until(wake.into()) => {
                 rtc.handle_input(Input::Timeout(Instant::now()))?;
             }
@@ -339,7 +407,9 @@ mod tests {
         let answer = str0m::change::SdpAnswer::from_sdp_string(&answer)?;
         rtc.sdp_api().accept_answer(pending, answer)?;
         let direct = direct.clone();
-        tokio::spawn(async move { carry(&direct, id, rtc, sockets, || ()).await });
+        tokio::spawn(
+            async move { carry(&direct, id, rtc, sockets, mpsc::channel(1).1, || ()).await },
+        );
         Ok(())
     }
     #[tokio::test]
@@ -408,10 +478,10 @@ mod tests {
         let sockets = gather(&mut computer, false).await.unwrap();
         computer.sdp_api().accept_offer(offer).unwrap();
         let id = SecretKey::generate().public();
-        let calling =
-            tokio::spawn(
-                async move { carry(&Direct::default(), id, computer, sockets, || ()).await },
-            );
+        let calling = tokio::spawn(async move {
+            let none = mpsc::channel(1).1;
+            carry(&Direct::default(), id, computer, sockets, none, || ()).await
+        });
         let mut buf = [0; 2048];
         let heard = timeout(Duration::from_secs(5), quiet[0].recv_from(&mut buf)).await;
         calling.abort();

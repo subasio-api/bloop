@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 pub enum Module {
     /// Messages between trusted friends.
     Message,
-    /// Calls and screen sharing. Nothing of it exists yet.
+    /// Calls and screen sharing. The voice works; it has no screen yet, and
+    /// nothing is shared yet.
     Interact,
     /// Your own devices look after this computer, as far as you allow it.
     Reach,
@@ -46,7 +47,7 @@ impl Module {
         match self {
             Module::Message => Some(protocol::MSG_ALPN),
             Module::Reach => Some(protocol::REACH_ALPN),
-            Module::Interact => None,
+            Module::Interact => Some(protocol::INTERACT_ALPN),
         }
     }
     /// The module a permission belongs to. The others are part of the core.

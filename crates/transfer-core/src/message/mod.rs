@@ -10,6 +10,7 @@
 //! answer to a note is lost, that is said, and it is not sent again.
 mod key;
 mod outbox;
+pub(crate) use outbox::speaks_neither;
 mod push;
 pub mod store;
 use super::*;
@@ -113,11 +114,14 @@ impl Node {
         }
     }
     /// `people` holds the saved people now. Until this is said, a device that
-    /// brings messages waits for its answer: everybody still looks like a
+    /// brings messages, or calls, waits for its answer: everybody still looks like a
     /// stranger, and a friend would be refused.
     pub fn people_loaded(&self) {
         if let Some(m) = &self.messages {
             m.ready.send_replace(true);
+        }
+        if let Some(c) = &self.calls {
+            c.ready.send_replace(true);
         }
     }
     /// Counts up whenever a message or its state changes. `None` while off.

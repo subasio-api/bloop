@@ -1,3 +1,4 @@
+pub mod call;
 mod direct;
 mod files;
 pub mod hold;
@@ -451,6 +452,8 @@ pub struct Node {
     modules: Modules,
     /// The messages, while that module is on.
     messages: Option<message::Messages>,
+    /// The call there is, while that module is on.
+    calls: Option<call::Calls>,
     /// What the person allows their own devices, once the app has set it.
     reach: watch::Sender<Option<Arc<reach::Reach>>>,
 }
@@ -461,6 +464,7 @@ async fn open_endpoint(
     home: protocol::Home,
     flow: lab::Flow,
     modules: Modules,
+    lane: Option<&Arc<call::Lane>>,
 ) -> Result<(Endpoint, Direct)> {
     let mut builder = if home == protocol::Home::None {
         Endpoint::builder(presets::Minimal)
@@ -491,7 +495,7 @@ async fn open_endpoint(
         .secret_key(secret)
         .add_custom_transport(Arc::new(direct.clone()))
         .alpns(alpns)
-        .transport_config(flow.config())
+        .transport_config(flow.config(lane))
         .bind()
         .await?;
     if flow.old {
@@ -642,7 +646,10 @@ impl Node {
         if own_dropped {
             home = protocol::settle_home(home, false);
         }
-        let (mut endpoint, mut direct) = open_endpoint(secret.clone(), home, flow, modules).await?;
+        let calls = modules.on(Module::Interact).then(call::Calls::default);
+        let lane = calls.as_ref().map(|c| c.lane.clone());
+        let (mut endpoint, mut direct) =
+            open_endpoint(secret.clone(), home, flow, modules, lane.as_ref()).await?;
         if home == protocol::Home::Own {
             let reached = timeout(protocol::OWN_HOME_WAIT, endpoint.online())
                 .await
@@ -651,7 +658,8 @@ impl Node {
             if home == protocol::Home::Fallback {
                 eprintln!("Own relay not reached; waiting on the public relays");
                 endpoint.close().await;
-                (endpoint, direct) = open_endpoint(secret, home, flow, modules).await?;
+                (endpoint, direct) =
+                    open_endpoint(secret, home, flow, modules, lane.as_ref()).await?;
             }
         }
         // Multicast can be unavailable on restricted networks. It must not
@@ -712,6 +720,7 @@ impl Node {
             heard: Default::default(),
             modules,
             messages,
+            calls,
             reach: watch::channel(None).0,
         });
         if node.messages.is_some() {
@@ -760,6 +769,11 @@ impl Node {
                         } else if c.alpn() == protocol::REACH_ALPN {
                             if let Err(e) = n.take_reach(&c).await {
                                 eprintln!("Request not answered: {e:#}");
+                            }
+                            c.close(0u32.into(), b"");
+                        } else if c.alpn() == protocol::INTERACT_ALPN {
+                            if let Err(e) = n.take_call(&c).await {
+                                eprintln!("Call not taken: {e:#}");
                             }
                             c.close(0u32.into(), b"");
                         } else if let Err(e) = n.handle(c.clone()).await {

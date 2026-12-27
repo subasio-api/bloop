@@ -30,7 +30,7 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - A public relay is shown as "Relay (slower)". With 50 MB or more left to move, Bloop suggests the same Wi-Fi or a hotspot.
 
 ## Optional modules
-- `crates/transfer-core/src/modules.rs` lists them: `message`, `interact`, `reach`. All start off. `message` and `reach` are finished, so Settings offers those two, and a settings file that names `interact` turns nothing on.
+- `crates/transfer-core/src/modules.rs` lists them: `message`, `interact`, `reach`. All start off. `message` and `reach` are finished, so Settings offers those two. `interact` has a voice but no screen: a settings file that names it turns nothing on.
 - `Module::built` says a module is whole: engine, tested screen and all. Until then it offers no protocol and Settings does not list it.
 - A module's switch comes before what a person is allowed (`Node::may`).
 - Off costs nothing: no protocol, task, thread, file or element beyond those of 0.6.0, and `settings.json` does not mention modules. `npm run test:footprint` compares the engine with v0.6.0 on the same computer (add `-- --app` for the Mac app), and `web/e2e/zero-footprint.spec.ts` compares the window.
@@ -93,6 +93,16 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - Level 3 gives permits for mouse and keyboard events and nothing else. Nothing makes such events yet.
 - The kill switch and taking back a lease refuse everything from that moment and end what runs, with its process group (on Windows its job). A program that leaves its group on purpose escapes that; the sandbox does not let it, a signature does.
 - The log is a chain of BLAKE3 hashes. A line is written before the thing happens, and what cannot be written does not happen. After about 2,000 refusals for one lease, further ones are refused without a line. Lines missing from the end show only against an earlier `Head`, and somebody who can write this person's files could make a new log.
+
+## Interact: calls, `bloop/interact/1` (unfinished)
+- The voice is built and tested; there is no screen, and the app does not open the microphone or offer calls. `Module::built` is false for `interact`, so Settings does not list it and nothing can turn it on. While it is off there is no protocol, thread, device or changed network setting.
+- For trusted friends and only with the person's permission, asked on both sides when it rings and every second of the call. One call at a time. It rings for 45 seconds. A phone can call a computer; nobody can call a phone.
+- One connection per call. The caller opens a stream of length-framed JSON (`crates/protocol/src/call.rs`); what a later version adds is skipped. Each side says once a second how much of the other's voice it misses.
+- The microphone and speakers open when a call was accepted, not while it rings, and close when it ends, however it ends. Muted, silence is sent instead of the microphone, so the other device still knows that this one is there.
+- Between computers: Opus, 48 kHz, one channel, 20 ms a packet, 40 kb/s, as QUIC datagrams: a type byte, the number (u32) and the Opus bytes. DRED (libopus 1.6.1) goes along, so one packet that arrives repairs about 0.4 seconds before it. To a phone: Opus as WebRTC audio on the direct channel the two already have, at 32 kb/s with FEC, since browsers ignore DRED. Without a direct channel there is no call with a phone.
+- A packet waits before it is heard as long as 98 of 100 needed in the last ten seconds, between 40 and 500 ms (`crates/voice/src/listen.rs`). When at least 10 packets in a row, over at least 200 ms, come after their turn, as when the sender stood still and went on with its next number, the timing begins anew from the newest one. At most 100 packets are kept, also while there are no speakers, and none after the call.
+- Files make room (`crates/transfer-core/src/call/lane.rs`). While somebody talks, no connection of this computer may have more under way than the call allows: 16 KB at first, more as long as the voice's round trip stays short, less as soon as it grows by 30 ms. It holds for what this computer sends, not for what others send to it. Without a call, and always while Interact is off, Cubic decides alone.
+- Echo, noise and loudness: `sonora`, WebRTC's audio processing in Rust (`crates/voice/src/clean.rs`). If it fails, the microphone goes through as it is. On the phone the browser does it. Without a microphone a person can still listen: silence is sent, one frame every 20 ms and never more to catch up. A microphone or speakers that are missing or were lost are tried again about once a second during the call (`crates/sound/src/pace.rs`), and the call shows whether there is a microphone right now.
 
 ## Transfers: `bloop/2`, with `bloop/1` for 0.4.2
 - Computers offer `bloop/2` and `bloop/1`; `bloop/2` is used when both have it. `bloop/1` is unchanged for 0.4.2.

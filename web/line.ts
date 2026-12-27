@@ -108,6 +108,8 @@ export class Line {
     this.timer = window.setTimeout(() => void this.open(), this.wait);
     this.wait = Math.min(this.wait * 3, 30000);
   }
+  /** The connection under an open direct channel. A call adds a voice to it. */
+  wire = () => (this.channel ? this.pc : undefined);
   /** Back on screen, or the person asked. */
   wake() {
     this.wait = 300;

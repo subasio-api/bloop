@@ -1,0 +1,18 @@
+[package]
+name = "opus"
+version = "0.1.0"
+edition = "2024"
+description = "The Opus voice codec with DRED, built from its own C sources."
+
+[dependencies]
+
+[build-dependencies]
+# Only its C sources are used: libopus 1.6.1, unchanged, checked by Cargo.lock.
+# Its own build needs CMake, which neither this project nor its CI asks for.
+opusic-sys={version="=0.7.9",default-features=false}
+cc="1"
+serde_json.workspace=true
+
+[lints.cargo]
+# The build script reads its files; nothing links it.
+unused_dependencies="allow"

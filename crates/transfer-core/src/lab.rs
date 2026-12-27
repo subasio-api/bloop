@@ -1,10 +1,12 @@
 //! What the speed benchmark (`bloop bench`) needs from the engine: the same
 //! endpoint the app opens, with the settings under test made changeable.
 //! Nothing in the app uses this module.
+mod shaper;
 use super::*;
 pub use iroh::endpoint::{RecvStream, SendStream};
 pub use iroh::{Endpoint as RawEndpoint, endpoint::Connection as Link};
 pub use protocol::direct::{Inlet, Link as Channel};
+pub use shaper::{Dropped, Net, join};
 
 /// How the congestion controller decides how fast to send.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -61,14 +63,20 @@ impl Default for Flow {
     }
 }
 impl Flow {
-    pub(crate) fn config(&self) -> QuicTransportConfig {
+    /// `lane` is there only while calls are on. Then files make room for a voice.
+    pub(crate) fn config(&self, lane: Option<&Arc<call::Lane>>) -> QuicTransportConfig {
         let mut config = QuicTransportConfig::builder()
             .stream_receive_window(self.stream.into())
             .receive_window(self.connection.into());
         if let Some(send) = self.send {
             config = config.send_window(send);
         }
-        if self.pace == Pace::Bbr3 {
+        if let Some(lane) = lane {
+            config = config
+                .congestion_controller_factory(lane.behind(self.pace))
+                // A voice packet that waited longer than this is of no use.
+                .datagram_send_buffer_size(call::STALE);
+        } else if self.pace == Pace::Bbr3 {
             config = config.congestion_controller_factory(Arc::new(
                 noq_proto::congestion::Bbr3Config::default(),
             ));
@@ -83,6 +91,7 @@ pub async fn raw(flow: Flow, alpn: &[u8]) -> Result<(Endpoint, Direct)> {
         protocol::Home::None,
         flow,
         Modules::NONE,
+        None,
     )
     .await?;
     endpoint.set_alpns(vec![alpn.to_vec()]);
@@ -110,6 +119,12 @@ impl Node {
     /// The channel this node uses for packets to `id`.
     pub fn lab_attach(&self, id: EndpointId) -> Channel {
         self.direct.attach(id)
+    }
+    /// Open a real channel to a browser on this computer, which described its
+    /// end in `offer`. It goes over loopback only.
+    pub async fn lab_channel(self: &Arc<Self>, id: EndpointId, offer: &str) -> Result<String> {
+        direct::ONLY_HERE.store(true, Ordering::Relaxed);
+        self.make_channel(id, offer).await
     }
 }
 impl Job {

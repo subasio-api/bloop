@@ -713,7 +713,7 @@ fn broken(e: &ConnectError) -> Option<&ConnectionError> {
     }
 }
 /// The device is there, and its Bloop knows neither messages nor notes.
-fn speaks_neither(e: &ConnectError) -> bool {
+pub(crate) fn speaks_neither(e: &ConnectError) -> bool {
     // TLS alert 120, "no application protocol".
     let none = noq_proto::TransportErrorCode::crypto(120);
     matches!(broken(e), Some(ConnectionError::ConnectionClosed(c)) if c.error_code == none)

@@ -1,0 +1,11 @@
+[package]
+name = "voice"
+version = "0.1.0"
+edition = "2024"
+description = "A voice on its way between two devices: packets, waiting for late ones, repairing lost ones, echo."
+
+[dependencies]
+opus={path="../opus"}
+# Echo cancellation, noise and loudness: WebRTC's own audio processing (AEC3)
+# in plain Rust. Why this one: see `clean.rs`.
+sonora="0.3"
