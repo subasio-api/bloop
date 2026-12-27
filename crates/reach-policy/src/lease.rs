@@ -16,7 +16,8 @@ pub enum Scope {
 }
 
 impl Scope {
-    /// The longest a lease of this level can last.
+    /// The longest a lease of this level can last. For Level 3 that is without a
+    /// touch: each one begins the time again, up to four hours in all.
     pub const fn longest(self) -> Duration {
         Duration::from_secs(match self {
             Scope::Level0Observe => 12 * 60 * 60,

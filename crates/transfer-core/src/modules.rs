@@ -13,8 +13,7 @@ use serde::{Deserialize, Serialize};
 pub enum Module {
     /// Messages between trusted friends.
     Message,
-    /// Calls and screen sharing. The voice works; it has no screen yet, and
-    /// nothing is shared yet.
+    /// Calls, and showing a window in one.
     Interact,
     /// Your own devices look after this computer, as far as you allow it.
     Reach,
@@ -38,8 +37,7 @@ impl Module {
     /// all. Only then can it be turned on or seen.
     pub const fn built(self) -> bool {
         match self {
-            Module::Message | Module::Reach => true,
-            Module::Interact => false,
+            Module::Message | Module::Interact | Module::Reach => true,
         }
     }
     /// The protocol it speaks, for a module that has one.
@@ -144,7 +142,7 @@ mod tests {
             assert_eq!(Module::offered().contains(&m.name()), m.built(), "{m:?}");
         }
         // Changing this line is a decision to release it.
-        assert!(!Module::Interact.built());
+        assert_eq!(Module::offered(), ["message", "interact", "reach"]);
     }
 
     #[test]

@@ -507,6 +507,34 @@ mod tests {
         );
         assert_eq!(l.anew, 0);
     }
+    /// As above, but what was held back trickles out over 400 ms, faster than it
+    /// is spoken: a radio that catches up.
+    #[test]
+    fn packets_held_back_and_let_go_slowly_are_heard_again_soon() {
+        for held in [20, 40, 80] {
+            let (l, hows) = call(Lane::Quic, 40, |i| {
+                let late = (1_000..1_000 + held).contains(&i);
+                // The last of them comes 400 ms after the first.
+                let out = (1_000 + held) * 20 + (i.max(1_000) - 1_000) * 400 / held;
+                Some(30 + if late { out.saturating_sub(i * 20) } else { 0 })
+            });
+            let after = 20_000 + held * 20 + 400;
+            let missing = from(&hows, after)
+                .iter()
+                .rposition(|h| matches!(h, How::Guessed | How::Waiting))
+                .map_or(0, |i| (i + 1) * 20);
+            let whole = whole_after(&hows, after);
+            println!(
+                "{held}: missing {missing} ms, whole {whole} ms, {:?}",
+                l.tally()
+            );
+            assert!(missing <= 1_000, "{held}: {missing} ms");
+            assert!(
+                whole <= 2_000 && l.tally().wait <= 200,
+                "{held}: {whole} ms"
+            );
+        }
+    }
     #[test]
     fn a_bad_network_alone_is_no_new_beginning() {
         let mut any = random();

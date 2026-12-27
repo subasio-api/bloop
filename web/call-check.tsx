@@ -42,6 +42,15 @@ w.__phone = {
       if (now && states.at(-1) !== now) states.push(now);
     });
   },
+  /** The window they show: three of its points, and what it is called. */
+  seen() {
+    const g = call?.glass;
+    if (!g?.drawn) return null;
+    const at = (x: number, y: number) => [
+      ...g.canvas.getContext("2d")!.getImageData(x, y, 1, 1).data,
+    ];
+    return { app: g.app, points: [at(0, 0), at(130, 70), at(199, 119)] };
+  },
   mute: (on: boolean) => call!.mute(on),
   end: () => call!.end(),
   now: () => ({ state: call?.state, why: call?.why, muted: call?.theyMuted, states }),

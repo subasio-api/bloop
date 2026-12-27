@@ -2,49 +2,14 @@
 // connection the two already have; what is said about the call goes through
 // the engine. The browser removes the echo itself.
 //
-// No screen uses this yet (Bloop Interact is not finished), so the app never
-// asks for the microphone for it.
+// Nothing here runs while Bloop Interact is off (`call-view.tsx`).
+import type { CallEnd } from "../ui/call-words";
+import { Glass, type Up } from "../ui/glass";
 import type { Engine, VoiceCall } from "./engine/phone.js";
 
+export { whyEnded, type CallEnd } from "../ui/call-words";
+
 export type CallState = "calling" | "ringing" | "talking" | "ended";
-export type CallEnd =
-  | "over"
-  | "declined"
-  | "no-answer"
-  | "busy"
-  | "not-allowed"
-  | "off"
-  | "away"
-  | "lost"
-  | "no-channel"
-  | "no-microphone";
-
-/** One plain sentence, and what to do. */
-export function whyEnded(why: CallEnd, name: string): string {
-  switch (why) {
-    case "over":
-      return "The call ended.";
-    case "declined":
-      return `${name} can’t talk right now. Try again later.`;
-    case "no-answer":
-      return `Nobody answered at ${name}. Try again later.`;
-    case "busy":
-      return `${name} is in another call. Try again later.`;
-    case "not-allowed":
-      return `${name} doesn’t take calls from this phone. Allow them there first.`;
-    case "off":
-      return `Calls are off on ${name}. Turn them on there first.`;
-    case "away":
-      return `${name} can’t be reached. Check that Bloop is open there.`;
-    case "lost":
-      return "The connection was lost. Call again.";
-    case "no-channel":
-      return `There is no direct connection to ${name}. Use the same Wi-Fi and try again.`;
-    case "no-microphone":
-      return "Bloop can’t use the microphone. Allow it in your phone’s settings.";
-  }
-}
-
 type Say = { say: string; sdp?: string; on?: boolean; lost?: number };
 /** What a call needs of the engine. */
 export type Caller = Pick<Engine, "voice_call">;
@@ -54,6 +19,8 @@ export class PhoneCall {
   why?: CallEnd;
   muted = false;
   theyMuted = false;
+  /** The window they show, while they do. */
+  glass?: Glass;
   private said?: VoiceCall;
   private mic?: MediaStream;
   private place?: RTCRtpTransceiver;
@@ -62,6 +29,7 @@ export class PhoneCall {
   private constructor(
     private pc: RTCPeerConnection,
     private changed: () => void,
+    private unseen: (why: string) => void,
   ) {}
   /** Call from a tap: browsers play sound only after one. `pc` is the
       connection under the direct channel, `undefined` when there is none. */
@@ -70,8 +38,10 @@ export class PhoneCall {
     route: string,
     pc: RTCPeerConnection | undefined,
     changed: () => void,
+    /** Why a window they showed ended. */
+    unseen: (why: string) => void = () => {},
   ): PhoneCall {
-    const call = new PhoneCall(pc!, changed);
+    const call = new PhoneCall(pc!, changed, unseen);
     if (pc) void call.begin(engine, route);
     else call.finish("no-channel");
     return call;
@@ -101,6 +71,7 @@ export class PhoneCall {
     try {
       const said = await engine.voice_call(route, (text: string | null) =>
         this.hear(text === null ? undefined : (JSON.parse(text) as Say)),
+        (m: Uint8Array<ArrayBuffer>) => this.see(m),
       );
       if (this.ended()) return said.free();
       this.said = said;
@@ -108,6 +79,23 @@ export class PhoneCall {
       this.finish((e as Error).message === "off" ? "off" : "away");
     }
   }
+  /** A message about a window of theirs. The first of each says so. */
+  private see(m: Uint8Array<ArrayBuffer>) {
+    if (this.ended()) return;
+    this.glass ??= new Glass((up) => this.window(up), this.changed);
+    this.glass.take(m[0], m.subarray(1));
+    const why = this.glass.over;
+    if (why === undefined) return;
+    this.blind();
+    this.unseen(why);
+    this.changed();
+  }
+  private blind() {
+    this.glass?.close();
+    this.glass = undefined;
+  }
+  /** Say something about the window they show, such as where one points. */
+  window = (up: Up) => this.said?.window(JSON.stringify(up));
   private ended = () => this.state === "ended";
   private watch = () => {
     if (["failed", "closed"].includes(this.pc.connectionState))
@@ -165,9 +153,24 @@ export class PhoneCall {
     this.sound.srcObject = new MediaStream([this.place!.receiver.track]);
     void this.sound.play().catch(() => {});
     // The computer takes silence for a lost line.
-    this.beat = window.setInterval(() => this.say({ say: "heard", lost: 0 }), 1000);
+    this.beat = window.setInterval(() => void this.count(), 1000);
     if (this.muted) this.say({ say: "muted", on: true });
     this.show("talking");
+  }
+  private arrived = [0, 0];
+  /** Tells how much of the voice was lost in the last second, in percent, so
+      that a picture beside it gives way in time. */
+  private async count() {
+    const all = await this.pc.getStats().catch(() => undefined);
+    let [came, missed] = [0, 0];
+    all?.forEach((s) => {
+      if (s.type !== "inbound-rtp" || s.kind !== "audio") return;
+      [came, missed] = [s.packetsReceived ?? 0, Math.max(s.packetsLost ?? 0, 0)];
+    });
+    const [c, l] = [came - this.arrived[0], missed - this.arrived[1]];
+    this.arrived = [came, missed];
+    const lost = l > 0 && c >= 0 ? Math.round((l * 100) / (l + c)) : 0;
+    if (!this.ended()) this.say({ say: "heard", lost });
   }
   private show(state: CallState) {
     this.state = state;
@@ -189,6 +192,7 @@ export class PhoneCall {
     if (this.ended()) return;
     this.why = why;
     clearInterval(this.beat);
+    this.blind();
     this.mic?.getTracks().forEach((t) => t.stop());
     this.pc?.removeEventListener("connectionstatechange", this.watch);
     if (this.place && this.place.currentDirection !== "stopped") {

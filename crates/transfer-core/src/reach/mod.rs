@@ -11,8 +11,9 @@
 //! - [`Node::take_reach`] is the side of the other device. It has no way to
 //!   allow anything.
 //!
-//! Nothing here captures the screen, or makes events of the mouse or keyboard.
+//! A window is shown and touched only through `glass`, under a lease of its own.
 mod board;
+mod glass;
 mod place;
 mod pulse;
 mod rules;
@@ -25,8 +26,8 @@ pub use place::Place;
 use protocol::reach::{self as wire, Answer, Ask, Key, Rules};
 use reach_policy::{
     self as policy, Action as Command, Approval, ApproverKey, Denied, Folder, Gate, Given, Grant,
-    KeyKind, KillSwitch, LeaseId, Level, Level0Observe, Level2SignedActionCards, Nonce, Origin,
-    Owner, PeerKey, Policy, Scope, Session, WatchedFile,
+    KeyKind, KillSwitch, LeaseId, Level, Level0Observe, Level2SignedActionCards,
+    Level3TimeBoxedGlass, Nonce, Origin, Owner, PeerKey, Policy, Scope, Session, WatchedFile,
 };
 use std::{
     collections::HashMap,
@@ -83,6 +84,9 @@ pub enum May {
     Look,
     /// Ask to run commands in this folder, each approved by the person.
     Run(PathBuf),
+    /// See one window at a time and use it, until twenty minutes after the last
+    /// touch.
+    Glass,
 }
 
 /// What this computer's own window shows. `None` of it while Reach is off.
@@ -100,6 +104,8 @@ pub struct Allowed {
     /// The page its approvals come from.
     pub approves: Option<String>,
     pub runs: Vec<wire::Run>,
+    /// The program whose window it sees right now.
+    pub sees: Option<String>,
 }
 
 struct Offer {
@@ -127,6 +133,9 @@ struct Desk {
     board: Arc<Board>,
     looks: HashMap<LeaseId, Arc<Session<Level0Observe>>>,
     runs: HashMap<LeaseId, Watcher>,
+    glasses: HashMap<LeaseId, Arc<Session<Level3TimeBoxedGlass>>>,
+    /// Who sees a window now, and of which program.
+    sees: Option<(PeerKey, String)>,
     offers: Vec<Offer>,
     files: Vec<Seen>,
     /// Gone with the desk, which ends the task that keeps watch on it.
@@ -144,6 +153,11 @@ impl Kept for Level0Observe {
 impl Kept for Level2SignedActionCards {
     fn of(desk: &mut Desk) -> &mut HashMap<LeaseId, Arc<Session<Self>>> {
         &mut desk.runs
+    }
+}
+impl Kept for Level3TimeBoxedGlass {
+    fn of(desk: &mut Desk) -> &mut HashMap<LeaseId, Arc<Session<Self>>> {
+        &mut desk.glasses
     }
 }
 impl Desk {
@@ -164,6 +178,7 @@ impl Desk {
         let holds = |id: &LeaseId| given.iter().any(|g| g.id == *id);
         self.looks.retain(|id, _| holds(id));
         self.runs.retain(|id, _| holds(id));
+        self.glasses.retain(|id, _| holds(id));
         self.files.retain(|f| holds(&f.lease));
         self.board.forget(|run| !holds(&run.lease));
         let owner = &self.owner;
@@ -206,6 +221,10 @@ pub struct Reach {
     changed: watch::Sender<u64>,
     looks: Semaphore,
     connections: Semaphore,
+    /// What can see and use this computer's windows, if anything here can.
+    glass: Mutex<Option<glass::Way>>,
+    /// One window for one device at a time: there is one mouse.
+    showing: Arc<Semaphore>,
 }
 
 impl Reach {
@@ -222,6 +241,8 @@ impl Reach {
             changed: watch::channel(0).0,
             looks: Semaphore::new(LOOKS),
             connections: Semaphore::new(CONNECTIONS),
+            glass: Mutex::default(),
+            showing: Arc::new(Semaphore::new(1)),
         })
     }
     /// Counts up whenever [`Reach::overview`] or a device's view changes.
@@ -264,6 +285,7 @@ impl Reach {
         let (scope, folders) = match may {
             May::Look => (Scope::Level0Observe, vec![]),
             May::Run(at) => (Scope::Level2SignedActionCards, vec![Folder::Any(at)]),
+            May::Glass => (Scope::Level3TimeBoxedGlass, vec![]),
         };
         // What the person clicked before a stop does not outlast it.
         let stops = self.stops.load(SeqCst);
@@ -337,6 +359,8 @@ impl Reach {
             board: Arc::new(Board::new(self.changed.clone())),
             looks: HashMap::new(),
             runs: HashMap::new(),
+            glasses: HashMap::new(),
+            sees: None,
             offers: vec![],
             files: vec![],
             here: Arc::default(),
@@ -453,6 +477,8 @@ impl Reach {
                     offer: of(false).map(|o| o.key.clone()),
                     approves: of(true).map(|o| o.key.origin.clone()),
                     runs: d.board.runs_of(g.peer),
+                    sees: (d.sees.as_ref())
+                        .and_then(|(p, app)| (*p == g.peer).then(|| app.clone())),
                 });
             }
             Ok(devices)
@@ -486,7 +512,10 @@ impl Reach {
     }
     fn answer(&self, peer: PeerKey, ask: Ask) -> Answer {
         let answer = match ask {
-            Ask::Hello | Ask::Look { .. } | Ask::Follow { .. } => return Answer::no("broken"),
+            Ask::Hello | Ask::Look { .. } | Ask::Follow { .. } | Ask::Glass { .. } => {
+                return Answer::no("broken");
+            }
+            Ask::Windows { lease } => self.windows_for(peer, &lease),
             Ask::Watch { lease, path } => self.watch(peer, &lease, &path),
             Ask::Offer { key } => self.offer(peer, key),
             Ask::Propose {
@@ -667,6 +696,7 @@ fn lease(g: &Given) -> wire::Lease {
         id: g.id.to_string(),
         may: match g.scope {
             Scope::Level2SignedActionCards => "run",
+            Scope::Level3TimeBoxedGlass => "glass",
             _ => "look",
         }
         .into(),
@@ -774,7 +804,8 @@ impl Node {
                 next = next => match next {
                     Ok(Ok((s, r))) if asks.len() < AT_ONCE => {
                         let (n, reach, device) = (self.clone(), reach.clone(), device.clone());
-                        asks.spawn(async move { n.reach_ask(&reach, &device, peer, s, r).await });
+                        let c = c.clone();
+                        asks.spawn(async move { n.reach_ask(&c, &reach, &device, peer, s, r).await });
                     }
                     // Dropping the stream refuses it.
                     Ok(Ok(_)) => {}
@@ -785,7 +816,8 @@ impl Node {
         }
     }
     async fn reach_ask(
-        &self,
+        self: &Arc<Self>,
+        c: &Connection,
         reach: &Arc<Reach>,
         device: &str,
         peer: PeerKey,
@@ -803,6 +835,11 @@ impl Node {
                 Some(Ask::Look { lease }) => self.look(reach, device, peer, &lease, &mut s).await?,
                 Some(Ask::Follow { run, from }) => {
                     self.follow(reach, device, peer, &run, from, &mut s).await?
+                }
+                Some(Ask::Glass { lease, window }) => {
+                    return self
+                        .glass(c, reach, device, peer, &lease, window, s, r)
+                        .await;
                 }
                 Some(ask) => {
                     let reach = reach.clone();

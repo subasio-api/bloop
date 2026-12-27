@@ -35,7 +35,16 @@ type Rig = {
   id: string;
   /** What the person at the computer does, and how it stands there then. */
   does(
-    what: "now" | "answer" | "decline" | "end" | "mute" | "block",
+    what:
+      | "now"
+      | "answer"
+      | "decline"
+      | "end"
+      | "mute"
+      | "block"
+      | "share"
+      | "unshare"
+      | `draw ${number}`,
   ): Promise<Now>;
 };
 const phone = <T>(page: Page, what: string, arg?: unknown) =>
@@ -193,6 +202,40 @@ test("a phone and a computer hear each other, twice on one connection", async ()
   });
 });
 
+test("a window shown in a call arrives point for point, and ends with it", async () => {
+  await rig(true, async (r) => {
+    const { page } = r;
+    await phone(page, "call", r.id);
+    await expect.poll(there(r)).toBe("ringing");
+    await r.does("answer");
+    await expect.poll(here(r), { timeout: 10_000 }).toBe("talking");
+    const seen = () => phone<any>(page, "seen");
+    expect(await seen()).toBeNull();
+    const points = (n: number) => ({
+      app: "Editor",
+      points: [
+        [n, 0, 0, 255],
+        [n, 130, 70, 255],
+        [n, 199, 119, 255],
+      ],
+    });
+    await r.does("draw 5");
+    await r.does("share");
+    await expect.poll(seen).toEqual(points(5));
+    await r.does("draw 90");
+    await expect.poll(seen).toEqual(points(90));
+    // Shown a second time, it is there again.
+    await r.does("unshare");
+    await expect.poll(seen).toBeNull();
+    await r.does("share");
+    await expect.poll(seen).toEqual(points(90));
+    await phone(page, "end");
+    await expect.poll(there(r)).toBe("ended");
+    expect(await seen()).toBeNull();
+    expect(((await r.does("now")).call as any).shares).toBeNull();
+  });
+});
+
 test("who does not answer, or may not be called, ends it plainly", async () => {
   await rig(true, async (r) => {
     await phone(r.page, "call", r.id);
@@ -218,6 +261,7 @@ test("every end is a plain sentence", () => {
   const all: CallEnd[] = [
     ...(["over", "declined", "no-answer", "busy", "not-allowed"] as const),
     ...(["off", "away", "lost", "no-channel", "no-microphone"] as const),
+    "no-sound",
   ];
   for (const why of all) {
     const text = whyEnded(why, "Studio");

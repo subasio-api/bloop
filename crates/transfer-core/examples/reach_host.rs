@@ -1,17 +1,37 @@
 //! A computer with Bloop Reach on, for `web/e2e/reach-engine.spec.ts` only. It
 //! has no socket at all: packets of the phone's direct channel come and go as
-//! lines, `p` and base64. The other lines stand for the person at the computer.
+//! lines, `p` and base64, and what was touched as `t` and JSON. The other lines stand for the person at the computer.
 //!
 //!     reach_host <folder> <key of the phone>
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use std::{path::PathBuf, time::Duration};
+use std::{path::PathBuf, sync::Arc, time::Duration};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use transfer_core::{
     Module, Modules, Node,
     lab::Flow,
     people::{Kind, Tier},
     reach::{May, Reach},
+    show::{Blind, Grip, Hands},
 };
+mod window;
+
+/// It writes down what was touched, and touches nothing.
+struct Paper;
+impl Hands for Paper {
+    fn begin(&self) -> Result<Box<dyn Grip>, Blind> {
+        Ok(Box::new(Paper))
+    }
+}
+impl Grip for Paper {
+    fn person(&self) -> Option<std::time::Instant> {
+        None
+    }
+    fn touch(&mut self, _: &screen::Window, touch: &screen::Touch) -> screen::Done {
+        println!("t {}", serde_json::to_string(touch).unwrap());
+        screen::Done::Yes
+    }
+    fn let_go(&mut self) {}
+}
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
@@ -36,6 +56,8 @@ fn main() -> anyhow::Result<()> {
         let me = node.endpoint.id();
         let reach = Reach::new(&me, store, None);
         node.set_reach(reach.clone());
+        let made = window::Made::default();
+        reach.set_glass(Arc::new(made.clone()), Arc::new(Paper));
         let mut channel = node.lab_attach(phone.parse()?);
         let inlet = channel.inlet();
         println!("id {me}");
@@ -54,6 +76,13 @@ fn main() -> anyhow::Result<()> {
                 "p" => {
                     inlet.received(STANDARD.decode(rest)?);
                     continue;
+                }
+                "glass" => tokio::task::spawn_blocking(move || {
+                    reach.allow(&phone, May::Glass, Duration::from_secs(1200))
+                }),
+                "draw" => {
+                    made.draw(rest.parse()?);
+                    tokio::task::spawn_blocking(|| Ok(()))
                 }
                 "look" => tokio::task::spawn_blocking(move || reach.allow(&phone, May::Look, hour)),
                 "run" => {

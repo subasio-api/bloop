@@ -42,6 +42,10 @@ pub(crate) fn follow(app: &AppHandle, d: &Desktop, n: &Arc<Node>) {
 }
 fn begin(app: &AppHandle, n: &Node) -> (Arc<Reach>, On) {
     let reach = Reach::new(&n.endpoint.id(), home(), windows_known().then_some(windows));
+    // Only how: the screen, mouse and keyboard are used under a lease alone.
+    if let (Some(eyes), Some(hands)) = (screen::eyes(), screen::hands()) {
+        reach.set_glass(eyes, hands);
+    }
     let item = MenuItem::with_id(app, STOP, "Stop Reach now", true, None::<&str>)
         .expect("a menu item can be made");
     if let Some(tray) = app.try_state::<Tray>() {
@@ -184,7 +188,7 @@ pub(crate) fn view(d: &Desktop) -> Option<Value> {
 #[derive(Deserialize)]
 struct Ask {
     id: String,
-    /// `look` or `run`, with a folder for `run`.
+    /// `look`, `run` or `glass`, with a folder for `run`.
     #[serde(default)]
     may: String,
     #[serde(default)]
@@ -231,6 +235,7 @@ pub(crate) async fn run(d: &Desktop, n: &Arc<Node>, op: Op, value: String) -> Re
             let may = match (ask.may.as_str(), ask.folder) {
                 ("look", None) => May::Look,
                 ("run", Some(folder)) => May::Run(folder),
+                ("glass", None) => May::Glass,
                 _ => anyhow::bail!("Choose what to allow"),
             };
             let folder = matches!(may, May::Run(_));

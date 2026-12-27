@@ -16,6 +16,7 @@ import {
   Pencil,
   Plus,
   X,
+  Phone,
 } from "lucide-react";
 import {
   Bloop,
@@ -65,6 +66,7 @@ import { relayNotice } from "./home";
 import { HISTORY_KEY } from "./keys";
 import { smallPicture } from "./picture";
 import { MessageSettings, Thread } from "./talk-view";
+import { CallPage, InteractSettings } from "./call-page";
 import { PulseView, ReachSettings } from "./pulse-view";
 import type { Shown } from "./messages";
 import { overText, unknownText } from "../ui/message-rules";
@@ -306,6 +308,8 @@ function App({
   const talk = bloop.talk;
   /** The computer whose Reach page is open. */
   const [reaching, setReaching] = useState<string>();
+  /** The computer that is being called. */
+  const [calling, setCalling] = useState<string>();
   /** Files sent from messages that no computer was offered yet, with what was
       written with them. The message follows once the offer arrived, so it never
       names files the computer knows nothing of. A retry keeps the same list. */
@@ -472,6 +476,20 @@ function App({
         engine={bloop.asker}
         device={reached}
         back={() => setReaching(undefined)}
+      />
+    );
+  const called = bloop.interact && devices.find((d) => d.id === calling);
+  if (called)
+    return (
+      <CallPage
+        key={called.id}
+        bloop={bloop}
+        device={called}
+        back={() => setCalling(undefined)}
+        send={(files) => start(called, files, "")}
+        above={transfers
+          .filter((t) => t.state === "Request")
+          .map((t) => request(t))}
       />
     );
   const partner = talk && devices.find((d) => d.id === talking);
@@ -840,6 +858,15 @@ function App({
                   <MessageSquare />
                 </button>
               )}
+              {bloop.interact && (
+                <button
+                  className="icon"
+                  aria-label={`Call ${d.name}`}
+                  onClick={() => setCalling(d.id)}
+                >
+                  <Phone />
+                </button>
+              )}
               {bloop.reach && (
                 <button
                   className="icon"
@@ -1029,6 +1056,7 @@ function App({
         </section>
       }
       <MessageSettings bloop={bloop} />
+      <InteractSettings bloop={bloop} />
       <ReachSettings bloop={bloop} />
       <RelaySettings bloop={bloop} />
     </main>

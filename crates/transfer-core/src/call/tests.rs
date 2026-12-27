@@ -1,3 +1,5 @@
+mod shares;
+
 use super::*;
 use crate::lab::{Net, join};
 use crate::people::{Kind, Tier};
@@ -170,6 +172,7 @@ async fn talking(a: &End, b: &End) {
         "not while it rings"
     );
     assert_eq!(b.hum.opened.load(Ordering::Relaxed), 0, "nor here");
+    assert!(b.node.home_move_blocked(), "the engine stays for it");
     b.node.answer_call();
     a.until(State::Talking).await;
     b.until(State::Talking).await;
@@ -207,6 +210,7 @@ async fn two_people_talk_and_hang_up() {
     assert_eq!((a.over().await, b.over().await), (Why::Over, Why::Over));
     for end in [&a, &b] {
         assert_eq!(end.hum.open.load(Ordering::Relaxed), 0, "devices closed");
+        assert!(!end.node.home_move_blocked());
         end.node.forget_call();
         assert_eq!(end.node.call_now(), None);
     }

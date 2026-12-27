@@ -49,7 +49,11 @@ type Rig = {
   work: string;
   record(): { event: { what: string } }[];
   /** What the person at the computer does. */
-  does(what: "look" | "run" | "yes" | "stop"): Promise<void>;
+  does(
+    what: "look" | "run" | "yes" | "stop" | "glass" | `draw ${number}`,
+  ): Promise<void>;
+  /** What was touched on the computer, had it a mouse. */
+  touched: { do: string }[];
 };
 async function rig(address: string, check: (r: Rig) => Promise<void>) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "bloop-reach-")));
@@ -124,6 +128,7 @@ async function rig(address: string, check: (r: Rig) => Promise<void>) {
     child.stdin!.on("error", (e) => {
       if (!over) throw e;
     });
+    const touched: { do: string }[] = [];
     const waiting: ((line: string) => void)[] = [];
     let named: (id: string) => void = () => {};
     const id = new Promise<string>((ok) => (named = ok));
@@ -132,12 +137,14 @@ async function rig(address: string, check: (r: Rig) => Promise<void>) {
         void page
           .evaluate((t) => (window as any).__phone.received(t), line.slice(2))
           .catch(() => {});
+      else if (line.startsWith("t ")) touched.push(JSON.parse(line.slice(2)));
       else if (line.startsWith("id ")) named(line.slice(3));
       else waiting.shift()?.(line);
     });
     await page.evaluate((id) => (window as any).__phone.show(id), await id);
     await check({
       page,
+      touched,
       work: join(dir, "work"),
       record: () =>
         readFileSync(join(dir, "store/reach-log/reach.log"), "utf8")
@@ -147,7 +154,7 @@ async function rig(address: string, check: (r: Rig) => Promise<void>) {
       does: async (what) => {
         const did = new Promise<string>((ok) => waiting.push(ok));
         say(what);
-        expect(await did).toBe(`did ${what} None`);
+        expect(await did).toBe(`did ${what.split(" ")[0]} None`);
       },
     });
   } finally {
@@ -267,6 +274,47 @@ test("on a page from home a key the browser keeps approves instead", async () =>
     expect(r.record().find((e) => e.event.what === "approved")).toMatchObject({
       event: { kind: "web-crypto" },
     });
+  });
+});
+
+test("a window is seen point for point, used, and gone with Stop", async () => {
+  await rig("https://subasio-api.github.io", async (r) => {
+    const { page } = r;
+    await r.does("draw 5");
+    await r.does("glass");
+    await button(page, "Show its windows").click();
+    await page.getByRole("button", { name: /main\.rs/ }).click();
+    const seen = () =>
+      page.evaluate(() => {
+        const c = document.querySelector<HTMLCanvasElement>(".glass canvas");
+        if (!c?.width) return null;
+        const pen = c.getContext("2d")!;
+        return [
+          [0, 0],
+          [130, 70],
+          [199, 119],
+        ].map(([x, y]) => [...pen.getImageData(x, y, 1, 1).data]);
+      });
+    const points = (n: number) => [
+      [n, 0, 0, 255],
+      [n, 130, 70, 255],
+      [n, 199, 119, 255],
+    ];
+    await expect.poll(seen).toEqual(points(5));
+    await r.does("draw 90");
+    await expect.poll(seen).toEqual(points(90));
+    await page.getByRole("application").click();
+    await page.getByLabel("Type in the window").fill("ls");
+    await button(page, "Type it").click();
+    await expect.poll(() => r.touched.map((t) => t.do)).toEqual([
+      "press",
+      "press",
+      "text",
+    ]);
+    expect(events(r)).toContain("input-began");
+    await r.does("stop");
+    await expect(page.getByLabel("Type in the window")).toHaveCount(0);
+    await expect(page.locator(".glass canvas")).toHaveCount(0);
   });
 });
 

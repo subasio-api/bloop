@@ -8,7 +8,7 @@ import type { PeopleView } from "./people-view";
 
 export type Lease = {
   id: string;
-  may: "look" | "run";
+  may: "look" | "run" | "glass";
   until: number;
   folders: string[];
 };
@@ -26,6 +26,8 @@ export type Allowed = {
   offer: { kind: string; id: string; origin: string } | null;
   approves: string | null;
   runs: Run[];
+  /** The program whose window it sees right now. */
+  sees?: string | null;
 };
 export type Reach = {
   devices: Allowed[];
@@ -60,6 +62,7 @@ const LONG: Record<Lease["may"], [minutes: number, words: string][]> = {
     [30, "30 minutes"],
     [60, "1 hour"],
   ],
+  glass: [[20, "20 minutes"]],
 };
 /** What the core is asked to allow. */
 export const allowing = (
@@ -98,9 +101,12 @@ export function ReachLive({
 }) {
   if (!reach?.devices.length) return null;
   const busy = reach.devices.flatMap(running).length;
-  const runs = reach.devices.filter((d) =>
-    d.leases.some((l) => l.may === "run"),
-  );
+  const may = (what: Lease["may"]) =>
+    reach.devices.some((d) => d.leases.some((l) => l.may === what));
+  const can = [
+    may("glass") && "see and use windows here",
+    may("run") && "ask to run commands here",
+  ].filter((x) => x !== false);
   return (
     <>
       <aside role="status" className="reach-live" aria-label="Reach is live">
@@ -109,11 +115,17 @@ export function ReachLive({
           <strong>Reach is live</strong>
           <small>
             {list(reach.devices.map((d) => name(d.key)))} can{" "}
-            {runs.length
-              ? "ask to run commands here"
-              : "see how this computer is doing"}
+            {can.join(" and ") || "see how this computer is doing"}
             {busy ? ` · ${busy} command${busy === 1 ? "" : "s"} running` : ""}
           </small>
+          {reach.devices.map(
+            (d) =>
+              d.sees && (
+                <small key={d.key}>
+                  {name(d.key)} sees your {d.sees} window now
+                </small>
+              ),
+          )}
         </div>
         {manage && (
           <button
@@ -179,26 +191,35 @@ function Permission({
       {lease ? (
         <p>
           <strong>Allowed until {clock(lease.until)}</strong>
+          {may === "glass" && (
+            <small>Later while it is used, and never past four hours</small>
+          )}
           {lease.folders[0] && (
             <small className="clip">In {lease.folders[0]}</small>
           )}
         </p>
       ) : (
         <div className="line">
-          <select
-            aria-label={`${title}: how long`}
-            value={minutes}
-            onChange={(e) => choose(Number(e.target.value))}
-          >
-            {LONG[may].map(([m, words]) => (
-              <option key={m} value={m}>
-                {words}
-              </option>
-            ))}
-          </select>
+          {LONG[may].length > 1 && (
+            <select
+              aria-label={`${title}: how long`}
+              value={minutes}
+              onChange={(e) => choose(Number(e.target.value))}
+            >
+              {LONG[may].map(([m, words]) => (
+                <option key={m} value={m}>
+                  {words}
+                </option>
+              ))}
+            </select>
+          )}
           <button className="primary" onClick={() => allow(minutes)}>
             {may === "run" && <Folder />}
-            {may === "run" ? "Choose a folder and allow" : "Allow"}
+            {may === "run"
+              ? "Choose a folder and allow"
+              : may === "glass"
+                ? "Allow for 20 minutes"
+                : "Allow"}
           </button>
         </div>
       )}
@@ -261,6 +282,16 @@ export function ReachDevice({
       >
         They start in one folder, but can reach whatever you can. You approve
         each one on {name}, so approve only what you know.
+      </Permission>
+      <Permission
+        may="glass"
+        title="See and use a window"
+        lease={lease("glass")}
+        allow={(m) => allow("glass", m)}
+      >
+        One window at a time, never a browser, a password manager or a file with
+        secrets. It ends 20 minutes after it was last used. Move your mouse and
+        you are in charge again at once.
       </Permission>
       {lease("run") && !device?.offer && (
         <small role="status">

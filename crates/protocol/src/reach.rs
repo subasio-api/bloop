@@ -66,6 +66,16 @@ pub enum Ask {
     Stop {
         run: String,
     },
+    /// Which windows may be shown?
+    Windows {
+        lease: String,
+    },
+    /// Show me this one. After `done` the stream goes on as
+    /// [`crate::screen`] says.
+    Glass {
+        lease: String,
+        window: u32,
+    },
 }
 
 /// A key that signs approvals, as the page made it.
@@ -124,6 +134,9 @@ pub enum Answer {
         run: Run,
     },
     Done,
+    Windows {
+        windows: Vec<Window>,
+    },
     /// A reason from the rules, such as `expired`, or `not-yours`, `not-understood`,
     /// `program-not-found`, `bad-pattern`, `busy`.
     No {
@@ -139,7 +152,8 @@ impl Answer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lease {
     pub id: String,
-    /// `look` or `run`.
+    /// `look`, `run` or `glass`. The last ends sooner or later than this says:
+    /// twenty minutes after the last touch.
     pub may: String,
     /// Milliseconds since 1970, by the clock of the computer.
     pub until: u64,
@@ -154,6 +168,13 @@ pub struct Run {
     /// `running`, `ended`, `stopped` or `failed`.
     pub state: String,
     pub code: Option<i32>,
+}
+/// A window that is not private.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Window {
+    pub id: u32,
+    pub app: String,
+    pub title: String,
 }
 /// Something a rule was waiting for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -224,6 +245,13 @@ mod tests {
         assert_eq!((rules, &card["a"]), (Rules::default(), &1.into()));
         for (text, ask) in [
             (r#"{"ask":"hello"}"#, Ask::Hello),
+            (
+                r#"{"ask":"glass","lease":"a","window":7}"#,
+                Ask::Glass {
+                    lease: "a".into(),
+                    window: 7,
+                },
+            ),
             (
                 r#"{"ask":"follow","run":"a","from":7}"#,
                 Ask::Follow {

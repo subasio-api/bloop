@@ -26,6 +26,8 @@ export type Perms = {
   away_hold: boolean;
   /** Bloop Message; shown and used only while that is on. */
   message?: boolean;
+  /** Calls; shown and used only while Bloop Interact is on. */
+  interact?: boolean;
 };
 export type Tier = "guest" | "own" | "known" | "trusted";
 export type PersonDevice = {
@@ -146,10 +148,13 @@ export function People({
   presence = {},
   now = Date.now(),
   messages = false,
+  calls = false,
 }: {
   view: PeopleView;
   /** Bloop Message is on, so its choices per person are offered. */
   messages?: boolean;
+  /** Whether Bloop Interact is on, so calls can be allowed. */
+  calls?: boolean;
   change: (action: Record<string, unknown>) => Promise<boolean>;
   presence?: Record<string, Reachability>;
   now?: number;
@@ -256,6 +261,24 @@ export function People({
               ))}
               {messages && p.offered.message && (
                 <MessageChoices p={p} change={change} />
+              )}
+              {calls && p.offered.interact && (
+                <label>
+                  Calls
+                  <input
+                    type="checkbox"
+                    checked={!!p.perms.interact}
+                    disabled={!!p.root_claim}
+                    onChange={() =>
+                      change({
+                        do: "permission",
+                        person: p.id,
+                        perm: "interact",
+                        on: !p.perms.interact,
+                      })
+                    }
+                  />
+                </label>
               )}
               {p.offered.away_hold && (
                 <div className="device-tools">

@@ -1,5 +1,4 @@
-//! Bloop Interact: calls. Off by default, and unfinished: it has no screen yet
-//! ([`Module::built`]).
+//! Bloop Interact: calls, and windows shown in them. Off by default.
 //!
 //! A call is one connection on [`protocol::INTERACT_ALPN`]. The caller opens a
 //! stream and both talk about the call on it (`protocol::call`). Between two
@@ -10,6 +9,9 @@
 //! The microphone and the speakers are opened when a call was accepted, and
 //! not before, through [`Sound`], which the app gives. There is one call at a
 //! time. A phone can call; it cannot be called.
+//!
+//! While two talk, each computer can show one of its windows ([`Node::share_window`]),
+//! which is `crate::show`. A phone can only watch.
 mod lane;
 #[cfg(test)]
 mod tests;
@@ -23,7 +25,9 @@ use people::What;
 use protocol::{
     INTERACT_ALPN,
     call::{Media, Say, put, take},
+    screen::{Mode, Up},
 };
+use show::{Blind, Eyes, Page, Shown, Window, privacy};
 use tokio::sync::oneshot;
 pub use voice::{Sound, Tally, Voice};
 
@@ -84,6 +88,12 @@ pub struct View {
     pub mic: bool,
     /// More than a tenth of what the other device says is lost.
     pub weak: bool,
+    /// The program whose window is shown to them.
+    pub shares: Option<String>,
+    /// How much of it the line can take right now.
+    pub picture: Mode,
+    /// They show a window here.
+    pub watches: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Wish {
@@ -95,12 +105,25 @@ struct Call {
     view: Mutex<View>,
     wish: watch::Sender<Wish>,
     voice: Mutex<Option<Arc<Voice>>>,
+    /// The connection while the two talk.
+    link: Mutex<Option<Connection>>,
+    /// Ends what is shown from here.
+    showing: Mutex<Option<watch::Sender<bool>>>,
+    /// What is shown here: its packets go in, and what is said about it.
+    watching: Mutex<Option<Watching>>,
+}
+struct Watching {
+    packets: mpsc::Sender<Vec<u8>>,
+    ups: mpsc::Sender<Up>,
 }
 /// Everything there is of calls while the module is on.
 pub(crate) struct Calls {
     now: Mutex<Option<Arc<Call>>>,
     changed: watch::Sender<u64>,
     sound: Mutex<Option<Arc<dyn Sound>>>,
+    eyes: Mutex<Option<Arc<dyn Eyes>>>,
+    /// The page that shows windows, while there is one.
+    page: Mutex<Option<Page>>,
     /// Whether this run was told who is trusted. See [`Node::people_loaded`].
     pub(crate) ready: watch::Sender<bool>,
     pub(crate) lane: Arc<Lane>,
@@ -113,6 +136,8 @@ impl Default for Calls {
             now: Mutex::default(),
             changed: watch::channel(0).0,
             sound: Mutex::default(),
+            eyes: Mutex::default(),
+            page: Mutex::default(),
             ready: watch::channel(false).0,
             lane: Arc::default(),
             channels: Mutex::default(),
@@ -144,9 +169,15 @@ impl Calls {
                 they_muted: false,
                 mic: true,
                 weak: false,
+                shares: None,
+                picture: Mode::Moving,
+                watches: false,
             }),
             wish: watch::channel(Wish::Wait).0,
             voice: Mutex::default(),
+            link: Mutex::default(),
+            showing: Mutex::default(),
+            watching: Mutex::default(),
         });
         *now = Some(call.clone());
         drop(now);
@@ -172,6 +203,42 @@ impl Call {
     fn state(&self) -> State {
         self.view.lock().unwrap().state
     }
+    fn close_pictures(&self) {
+        let free = |e: std::sync::PoisonError<_>| e.into_inner();
+        self.link.lock().unwrap_or_else(free).take();
+        let showing = self
+            .showing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(end) = showing {
+            end.send_replace(true);
+        }
+        self.watching
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+    }
+}
+/// A window shown in a call.
+struct InCall(Arc<Node>, Arc<Call>, String);
+impl show::Host for InCall {
+    fn holds(&self) -> Result<(), String> {
+        let talking = self.1.state() == State::Talking && self.0.may(&self.2, What::Call);
+        talking.then_some(()).ok_or_else(|| "over".into())
+    }
+    fn voice_lost(&self) -> u8 {
+        let voice = self.1.voice.lock().unwrap().clone();
+        voice.map_or(0, |v| v.lost().max(v.theirs()))
+    }
+    fn page(&self) -> Option<Page> {
+        self.0.calls.as_ref()?.page.lock().unwrap().clone()
+    }
+    fn mode(&self, mode: Mode) {
+        if let Some(calls) = &self.0.calls {
+            calls.show(&self.1, |v| v.picture = mode);
+        }
+    }
 }
 /// Whatever happens to a call, also when its task panics or is dropped, the
 /// microphone closes, files get their room back and the window hears of it.
@@ -187,10 +254,12 @@ impl Drop for Over<'_> {
         {
             voice.end();
         }
+        self.1.close_pictures();
         self.0.lane.end();
         let why = self.2;
         self.0.show(&self.1, |v| {
             v.state = State::Ended;
+            (v.shares, v.watches) = (None, false);
             v.why = Some(why);
         });
     }
@@ -250,11 +319,142 @@ impl Node {
             *calls.sound.lock().unwrap() = Some(sound);
         }
     }
+    /// What can see this computer's windows. Without it none can be shown.
+    pub fn set_eyes(&self, eyes: Arc<dyn Eyes>) {
+        if let Some(calls) = &self.calls {
+            *calls.eyes.lock().unwrap() = Some(eyes);
+        }
+    }
+    /// Where windows are drawn, theirs and what they see of this computer's.
+    /// Everything comes again from the beginning. `None` when nobody looks.
+    pub fn set_page(&self, page: Option<Page>) {
+        let Some(calls) = &self.calls else { return };
+        let there = page.is_some();
+        *calls.page.lock().unwrap() = page;
+        if there {
+            self.on_window(Up::Anew { all: true });
+        }
+    }
+    /// The windows a person may choose from, each with whether it is private
+    /// unless they say otherwise. It may wait for the system.
+    pub fn windows_to_share(&self) -> Result<Vec<(Window, bool)>, Blind> {
+        let calls = self.calls.as_ref().ok_or(Blind::Failed)?;
+        let eyes = calls.eyes.lock().unwrap().clone().ok_or(Blind::Failed)?;
+        let judged = |w: Window| match privacy::judge(&w) {
+            privacy::Judged::Never => None,
+            how => Some((w, how == privacy::Judged::AskFirst)),
+        };
+        Ok(eyes.windows()?.into_iter().filter_map(judged).collect())
+    }
+    /// Show a window to who one talks with. `asked`: the person chose it
+    /// although it is private at first.
+    pub fn share_window(self: &Arc<Self>, window: u32, asked: bool) -> Result<(), Blind> {
+        let calls = self.calls.as_ref().ok_or(Blind::Failed)?;
+        let eyes = calls.eyes.lock().unwrap().clone().ok_or(Blind::Failed)?;
+        let call = calls.now.lock().unwrap().clone().ok_or(Blind::Failed)?;
+        let window = eyes.window(window).ok_or(Blind::Gone)?;
+        if !privacy::may_show(&window, asked) {
+            return Err(Blind::Private);
+        }
+        let link = call.link.lock().unwrap().clone().ok_or(Blind::Failed)?;
+        let (end, ended) = watch::channel(false);
+        // The one before it ends.
+        let old = call.showing.lock().unwrap().replace(end.clone());
+        if let Some(old) = old {
+            old.send_replace(true);
+        }
+        let app = window.app.clone();
+        calls.show(&call, |v| (v.shares, v.picture) = (Some(app), Mode::Moving));
+        let node = self.clone();
+        tokio::spawn(async move {
+            let host = Arc::new(InCall(
+                node.clone(),
+                call.clone(),
+                link.remote_id().to_string(),
+            ));
+            if let Ok(Ok((s, r))) = timeout(ANSWER, link.open_bi()).await {
+                show::show(&link, s, r, eyes, Shown { window, asked }, host, ended).await;
+            }
+            // Unless another window took its place meanwhile.
+            let mut now = call.showing.lock().unwrap();
+            if now.as_ref().is_some_and(|e| e.same_channel(&end)) {
+                *now = None;
+                drop(now);
+                if let Some(calls) = &node.calls {
+                    calls.show(&call, |v| v.shares = None);
+                }
+            }
+        });
+        Ok(())
+    }
+    pub fn stop_sharing(&self) {
+        let call = self
+            .calls
+            .as_ref()
+            .and_then(|c| c.now.lock().unwrap().clone());
+        let showing = call.and_then(|c| {
+            let end = c.showing.lock().unwrap().take()?;
+            Some((c, end))
+        });
+        if let Some((call, end)) = showing {
+            end.send_replace(true);
+            if let Some(calls) = &self.calls {
+                calls.show(&call, |v| v.shares = None);
+            }
+        }
+    }
+    /// Say something about the window they show, such as where one points.
+    pub fn on_window(&self, up: Up) {
+        let call = self
+            .calls
+            .as_ref()
+            .and_then(|c| c.now.lock().unwrap().clone());
+        if let Some(call) = call
+            && let Some(w) = &*call.watching.lock().unwrap()
+        {
+            let _ = w.ups.try_send(up);
+        }
+    }
+    /// They show a window. One at a time.
+    fn watch_theirs(
+        self: &Arc<Self>,
+        call: &Arc<Call>,
+        s: SendStream,
+        r: iroh::endpoint::RecvStream,
+    ) {
+        let (packets, arrived) = mpsc::channel(512);
+        let (ups, says) = mpsc::channel(64);
+        let mine = packets.clone();
+        // Dropping the one before ends it.
+        *call.watching.lock().unwrap() = Some(Watching { packets, ups });
+        let (node, call) = (self.clone(), call.clone());
+        tokio::spawn(async move {
+            let Some(calls) = &node.calls else { return };
+            calls.show(&call, |v| v.watches = true);
+            let page = |message| {
+                let to = calls.page.lock().unwrap().clone();
+                if let Some(to) = to {
+                    to(message);
+                }
+            };
+            show::watch_window(s, r, arrived, says, page).await;
+            let mut now = call.watching.lock().unwrap();
+            if now.as_ref().is_none_or(|w| w.packets.same_channel(&mine)) {
+                *now = None;
+                drop(now);
+                calls.show(&call, |v| v.watches = false);
+            }
+        });
+    }
     /// The call there is, or the last one, until [`Node::forget_call`].
     pub fn call_now(&self) -> Option<View> {
         let call = self.calls.as_ref()?.now.lock().unwrap().clone()?;
         let view = call.view.lock().unwrap().clone();
         Some(view)
+    }
+    /// A call would end with the engine.
+    pub(crate) fn in_call(&self) -> bool {
+        self.call_now().is_some_and(|c| c.state != State::Ended)
     }
     /// How the voice arrives here, for the person who looks into it.
     pub fn call_tally(&self) -> Option<Tally> {
@@ -493,9 +693,21 @@ impl Node {
         let Ok(calls) = self.calls() else {
             return Why::Off;
         };
-        let voice = match self.way(calls, c, &mut line, media).await {
-            Ok(voice) => voice,
-            Err(why) => return why,
+        // Agreeing on a way to a phone may take seconds. Who hangs up meanwhile
+        // must not have their microphone opened after that.
+        let mut wish = call.wish.subscribe();
+        let agreed = tokio::select! {
+            biased;
+            _ = hung_up(&mut wish) => None,
+            way = self.way(calls, c, &mut line, media) => Some(way),
+        };
+        let voice = match agreed {
+            Some(Ok(voice)) => voice,
+            Some(Err(why)) => return why,
+            None => {
+                line.last(c, Say::Bye).await;
+                return Why::Over;
+            }
         };
         // Muted before it began counts, and so does muting right now.
         {
@@ -506,8 +718,13 @@ impl Node {
         calls.lane.begin();
         let sound = calls.sound.lock().unwrap().clone();
         let opened = tokio::task::spawn_blocking({
-            let voice = voice.clone();
-            move || sound.ok_or("No sound")?.open(voice)
+            let (voice, call) = (voice.clone(), call.clone());
+            move || {
+                if *call.wish.borrow() == Wish::End {
+                    return Err("Hung up".into());
+                }
+                sound.ok_or("No sound")?.open(voice)
+            }
         });
         let devices = match opened.await {
             Ok(Ok(devices)) => {
@@ -516,11 +733,16 @@ impl Node {
             }
             _ => {
                 line.last(c, Say::Bye).await;
-                return Why::NoSound;
+                return match *call.wish.borrow() == Wish::End {
+                    true => Why::Over,
+                    false => Why::NoSound,
+                };
             }
         };
+        *call.link.lock().unwrap() = Some(c.clone());
         let why = self.while_talking(calls, call, c, &mut line, &voice).await;
         voice.end();
+        call.close_pictures();
         // Closing a device may take a moment, and nobody should wait for it.
         let closed = tokio::task::spawn_blocking(move || drop(devices));
         if why != Why::Lost {
@@ -530,9 +752,9 @@ impl Node {
         why
     }
     async fn while_talking(
-        &self,
+        self: &Arc<Self>,
         calls: &Calls,
-        call: &Call,
+        call: &Arc<Call>,
         c: &Connection,
         line: &mut Line,
         voice: &Voice,
@@ -546,7 +768,14 @@ impl Node {
                 packet = c.read_datagram() => match packet {
                     Ok(p) => if let Some((n, opus)) = voice::open_packet(&p) {
                         voice.take(n, opus);
+                    } else if let Some(w) = &*call.watching.lock().unwrap() {
+                        // Full means lost, as on any network.
+                        let _ = w.packets.try_send(p.to_vec());
                     },
+                    Err(_) => return Why::Lost,
+                },
+                theirs = c.accept_bi() => match theirs {
+                    Ok((s, r)) => self.watch_theirs(call, s, r),
                     Err(_) => return Why::Lost,
                 },
                 say = line.hear() => {
@@ -603,7 +832,7 @@ async fn decided(wish: &mut watch::Receiver<Wish>) -> Wish {
     wish.map_or(Wish::End, |w| *w)
 }
 /// The round trip on the way the connection uses now.
-fn trip(c: &Connection) -> Option<Duration> {
+pub(crate) fn trip(c: &Connection) -> Option<Duration> {
     let paths = c.paths();
     let path = paths.iter().find(|p| p.is_selected());
     Some(path.or(paths.iter().next())?.stats().rtt)

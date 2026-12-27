@@ -67,6 +67,41 @@ fn a_lease_ends_by_either_clock_and_no_later_than_its_level_allows() {
 }
 
 #[test]
+fn glass_ends_twenty_minutes_after_the_last_touch_and_after_four_hours_anyway() {
+    for steady in [false, true] {
+        let w = World::new();
+        let s = w.open::<Level3TimeBoxedGlass>();
+        let pass = |minutes: u64| match steady {
+            true => w.time.steady.fetch_add(minutes * 60, SeqCst),
+            false => w.time.wall.fetch_add(minutes * 60, SeqCst),
+        };
+        // Looking does not count as a touch.
+        for _ in 0..19 {
+            pass(1);
+            s.check().unwrap();
+            s.observe("a window").unwrap();
+        }
+        let _ = s.input().unwrap();
+        pass(19);
+        let _ = s.input().unwrap();
+        pass(20);
+        assert_eq!(s.check(), Err(Denied::Expired));
+        assert_eq!(s.input().unwrap_err(), Denied::Expired, "a touch too late");
+
+        // Somebody who never stops touching.
+        let s = w.open::<Level3TimeBoxedGlass>();
+        for _ in 0..23 {
+            pass(10);
+            let _ = s.input().unwrap();
+        }
+        pass(9);
+        let _ = s.input().unwrap();
+        pass(1);
+        assert_eq!(s.input().unwrap_err(), Denied::Expired);
+    }
+}
+
+#[test]
 fn a_grant_holds_only_what_fits_its_level_and_safe_folders() {
     let w = World::new();
     let refused = |change: &dyn Fn(&mut Grant), scope| {

@@ -3,6 +3,7 @@ import {
   Activity,
   MessageCircle,
   Monitor,
+  Phone,
   Plus,
   Radio,
   Smartphone,
@@ -11,6 +12,7 @@ import {
 import { personToMessage } from "./message-rules";
 import { safety } from "./people-view";
 import { reachable } from "./reach-view";
+import { callable } from "./call-view";
 import type { Model } from "./model";
 
 export function PeerList({ app }: { app: Model }) {
@@ -29,6 +31,7 @@ export function PeerList({ app }: { app: Model }) {
     deviceName,
     openMessages,
     openReach,
+    act,
   } = app;
   const [query, search] = useState(""),
     [group, filter] = useState("");
@@ -144,10 +147,23 @@ export function PeerList({ app }: { app: Model }) {
                 </button>
               );
               // A person's own phone, while Reach is on.
-              if (snap?.reach && reachable(snap.people?.people, phoneIds, p.id))
-                return (
-                  <div className="peer-line" key={p.id}>
-                    {device}
+              const reach =
+                !!snap?.reach && reachable(snap.people?.people, phoneIds, p.id);
+              const person =
+                !reach &&
+                snap?.messages &&
+                personToMessage(snap.people?.people, p.id);
+              const calls =
+                !!snap?.call && callable(snap.people?.people, phoneIds, p.id);
+              // Without any of these the device alone.
+              if (!reach && !person && !calls) return device;
+              const unread = person
+                ? (snap?.messages?.unread[person.id] ?? 0)
+                : 0;
+              return (
+                <div className="peer-line" key={p.id}>
+                  {device}
+                  {reach && (
                     <button
                       aria-label={`Reach for ${deviceName(p.id)}`}
                       onClick={() => openReach(p.id)}
@@ -155,27 +171,32 @@ export function PeerList({ app }: { app: Model }) {
                       <Activity />
                       Reach
                     </button>
-                  </div>
-                );
-              // Without messages, or for anyone else, the device alone.
-              const person =
-                snap?.messages && personToMessage(snap.people?.people, p.id);
-              if (!person) return device;
-              const unread = snap.messages?.unread[person.id] ?? 0;
-              return (
-                <div className="peer-line" key={p.id}>
-                  {device}
-                  <button
-                    aria-label={
-                      `Messages with ${person.name}` +
-                      (unread ? `, ${unread} new` : "")
-                    }
-                    onClick={() => openMessages(person.id)}
-                  >
-                    <MessageCircle />
-                    Message
-                    {unread > 0 && <span className="count">{unread}</span>}
-                  </button>
+                  )}
+                  {person && (
+                    <button
+                      aria-label={
+                        `Messages with ${person.name}` +
+                        (unread ? `, ${unread} new` : "")
+                      }
+                      onClick={() => openMessages(person.id)}
+                    >
+                      <MessageCircle />
+                      Message
+                      {unread > 0 && <span className="count">{unread}</span>}
+                    </button>
+                  )}
+                  {calls && (
+                    <button
+                      aria-label={`Call ${deviceName(p.id)}`}
+                      disabled={
+                        !!snap?.call?.now && snap.call.now.state !== "ended"
+                      }
+                      onClick={() => act("call", p.id)}
+                    >
+                      <Phone />
+                      Call
+                    </button>
+                  )}
                 </div>
               );
             })}

@@ -11,6 +11,7 @@ serde_json.workspace=true
 protocol={path="../protocol"}
 reach-policy={path="../reach-policy"}
 voice={path="../voice"}
+screen={path="../screen"}
 iroh = "1.7.0"
 # Already part of iroh. Named here only to choose a congestion controller.
 noq-proto = "1.7"

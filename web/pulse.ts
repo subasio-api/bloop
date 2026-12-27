@@ -7,7 +7,7 @@ import type { Device } from "./line";
 
 export type Lease = {
   id: string;
-  may: "look" | "run";
+  may: "look" | "run" | "glass";
   until: number;
   folders: string[];
 };
@@ -42,6 +42,9 @@ export type Numbers = {
   windows: string[] | null;
 };
 export type Rules = { line?: string; end?: boolean; quiet?: number };
+
+/** A window of the computer that is not private. */
+export type Window = { id: number; app: string; title: string };
 
 /** What the phone keeps: whether it is on, and the public half of its key. */
 export type ReachChoice = { on: boolean; key?: Key };
@@ -78,6 +81,13 @@ export type Asker = {
   /** Stops the one `follow` there is. */
   reach_leave(): void;
   reach_end(id: string): void;
+  /** A window as it is, until freed. Rejects with the reason. */
+  glass(
+    route: string,
+    lease: string,
+    window: number,
+    page: (m: Uint8Array<ArrayBuffer>) => void,
+  ): Promise<{ say(text: string): void; free(): void }>;
 };
 
 /** Cut a typed line into a program and its arguments, as a shell would, and
@@ -165,6 +175,9 @@ const WHY: Record<string, string> = {
     "The computer could not check this approval. Set up approving again.",
   "copied-passkey":
     "This passkey may have been copied. Set up approving again with a new one.",
+  "no-screen": "That computer can’t show windows. Update Bloop there.",
+  "screen-not-allowed":
+    "The computer doesn’t let Bloop see its windows. Allow Bloop there, in its settings under Screen Recording.",
   "could-not-start": "The computer could not start it. Check the command.",
   audit: "The computer can’t keep its record. Open Reach there.",
   busy: "The computer is busy with other requests. Try again in a moment.",
@@ -381,6 +394,17 @@ export class Pulse {
         nonce: card.nonce,
       }).catch(() => {});
   }
+  /** The windows that may be seen. */
+  windows = async (): Promise<Window[]> => {
+    const l = this.lease("glass");
+    if (!l) throw new Error(sentence("no-lease"));
+    return (await this.ask({ ask: "windows", lease: l.id })).windows;
+  };
+  see = async (window: number, page: (m: Uint8Array<ArrayBuffer>) => void) => {
+    const l = this.lease("glass");
+    if (!l) throw new Error("no-lease");
+    return this.engine().glass(this.device.route, l.id, window, page);
+  };
   stop = (run: string) => this.ask({ ask: "stop", run });
   watchFile = (path: string) => {
     const l = this.runLease();

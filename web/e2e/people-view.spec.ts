@@ -212,7 +212,7 @@ test("features that are not in this version have no switch", () => {
   expect(boxes).toHaveLength(2);
   expect(m.html).not.toContain("clipboard");
   expect(m.html).not.toContain("Bloop Message");
-  expect(m.html).not.toContain("Bloop Interact");
+  expect(m.html).not.toContain("Calls");
 });
 
 test("Mute, Pause holding, Revoke and Remove each send one change", async () => {

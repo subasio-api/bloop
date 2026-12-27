@@ -781,3 +781,58 @@ legend {
 .pulse .until {
   display: block;
 }
+
+/* Windows of a computer, in a call and with Bloop Reach. */
+.calling {
+  align-content: start;
+}
+.danger {
+  background: #c62a2f;
+  border-color: transparent;
+  color: #fff;
+}
+.glass-box {
+  display: grid;
+  gap: 8px;
+}
+.glass {
+  position: relative;
+  display: grid;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #000;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.glass > canvas {
+  grid-area: 1 / 1;
+  display: block;
+  max-width: 100%;
+  max-height: 65vh;
+}
+.glass > canvas.marks {
+  pointer-events: none;
+}
+.fingers {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.pulse form.typed {
+  grid-template-columns: 1fr auto;
+}
+.keys {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+.keys button {
+  padding: 0 4px;
+}
+.chosen li button {
+  flex: 1;
+  min-width: 0;
+}

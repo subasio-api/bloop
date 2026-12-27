@@ -6,12 +6,15 @@ use super::*;
 use protocol::{
     INTERACT_ALPN,
     call::{Media, Say, put as say, take as hear},
+    screen::Up,
 };
 use tokio::sync::mpsc;
 
 /// A call from the first ring to the end. Freeing it hangs up.
 #[wasm_bindgen]
-pub struct VoiceCall(mpsc::UnboundedSender<Say>);
+pub struct VoiceCall(mpsc::UnboundedSender<Say>, Watched);
+/// Where to say something about the window they show, while they show one.
+type Watched = Rc<RefCell<Option<mpsc::UnboundedSender<Up>>>>;
 #[wasm_bindgen]
 impl VoiceCall {
     /// `text` is one thing to say, as JSON.
@@ -19,13 +22,22 @@ impl VoiceCall {
         let _ = self.0.send(serde_json::from_str(text)?);
         Ok(())
     }
+    /// The same about the window they show.
+    pub fn window(&self, text: &str) -> Js<()> {
+        let up = serde_json::from_str(text)?;
+        if let Some(to) = &*self.1.borrow() {
+            let _ = to.send(up);
+        }
+        Ok(())
+    }
 }
 #[wasm_bindgen]
 impl Engine {
     /// Call a saved computer. `on` gets what it says, as JSON, and at the end
     /// `null`. Rejects with `off` when calls are off there and with `away` when
-    /// it cannot be reached.
-    pub async fn voice_call(&self, route: &str, on: Function) -> Js<VoiceCall> {
+    /// it cannot be reached. `page` gets what there is to draw of a window that
+    /// is shown, as bytes.
+    pub async fn voice_call(&self, route: &str, on: Function, page: Function) -> Js<VoiceCall> {
         let id = parse_device(route).map_err(js)?.id;
         if !self.0.saved.borrow().contains(&id) {
             return Err(JsError::new("away"));
@@ -43,6 +55,8 @@ impl Engine {
             JsError::new(if off { "off" } else { "away" })
         })?;
         let (tx, mut wants) = mpsc::unbounded_channel();
+        let watched = Watched::default();
+        let mine = watched.clone();
         spawn_local(async move {
             let listen = async {
                 // Something newer than this version is skipped.
@@ -68,10 +82,36 @@ impl Engine {
             tokio::select! {
                 () = listen => {}
                 () = speak => {}
+                () = watch_theirs(&c, &mine, &page) => {}
             }
+            mine.take();
             c.close(0u32.into(), b"");
             let _ = on.call1(&JsValue::NULL, &JsValue::NULL);
         });
-        Ok(VoiceCall(tx))
+        Ok(VoiceCall(tx, watched))
+    }
+}
+/// The windows they show, one after the other. A new one takes the place of the
+/// last.
+async fn watch_theirs(c: &Connection, watched: &Watched, page: &Function) {
+    let mut next = None;
+    loop {
+        let streams = match next.take() {
+            Some(streams) => streams,
+            None => match c.accept_bi().await {
+                Ok(streams) => streams,
+                Err(_) => return,
+            },
+        };
+        let (tx, ups) = mpsc::unbounded_channel();
+        watched.replace(Some(tx));
+        tokio::select! {
+            () = glass::watch(c, streams, ups, page) => {}
+            other = c.accept_bi() => match other {
+                Ok(other) => next = Some(other),
+                Err(_) => return,
+            },
+        }
+        watched.take();
     }
 }

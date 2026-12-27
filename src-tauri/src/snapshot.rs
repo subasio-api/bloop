@@ -141,6 +141,9 @@ pub(crate) async fn snapshot(
     if let Some(messages) = n.messages_overview().await? {
         snapshot["messages"] = json!(messages);
     }
+    if let Some(call) = interact::view(n) {
+        snapshot["call"] = call;
+    }
     if let Some(reach) = reach::view(d) {
         snapshot["reach"] = reach;
     }

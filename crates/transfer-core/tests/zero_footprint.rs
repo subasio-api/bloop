@@ -49,7 +49,7 @@ async fn a_module_that_is_off_or_unfinished_offers_no_protocol() {
         assert_eq!(offers(&node, b"bloop/msg/1").await, message);
         // Offered only with its switch on. `EVERY` has it on, `NONE` does not.
         assert_eq!(offers(&node, b"bloop/reach/1").await, modules.reach);
-        assert!(!offers(&node, b"bloop/interact/1").await);
+        assert_eq!(offers(&node, b"bloop/interact/1").await, modules.interact);
         node.endpoint.close().await;
     }
 }

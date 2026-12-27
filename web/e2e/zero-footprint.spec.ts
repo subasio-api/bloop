@@ -3,8 +3,8 @@
 // `zero-footprint.json` was recorded from the window at the tag v0.6.0, with a
 // trusted friend saved who is allowed everything. A deliberate change to a core
 // screen is recorded again with BLOOP_RECORD=1, and the difference reviewed.
-// This version offers Bloop Message and Bloop Reach, so Settings has a switch
-// for each, both off. Those are the only difference allowed, and they are
+// This version offers Bloop Message, Bloop Interact and Bloop Reach, so Settings
+// has a switch for each, all off. Those are the only difference allowed, and they are
 // checked on their own.
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -40,7 +40,7 @@ const snapshot = {
   held: [],
   pairing: null,
   preparing: null,
-  modules: ["message", "reach"],
+  modules: ["message", "interact", "reach"],
   people: {
     alerts: [],
     hold_total: 10 * 2 ** 30,
@@ -154,6 +154,7 @@ test("with every module off the window is exactly the one 0.6.0 had", async ({
   // The additions: a switch that is off, and what it is for.
   for (const [name, words] of [
     ["Bloop Message", /^small  ?Write to trusted friends/],
+    ["Bloop Interact", /^small  ?Call trusted people/],
     ["Bloop Reach", /^small  ?Check on this computer/],
   ] as const) {
     const from = seen.settings.findIndex((l) => l.endsWith(` ${name}`));

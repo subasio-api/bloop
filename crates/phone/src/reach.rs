@@ -88,7 +88,7 @@ impl Engine {
 }
 impl Engine {
     /// One connection for everything asked of a computer.
-    async fn reach_line(&self, route: &str, id: EndpointId) -> Result<Connection> {
+    pub(crate) async fn reach_line(&self, route: &str, id: EndpointId) -> Result<Connection> {
         let open = |c: &&Connection| c.close_reason().is_none();
         // A slow way is left for a better one, as files do.
         let kept = (self.0.reaching.borrow().get(&id).filter(open)).cloned();

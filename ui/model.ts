@@ -271,6 +271,20 @@ export function useBloop() {
     heard.catch(() => {});
     return () => void heard.then((stop) => stop()).catch(() => {});
   }, [native, reaching]);
+  // And with calls.
+  const calling = !!snap?.call;
+  const talkingNow = snap?.call?.now?.state === "talking";
+  useEffect(() => {
+    if (!talkingNow && modal === "Show a window") open("");
+  }, [talkingNow, modal]);
+  useEffect(() => {
+    if (!native || !calling) return;
+    const heard = listen("call", () => {
+      if (!document.hidden) void refresh().catch(() => {});
+    });
+    heard.catch(() => {});
+    return () => void heard.then((stop) => stop()).catch(() => {});
+  }, [native, calling]);
   const [release, announce] = useState("");
   useEffect(() => {
     if (!snap?.version) return;

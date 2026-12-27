@@ -5,6 +5,7 @@ import type { Reply } from "./history-thread";
 import type { UpdateStatus } from "./update-gate";
 import type { Overview } from "./message-rules";
 import type { Reach } from "./reach-view";
+import type { Calls } from "./call-view";
 
 export type Peer = { name: string; id: string };
 export type Presence = {
@@ -94,6 +95,8 @@ export type Snapshot = {
   modules?: string[];
   /** Bloop Message, while it is on and works; missing otherwise. */
   messages?: Overview;
+  /** Bloop Interact, while it is on; missing otherwise. */
+  call?: Calls;
   /** Bloop Reach, while it is on; missing otherwise. */
   reach?: Reach;
   prefs: {

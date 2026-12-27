@@ -17,6 +17,7 @@ import { DevicesDialog } from "./dialog-devices";
 import { ShareDialogs } from "./dialog-share";
 import { MessageDialog } from "./message-thread";
 import { ReachDialog, ReachSign } from "./dialog-reach";
+import { CallScreen, CallSign, WindowDialog } from "./call";
 import "./tokens.css";
 
 function App() {
@@ -127,6 +128,7 @@ function App() {
       </header>
       <main>
         {!modal && <ReachSign app={app} />}
+        {!modal && <CallSign app={app} />}
         {!modal && warning}
         <UpdateReady update={update} busy={updating} act={updateAct} />
         {!snap && native && error && (
@@ -148,6 +150,7 @@ function App() {
             ))}
           </aside>
         ) : null}
+        <CallScreen app={app} />
         <ReadyList app={app} />
         <SendPanel app={app} />
         <PeerList app={app} />
@@ -168,6 +171,7 @@ function App() {
           close={close}
         >
           <ReachSign app={app} />
+          <CallSign app={app} />
           {warning}
           <ShareDialogs app={app} />
           <ConnectionDialog app={app} />
@@ -176,6 +180,7 @@ function App() {
           <DevicesDialog app={app} />
           <MessageDialog app={app} />
           <ReachDialog app={app} />
+          <WindowDialog app={app} />
         </Modal>
       )}
     </div>

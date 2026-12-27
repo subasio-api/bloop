@@ -5,7 +5,7 @@ pub(crate) mod message;
 pub(crate) mod pairing;
 pub(crate) mod people;
 mod settings;
-mod transfer;
+pub(crate) mod transfer;
 
 pub(crate) async fn execute(
     app: AppHandle,
@@ -255,6 +255,15 @@ pub(crate) async fn execute(
         | Op::ReachRunStop
         | Op::ReachStop
         | Op::ReachRecord => reach::run(d, &n, op, value).await?,
+        Op::Call
+        | Op::CallAnswer
+        | Op::CallEnd
+        | Op::CallMute
+        | Op::CallWindows
+        | Op::CallShare
+        | Op::CallUnshare
+        | Op::CallPoint
+        | Op::CallBlind => return interact::run(d, &n, op, value).await,
         Op::UnpackHeld | Op::DiscardHeld => return held::run(n, op, value).await,
         Op::ShareTicket
         | Op::Retry

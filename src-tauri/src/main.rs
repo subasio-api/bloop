@@ -16,6 +16,7 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use transfer_core::*;
 mod commands;
+mod interact;
 mod live;
 mod ops;
 mod reach;
@@ -100,6 +101,7 @@ async fn start_home(app: &AppHandle, d: &Desktop, own_dropped: bool) -> Result<(
         });
     }
     reach::follow(app, d, &n);
+    interact::follow(app, &n);
     n.restore()?;
     tidy(&home().join("clipboard"), |p| n.needs(p));
     *current = Some(n);
@@ -747,7 +749,7 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![commands::command])
+        .invoke_handler(tauri::generate_handler![commands::command, interact::look])
         .build(tauri::generate_context!())
         .expect("Could not launch Bloop")
         .run(|app, event| {

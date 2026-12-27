@@ -113,6 +113,10 @@ pub(crate) async fn run(
             if stopping {
                 reach::off(app, d);
             }
+            // Neither does hanging up.
+            if !next.on(Module::Interact) {
+                n.end_call();
+            }
             // Offered protocols are fixed when the network starts, so this
             // restarts it, under the same rule as changing the relay.
             let busy = n.home_move_blocked();

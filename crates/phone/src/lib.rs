@@ -3,6 +3,7 @@
 //! send to it or receive from it.
 #![cfg(all(target_family = "wasm", target_os = "unknown"))]
 mod call;
+mod glass;
 mod message;
 mod reach;
 mod receive;

@@ -1,4 +1,6 @@
 //! One device asking another, over a real connection.
+mod seen;
+
 use super::*;
 use crate::people::{Kind, Tier};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -321,14 +323,25 @@ fn a_program_is_found_only_where_the_system_keeps_them() {
     assert_eq!(find_program(&sort), Some(sort));
 }
 
-/// Seeing the screen, or using the mouse and keyboard, is not part of this.
+/// Only the crate `screen` can, and only `glass.rs` gives it a touch.
 #[test]
 fn nothing_here_can_capture_the_screen_or_make_input() {
+    let others = [
+        include_str!("mod.rs"),
+        include_str!("board.rs"),
+        include_str!("pulse.rs"),
+        include_str!("rules.rs"),
+    ];
+    assert!(!others.concat().contains("show::touch"));
+    let glass = include_str!("glass.rs");
+    assert_eq!(glass.matches("show::touch(").count(), 1);
+    assert_eq!(glass.matches("session.input()").count(), 1);
     let all = [
         include_str!("mod.rs"),
         include_str!("board.rs"),
         include_str!("pulse.rs"),
         include_str!("rules.rs"),
+        include_str!("glass.rs"),
         include_str!("../../Cargo.toml"),
         include_str!("../../../../src-tauri/src/main.rs"),
         include_str!("../../../../src-tauri/src/reach.rs"),
@@ -336,7 +349,6 @@ fn nothing_here_can_capture_the_screen_or_make_input() {
     ]
     .concat();
     for call in [
-        "Level3TimeBoxedGlass",
         "CGEventPost",
         "CGEventTap",
         "CGDisplayStream",

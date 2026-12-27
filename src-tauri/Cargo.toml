@@ -10,6 +10,10 @@ serde.workspace=true
 serde_json.workspace=true
 transfer-core.workspace=true
 web-bridge.workspace=true
+# Calls and shown windows (Bloop Interact, Bloop Reach). Both open nothing until
+# one begins.
+sound= {path="../crates/sound"}
+screen= {path="../crates/screen",features= ["capture"] }
 tauri= {version="2",features= ["tray-icon"] }
 tauri-plugin-single-instance="2"
 tauri-plugin-notification="2"

@@ -19,7 +19,9 @@ import {
   type Notice,
   type Numbers,
   type Run,
+  type Window,
 } from "./pulse";
+import { WindowPage } from "./windows";
 
 const long = (seconds: number) => {
   const [d, h, m] = [
@@ -138,6 +140,8 @@ export function PulseView({
   const [quiet, setQuiet] = useState(0);
   const [file, setFile] = useState("");
   const [watched, setWatched] = useState<string[]>([]);
+  const [windows, setWindows] = useState<Window[]>();
+  const [seen, setSeen] = useState<Window>();
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const p = new Pulse(engine, device, () => redraw((n) => n + 1));
@@ -306,6 +310,15 @@ export function PulseView({
     );
   }
 
+  const glass = pulse.lease("glass");
+  if (seen)
+    return (
+      <WindowPage
+        pulse={pulse}
+        window={seen}
+        back={() => setSeen(undefined)}
+      />
+    );
   const run = pulse.lease("run");
   const look = pulse.lease("look");
   const words = wordsOf(line);
@@ -313,7 +326,7 @@ export function PulseView({
   return (
     <main className="pulse">
       {head}
-      {!look && !run && (
+      {!look && !run && !glass && (
         <p className="hint" role="status">
           Nothing is allowed yet. On {device.name}, open Bloop and choose Reach
           beside this phone.
@@ -321,6 +334,43 @@ export function PulseView({
       )}
       {look && !numbers && <p className="hint">Looking…</p>}
       {numbers && <Doing n={numbers} />}
+      {glass && (
+        <section className="panel" aria-label="Windows">
+          <h2>Use a window</h2>
+          <small>
+            One at a time. Browsers, password managers and files with secrets
+            are never shown.
+          </small>
+          {windows?.length === 0 && (
+            <p role="status">There is no window that may be shown.</p>
+          )}
+          {windows && windows.length > 0 && (
+            <ul className="chosen">
+              {windows.map((w) => (
+                <li key={w.id}>
+                  <button className="ran" onClick={() => setSeen(w)}>
+                    <span className="grow clip">{w.title || w.app}</span>
+                    <small>{w.app}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            className={windows ? "" : "primary big"}
+            disabled={!!busy}
+            onClick={() =>
+              void act("windows", async () => setWindows(await pulse.windows()))
+            }
+          >
+            {busy === "windows"
+              ? "Looking…"
+              : windows
+                ? "Look again"
+                : "Show its windows"}
+          </button>
+        </section>
+      )}
       {run && (
         <section className="panel" aria-label="Commands">
           <h2>Run a command</h2>
@@ -510,7 +560,7 @@ export function PulseView({
           Approving doesn’t work? Set it up again
         </button>
       )}
-      {(look || run) && (
+      {(look || run || glass) && (
         <small className="until">
           Allowed until {clock(Math.max(...allowed.leases.map((l) => l.until)))}
           . The computer shows that this is on, and can end it at any time.
@@ -542,7 +592,8 @@ export function ReachSettings({ bloop }: { bloop: Bloop }) {
           />
         </label>
         <small>
-          Check on your own computer, and approve commands for it from here. It
+          Check on your own computer, use one of its windows, and approve
+          commands for it from here. It
           has to be turned on there too, and allowed each time.
         </small>
         {problem && (

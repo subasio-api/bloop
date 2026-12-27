@@ -12,6 +12,7 @@ pub mod people;
 mod presence;
 pub mod reach;
 pub mod settings_file;
+pub mod show;
 mod tree;
 pub mod update;
 mod wire;
@@ -1367,11 +1368,13 @@ impl Node {
     }
     /// Would moving this device to other relays now interrupt something?
     pub fn home_move_blocked(&self) -> bool {
-        self.jobs
-            .lock()
-            .unwrap()
-            .values()
-            .any(|j| protocol::blocks_home_move(&j.snapshot().state))
+        self.in_call()
+            || self
+                .jobs
+                .lock()
+                .unwrap()
+                .values()
+                .any(|j| protocol::blocks_home_move(&j.snapshot().state))
     }
     pub fn relay_diagnostic(&self) -> &'static str {
         if self.offline {

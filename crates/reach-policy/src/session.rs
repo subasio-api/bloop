@@ -24,6 +24,8 @@ use std::{
 pub(crate) const CARD_LASTS: u64 = 5 * 60;
 pub(crate) const MOST_CARDS: usize = 16;
 pub(crate) const MOST_REQUESTS: u32 = 2000;
+/// However much somebody touches, a Level 3 lease ends after this.
+pub(crate) const GLASS_LASTS: Duration = Duration::from_secs(4 * 60 * 60);
 const MOST_RUNNING: u32 = 4;
 const MOST_LEASES: usize = 64;
 const MOST_APPROVERS: usize = 64;
@@ -57,6 +59,9 @@ struct Lease {
     terms: Arc<Terms>,
     expires_at: u64,
     steady_end: Duration,
+    /// For Level 3: how long it lasts without a touch, and the ends that no
+    /// touch moves.
+    idle: Option<Idle>,
     ended: Option<Denied>,
     asked: u32,
     refused: u32,
@@ -64,6 +69,12 @@ struct Lease {
     input_began: bool,
     waiting: HashMap<Nonce, Waiting>,
     used: Vec<Nonce>,
+}
+
+struct Idle {
+    lasts: Duration,
+    wall_end: u64,
+    steady_end: Duration,
 }
 
 #[derive(Default)]
@@ -268,6 +279,11 @@ impl Owner {
                 terms: Arc::new(terms),
                 expires_at,
                 steady_end: self.0.clock.steady() + grant.lasts,
+                idle: (grant.scope == Scope::Level3TimeBoxedGlass).then(|| Idle {
+                    lasts: grant.lasts,
+                    wall_end: self.0.clock.wall().saturating_add(GLASS_LASTS.as_secs()),
+                    steady_end: self.0.clock.steady() + GLASS_LASTS,
+                }),
                 ended: None,
                 asked: 0,
                 refused: 0,
@@ -839,7 +855,8 @@ impl Session<Level2SignedActionCards> {
 
 impl Session<Level3TimeBoxedGlass> {
     /// Permission for one event, to be asked for again before the next. The
-    /// first is written down, and never which keys.
+    /// first is written down, and never which keys. The time without a touch
+    /// after which the lease ends begins again, up to four hours in all.
     pub fn input(&self) -> Result<InputPermit<'_>, Denied> {
         self.answer(None, None, self.input_allowed())?;
         Ok(InputPermit(PhantomData))
@@ -851,6 +868,12 @@ impl Session<Level3TimeBoxedGlass> {
             let event = Event::InputBegan { lease: self.lease };
             self.shared.write(event, true)?;
             lease.input_began = true;
+        }
+        if let Some(idle) = &lease.idle {
+            let wall = (self.shared.clock.wall()).saturating_add(idle.lasts.as_secs());
+            let steady = self.shared.clock.steady() + idle.lasts;
+            lease.expires_at = wall.min(idle.wall_end);
+            lease.steady_end = steady.min(idle.steady_end);
         }
         Ok(())
     }

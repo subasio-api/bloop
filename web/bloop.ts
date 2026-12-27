@@ -2,7 +2,8 @@
 // Everything that touches files or keys on the wire is in the engine.
 import init, { Engine, Mail } from "./engine/phone.js";
 import { Line, type Device } from "./line";
-import { DEVICES_KEY, IDENTITY_KEY, MESSAGE_KEY } from "./keys";
+import { DEVICES_KEY, IDENTITY_KEY, INTERACT_KEY, MESSAGE_KEY } from "./keys";
+import type { Caller, PhoneCall } from "./call";
 import { choice, Talk } from "./talk";
 import { forgetKeys } from "./approve";
 import { keepReachChoice, reachChoice, type Asker } from "./pulse";
@@ -259,7 +260,10 @@ export class Bloop {
     this.talk = talk;
     this.mover = new HomeMover<Engine>({
       engine: () => this.engine,
-      busy: () => [...this.states.values()].some(blocksPhoneMove),
+      busy: () =>
+        // A call would end with the engine.
+        (!!this.calling && this.calling.state !== "ended") ||
+        [...this.states.values()].some(blocksPhoneMove),
       open: () => open(tell, true, false, this.talk),
       reopen: () => open(tell, false, true, this.talk),
       swap: (next) => this.swap(next),
@@ -374,6 +378,22 @@ export class Bloop {
     this.changed();
     return true;
   }
+  /** Whether calls are on. As with Reach the phone offers nothing to anybody:
+      it calls, and cannot be called. */
+  interact =
+    keep.read<{ on?: boolean } | null>(INTERACT_KEY, null)?.on === true;
+  /** Returns false when the browser would not keep it; then nothing changed. */
+  setInteract(on: boolean): boolean {
+    if (!keep.write(INTERACT_KEY, { on })) return false;
+    this.interact = on;
+    this.changed();
+    return true;
+  }
+  /** The call there is. */
+  calling?: PhoneCall;
+  caller = () => this.engine as unknown as Caller;
+  /** The connection a call adds its voice to, if there is a direct one. */
+  wire = (id: string) => this.lines.get(id)?.wire();
   /** The engine of the moment, for what Reach asks. */
   asker = () => this.engine as unknown as Asker;
   /** Whether messages may go to and come from one computer. */

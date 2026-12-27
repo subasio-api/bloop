@@ -18,7 +18,7 @@ pub use talk::{Lane, Talker, open_packet, seal_packet};
 use std::{
     sync::{
         Arc, Mutex, MutexGuard,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU8, Ordering::Relaxed},
     },
     time::Instant,
 };
@@ -37,6 +37,7 @@ pub struct Voice {
     muted: AtomicBool,
     mic: AtomicBool,
     over: AtomicBool,
+    theirs: AtomicU8,
 }
 fn hold<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -50,6 +51,7 @@ impl Voice {
             muted: AtomicBool::new(false),
             mic: AtomicBool::new(false),
             over: AtomicBool::new(false),
+            theirs: AtomicU8::new(0),
         }))
     }
     /// What the microphone heard. While muted, silence goes out instead, so
@@ -101,7 +103,12 @@ impl Voice {
     }
     /// The other device misses this much of what is sent from here.
     pub fn they_lose(&self, percent: u8) {
+        self.theirs.store(percent, Relaxed);
         let _ = hold(&self.talk).tune(percent);
+    }
+    /// What was last said with [`Voice::they_lose`].
+    pub fn theirs(&self) -> u8 {
+        self.theirs.load(Relaxed)
     }
     pub fn tally(&self) -> Tally {
         hold(&self.listen).tally()

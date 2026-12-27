@@ -4,8 +4,10 @@
 //!
 //!     call_host <folder> <key of the phone>
 //!
+//! It has one window, made up as well (`window/mod.rs`).
+//!
 //! Lines in: `offer <base64>`, `answer`, `decline`, `end`, `mute`, `block`,
-//! `now`. Each gives one line back.
+//! `share`, `draw <n>`, `unshare`, `now`. Each gives one line back.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::json;
 use std::{
@@ -24,6 +26,7 @@ use transfer_core::{
     people::{Kind, Tier},
 };
 use voice::{FRAME, TIME};
+mod window;
 
 #[derive(Default)]
 struct Hum {
@@ -91,6 +94,8 @@ fn main() -> anyhow::Result<()> {
         node.people_loaded();
         let hum = Arc::new(Hum::default());
         node.set_sound(hum.clone());
+        let screen = window::Made::default();
+        node.set_eyes(Arc::new(screen.clone()));
         println!("id {}", node.endpoint.id());
         let mut lines = BufReader::new(tokio::io::stdin()).lines();
         while let Some(line) = lines.next_line().await? {
@@ -106,6 +111,9 @@ fn main() -> anyhow::Result<()> {
                 "decline" | "end" => node.end_call(),
                 "mute" => node.mute_call(true),
                 "block" => set(Tier::Guest)?,
+                "share" => node.share_window(window::ID, false).expect("a window"),
+                "draw" => screen.draw(rest.parse()?),
+                "unshare" => node.stop_sharing(),
                 _ => {}
             }
             let loud = hum.loud.lock().unwrap().clone();

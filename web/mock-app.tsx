@@ -3,7 +3,12 @@ import { createRoot } from "react-dom/client";
 import { forget, limitMemory, store, type Opener } from "./bloop";
 import { limitHomeWait } from "./home";
 import { Shell } from "./main";
+import { Line } from "./line";
 import type { Talk } from "./talk";
+
+// There is no real channel here. A call gets one that leads nowhere.
+Line.prototype.wire = () =>
+  mock.call.channel ? new RTCPeerConnection() : undefined;
 
 // The real phone screens on a stand-in engine, for the offline browser
 // checks only. Nothing here keys, stores or sends anything. The page lets the
@@ -79,6 +84,19 @@ type Mock = {
   woken: { route: string; endpoint: string; sizes: number[] }[];
   /** Hands the page a message from a computer, as the engine does. */
   arrive(what: object, bytes?: number[]): Promise<void>;
+  /** The call the page made and the window it looks at, over either. Both are
+      stand-ins: `hear` is what the computer says, `page` a message to draw. */
+  call: {
+    /** Whether there is a direct channel, as a call needs. */
+    channel: boolean;
+    said: Record<string, unknown>[];
+    window: Record<string, unknown>[];
+    freed: number;
+    hear(what: object | null): void;
+    page(bytes: number[]): void;
+    /** Why no window is shown over Reach, if it is not. */
+    refuse: string;
+  };
   /** What the page asked of a computer over Reach, and how that goes: its
       answers by the name of the ask. `hello` stays open and can say more. */
   reach: {
@@ -102,6 +120,15 @@ const listening = new Map<string, (text: string) => boolean>();
 let hangUp: (() => void)[] = [];
 let leave = () => {};
 const mock: Mock = {
+  call: {
+    channel: false,
+    said: [],
+    window: [],
+    freed: 0,
+    hear: () => {},
+    page: () => {},
+    refuse: "",
+  },
   reach: {
     asks: [],
     ends: 0,
@@ -219,6 +246,34 @@ const startMock = async (
     reach_end: () => {
       mock.reach.ends++;
       mock.reach.drop();
+    },
+    voice_call: async (
+      route: string,
+      on: (text: string | null) => void,
+      page: (m: Uint8Array) => void,
+    ) => {
+      note(`call:${route}`);
+      mock.call.hear = (what) => on(what && JSON.stringify(what));
+      mock.call.page = (bytes) => page(new Uint8Array(bytes));
+      return {
+        say: (text: string) => void mock.call.said.push(JSON.parse(text)),
+        window: (text: string) => void mock.call.window.push(JSON.parse(text)),
+        free: () => void mock.call.freed++,
+      };
+    },
+    glass: async (
+      _route: string,
+      lease: string,
+      window: number,
+      page: (m: Uint8Array) => void,
+    ) => {
+      note(`glass:${lease}:${window}`);
+      if (mock.call.refuse) throw new Error(mock.call.refuse);
+      mock.call.page = (bytes) => page(new Uint8Array(bytes));
+      return {
+        say: (text: string) => void mock.call.window.push(JSON.parse(text)),
+        free: () => void mock.call.freed++,
+      };
     },
     reach_leave: () => leave(),
     reach_ask: async (
