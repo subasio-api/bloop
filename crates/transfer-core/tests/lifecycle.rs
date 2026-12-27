@@ -142,6 +142,35 @@ async fn receiver_cancel_seen_first_by_the_copy_still_reaches_the_sender() {
     p.close().await;
 }
 
+/// A busy computer can lose the word that ends the connection. The sender then
+/// calls back, and has to hear that it was canceled, not that it was declined.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sender_that_missed_the_cancel_hears_it_when_it_calls_back() {
+    let mut p = Pair::new(false).await;
+    let file = p.file("big.mov", &noise(64 * CHUNK));
+    let first = p.push(vec![file.clone()]);
+    assert_eq!(p.events.recv().await.unwrap().state, "Request");
+    p.incoming().action.send_replace(Action::Accept);
+    until("progress", || p.incoming().snapshot().done > 4 << 20).await;
+    let job = p.incoming();
+    job.action.send_replace(Action::Cancel);
+    until("both to stop", || {
+        ended(&job.snapshot().state) && ended(&first.snapshot().state)
+    })
+    .await;
+    // The same offer again at once is what such a sender makes.
+    let port = p.b.endpoint.bound_sockets();
+    let port = port.iter().find(|a| a.is_ipv4()).unwrap().port();
+    let to = EndpointAddr::new(p.b.endpoint.id()).with_ip_addr(([127, 0, 0, 1], port).into());
+    let again = p.a.push(to, prepare(vec![file]).unwrap()).unwrap();
+    until("the second to stop", || ended(&again.snapshot().state)).await;
+    assert_eq!(again.snapshot().state, "Canceled");
+    assert_eq!(again.snapshot().error, "Canceled on the other device");
+    assert!(Arc::ptr_eq(&job, &p.incoming()), "nobody is asked again");
+    assert_eq!(list(&p.out), Vec::<String>::new());
+    p.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn sender_cancel_cleans_up_the_receiver() {
     let p = Pair::new(true).await;

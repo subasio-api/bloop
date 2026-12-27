@@ -488,6 +488,14 @@ impl Node {
                     && !approved
                     && !self.known.lock().unwrap().contains(&peer)
                     && !self.trusted.lock().unwrap().contains(&peer);
+                // Canceled here, and the sender did not hear it: the word that
+                // ends a connection can get lost on a busy computer. 0.4.2
+                // does not know the code and says no release, so it hears the
+                // plain no below.
+                if refused && (c.alpn() == ALPN2 || said.is_some()) {
+                    close(&c, CANCELED, "Canceled");
+                    return Ok(());
+                }
                 if refused || blocked || stranger {
                     s.write_u8(0).await?;
                     s.finish()?;
@@ -551,6 +559,11 @@ impl Node {
             },
             _ = until_canceled(&mut rx) => {
                 j.state("Canceled");
+                // Before the sender can call back.
+                if !ticket {
+                    let id = j.snapshot().id;
+                    self.refused.lock().unwrap().insert(id, Instant::now());
+                }
                 close(&c, CANCELED, "Canceled");
                 // Let running writes stop before their files are removed.
                 let _ = work.await;
