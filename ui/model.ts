@@ -12,6 +12,7 @@ import { ended, explain } from "./format";
 import { applySnapshot } from "./live";
 import { useBloopEvents } from "./events";
 import type { Op } from "./ops";
+import type { Place } from "./sections";
 import type { QR, Snapshot } from "./types";
 
 // The last choice, so the first frame already has the right colors.
@@ -32,6 +33,8 @@ export function useBloop() {
     [copied, copy] = useState(false);
   const [textDraft, setTextDraft] = useState(""),
     [copiedText, setCopiedText] = useState("");
+  /** Which part of the window is shown. */
+  const [place, go] = useState<Place>("send");
   const [message, setMessage] = useState("");
   const latestMessage = useRef(message);
   latestMessage.current = message;
@@ -56,8 +59,11 @@ export function useBloop() {
   }, []);
   const latest = useRef(files);
   latest.current = files;
-  const add = (paths: string[]) =>
+  const add = (paths: string[]) => {
+    // What was picked, dropped or pasted shows where it is sent from.
+    if (paths.length) go("send");
     stage((prev) => Array.from(new Set([...prev, ...paths])));
+  };
   const native = isTauri();
   const report = (e: unknown, op = "") => fail(explain(e, op));
   async function refresh() {
@@ -384,7 +390,11 @@ export function useBloop() {
       return (
         "Reachable" + (status.route ? " · " + routeLabel(status.route) : "")
       );
-    if (status?.state === "Unreachable") return "Not reachable · Can queue";
+    // A phone sleeps when Bloop is not on its screen, so that is the rule.
+    if (status?.state === "Unreachable")
+      return phoneIds.has(id)
+        ? "Asleep. Open Bloop on it to receive"
+        : "Not reachable · Can queue";
     if (status?.state === "Checking") return "Checking connection…";
     return nearbyIds.has(id) ? "Discovered · Checking…" : "Not checked yet";
   };
@@ -440,6 +450,8 @@ export function useBloop() {
     if (gated) open("");
   }, [gated]);
   return {
+    place,
+    go,
     snap,
     files,
     stage,

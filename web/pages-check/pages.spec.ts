@@ -108,7 +108,7 @@ function problems(page: Page) {
   return all;
 }
 const ready = (page: Page) =>
-  expect(page.getByRole("heading", { name: "Connect your computer" })).toBeVisible();
+  expect(page.getByRole("heading", { name: "Connect a device" })).toBeVisible();
 
 test("starts under /bloop/ with every file found and nothing outside it", async ({
   host,
@@ -307,13 +307,12 @@ test("messages work under /bloop/, and keep to their own name on the shared host
   // Off, and nothing of it is there.
   expect(await kept()).toEqual([]);
   await expect(tab.getByRole("button", { name: /^Messages with/ })).toHaveCount(0);
-  await tab.locator("[data-message-settings] summary").click();
-  await tab.getByRole("switch", { name: "Bloop Message" }).click();
+  await tab.locator('[data-tab="messages"]').click();
+  await tab.getByRole("button", { name: "Turn on Messages" }).click();
   // The real engine started again with messages.
-  await expect(tab.getByRole("switch", { name: "Bloop Message" })).toBeChecked({
+  await expect(tab.getByRole("button", { name: /^Messages with/ })).toBeVisible({
     timeout: 15_000,
   });
-  await tab.getByRole("checkbox", { name: "Maya’s Mac" }).check();
   await tab.getByRole("button", { name: /^Messages with/ }).click();
   await tab.getByRole("textbox", { name: "Message to Maya’s Mac" }).fill("Hello");
   await tab.getByRole("button", { name: "Send", exact: true }).click();
@@ -324,6 +323,7 @@ test("messages work under /bloop/, and keep to their own name on the shared host
   ).toEqual([]);
   // The next launch, with the messages it was left with.
   await tab.reload();
+  await tab.locator('[data-tab="messages"]').click();
   await tab.getByRole("button", { name: /^Messages with/ }).click();
   await expect(tab.getByRole("log")).toContainText("Hello");
   expect(host.asked.filter((a) => a.status !== 200)).toEqual([]);

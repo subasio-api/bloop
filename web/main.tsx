@@ -1,22 +1,12 @@
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import {
-  Fragment,
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import {
-  Activity,
   ArrowDownToLine,
   ArrowUpFromLine,
   Check,
+  Ellipsis,
   File as FileIcon,
-  Laptop,
-  MessageSquare,
-  Pencil,
   Plus,
   X,
-  Phone,
 } from "lucide-react";
 import {
   Bloop,
@@ -39,17 +29,14 @@ import {
   over,
   picked,
   retryable,
-  safety,
   size,
   status,
   tap,
-  tidy,
   waiting as unsaved,
 } from "./flow";
 import {
   again,
   describe,
-  lastSeen,
   load,
   presence,
   record,
@@ -62,16 +49,27 @@ import {
   without,
   type Past,
 } from "./history";
-import { relayNotice } from "./home";
 import { HISTORY_KEY } from "./keys";
 import { smallPicture } from "./picture";
-import { MessageSettings, Thread } from "./talk-view";
-import { CallPage, InteractSettings } from "./call-page";
-import { PulseView, ReachSettings } from "./pulse-view";
+import { Thread } from "./talk-view";
+import { CallPage } from "./call-page";
+import { apple, Connect } from "./connect";
+import { Offline, RelayNotice } from "./network";
+import {
+  CallsPage,
+  DeviceIcon,
+  DevicePage,
+  MessagesPage,
+  ReachPage,
+  SettingsPage,
+  Status,
+  Tabs,
+  type Tab,
+} from "./sections";
+import { PulseView } from "./pulse-view";
 import type { Shown } from "./messages";
 import { overText, unknownText } from "../ui/message-rules";
 import { slowPhoneHint } from "../ui/route";
-import { standing } from "./people";
 import {
   MAX_RELAY_ADDRESS,
   PHONE_RELAY_HELP,
@@ -82,7 +80,6 @@ import {
   forgetReplies,
   hear,
   isTransfer,
-  NoteBox,
   QuickNotes,
   ReplyBox,
   said,
@@ -115,64 +112,12 @@ function readHistory(): Past[] {
   }
 }
 
-const apple =
-  /iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const installed =
   matchMedia("(display-mode: standalone)").matches ||
   (navigator as { standalone?: boolean }).standalone === true;
-const phoneName = /iPad/.test(navigator.userAgent)
-  ? "iPad"
-  : apple
-    ? "iPhone"
-    : /Android/.test(navigator.userAgent)
-      ? "Android phone"
-      : "Browser";
 
-/** True while the browser reports no network at all. Wi-Fi without internet
-    still reads as online, so this only names a phone that is truly cut off. */
-function useOnline() {
-  const [online, setOnline] = useState(navigator.onLine);
-  useEffect(() => {
-    const on = () => setOnline(true);
-    const off = () => setOnline(false);
-    window.addEventListener("online", on);
-    window.addEventListener("offline", off);
-    return () => {
-      window.removeEventListener("online", on);
-      window.removeEventListener("offline", off);
-    };
-  }, []);
-  return online;
-}
-
-/** A calm notice, shown only while there is no network. Nothing is blocked:
-    the person can still look, and transfers pick up when the network is back. */
-function Offline() {
-  if (useOnline()) return null;
-  return (
-    <p className="hint" role="status" data-offline>
-      This phone is offline. Join Wi-Fi or turn on mobile data to connect.
-    </p>
-  );
-}
-
-/** A calm line when this phone could not use the owner's relay and waits on
-    the public one instead (see `relayNotice`). Hidden while offline, where the
-    offline notice says more. Nothing is blocked. */
-function RelayNotice({ home }: { home?: string }) {
-  const online = useOnline();
-  const text = relayNotice(home);
-  if (!online || !text) return null;
-  return (
-    <p className="hint" role="status" data-relay>
-      {text}
-    </p>
-  );
-}
-
-/** The phone's one place to type the personal relay, folded away at the end
-    of the page: most people never need it. The same rules and words as the
+/** The phone's one place to type the personal relay, folded away in
+    Settings: most people never need it. The same rules and words as the
     desktop's Settings → Relay. Saving starts the engine again on the new
     relay; it is refused while files are moving or a request waits. */
 function RelaySettings({ bloop }: { bloop: Bloop }) {
@@ -244,7 +189,11 @@ function RelaySettings({ bloop }: { bloop: Bloop }) {
         )}
         <div className={chosen ? "pair" : undefined}>
           {chosen && (
-            <button type="button" disabled={saving} onClick={() => void save("")}>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void save("")}
+            >
               Clear
             </button>
           )}
@@ -287,7 +236,6 @@ function App({
     clear(): void;
   };
 }) {
-  const online = useOnline();
   // Replies and notes from a computer show as they arrive.
   const [, redraw] = useState(0);
   useEffect(() => watch(() => redraw((n) => n + 1)), []);
@@ -298,11 +246,9 @@ function App({
   const [notice, setNotice] = useState("");
   const [writing, setWriting] = useState(false);
   const [draft, setDraft] = useState("");
-  const [renaming, setRenaming] = useState<{ id: string; value: string }>();
-  /** The id of the computer whose Disconnect is waiting for a second tap. */
-  const [disconnecting, setDisconnecting] = useState<string>();
-  /** The id of the computer whose quick note form is open. */
-  const [noting, setNoting] = useState<string>();
+  const [tab, setTab] = useState<Tab>("send");
+  /** The device whose own page is open. */
+  const [opened, setOpened] = useState<string>();
   /** The computer whose messages are open. */
   const [talking, setTalking] = useState<string>();
   const talk = bloop.talk;
@@ -333,9 +279,7 @@ function App({
         total,
       };
       void intent.picture
-        .then((picture) =>
-          talk.attach(t.again!.to.id, about, intent, picture),
-        )
+        .then((picture) => talk.attach(t.again!.to.id, about, intent, picture))
         .catch(() =>
           setNotice("The files are on their way, but not in your messages."),
         );
@@ -355,7 +299,7 @@ function App({
     picker.current!.click();
   };
   const nameOf = (id?: string) =>
-    devices.find((d) => d.id === id)?.name ?? "Your computer";
+    devices.find((d) => d.id === id)?.name ?? "Your device";
 
   // Paste photos, files or text from the clipboard straight into the send
   // list. Typing in a field keeps its normal paste.
@@ -375,6 +319,7 @@ function App({
       if (!pasted.length) return;
       e.preventDefault();
       setStaged((s) => [...s, ...pasted]);
+      setTab("send");
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
@@ -395,7 +340,12 @@ function App({
       <Connect
         bloop={bloop}
         cancel={devices.length ? () => setConnecting(false) : undefined}
-        done={() => setConnecting(false)}
+        done={(d) => {
+          // It has the person's own code, so it may write like the others.
+          if (bloop.talk) bloop.setFriend(d.id, true);
+          setConnecting(false);
+          setTab("send");
+        }}
       />
     );
   function start(to: Device, list: File[], note: string) {
@@ -510,7 +460,8 @@ function App({
         above={transfers
           .filter(
             (t) =>
-              t.state === "Request" && !all.some((m) => m.files && belongs(t, m)),
+              t.state === "Request" &&
+              !all.some((m) => m.files && belongs(t, m)),
           )
           .map((t) => request(t))}
         files={(m) => {
@@ -557,7 +508,11 @@ function App({
           .filter((t) => t.again!.to.id === id)
           .map((t) => row(t))}
         sendFiles={(files, text, re) => {
-          intents.current.set(files, { text, re, picture: smallPicture(files) });
+          intents.current.set(files, {
+            text,
+            re,
+            picture: smallPicture(files),
+          });
           start(partner, files, text);
         }}
       />
@@ -569,28 +524,25 @@ function App({
   const now = Date.now();
   /** Replies go to computers still saved, about transfers the engine named. */
   const canReply = (p: Past) => isTransfer(p.re) && saved.includes(p.device);
-  return (
-    <main>
-      <h1>Bloop</h1>
-      <Offline />
-      <RelayNotice home={bloop.home()} />
-      <QuickNotes nameOf={nameOf} />
-      {transfers
-        .filter((t) => t.state === "Request")
-        .map((t) =>
-          request(
-            t,
-            t.from && saved.includes(t.from) && isTransfer(t.transfer) && (
-              <ReplyBox
-                to={nameOf(t.from)}
-                device={t.from}
-                re={t.transfer}
-                send={(text) => bloop.reply(t.from!, t.transfer!, text)}
-              />
-            ),
-          ),
-        )}
-
+  const requests = transfers
+    .filter((t) => t.state === "Request")
+    .map((t) =>
+      request(
+        t,
+        t.from && saved.includes(t.from) && isTransfer(t.transfer) && (
+          <ReplyBox
+            to={nameOf(t.from)}
+            device={t.from}
+            re={t.transfer}
+            send={(text) => bloop.reply(t.from!, t.transfer!, text)}
+          />
+        ),
+      ),
+    );
+  // Only one of these at a time, and never without a picker: it answers after
+  // the page that opened it.
+  const shell = (page: ReactNode) => (
+    <>
       <input
         ref={picker}
         type="file"
@@ -607,6 +559,10 @@ function App({
           // Checking takes a while for photos still in iCloud. Files sent or
           // removed meanwhile must not come back.
           const { staged, message, saved } = onScreen.current;
+          if (got.files.length) {
+            setTab("send");
+            setOpened(undefined);
+          }
           const next = picked(staged, got.files, target, saved);
           if (next.send) {
             start(next.send.to, next.send.files, message);
@@ -615,451 +571,356 @@ function App({
           setStaged(next.staged);
         }}
       />
-      {notice && (
-        <p className="hint" role="status" data-notice>
-          {notice}
-        </p>
-      )}
-      {writing ? (
-        <section className="panel">
-          <textarea
-            value={draft}
-            rows={4}
-            maxLength={100000}
-            autoFocus
-            aria-label="Text to send"
-            placeholder="Type or paste text"
-            onChange={(e) => setDraft(e.target.value)}
-          />
-          <div className="pair">
-            <button
-              onClick={() => {
-                setWriting(false);
-                setDraft("");
-              }}
-            >
-              Cancel
-            </button>
-            <button
-              className="primary"
-              disabled={!draft.trim()}
-              onClick={() => {
-                setStaged((s) => [
-                  ...s,
-                  new File([draft.trim()], "Note.txt", { type: "text/plain" }),
-                ]);
-                setWriting(false);
-                setDraft("");
-              }}
-            >
-              Add text
-            </button>
-          </div>
-        </section>
-      ) : staged.length === 0 ? (
-        <>
-          <button className="primary big" onClick={() => choose()}>
-            <ArrowUpFromLine /> Choose photos or files
-          </button>
-          <button className="quiet" onClick={() => setWriting(true)}>
-            <Plus /> Send text
-          </button>
-        </>
-      ) : (
-        <section className="panel">
-          <ul>
-            {staged.map((f, i) => (
-              <li key={i}>
-                <span className="clip">{f.name}</span>
-                <small>{size(f.size)}</small>
-                <button
-                  className="icon"
-                  aria-label={`Leave out ${f.name}`}
-                  onClick={() => setStaged(staged.filter((x) => x !== f))}
-                >
-                  <X />
-                </button>
-              </li>
-            ))}
-          </ul>
-          <button className="quiet" onClick={() => choose()}>
-            <Plus /> Add more
-          </button>
-          <input
-            type="text"
-            value={message}
-            maxLength={1000}
-            placeholder="Message (optional)"
-            aria-label="Message (optional)"
-            onChange={(e) => setMessage(e.target.value)}
-          />
-          {devices.length === 1 ? (
-            <button className="primary big" onClick={() => send(devices[0])}>
-              Send to {devices[0].name}
-            </button>
+      {page}
+    </>
+  );
+  const about = devices.find((d) => d.id === opened);
+  if (about)
+    return shell(
+      <DevicePage
+        key={about.id}
+        bloop={bloop}
+        d={about}
+        back={() => setOpened(undefined)}
+        send={() => choose(about)}
+        talk={() => setTalking(about.id)}
+        call={() => setCalling(about.id)}
+        reach={() => setReaching(about.id)}
+        disconnect={() => {
+          setOpened(undefined);
+          act.disconnect(about.id);
+        }}
+      />,
+    );
+  const tabs = (
+    <Tabs
+      now={tab}
+      go={(to) => {
+        setTab(to);
+        scrollTo(0, 0);
+      }}
+      unread={
+        talk
+          ? devices.reduce(
+              (n, d) => n + (talk.may(d.id) ? talk.store.unread(d.id) : 0),
+              0,
+            )
+          : 0
+      }
+    />
+  );
+  const connect = () => setConnecting(true);
+  if (tab !== "send")
+    return shell(
+      <>
+        <main className="tabbed" key={tab}>
+          {requests}
+          {tab === "messages" ? (
+            <MessagesPage bloop={bloop} open={setTalking} />
+          ) : tab === "calls" ? (
+            <CallsPage bloop={bloop} call={setCalling} connect={connect} />
+          ) : tab === "reach" ? (
+            <ReachPage bloop={bloop} open={setReaching} connect={connect} />
           ) : (
-            <p className="hint">Tap a computer below to send.</p>
+            <SettingsPage
+              bloop={bloop}
+              open={setOpened}
+              connect={connect}
+              relay={<RelaySettings bloop={bloop} />}
+            />
           )}
-        </section>
-      )}
-
-      <section aria-label="Computers">
-        {staged.length > 0 && devices.length > 1 && <h2>Send to</h2>}
-        {devices.map((d) => {
-          const state = bloop.state(d.id);
-          if (renaming?.id === d.id)
-            return (
-              <form
-                className="device rename"
-                key={d.id}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  bloop.rename(d.id, renaming.value);
-                  setRenaming(undefined);
-                }}
-              >
-                <input
-                  type="text"
-                  className="grow"
-                  autoFocus
-                  value={renaming.value}
-                  maxLength={60}
-                  aria-label="Name for this computer"
-                  onChange={(e) =>
-                    setRenaming({ id: d.id, value: e.target.value })
-                  }
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setRenaming(undefined);
-                  }}
-                />
-                <button className="icon" type="submit" aria-label="Save name">
-                  <Check />
-                </button>
-                <button
-                  className="icon"
-                  type="button"
-                  aria-label="Cancel rename"
-                  onClick={() => setRenaming(undefined)}
-                >
-                  <X />
-                </button>
-              </form>
-            );
-          if (disconnecting === d.id)
-            return (
-              <div
-                className="device confirm"
-                // A different key, so the confirm button is a fresh element
-                // and autoFocus moves focus to it, not a reused row button.
-                key={`${d.id}:confirm`}
-                role="group"
-                aria-label={`Disconnect ${d.name}?`}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") setDisconnecting(undefined);
-                }}
-              >
-                <p className="grow">
-                  Disconnect <strong className="clip">{d.name}</strong>? You can
-                  connect it again with a new code.
-                  {talk?.may(d.id) &&
-                    " Your messages with it go from this phone."}
-                </p>
-                <button
-                  className="primary"
-                  autoFocus
-                  aria-label={`Confirm disconnect ${d.name}`}
-                  onClick={() => {
-                    setDisconnecting(undefined);
-                    act.disconnect(d.id);
-                  }}
-                >
-                  Disconnect
-                </button>
-                <button
-                  type="button"
-                  aria-label={`Keep ${d.name}`}
-                  onClick={() => setDisconnecting(undefined)}
-                >
-                  Keep
-                </button>
-              </div>
-            );
-          return (
-            <Fragment key={d.id}>
-            <div className="device">
-              <button
-                className="target"
-                title={
-                  staged.length
-                    ? `Send to ${d.name}`
-                    : `Choose files for ${d.name}`
-                }
-                onClick={() => pressed(d)}
-              >
-                <Laptop aria-hidden />
-                <span className="grow">
-                  <strong className="clip">{d.name}</strong>
-                  <small
-                    className={
-                      state === "Direct" || state === "Personal relay"
-                        ? "ok"
-                        : ""
-                    }
-                  >
-                    {!online
-                      ? "Offline. Waiting for the network."
-                      : {
-                          Direct: "Ready",
-                          "Personal relay": "Ready · through your personal relay",
-                          Relay:
-                            "Ready, but slow. Use the same Wi-Fi for full speed.",
-                          Looking: "Looking for it…",
-                          Away: "Not found. Open Bloop on it.",
-                        }[state]}
-                  </small>
-                  <small className="seen">
-                    {lastSeen(d.seen, Date.now())}
-                  </small>
-                  <small
-                    className="trust"
-                    data-tier={standing(d.id).tier}
-                    title={standing(d.id).detail}
-                  >
-                    {standing(d.id).label} · Code {standing(d.id).code}
-                  </small>
-                </span>
-                {staged.length > 0 && (
-                  <ArrowUpFromLine className="go" aria-hidden />
-                )}
-              </button>
-              {talk?.may(d.id) ? (
-                <button
-                  className="icon"
-                  data-talk={d.id}
-                  aria-label={`Messages with ${d.name}${
-                    talk.store.unread(d.id)
-                      ? `, ${talk.store.unread(d.id)} new`
-                      : ""
-                  }`}
-                  onClick={() => setTalking(d.id)}
-                >
-                  <MessageSquare />
-                  {talk.store.unread(d.id) > 0 && (
-                    <span className="badge">{talk.store.unread(d.id)}</span>
-                  )}
-                </button>
-              ) : (
-                <button
-                  className="icon"
-                  aria-label={`Send a note to ${d.name}`}
-                  aria-expanded={noting === d.id}
-                  onClick={() => setNoting(noting === d.id ? undefined : d.id)}
-                >
-                  <MessageSquare />
-                </button>
-              )}
-              {bloop.interact && (
-                <button
-                  className="icon"
-                  aria-label={`Call ${d.name}`}
-                  onClick={() => setCalling(d.id)}
-                >
-                  <Phone />
-                </button>
-              )}
-              {bloop.reach && (
-                <button
-                  className="icon"
-                  aria-label={`Reach ${d.name}`}
-                  onClick={() => setReaching(d.id)}
-                >
-                  <Activity />
-                </button>
-              )}
-              <button
-                className="icon"
-                aria-label={`Rename ${d.name}`}
-                onClick={() => setRenaming({ id: d.id, value: d.name })}
-              >
-                <Pencil />
-              </button>
-              <button
-                className="icon"
-                aria-label={`Disconnect ${d.name}`}
-                onClick={() => setDisconnecting(d.id)}
-              >
-                <X />
-              </button>
-            </div>
-            {noting === d.id && (
-              <NoteBox
-                to={d.name}
-                send={(text) => bloop.note(d.id, text)}
-                onClose={() => setNoting(undefined)}
-              />
-            )}
-            </Fragment>
-          );
-        })}
-        {devices.length > 0 && !bloop.remembered && (
-          <p className="hint" role="status">
-            This browser won't save your computers. They will be gone when you
-            close Bloop.
+        </main>
+        {tabs}
+      </>,
+    );
+  return shell(
+    <>
+      <main className="tabbed">
+        <h1>Bloop</h1>
+        <Offline />
+        <RelayNotice home={bloop.home()} />
+        <QuickNotes nameOf={nameOf} />
+        {requests}
+        {notice && (
+          <p className="hint" role="status" data-notice>
+            {notice}
           </p>
         )}
-        <button className="quiet" onClick={() => setConnecting(true)}>
-          <Plus /> Connect another computer
-        </button>
-      </section>
-
-      {transfers
-        .filter((t) => t.state !== "Request")
-        .map((t) => {
-          // Once the computer has written about this transfer, its words and a
-          // Reply field show on the row itself.
-          const device = t.sending ? t.again?.to.id : t.from;
-          const wrote =
-            device &&
-            saved.includes(device) &&
-            isTransfer(t.transfer) &&
-            said(device, t.transfer).some((s) => s.mine === false);
-          return row(
-            t,
-            wrote ? (
-              <ReplyBox
-                to={nameOf(device)}
-                device={device}
-                re={t.transfer!}
-                send={(text) => bloop.reply(device, t.transfer!, text)}
-              />
-            ) : undefined,
-          );
-        })}
-      {transfers.some((t) => !over(t) && t.state !== "Request") && (
-        <p className="hint" role="status" data-screen={screen}>
-          {screen === "on"
-            ? "Keep Bloop open until this finishes. Your screen will stay on."
-            : "Keep Bloop open and your screen on until this finishes."}
-        </p>
-      )}
-
-      {
-        <section className="recent" aria-label="Recent">
-          <div className="line">
-            <h2 className="grow">Recent</h2>
-            {recent.length > 0 && (
+        {writing ? (
+          <section className="panel">
+            <textarea
+              value={draft}
+              rows={4}
+              maxLength={100000}
+              autoFocus
+              aria-label="Text to send"
+              placeholder="Type or paste text"
+              onChange={(e) => setDraft(e.target.value)}
+            />
+            <div className="pair">
               <button
-                className="quiet"
-                aria-label="Clear recent transfers"
-                onClick={act.clear}
+                onClick={() => {
+                  setWriting(false);
+                  setDraft("");
+                }}
               >
-                Clear
+                Cancel
               </button>
+              <button
+                className="primary"
+                disabled={!draft.trim()}
+                onClick={() => {
+                  setStaged((s) => [
+                    ...s,
+                    new File([draft.trim()], "Note.txt", {
+                      type: "text/plain",
+                    }),
+                  ]);
+                  setWriting(false);
+                  setDraft("");
+                }}
+              >
+                Add text
+              </button>
+            </div>
+          </section>
+        ) : staged.length === 0 ? (
+          <>
+            <button className="primary big" onClick={() => choose()}>
+              <ArrowUpFromLine /> Choose photos or files
+            </button>
+            <button className="quiet" onClick={() => setWriting(true)}>
+              <Plus /> Send text
+            </button>
+          </>
+        ) : (
+          <section className="panel">
+            <ul>
+              {staged.map((f, i) => (
+                <li key={i}>
+                  <span className="clip">{f.name}</span>
+                  <small>{size(f.size)}</small>
+                  <button
+                    className="icon"
+                    aria-label={`Leave out ${f.name}`}
+                    onClick={() => setStaged(staged.filter((x) => x !== f))}
+                  >
+                    <X />
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <button className="quiet" onClick={() => choose()}>
+              <Plus /> Add more
+            </button>
+            <input
+              type="text"
+              value={message}
+              maxLength={1000}
+              placeholder="Message (optional)"
+              aria-label="Message (optional)"
+              onChange={(e) => setMessage(e.target.value)}
+            />
+            {devices.length === 1 ? (
+              <button className="primary big" onClick={() => send(devices[0])}>
+                Send to {devices[0].name}
+              </button>
+            ) : (
+              <p className="hint">Tap a device below to send.</p>
             )}
+          </section>
+        )}
+
+        <section className="devices" aria-label="Devices">
+          <h2>{staged.length > 0 ? "Send to" : "Your devices"}</h2>
+          <div className="group">
+            {devices.map((d) => (
+              <div className="device" key={d.id}>
+                <button
+                  className="target"
+                  title={
+                    staged.length
+                      ? `Send to ${d.name}`
+                      : `Choose files for ${d.name}`
+                  }
+                  onClick={() => pressed(d)}
+                >
+                  <DeviceIcon d={d} />
+                  <span className="grow">
+                    <strong className="clip">{d.name}</strong>
+                    <Status bloop={bloop} d={d} />
+                  </span>
+                  {staged.length > 0 && (
+                    <ArrowUpFromLine className="go" aria-hidden />
+                  )}
+                </button>
+                <button
+                  className="icon"
+                  aria-label={`More about ${d.name}`}
+                  onClick={() => setOpened(d.id)}
+                >
+                  <Ellipsis />
+                </button>
+              </div>
+            ))}
           </div>
-          {recent.length === 0 && (
-            <p className="empty" data-empty="recent">
-              Nothing sent or received yet.
+          {!bloop.remembered && (
+            <p className="hint" role="status">
+              This browser won't save your devices. They will be gone when you
+              close Bloop.
             </p>
           )}
-          {recent.map((p) => {
-            const name = title(p);
-            const can = again(p, saved, (id) => held.has(id));
-            return (
-              <Fragment key={p.id}>
-              <div className="line">
-                {p.sending ? (
-                  <ArrowUpFromLine aria-hidden />
-                ) : (
-                  <ArrowDownToLine aria-hidden />
-                )}
-                <span className="grow">
-                  <strong className="clip">{name}</strong>
-                  <small className="clip">
-                    {summary(p, when(p.at, now))}
-                  </small>
-                  {canReply(p) &&
-                    said(p.device, p.re!).some((s) => s.mine === false) && (
-                      <small className="clip" data-replied={p.id}>
-                        {p.name} replied. Open Details to read it.
-                      </small>
-                    )}
-                </span>
-                {(() => {
-                  const here = presence(p, saved, (id) => bloop.state(id));
-                  return (
-                    here && (
-                      <small
-                        className={here.ok ? "ok" : ""}
-                        data-presence={here.label}
-                        aria-label={`${p.name} is ${here.label.replace("…", "").toLowerCase()}`}
-                      >
-                        {here.label}
-                      </small>
-                    )
-                  );
-                })()}
-                {removed(p, saved) && (
-                  <small data-presence="Removed">Computer removed</small>
-                )}
-                {can !== "none" && (
-                  <button
-                    aria-label={
-                      can === "repeat"
-                        ? `Send ${name} again to ${p.name}`
-                        : `Choose ${name} again for ${p.name}`
-                    }
-                    title={
-                      can === "repeat"
-                        ? undefined
-                        : "This phone no longer has these files. Choose them again."
-                    }
-                    onClick={() => redo(p)}
-                  >
-                    {can === "repeat" ? "Send again" : "Choose again"}
-                  </button>
-                )}
-              </div>
-              {(p.route || p.count > 1 || canReply(p)) && (
-                <details className="detail" data-detail={p.id}>
-                  <summary>Details</summary>
-                  {p.count > 1 && (
-                    <ul aria-label={`Files in ${name}`}>
-                      {p.names.map((n, i) => (
-                        <li key={i}>
-                          <span className="clip">{n}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {p.count > p.names.length && (
-                    <small>and {p.count - p.names.length} more</small>
-                  )}
-                  <small data-route={p.route}>
-                    {p.count === 1 ? "1 file" : `${p.count} files`} ·{" "}
-                    {size(p.total)}
-                    {p.route ? ` · ${routeWords(p.route)}` : ""}
-                  </small>
-                  {canReply(p) && (
-                    <ReplyBox
-                      to={p.name}
-                      device={p.device}
-                      re={p.re!}
-                      send={(text) => bloop.reply(p.device, p.re!, text)}
-                    />
-                  )}
-                </details>
-              )}
-              </Fragment>
+          <button className="quiet" onClick={() => setConnecting(true)}>
+            <Plus /> Connect a device
+          </button>
+        </section>
+
+        {transfers
+          .filter((t) => t.state !== "Request")
+          .map((t) => {
+            // Once the computer has written about this transfer, its words and a
+            // Reply field show on the row itself.
+            const device = t.sending ? t.again?.to.id : t.from;
+            const wrote =
+              device &&
+              saved.includes(device) &&
+              isTransfer(t.transfer) &&
+              said(device, t.transfer).some((s) => s.mine === false);
+            return row(
+              t,
+              wrote ? (
+                <ReplyBox
+                  to={nameOf(device)}
+                  device={device}
+                  re={t.transfer!}
+                  send={(text) => bloop.reply(device, t.transfer!, text)}
+                />
+              ) : undefined,
             );
           })}
-        </section>
-      }
-      <MessageSettings bloop={bloop} />
-      <InteractSettings bloop={bloop} />
-      <ReachSettings bloop={bloop} />
-      <RelaySettings bloop={bloop} />
-    </main>
+        {transfers.some((t) => !over(t) && t.state !== "Request") && (
+          <p className="hint" role="status" data-screen={screen}>
+            {screen === "on"
+              ? "Keep Bloop open until this finishes. Your screen will stay on."
+              : "Keep Bloop open and your screen on until this finishes."}
+          </p>
+        )}
+
+        {(recent.length > 0 || live.size === 0) && (
+          <section className="recent" aria-label="Recent">
+            <div className="line">
+              <h2 className="grow">Recent</h2>
+              {recent.length > 0 && (
+                <button
+                  className="quiet"
+                  aria-label="Clear recent transfers"
+                  onClick={act.clear}
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+            {recent.length === 0 && (
+              <p className="empty" data-empty="recent">
+                Nothing sent or received yet.
+              </p>
+            )}
+            {recent.map((p) => {
+              const name = title(p);
+              const can = again(p, saved, (id) => held.has(id));
+              return (
+                <Fragment key={p.id}>
+                  <div className="line">
+                    {p.sending ? (
+                      <ArrowUpFromLine aria-hidden />
+                    ) : (
+                      <ArrowDownToLine aria-hidden />
+                    )}
+                    <span className="grow">
+                      <strong className="clip">{name}</strong>
+                      <small className="clip">
+                        {summary(p, when(p.at, now))}
+                      </small>
+                      {canReply(p) &&
+                        said(p.device, p.re!).some((s) => s.mine === false) && (
+                          <small className="clip" data-replied={p.id}>
+                            {p.name} replied. Open Details to read it.
+                          </small>
+                        )}
+                    </span>
+                    {(() => {
+                      const here = presence(p, saved, (id) => bloop.state(id));
+                      return (
+                        here && (
+                          <small
+                            className={here.ok ? "ok" : ""}
+                            data-presence={here.label}
+                            aria-label={`${p.name} is ${here.label.replace("…", "").toLowerCase()}`}
+                          >
+                            {here.label}
+                          </small>
+                        )
+                      );
+                    })()}
+                    {removed(p, saved) && (
+                      <small data-presence="Removed">Device removed</small>
+                    )}
+                    {can !== "none" && (
+                      <button
+                        aria-label={
+                          can === "repeat"
+                            ? `Send ${name} again to ${p.name}`
+                            : `Choose ${name} again for ${p.name}`
+                        }
+                        title={
+                          can === "repeat"
+                            ? undefined
+                            : "This phone no longer has these files. Choose them again."
+                        }
+                        onClick={() => redo(p)}
+                      >
+                        {can === "repeat" ? "Send again" : "Choose again"}
+                      </button>
+                    )}
+                  </div>
+                  {(p.route || p.count > 1 || canReply(p)) && (
+                    <details className="detail" data-detail={p.id}>
+                      <summary>Details</summary>
+                      {p.count > 1 && (
+                        <ul aria-label={`Files in ${name}`}>
+                          {p.names.map((n, i) => (
+                            <li key={i}>
+                              <span className="clip">{n}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {p.count > p.names.length && (
+                        <small>and {p.count - p.names.length} more</small>
+                      )}
+                      <small data-route={p.route}>
+                        {p.count === 1 ? "1 file" : `${p.count} files`} ·{" "}
+                        {size(p.total)}
+                        {p.route ? ` · ${routeWords(p.route)}` : ""}
+                      </small>
+                      {canReply(p) && (
+                        <ReplyBox
+                          to={p.name}
+                          device={p.device}
+                          re={p.re!}
+                          send={(text) => bloop.reply(p.device, p.re!, text)}
+                        />
+                      )}
+                    </details>
+                  )}
+                </Fragment>
+              );
+            })}
+          </section>
+        )}
+      </main>
+      {tabs}
+    </>,
   );
 }
 
@@ -1187,148 +1048,6 @@ function Row({
   );
 }
 
-function Connect({
-  bloop,
-  done,
-  cancel,
-}: {
-  bloop: Bloop;
-  done(d: Device): void;
-  cancel?: () => void;
-}) {
-  // The code is only ever typed. It is never read from, or put in, a web address.
-  const [code, setCode] = useState("");
-  const [name, setName] = useState(phoneName);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  /** A computer that accepted the code, not saved until its ID is confirmed. */
-  const [found, setFound] = useState<Device>();
-  /** Which Connect press is current; a stopped or replaced one is ignored. */
-  const attempt = useRef(0);
-  if (found)
-    return (
-      <main>
-        <h1>Check this is your computer</h1>
-        <p>
-          Look at <b>{found.name}</b>. Its Connect a phone window should show
-          these same four groups.
-        </p>
-        <p className="code" aria-label="Safety ID">
-          <code>{safety(found.id)}</code>
-        </p>
-        <div className="pair">
-          <button
-            onClick={() => {
-              setFound(undefined);
-              setCode("");
-              setBusy(false);
-            }}
-          >
-            They differ
-          </button>
-          <button
-            className="primary"
-            onClick={() => {
-              bloop.add(found);
-              done(found);
-            }}
-          >
-            They match
-          </button>
-        </div>
-      </main>
-    );
-  return (
-    <main>
-      <h1>Connect your computer</h1>
-      <Offline />
-      <p data-steps>
-        On your computer, open Bloop and choose <b>Connect a phone</b>. Type
-        the code it shows.
-      </p>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const turn = ++attempt.current;
-          setBusy(true);
-          setError("");
-          try {
-            const device = await bloop.pair(code, name.trim() || phoneName);
-            // The person gave up while waiting: a late answer is dropped.
-            if (turn === attempt.current) setFound(device);
-          } catch (e) {
-            if (turn !== attempt.current) return;
-            setError(
-              (e as Error)?.message ||
-                "Could not connect. Check the code and try again.",
-            );
-            setBusy(false);
-          }
-        }}
-      >
-        <label className="field">
-          Code
-          <input
-            type="text"
-            className="code"
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            onPaste={(e) => {
-              // Browsers differ on pasted line breaks (some join the words),
-              // so a multi-line or padded paste is put in as one clean line.
-              const raw = e.clipboardData.getData("text");
-              const clean = tidy(raw);
-              if (clean === raw) return;
-              e.preventDefault();
-              const { selectionStart: from, selectionEnd: to } = e.currentTarget;
-              const at = from ?? code.length;
-              setCode(code.slice(0, at) + clean + code.slice(to ?? at));
-            }}
-            placeholder="4821 violet lantern moss"
-            autoCapitalize="none"
-            autoCorrect="off"
-            autoComplete="off"
-            spellCheck={false}
-            enterKeyHint="go"
-          />
-        </label>
-        <label className="field">
-          This phone's name
-          <input
-            type="text"
-            value={name}
-            maxLength={50}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <p className="bad" role="alert">
-          {error}
-        </p>
-        <button className="primary big" disabled={busy || !code.trim()}>
-          {busy ? "Connecting…" : "Connect"}
-        </button>
-        {busy && (
-          <button
-            type="button"
-            className="quiet"
-            onClick={() => {
-              attempt.current++;
-              setBusy(false);
-            }}
-          >
-            Stop connecting
-          </button>
-        )}
-        {cancel && (
-          <button type="button" className="quiet" onClick={cancel}>
-            Back
-          </button>
-        )}
-      </form>
-    </main>
-  );
-}
-
 /** iPhone apps on the Home Screen do not share anything with Safari, so
     connecting first would have to be done twice. */
 function Install({ skip }: { skip(): void }) {
@@ -1343,14 +1062,11 @@ function Install({ skip }: { skip(): void }) {
           Choose <b>Add to Home Screen</b>, then <b>Add</b>.
         </li>
         <li>
-          Open <b>Bloop</b> from your Home Screen and connect your computer
+          Open <b>Bloop</b> from your Home Screen and connect your devices
           there.
         </li>
       </ol>
-      <p>
-        No App Store needed. Files are encrypted between your phone and your
-        computer.
-      </p>
+      <p>No App Store needed. Everything is encrypted between your devices.</p>
       <button className="quiet" onClick={skip}>
         Use it in Safari this time
       </button>
@@ -1428,7 +1144,7 @@ export function Shell({ open }: { open?: Opener }) {
   }, [past]);
 
   // An entry for a computer removed elsewhere stays readable: the list marks
-  // it "Computer removed" and offers no send again. Disconnecting here drops
+  // it "Device removed" and offers no send again. Disconnecting here drops
   // that computer's entries (see `disconnect` below).
 
   useEffect(() => {
@@ -1441,7 +1157,7 @@ export function Shell({ open }: { open?: Opener }) {
           sending: false,
           device:
             known.current?.devices.find((d) => d.id === c.from)?.name ??
-            "your computer",
+            "your device",
         }),
       );
     };
@@ -1550,4 +1266,3 @@ export function Shell({ open }: { open?: Opener }) {
     />
   );
 }
-

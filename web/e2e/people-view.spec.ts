@@ -211,7 +211,7 @@ test("features that are not in this version have no switch", () => {
   );
   expect(boxes).toHaveLength(2);
   expect(m.html).not.toContain("clipboard");
-  expect(m.html).not.toContain("Bloop Message");
+  expect(m.html).not.toMatch(/Bloop Message|>Message/);
   expect(m.html).not.toContain("Calls");
 });
 

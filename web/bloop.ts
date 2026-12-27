@@ -286,15 +286,17 @@ export class Bloop {
     hear: (n: Heard) => boolean = () => false,
   ) {
     let states: Map<string, string> | undefined;
+    let bloop: Bloop | undefined;
     const told = (text: string) => {
       const c = JSON.parse(text);
+      // Another phone looked for this one, so it is awake.
+      if (c?.state === "Here") return bloop?.here(c.from);
       // Notes are not transfers: they never reach the transfer list.
       if (isHeard(c)) return hear(c) === true;
       if (typeof c?.id === "string" && typeof c.state === "string")
         states?.set(c.id, c.state);
       tell(c);
     };
-    let bloop: Bloop | undefined;
     const talk = choice(keep.read<unknown>(MESSAGE_KEY, null)).on
       ? await Bloop.openTalk(() => bloop, changed)
       : undefined;
@@ -420,6 +422,7 @@ export class Bloop {
   }
   private sync() {
     this.remembered = keep.write(DEVICES_KEY, this.devices);
+    this.answering();
     this.engine.saved(this.devices.map((d) => d.id));
     for (const [id, line] of this.lines)
       if (!this.devices.some((d) => d === line.device)) {
@@ -430,9 +433,31 @@ export class Bloop {
       if (!this.lines.has(d.id))
         this.lines.set(
           d.id,
-          new Line(this.engine, d, () => this.moved(d.id), () => this.seen(d.id)),
+          new Line(
+            this.engine,
+            d,
+            () => this.moved(d.id),
+            () => this.seen(d.id),
+            !d.phone || this.id < d.id,
+          ),
         );
     this.changed();
+  }
+  /** Other phones ask this one for a direct channel. An engine or a stand-in
+      from before phones could, does not offer it. */
+  private answering() {
+    const engine = this.engine as Partial<Engine>;
+    engine.joins?.((id: string, offer: string) => {
+      const line = this.lines.get(id);
+      return line ? line.answer(offer) : Promise.reject(new Error("Not saved"));
+    });
+  }
+  private here(id: string) {
+    if (this.devices.find((d) => d.id === id)?.phone) this.lines.get(id)?.here();
+  }
+  /** This phone's own id, which is also its public key. */
+  get id() {
+    return this.engine.code().split("@")[0];
   }
   private moved(id: string) {
     if (this.there(id)) this.talk?.shown(id);
@@ -480,6 +505,20 @@ export class Bloop {
   /** Drops this device's open direct channel; it reconnects by itself.
       Returns whether a channel was open. */
   cut = (id: string) => this.lines.get(id)?.cut() ?? false;
+  /** Shows a code for another device to type. `ended` resolves with that device
+      once it did; `stop` ends the code. Nothing is saved here. */
+  async show(name: string): Promise<{
+    code: string;
+    ended: Promise<Device>;
+    stop(): void;
+  }> {
+    const showing = await this.engine.show(name);
+    return {
+      code: showing.code(),
+      ended: showing.wait().then((text) => JSON.parse(text as string)),
+      stop: () => showing.free(),
+    };
+  }
   /** Redeems the code but saves nothing: the person confirms the safety ID
       first, then calls `add`. */
   async pair(code: string, name: string): Promise<Device> {
@@ -520,7 +559,7 @@ export class Bloop {
       computer kept it; rejects with a reason to show otherwise. */
   async reply(device: string, re: string, text: string): Promise<void> {
     const to = this.devices.find((d) => d.id === device);
-    if (!to) throw new Error("This phone is not connected to that computer");
+    if (!to) throw new Error("This phone is not connected to that device");
     // Typed here, so the page still builds against an engine built before
     // replies existed; such an engine says so instead of failing to load.
     const engine = this.engine as unknown as {
@@ -533,7 +572,7 @@ export class Bloop {
   /** Sends a quick note, about no transfer, to a saved computer. */
   async note(device: string, text: string): Promise<void> {
     const to = this.devices.find((d) => d.id === device);
-    if (!to) throw new Error("This phone is not connected to that computer");
+    if (!to) throw new Error("This phone is not connected to that device");
     const engine = this.engine as unknown as {
       note?(route: string, text: string): Promise<void>;
     };

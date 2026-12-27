@@ -28,7 +28,11 @@ pub(crate) async fn save_paired(d: &Desktop, n: &Node, peer: Paired) -> Result<S
     // A new key that looks like a known device is held apart with a warning.
     let mut book = p.people();
     book.pair(&id, &peer.name, people::Kind::Computer);
-    let p = p.with_people(&book)?;
+    let mut p = p.with_people(&book)?;
+    // A phone says what it is, whichever side typed the code.
+    if peer.phone && !p.phones.contains(&id) {
+        p.phones.push(id.clone());
+    }
     p.persist()?;
     p.apply(n);
     *d.prefs.lock().unwrap() = p;

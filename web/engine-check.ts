@@ -9,6 +9,9 @@ let engine: Engine | undefined;
 let mail: Mail | undefined;
 let store: Messages | undefined;
 let channel: Channel | undefined;
+/** What the engine told the page, and what it wrote of files that came. */
+const told: Record<string, unknown>[] = [];
+const files = new Map<string, Uint8Array[]>();
 const w = window as unknown as {
   __phone: unknown;
   __packet(text: string): void;
@@ -21,8 +24,15 @@ w.__phone = {
     mail ??= Mail.open(store, await store.lines());
     engine = await Engine.start_with(
       new Uint8Array(identity),
-      () => true,
-      () => Promise.reject(new Error("No files here")),
+      (text: string) => (told.push(JSON.parse(text)), true),
+      async (id: string, _file: number, name: string) => {
+        const parts: Uint8Array[] = [];
+        files.set(`${id}/${name}`, parts);
+        return {
+          write: async (b: Uint8Array) => void parts.push(b.slice()),
+          close: async () => {},
+        };
+      },
       false,
       mail.share(),
     );
@@ -63,6 +73,19 @@ w.__phone = {
     const blob = await store!.sound(id, mine, note);
     return { size: blob.size, type: blob.type };
   },
+  send: (id: string, to: string, name: string, bytes: number[]) =>
+    engine!.send(id, to, [new File([new Uint8Array(bytes)], name)], "For you"),
+  /** A file of this many zeros, too large to hand over byte by byte. */
+  sendZeros: (id: string, to: string, name: string, size: number) =>
+    engine!.send(id, to, [new File([new Uint8Array(size)], name)], ""),
+  sizes: () =>
+    [...files.values()].map((f) => f.reduce((n, b) => n + b.length, 0)),
+  accept: (id: string) => engine!.accept(id),
+  told: () => told,
+  files: () =>
+    Object.fromEntries(
+      [...files].map(([k, f]) => [k, f.flatMap((b) => [...b])]),
+    ),
   hand: (id: string) => engine!.hand_over(id),
   wake: (id: string) =>
     engine!.wake_me(

@@ -1,11 +1,11 @@
-// With every optional module off, the desktop window is the one 0.6.0 had:
-// the same elements, attributes and words, and the same questions to the core.
-// `zero-footprint.json` was recorded from the window at the tag v0.6.0, with a
-// trusted friend saved who is allowed everything. A deliberate change to a core
-// screen is recorded again with BLOOP_RECORD=1, and the difference reviewed.
-// This version offers Bloop Message, Bloop Interact and Bloop Reach, so Settings
-// has a switch for each, all off. Those are the only difference allowed, and they are
-// checked on their own.
+// With every optional module off, the window shows of each only its place at the
+// top and its switch in Settings, and asks the core nothing about it. Every
+// element, attribute and word is compared with `zero-footprint.json`, first
+// recorded at the tag v0.6.0, with a trusted friend saved who is allowed
+// everything. A deliberate change to a core screen is recorded again with
+// BLOOP_RECORD=1, and the difference reviewed. Recorded again on 2026-12-27:
+// the row of places, Settings in sections with About, and the Reply field of the
+// history behind a button. The questions to the core (`asked`) are those of 0.6.0.
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -132,7 +132,7 @@ const outline = (page: Page) =>
     return lines;
   });
 
-test("with every module off the window is exactly the one 0.6.0 had", async ({
+test("with every module off the window is exactly the recorded one, and asks what 0.6.0 asked", async ({
   page,
 }) => {
   // Whatever Settings writes for this computer's shortcut key.
@@ -153,11 +153,13 @@ test("with every module off the window is exactly the one 0.6.0 had", async ({
 
   // The additions: a switch that is off, and what it is for.
   for (const [name, words] of [
-    ["Bloop Message", /^small  ?Write to trusted friends/],
-    ["Bloop Interact", /^small  ?Call trusted people/],
-    ["Bloop Reach", /^small  ?Check on this computer/],
+    ["Messages", /^small  ?Write to your own devices/],
+    ["Calls", /^small  ?Call your own computers/],
+    ["Reach", /^small  ?Check on this computer/],
   ] as const) {
-    const from = seen.settings.findIndex((l) => l.endsWith(` ${name}`));
+    const from = seen.settings.findIndex(
+      (l) => l.trim().startsWith("label") && l.endsWith(` ${name}`),
+    );
     expect(from).toBeGreaterThan(0);
     const added = seen.settings.splice(from - 1, 4);
     expect(added[0].trim()).toBe("div");

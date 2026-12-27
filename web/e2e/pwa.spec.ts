@@ -67,7 +67,7 @@ test("pairing screen asks for a code and a name", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(ORIGIN);
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   const connect = page.getByRole("button", { name: "Connect", exact: true });
   await expect(connect).toBeDisabled();

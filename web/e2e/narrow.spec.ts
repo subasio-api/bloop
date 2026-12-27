@@ -1,4 +1,4 @@
-// Offline check at 320px (the narrowest phone): the Computers list with long
+// Offline check at 320px (the narrowest phone): the device list with long
 // names, the rename and disconnect questions, and the empty Recent text must
 // fit the screen, keep 44px touch targets, and raise no console error. Runs on
 // the stand-in engine of mock-app.html; no socket opens.
@@ -47,20 +47,20 @@ async function insideScreen(page: Page, scope: string) {
   expect(bad).toEqual([]);
 }
 
-test("the Computers list and empty Recent fit at 320px", async ({ page }) => {
+test("the device list and empty Recent fit at 320px", async ({ page }) => {
   const errors = await open(page);
-  const computers = page.getByRole("region", { name: "Computers" });
+  const computers = page.getByRole("region", { name: "Devices" });
   await expect(computers.getByText("Windows PC")).toBeVisible();
   await expect(computers.getByText("Alexandria's very long")).toBeVisible();
   await expect(page.getByRole("region", { name: "Recent" })).toContainText(
     "Nothing sent or received yet.",
   );
   expect(await fits(page)).toBe(true);
-  await insideScreen(page, '[aria-label="Computers"]');
+  await insideScreen(page, '[aria-label="Devices"]');
   await insideScreen(page, '[aria-label="Recent"]');
 
   // The row's small status text wraps rather than pushing the buttons out.
-  const buttons = computers.getByRole("button", { name: /^(Rename|Disconnect) / });
+  const buttons = computers.getByRole("button", { name: /^More about / });
   for (const b of await buttons.all()) {
     const box = (await b.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(44);
@@ -71,11 +71,12 @@ test("the Computers list and empty Recent fit at 320px", async ({ page }) => {
 
 test("rename and disconnect questions fit at 320px", async ({ page }) => {
   const errors = await open(page);
+  await page.getByRole("button", { name: `More about ${LONG}` }).click();
   await page.getByRole("button", { name: `Rename ${LONG}` }).click();
   const input = page.getByLabel("Name for this computer");
   await expect(input).toHaveValue(LONG);
   expect(await fits(page)).toBe(true);
-  await insideScreen(page, '[aria-label="Computers"]');
+  await insideScreen(page, "main");
   await page.getByRole("button", { name: "Cancel rename" }).click();
 
   await page.getByRole("button", { name: `Disconnect ${LONG}`, exact: true }).click();
@@ -83,8 +84,9 @@ test("rename and disconnect questions fit at 320px", async ({ page }) => {
     page.getByRole("button", { name: `Confirm disconnect ${LONG}` }),
   ).toBeVisible();
   expect(await fits(page)).toBe(true);
-  await insideScreen(page, '[aria-label="Computers"]');
+  await insideScreen(page, "main");
   await page.getByRole("button", { name: `Keep ${LONG}` }).click();
+  await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByText("Windows PC")).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -229,7 +231,7 @@ test("the Pair screen's idle, connecting, error and safety ID fit at 320px", asy
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   await page.goto(PAGE);
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   type M = { answer(r: object | string): void };
   const answer = (r: object | string) =>
@@ -332,15 +334,16 @@ test("a Recent row with a presence word and a button fits at 320px", async ({
   expect(errors).toEqual([]);
 });
 
-test("the Computers list with long names does not overflow at 1280px", async ({
+test("the device list with long names does not overflow at 1280px", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const errors = await open(page);
-  const computers = page.getByRole("region", { name: "Computers" });
+  const computers = page.getByRole("region", { name: "Devices" });
   await expect(computers.getByText("Alexandria's very long")).toBeVisible();
   expect(await fits(page)).toBe(true);
-  await insideScreen(page, '[aria-label="Computers"]');
+  await insideScreen(page, '[aria-label="Devices"]');
+  await page.getByRole("button", { name: `More about ${LONG}` }).click();
   await page.getByRole("button", { name: `Rename ${LONG}` }).click();
   await expect(page.getByLabel("Name for this computer")).toHaveValue(LONG);
   expect(await fits(page)).toBe(true);
@@ -352,7 +355,7 @@ test("the Computers list with long names does not overflow at 1280px", async ({
     page.getByRole("button", { name: `Confirm disconnect ${LONG}` }),
   ).toBeVisible();
   expect(await fits(page)).toBe(true);
-  await insideScreen(page, '[aria-label="Computers"]');
+  await insideScreen(page, "main");
   expect(errors).toEqual([]);
 });
 

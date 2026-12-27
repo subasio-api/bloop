@@ -1,12 +1,11 @@
-// The page for one computer in Bloop Reach, and the switch for all of it. A
-// page of its own over the main one, with a way back. Nothing of it exists while
+// The page for one computer in Bloop Reach. A page of its own over the main one, with a way back. Nothing of it exists while
 // Reach is off.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft } from "lucide-react";
 import { clock } from "../ui/format";
 import { INSECURE, spelled, wayOf } from "./approve";
 import { AgentPeek } from "./agent";
-import type { Bloop, Device } from "./bloop";
+import type { Device } from "./bloop";
 import { size } from "./flow";
 import {
   AWAY,
@@ -578,41 +577,5 @@ export function PulseView({
         </small>
       )}
     </main>
-  );
-}
-
-export function ReachSettings({ bloop }: { bloop: Bloop }) {
-  const [problem, setProblem] = useState("");
-  return (
-    <details className="settings" data-reach-settings>
-      <summary>Bloop Reach{bloop.reach ? " · On" : ""}</summary>
-      <div className="panel">
-        <label className="switch">
-          <span className="grow">Bloop Reach</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={bloop.reach}
-            onChange={(e) =>
-              setProblem(
-                bloop.setReach(e.target.checked)
-                  ? ""
-                  : "This browser won’t remember that, so nothing changed.",
-              )
-            }
-          />
-        </label>
-        <small>
-          Check on your own computer, use one of its windows, and approve
-          commands for it from here. It
-          has to be turned on there too, and allowed each time.
-        </small>
-        {problem && (
-          <small className="bad" role="alert">
-            {problem}
-          </small>
-        )}
-      </div>
-    </details>
   );
 }

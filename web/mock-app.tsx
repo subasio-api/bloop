@@ -40,6 +40,11 @@ type Mock = {
   pairs: { code: string; name: string }[];
   /** Answers the pending pairing: a computer, or an error message. */
   answer(reply: object | string): void;
+  /** The names codes were shown with, how many codes ended, and what happens
+      to the last one: a device typed it, or why it ended. */
+  shows: string[];
+  hidden: number;
+  joined(who: object | string): void;
   /** Each reply the screens handed the engine: where, about what, and the text. */
   replies: { route: string; re: string; text: string }[];
   /** Each quick note the screens handed the engine: where, and the text. */
@@ -148,6 +153,9 @@ const mock: Mock = {
   sends: [],
   pairs: [],
   answer: () => {},
+  shows: [],
+  hidden: 0,
+  joined: () => {},
   replies: [],
   notes: [],
   refuse: "",
@@ -370,6 +378,23 @@ const startMock = async (
       if (mock.refuse) throw new Error(mock.refuse);
       mock.notes.push({ route, text });
     },
+    show: async (name: string) => {
+      mock.shows.push(name);
+      if (mock.refuse) throw new Error(mock.refuse);
+      const wait = new Promise<string>((ok, no) => {
+        mock.joined = (who) =>
+          typeof who === "string"
+            ? no(new Error(who))
+            : ok(JSON.stringify(who));
+      });
+      wait.catch(() => {});
+      return {
+        code: () => "4821 violet lantern moss",
+        wait: () => wait,
+        free: () => void mock.hidden++,
+      };
+    },
+    joins: () => {},
     // Stays pending until a check answers it, so the "Connecting…" state can
     // be seen. The answer is the computer's JSON, or an error message.
     pair: (code: string, name: string) =>

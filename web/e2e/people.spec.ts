@@ -56,17 +56,18 @@ for (const [width, height] of [
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     await page.goto(PAGE);
 
-    const computers = page.getByRole("region", { name: "Computers" });
-    const rows = computers.locator(".trust");
-    await expect(rows).toHaveCount(2);
-    await expect(rows.nth(0)).toHaveText("Your device · Code AB12 AB12 AB12 AB12");
-    await expect(rows.nth(1)).toHaveText("Your device · Code CD34 CD34 CD34 CD34");
-
-    // Each line stays inside the screen, even beside a long name.
-    for (let i = 0; i < 2; i++) {
-      const box = (await rows.nth(i).boundingBox())!;
+    // Each says so on its own page, inside the screen even beside a long name.
+    for (const [d, code] of [
+      [MAC, "AB12 AB12 AB12 AB12"],
+      [PC, "CD34 CD34 CD34 CD34"],
+    ] as const) {
+      await page.getByRole("button", { name: `More about ${d.name}` }).click();
+      const line = page.locator(".trust");
+      await expect(line).toHaveText(`Your device · Code ${code}`);
+      const box = (await line.boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
+      await page.getByRole("button", { name: "Back" }).click();
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),

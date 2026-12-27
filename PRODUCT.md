@@ -17,7 +17,8 @@ No account, subscription, advertising, telemetry or Bloop server. GitHub hosts t
 ## After 0.6.0: built, not released
 None of this is in 0.6.0. Each version is on its own local branch and contains the ones before it. Everything is off until turned on. Automated checks only: no real phone, Windows hardware or second computer has run any of it.
 
-1. **0.7.0, Message**: encrypted messages between trusted friends, with replies, files, search and voice notes recorded on a phone.
+1. **0.7.0, Message**: encrypted messages between your own devices and trusted friends, with replies, files, search and voice notes recorded on a phone.
 2. **0.8.0, Reach Policy and Pulse**: rules for what your own devices may ask of each other, their status, and commands the person signs.
 3. **0.9.0, Interact Voice and Unified Screen (Glass)**: calls, and showing or using one window.
 4. **1.0.0, Reach Pilot**: an agent the person already uses may read windows that are not private, and clicks, types or runs only what they sign on their phone.
+5. **After the pilot**: phones pair with phones and send each other files and messages; each feature has a place of its own on the phone and the desktop. A phone still cannot be called or reached.

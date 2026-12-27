@@ -70,11 +70,14 @@ test("the phone screen names the personal relay and keeps it out of the slow wor
   const { existsSync, readFileSync } = await import("node:fs");
   const { resolve } = await import("node:path");
   // Works whether the runner starts in the repo root or in web/.
-  const file = ["web/main.tsx", "main.tsx"]
-    .map((p) => resolve(process.cwd(), p))
-    .find((p) => existsSync(p));
-  expect(file, "web/main.tsx not found").toBeTruthy();
-  const main = readFileSync(file!, "utf8");
-  expect(main).toContain('"Personal relay": "Ready · through your personal relay"');
+  const read = (name: string) => {
+    const file = [`web/${name}`, name]
+      .map((p) => resolve(process.cwd(), p))
+      .find((p) => existsSync(p));
+    expect(file, `web/${name} not found`).toBeTruthy();
+    return readFileSync(file!, "utf8");
+  };
+  const main = read("main.tsx");
+  expect(read("sections.tsx")).toContain('"Personal relay": "Ready · through your personal relay"');
   expect(main).toContain("routeOf(t.direct, t.personal)");
 });

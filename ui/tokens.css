@@ -596,6 +596,7 @@ code {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr));
   gap: 12px;
+  align-items: start;
   overflow: visible;
 }
 .peers .peer {
@@ -895,9 +896,34 @@ aside[role="alert"] small {
 /* Bloop Message. None of this is on the page while it is off. */
 .peer-line {
   display: flex;
+  flex-direction: column;
   align-items: stretch;
-  gap: 8px;
   min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.peers .peer-line .peer {
+  border-color: transparent;
+}
+.peers .peer-line .peer:hover {
+  border-color: var(--edge);
+}
+.peer-does {
+  display: flex;
+  border-top: 1px solid var(--line);
+}
+.peer-does button {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding-inline: 8px;
+  border-color: transparent;
+  background: none;
+  font-size: 13px;
+}
+.peer-does button:hover {
+  background: color-mix(in srgb, var(--control), var(--ink) 6%);
 }
 .peers .peer-line .peer {
   flex: 1;
@@ -1225,4 +1251,115 @@ aside.call[role="alert"] {
   min-height: 56px;
   justify-content: flex-start;
   text-align: left;
+}
+/* The parts of the window. */
+.places {
+  display: flex;
+  gap: 4px;
+  max-width: 1040px;
+  margin: -8px auto 0;
+  padding: 0 24px;
+}
+.places button {
+  position: relative;
+  min-height: 44px;
+  padding: 0 12px;
+  border-color: transparent;
+  border-radius: var(--radius) var(--radius) 0 0;
+  background: none;
+  color: var(--muted);
+}
+.places button:hover,
+.places button[aria-current] {
+  color: var(--ink);
+}
+.places button[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 8px -1px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+.places .live {
+  background: #e5484d;
+}
+@media (max-width: 750px) {
+  .places {
+    padding: 0 8px;
+  }
+}
+.intro {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  max-width: 620px;
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.intro > svg {
+  width: 28px;
+  height: 28px;
+  color: var(--focus);
+}
+.intro p {
+  margin: 0;
+}
+.steps {
+  margin: 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 8px;
+  color: var(--muted);
+}
+.steps li::marker {
+  color: var(--ink);
+  font-weight: 600;
+}
+.feature .heading {
+  margin-top: 0;
+}
+.feature .steps {
+  margin-bottom: 12px;
+}
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.rows .row {
+  min-height: 68px;
+  padding: 12px 16px;
+}
+.rows .row + .row {
+  border-top: 1px solid var(--line);
+}
+.rows .row > svg {
+  width: 24px;
+  height: 24px;
+  color: var(--muted);
+}
+.reply-to {
+  min-height: 32px;
+  padding: 0;
+}
+.sheet > h3:first-of-type {
+  margin-top: 0;
+}
+.line.about {
+  min-height: 40px;
+  margin: 0;
+}
+/* What a setting means belongs to it, above the line. */
+.sheet label:has(+ small) {
+  border-bottom: none;
+}
+.sheet label + small {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
 }

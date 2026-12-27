@@ -170,11 +170,15 @@ for (const [name, width, height] of [
       [MAC, PC],
     );
     const crashes = await paired(page);
-    await expect(page.getByLabel("Computers")).toContainText("MacBook");
-    await expect(page.getByLabel("Computers")).toContainText("Office PC");
+    await expect(page.getByLabel("Devices", { exact: true })).toContainText(
+      "MacBook",
+    );
+    await expect(page.getByLabel("Devices", { exact: true })).toContainText(
+      "Office PC",
+    );
     await pick(page, "a.jpg");
     // No guessing between two: the choice is the tap on a computer.
-    await expect(page.getByText("Tap a computer below to send.")).toBeVisible();
+    await expect(page.getByText("Tap a device below to send.")).toBeVisible();
     await expect(
       page.getByRole("button", { name: "Send to MacBook" }),
     ).toHaveCount(0);
@@ -192,7 +196,7 @@ for (const [name, width, height] of [
       "Keep Bloop open",
     );
     // Nothing is left staged for the other computer.
-    await expect(page.getByText("Tap a computer below to send.")).toHaveCount(0);
+    await expect(page.getByText("Tap a device below to send.")).toHaveCount(0);
     expect(crashes).toEqual([]);
   });
 }
@@ -255,15 +259,14 @@ test("a send in flight shows the screen-on cue and holds a wake lock", async ({
   const crashes = await paired(page);
   await pick(page, "a.jpg");
   await page.getByLabel("Message (optional)").fill("for you");
-  await page
-    .getByRole("button", { name: "Send to MacBook" })
-    .last()
-    .click();
+  await page.getByRole("button", { name: "Send to MacBook" }).last().click();
   const cue = page.locator(".hint[role=status]");
   await expect(cue).toContainText("Keep Bloop open");
   await expect(cue).toHaveAttribute("data-screen", "on");
   expect((await locks(page)).asked).toBeGreaterThan(0);
-  await expect(page.getByRole("button", { name: /^Cancel a\.jpg/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^Cancel a\.jpg/ }),
+  ).toBeVisible();
   expect(crashes).toEqual([]);
 });
 
@@ -273,10 +276,7 @@ test("canceling a send releases the wake lock and drops the screen-on cue", asyn
   await page.setViewportSize({ width: 375, height: 812 });
   const crashes = await paired(page);
   await pick(page, "a.jpg");
-  await page
-    .getByRole("button", { name: "Send to MacBook" })
-    .last()
-    .click();
+  await page.getByRole("button", { name: "Send to MacBook" }).last().click();
   const cue = page.locator(".hint[role=status]");
   await expect(cue).toHaveAttribute("data-screen", "on");
   await expect.poll(async () => (await locks(page)).open).toBe(1);
@@ -312,6 +312,7 @@ for (const [name, width, height] of [
           return r.left >= 0 && r.right <= innerWidth;
         }),
       ).toBe(true);
+    await page.getByRole("button", { name: "More about MacBook" }).click();
     await page.getByRole("button", { name: "Rename MacBook" }).click();
     await expect(field).toBeFocused();
     await expect(field).toHaveValue("MacBook");
@@ -319,14 +320,20 @@ for (const [name, width, height] of [
     await field.fill("  Desk   Mac  ");
     await page.getByRole("button", { name: "Save name" }).click();
     await expect(field).toHaveCount(0);
-    await expect(page.getByLabel("Computers")).toContainText("Desk Mac");
-    await expect(page.getByLabel("Computers")).not.toContainText("MacBook");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "Desk Mac",
+    );
+    await expect(page.getByRole("heading", { level: 1 })).not.toContainText(
+      "MacBook",
+    );
     // An empty name changes nothing.
     await page.getByRole("button", { name: "Rename Desk Mac" }).click();
     await field.fill("   ");
     await field.press("Enter");
     await expect(field).toHaveCount(0);
-    await expect(page.getByLabel("Computers")).toContainText("Desk Mac");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "Desk Mac",
+    );
     // Cancelling, or pressing Escape, changes nothing.
     await page.getByRole("button", { name: "Rename Desk Mac" }).click();
     await field.fill("Other");
@@ -336,14 +343,20 @@ for (const [name, width, height] of [
     await field.fill("Other");
     await field.press("Escape");
     await expect(field).toHaveCount(0);
-    await expect(page.getByLabel("Computers")).toContainText("Desk Mac");
-    await expect(page.getByLabel("Computers")).not.toContainText("Other");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "Desk Mac",
+    );
+    await expect(page.getByRole("heading", { level: 1 })).not.toContainText(
+      "Other",
+    );
     const saved = await page.evaluate(() =>
       JSON.parse(localStorage.getItem("bloop.devices")!),
     );
     expect(saved).toEqual([{ ...MAC, name: "Desk Mac" }]);
     await page.reload();
-    await expect(page.getByLabel("Computers")).toContainText("Desk Mac");
+    await expect(page.getByLabel("Devices", { exact: true })).toContainText(
+      "Desk Mac",
+    );
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth > innerWidth,
@@ -377,6 +390,7 @@ for (const [name, width, height] of [
     const stored = () =>
       page.evaluate(() => JSON.parse(localStorage.getItem("bloop.devices")!));
 
+    await page.getByRole("button", { name: "More about MacBook" }).click();
     // Keep, and Escape, leave the computer paired.
     await ask();
     await expect(confirm).toBeVisible();
@@ -389,7 +403,9 @@ for (const [name, width, height] of [
     ).toBe(true);
     await page.getByRole("button", { name: "Keep MacBook" }).click();
     await expect(confirm).toHaveCount(0);
-    await expect(page.getByLabel("Computers")).toContainText("MacBook");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(
+      "MacBook",
+    );
     await ask();
     await confirm.press("Escape");
     await expect(confirm).toHaveCount(0);
@@ -404,7 +420,7 @@ for (const [name, width, height] of [
     await ask();
     await confirm.click();
     await expect(
-      page.getByRole("heading", { name: "Connect your computer" }),
+      page.getByRole("heading", { name: "Connect a device" }),
     ).toBeVisible();
     expect(await stored()).toEqual([]);
     expect(crashes).toEqual([]);

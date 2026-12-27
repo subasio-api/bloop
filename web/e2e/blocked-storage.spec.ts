@@ -38,9 +38,9 @@ test("a browser that refuses to save still opens and says so", async ({
   });
   await page.goto(ORIGIN);
 
-  await expect(page.getByLabel("Computers")).toContainText("MacBook");
-  await expect(page.getByLabel("Computers")).toContainText(
-    "won't save your computers",
+  await expect(page.getByLabel("Devices", { exact: true })).toContainText("MacBook");
+  await expect(page.getByLabel("Devices", { exact: true })).toContainText(
+    "won't save your devices",
   );
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > innerWidth,

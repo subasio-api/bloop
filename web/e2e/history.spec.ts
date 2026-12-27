@@ -233,12 +233,7 @@ async function sendAndFinish(page: Page, ending = "Complete") {
   const id = (await mock(page)).sent.at(-1)!;
   await push(page, { id, state: ending, done: 5, total: 5 });
   // Still on the live list, so not listed twice.
-  await expect(page.getByRole("region", { name: "Recent" })).toContainText(
-    "Nothing sent or received yet.",
-  );
-  await expect(
-    page.getByRole("button", { name: "Clear recent transfers" }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Recent" })).toHaveCount(0);
   await page.getByRole("button", { name: "Remove a.jpg from the list" }).click();
   return id;
 }
@@ -265,7 +260,7 @@ for (const [label, width, height] of [
     const here = recent.locator("[data-presence]");
     await expect(here).toHaveCount(1);
     await expect(here).toHaveText(/^(Offline|Checking…)$/);
-    const computers = page.getByRole("region", { name: "Computers" });
+    const computers = page.getByRole("region", { name: "Devices" });
     await expect
       .poll(async () => {
         const word = await here.getAttribute("data-presence");
@@ -412,7 +407,7 @@ test("an entry for a removed computer says so and offers no send again", async (
   const errors = await open(page);
   const recent = page.getByRole("region", { name: "Recent" });
   await expect(recent.getByText("holiday-photos-final-version-2.jpg")).toBeVisible();
-  await expect(recent.getByText("Computer removed")).toBeVisible();
+  await expect(recent.getByText("Device removed")).toBeVisible();
   await expect(recent.locator("[data-presence]")).toHaveCount(1);
   await expect(recent.getByRole("button", { name: /again/ })).toHaveCount(0);
   expect(
@@ -566,6 +561,7 @@ test("disconnecting answers a waiting request instead of leaving it", async ({
     total: 3,
   });
   await expect(page.getByText("r.txt").first()).toBeVisible();
+  await page.getByRole("button", { name: "More about MacBook" }).click();
   await page
     .getByRole("button", { name: "Disconnect MacBook", exact: true })
     .click();
@@ -573,7 +569,7 @@ test("disconnecting answers a waiting request instead of leaving it", async ({
     .getByRole("button", { name: "Confirm disconnect MacBook" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   const asked = await page.evaluate(
     () => (window as unknown as { __mock: { asked: string[] } }).__mock.asked,
@@ -586,6 +582,7 @@ test("disconnecting a computer forgets its transfers", async ({ page }) => {
   const errors = await open(page);
   await sendAndFinish(page);
   await expect(page.getByRole("region", { name: "Recent" })).toBeVisible();
+  await page.getByRole("button", { name: "More about MacBook" }).click();
   await page
     .getByRole("button", { name: "Disconnect MacBook", exact: true })
     .click();
@@ -593,7 +590,7 @@ test("disconnecting a computer forgets its transfers", async ({ page }) => {
     .getByRole("button", { name: "Confirm disconnect MacBook" })
     .click();
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   expect(await stored(page)).toEqual([]);
   expect(errors).toEqual([]);

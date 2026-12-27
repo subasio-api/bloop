@@ -288,6 +288,7 @@ for (const [name, width, height] of [
   }) => {
     await page.setViewportSize({ width, height });
     const errors = await open(page);
+    await page.locator('[data-tab="settings"]').click();
     const box = page.locator("[data-relay-settings]");
     // Folded by default: most people never need it.
     await expect(box).not.toHaveAttribute("open", /.*/);
@@ -357,6 +358,7 @@ test("a relay change is refused while a request waits, and when the engine refus
     total: 9,
   });
   await expect(page.locator("section.panel", { hasText: "slides.pdf" })).toBeVisible();
+  await page.locator('[data-tab="settings"]').click();
   const box = page.locator("[data-relay-settings]");
   await box.locator("summary").click();
   const field = box.getByLabel("Relay address");
@@ -391,6 +393,7 @@ test("a relay change is refused while a request waits, and when the engine refus
 test("a relay kept from before is used from the first start and shown", async ({ page }) => {
   const errors = await open(page, "https://home.example.org");
   expect((await mockOf(page)).relays[0]).toBe("https://home.example.org");
+  await page.locator('[data-tab="settings"]').click();
   const box = page.locator("[data-relay-settings]");
   await expect(box.locator("summary")).toHaveText("Your relay · home.example.org");
   await box.locator("summary").click();

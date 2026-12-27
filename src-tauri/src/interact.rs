@@ -75,7 +75,7 @@ struct Pick {
     private: bool,
 }
 pub(crate) async fn run(d: &Desktop, n: &Arc<Node>, op: Op, value: String) -> Result<Value> {
-    anyhow::ensure!(n.call_changed().is_some(), "Bloop Interact is off.");
+    anyhow::ensure!(n.call_changed().is_some(), "Calls are off.");
     let blind = |why| anyhow::anyhow!(sentence(why));
     match op {
         Op::Call => n.call(commands::transfer::address(d, n, &value)?)?,

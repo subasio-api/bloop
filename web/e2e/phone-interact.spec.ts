@@ -58,16 +58,22 @@ test("off by default, with nothing of it on the page, kept or asked", async ({
   await launch(page);
   const call = page.getByRole("button", { name: "Call Studio" });
   await expect(call).toHaveCount(0);
-  await page.getByText("Bloop Interact", { exact: true }).first().click();
-  const toggle = page.getByRole("switch", { name: "Bloop Interact" });
-  await expect(toggle).not.toBeChecked();
+  await page.locator('[data-tab="calls"]').click();
+  const on = page.getByRole("button", { name: "Turn on Calls" });
+  // Off, the page says what it is for and what the computer has to do.
+  await expect(page.locator("main")).toContainText("allow this phone");
+  await expect(page.locator("main")).toContainText("can’t be called yet");
   expect(
     await page.evaluate(() => localStorage.getItem("bloop.interact")),
   ).toBeNull();
-  await toggle.check();
+  await on.click();
   await expect(call).toBeVisible();
   expect(await page.evaluate("window.__asked")).toBe(0);
+  await page.locator('[data-tab="settings"]').click();
+  const toggle = page.getByRole("switch", { name: "Calls" });
+  await expect(toggle).toBeChecked();
   await toggle.uncheck();
+  await page.locator('[data-tab="calls"]').click();
   await expect(call).toHaveCount(0);
 });
 
@@ -75,6 +81,7 @@ test("a call, a window in it, a file for them, and the end", async ({
   page,
 }) => {
   await launch(page, ON);
+  await page.locator('[data-tab="calls"]').click();
   await page.evaluate(() => ((window as any).__mock.call.channel = true));
   await page.getByRole("button", { name: "Call Studio" }).click();
   await expect(page.getByRole("status")).toHaveText("Calling Studio…");
@@ -144,6 +151,7 @@ test("a call, a window in it, a file for them, and the end", async ({
 
 test("why a call did not work, and calling again", async ({ page }) => {
   await launch(page, ON);
+  await page.locator('[data-tab="calls"]').click();
   await page.getByRole("button", { name: "Call Studio" }).click();
   await expect(page.getByRole("alert")).toHaveText(
     "There is no direct connection to Studio. Use the same Wi-Fi and try again.",
@@ -183,6 +191,7 @@ async function reach(page: Page) {
       }),
     allowed,
   );
+  await page.locator('[data-tab="reach"]').click();
   await page.getByRole("button", { name: "Reach Studio" }).click();
 }
 

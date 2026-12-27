@@ -287,7 +287,7 @@ test("off, nothing of messages is shown, asked or listened for; on, one button a
   const errors = await launch(page, { on: false });
   await expect(button(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Settings" }).click();
-  const choice = page.getByRole("checkbox", { name: "Bloop Message" });
+  const choice = page.getByRole("checkbox", { name: "Messages" });
   await expect(choice).not.toBeChecked();
   await expect(page.getByText(/Interact|Reach\b/)).toHaveCount(0);
   await expect(page.getByText("Deliver messages for")).toHaveCount(0);
@@ -383,7 +383,9 @@ test("what could not be sent stays written, with a plain reason", async ({
   await talk(page);
   await expect(box(page)).toHaveValue("Keep me");
   await box(page).fill("x".repeat(4001));
-  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await expect(
+    page.getByRole("dialog").getByRole("button", { name: "Send" }),
+  ).toBeDisabled();
   await expect(page.getByText("Keep it under 4,000 characters.")).toBeVisible();
 });
 
@@ -900,7 +902,7 @@ test("letting phones know is offered only with messages on, and starts off", asy
   await page.getByRole("button", { name: "Settings" }).click();
   const choice = page.getByRole("checkbox", { name: /^Let phones know/ });
   await expect(choice).toHaveCount(0);
-  await page.getByRole("checkbox", { name: "Bloop Message" }).check();
+  await page.getByRole("checkbox", { name: "Messages" }).check();
   await expect(choice).not.toBeChecked();
   await choice.click();
   expect((await asked(page, "message-ring"))[0].value).toBe("on");

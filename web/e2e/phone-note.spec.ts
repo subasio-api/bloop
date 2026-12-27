@@ -59,6 +59,7 @@ for (const [label, width, height] of [
   }) => {
     await page.setViewportSize({ width, height });
     const errors = await open(page);
+    await page.getByRole("button", { name: "More about MacBook" }).click();
     const toggle = page.getByRole("button", { name: "Send a note to MacBook" });
     await expect(toggle).toBeVisible();
     await toggle.click();
@@ -95,6 +96,8 @@ for (const [label, width, height] of [
     // The form closes, and a second computer has its own.
     await page.getByRole("button", { name: "Close note" }).click();
     await expect(box).toHaveCount(0);
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByRole("button", { name: "More about Office PC" }).click();
     await page.getByRole("button", { name: "Send a note to Office PC" }).click();
     await page.getByRole("textbox", { name: "Note to Office PC" }).fill("Hi");
     await page.getByRole("button", { name: "Send note" }).click();
@@ -112,6 +115,7 @@ test("a refused note keeps the text and shows the reason", async ({ page }) => {
   await page.evaluate(() => {
     (window as unknown as { __mock: Mock }).__mock.refuse = "Not delivered. Try again.";
   });
+  await page.getByRole("button", { name: "More about MacBook" }).click();
   await page.getByRole("button", { name: "Send a note to MacBook" }).click();
   const box = page.getByRole("textbox", { name: "Note to MacBook" });
   await box.fill("Missing slide 4");

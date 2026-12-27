@@ -1,6 +1,6 @@
 //! Bloop inside a phone's browser. The phone is an ordinary paired device with
-//! its own identity: it speaks `bloop/1`, so a computer needs nothing special to
-//! send to it or receive from it.
+//! its own identity: it speaks `bloop/1`, so a computer or another phone needs
+//! nothing special to send to it or receive from it.
 #![cfg(all(target_family = "wasm", target_os = "unknown"))]
 mod call;
 mod glass;
@@ -24,7 +24,7 @@ use protocol::{
     messages::{self, BUSY, CANCELED, FAILED},
     note::{REFUSED, TAKEN, check_input, is_id},
     outdated_peer,
-    pairing::{Me, PAIR_ALPN, PairCode, put, take},
+    pairing::{Me, PAIR_ALPN, PairCode, Paired, answer, put, take},
     parse_device, settle_home,
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
@@ -54,7 +54,12 @@ enum Wish {
 /// refused before a byte is read.
 async fn open_endpoint(secret: &[u8; 32], home: Home, mail: bool) -> Result<(Endpoint, Direct)> {
     let direct = Direct::default();
-    let mut alpns = vec![PRESENCE_ALPN.to_vec(), ALPN.to_vec(), NOTE_ALPN.to_vec()];
+    let mut alpns = vec![
+        PRESENCE_ALPN.to_vec(),
+        ALPN.to_vec(),
+        NOTE_ALPN.to_vec(),
+        DIRECT_ALPN.to_vec(),
+    ];
     if mail {
         // First, so a computer that offers both brings messages and not notes.
         alpns.insert(0, protocol::MSG_ALPN.to_vec());
@@ -67,6 +72,7 @@ async fn open_endpoint(secret: &[u8; 32], home: Home, mail: bool) -> Result<(End
             QuicTransportConfig::builder()
                 .stream_receive_window((8u32 << 20).into())
                 .receive_window((16u32 << 20).into())
+                .send_window(ON_THE_WAY)
                 .build(),
         )
         .bind()
@@ -82,6 +88,9 @@ struct Shared {
     tell: Function,
     /// `(transfer, file, name) -> sink`, where a sink has `write` and `close`.
     store: Function,
+    /// `(device, offer) -> answer`: the page's end of a direct channel that
+    /// another phone asks for. Only browsers can make one.
+    joins: RefCell<Option<Function>>,
     saved: RefCell<Vec<EndpointId>>,
     wishes: RefCell<HashMap<String, watch::Sender<Wish>>>,
     partial: RefCell<HashMap<String, receive::Partial>>,
@@ -104,6 +113,10 @@ struct Shared {
 }
 /// Connections closed with this are dialed again, and files continue.
 const AGAIN: u32 = 1;
+/// The most a phone sends before it is confirmed. A browser's channel sends
+/// again whatever got lost, and after a burst that overran the other end it does
+/// so for many seconds, a few packets at a time.
+const ON_THE_WAY: u64 = 512 << 10;
 /// How long files wait for a direct channel that is being set up. The relays
 /// are slow, and a file on them would hold up the setup itself.
 const PATIENCE: Duration = Duration::from_secs(10);
@@ -316,6 +329,7 @@ impl Engine {
             home,
             tell,
             store,
+            joins: Default::default(),
             saved: Default::default(),
             wishes: Default::default(),
             partial: Default::default(),
@@ -360,7 +374,54 @@ impl Engine {
     pub fn saved(&self, ids: Vec<String>) {
         *self.0.saved.borrow_mut() = ids.iter().filter_map(|id| id.parse().ok()).collect();
     }
-    /// Enter the code a computer shows. Returns `{id, name, route}`.
+    /// `(device, offer) -> Promise<answer>` for a phone that asks this one for a
+    /// direct channel. Without it other phones stay on the relays.
+    pub fn joins(&self, answer: Function) {
+        *self.0.joins.borrow_mut() = Some(answer);
+    }
+    /// Show a code for another device to type. It ends with `Showing`.
+    pub async fn show(&self, name: String) -> Js<Showing> {
+        async {
+            let code = PairCode::generate();
+            // Anyone can work out this address; only the words are secret.
+            let meeting = browser_endpoint(Home::Public)
+                .secret_key(code.meeting())
+                .alpns(vec![PAIR_ALPN.to_vec()])
+                .bind()
+                .await?;
+            if timeout(Duration::from_secs(15), meeting.online())
+                .await
+                .is_err()
+            {
+                meeting.close().await;
+                anyhow::bail!("Could not make a code. Check your connection and try again.");
+            }
+            let (ending, ended) = oneshot::channel::<()>();
+            let (found, result) = oneshot::channel();
+            let shared = self.0.clone();
+            let text = code.to_string();
+            spawn_local(async move {
+                let me = || me(&shared, &name);
+                let paired = tokio::select! {
+                    r = answer(&meeting, &code, me) => Some(r),
+                    // The page let go of it.
+                    _ = ended => None,
+                };
+                meeting.close().await;
+                if let Some(r) = paired {
+                    let _ = found.send(r);
+                }
+            });
+            anyhow::Ok(Showing {
+                code: text,
+                result: RefCell::new(Some(result)),
+                _ending: ending,
+            })
+        }
+        .await
+        .map_err(js)
+    }
+    /// Enter the code another device shows. Returns `{id, name, route, phone}`.
     pub async fn pair(&self, code: &str, name: &str) -> Js<JsValue> {
         self.pair_with(code, name).await.map_err(js)
     }
@@ -504,7 +565,7 @@ impl Engine {
         }
     }
     async fn reply_with(&self, route: &str, re: &str, text: &str) -> Result<()> {
-        const NOT_A_TRANSFER: &str = "Replies need a transfer with a computer.";
+        const NOT_A_TRANSFER: &str = "Replies need a transfer with another device.";
         ensure!(is_id(re), NOT_A_TRANSFER);
         // Never cut short silently: the page says how long a reply may be.
         let text = check_input(text).map_err(anyhow::Error::msg)?;
@@ -515,7 +576,7 @@ impl Engine {
         let to = self.0.route(route)?;
         ensure!(
             self.0.saved.borrow().contains(&to.id),
-            "This phone is not connected to that computer"
+            "This phone is not connected to that device"
         );
         let c = timeout(
             Duration::from_secs(15),
@@ -525,7 +586,7 @@ impl Engine {
         .ok()
         .and_then(|c| c.ok())
         .context(
-            "Not delivered. The computer is unreachable, or its Bloop is too old for replies.",
+            "Not delivered. The other device is unreachable, or its Bloop is too old for replies.",
         )?;
         let answer = timeout(Duration::from_secs(20), async {
             let (mut s, mut r) = c.open_bi().await?;
@@ -538,7 +599,7 @@ impl Engine {
         match answer {
             Ok(Ok(TAKEN)) => Ok(()),
             Ok(Ok(_)) => anyhow::bail!(
-                "The computer did not keep it. It may be busy, or no longer have this transfer."
+                "The other device did not keep it. It may be busy, or no longer have this transfer."
             ),
             _ => anyhow::bail!("Not delivered. Try again."),
         }
@@ -559,7 +620,7 @@ impl Engine {
                 Ok(Ok(c)) => break Ok(c),
                 _ if since.elapsed() > Duration::from_secs(30) => {
                     break Err(anyhow::anyhow!(
-                        "No computer is showing that code. Check the number, and that the code is still on its screen."
+                        "No device is showing that code. Check the number, and that the code is still on its screen."
                     ));
                 }
                 _ => sleep(Duration::from_secs(1)).await,
@@ -569,23 +630,59 @@ impl Engine {
             let c = c?;
             // The card carries our relay, so the computer can find us later.
             let _ = timeout(Duration::from_secs(5), self.0.endpoint.online()).await;
-            let me = Me {
-                secret: self.0.endpoint.secret_key(),
-                route: device_code(&self.0.endpoint.addr()),
-                name,
-            };
+            let me = me(&self.0, name);
             let paired = timeout(Duration::from_secs(20), me.join(&c, &code)).await;
             c.close(0u32.into(), b"done");
-            paired.context("The computer stopped answering. Try again.")?
+            paired.context("The other device stopped answering. Try again.")?
         }
         .await;
         meeting.close().await;
-        let paired = result?;
-        Ok(json(serde_json::json!({
-            "id": paired.id.to_string(),
-            "name": paired.name,
-            "route": paired.route,
-        })))
+        Ok(found(result?))
+    }
+}
+/// What this phone tells a device it pairs with.
+fn me<'a>(shared: &'a Shared, name: &'a str) -> Me<'a> {
+    Me {
+        secret: shared.endpoint.secret_key(),
+        route: device_code(&shared.endpoint.addr()),
+        name,
+        phone: true,
+    }
+}
+/// A paired device as the page keeps it.
+fn found(paired: Paired) -> JsValue {
+    json(serde_json::json!({
+        "id": paired.id.to_string(),
+        "name": paired.name,
+        "route": paired.route,
+        "phone": paired.phone,
+    }))
+}
+/// A code on screen. Freeing it ends the code.
+#[wasm_bindgen]
+pub struct Showing {
+    code: String,
+    result: RefCell<Option<oneshot::Receiver<Result<Paired>>>>,
+    _ending: oneshot::Sender<()>,
+}
+#[wasm_bindgen]
+impl Showing {
+    pub fn code(&self) -> String {
+        self.code.clone()
+    }
+    /// Resolves with the device that typed the code, as `pair` does. Once.
+    pub fn wait(&self) -> js_sys::Promise {
+        let result = self.result.borrow_mut().take();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let result = match result {
+                Some(r) => r.await.context("Pairing stopped."),
+                None => Err(anyhow::anyhow!("Pairing stopped.")),
+            };
+            match result.and_then(|r| r) {
+                Ok(paired) => Ok(found(paired)),
+                Err(e) => Err(js(e).into()),
+            }
+        })
     }
 }
 /// The page's end of a direct channel. Freeing it closes the route.
@@ -608,7 +705,15 @@ async fn listen(shared: Rc<Shared>) {
         spawn_local(async move {
             let Ok(c) = incoming.await else { return };
             if c.alpn() == PRESENCE_ALPN {
+                if ensure_saved(&shared, &c).is_ok() {
+                    // Another phone woke up. The page may open a channel now.
+                    let from = c.remote_id().to_string();
+                    shared.tell(serde_json::json!({"state": "Here", "from": from}));
+                }
                 let _ = timeout(Duration::from_secs(5), c.closed()).await;
+            } else if c.alpn() == DIRECT_ALPN {
+                let _ = join(&shared, &c).await;
+                hang_up(&c, 0, "");
             } else if c.alpn() == NOTE_ALPN {
                 if take_note(&shared, &c).await.is_err() {
                     hang_up(&c, FAILED, "Not delivered");
@@ -624,6 +729,35 @@ async fn listen(shared: Rc<Shared>) {
             }
         });
     }
+}
+/// Another phone asks for a direct channel. Our addresses are only for devices
+/// the person connected, and the connection proves who asks.
+async fn join(shared: &Shared, c: &Connection) -> Result<()> {
+    ensure_saved(shared, c)?;
+    let joins = shared.joins.borrow().clone().context("Not offered")?;
+    let id = c.remote_id();
+    let answer = timeout(Duration::from_secs(15), async {
+        let (mut s, mut r) = c.accept_bi().await?;
+        let offer = String::from_utf8(take(&mut r).await?)?;
+        // Files wait for the channel, as they do at the other end.
+        shared.opening.borrow_mut().insert(id, Instant::now());
+        let made = joins
+            .call2(&JsValue::NULL, &id.to_string().into(), &offer.into())
+            .map_err(|_| anyhow::anyhow!("No channel"))?;
+        let made = wasm_bindgen_futures::JsFuture::from(js_sys::Promise::resolve(&made))
+            .await
+            .ok()
+            .and_then(|v| v.as_string())
+            .context("No channel")?;
+        put(&mut s, made.as_bytes()).await?;
+        s.finish()?;
+        anyhow::Ok(())
+    })
+    .await?;
+    answer?;
+    // The other phone hangs up once it has read the answer.
+    let _ = timeout(Duration::from_secs(5), c.closed()).await;
+    Ok(())
 }
 /// The largest note frame read, well above `Note::TEXT` characters.
 const NOTE_BYTES: usize = 8 * 1024;
@@ -665,7 +799,7 @@ fn heard(from: &str, note: &Note) -> serde_json::Value {
 fn ensure_saved(shared: &Shared, c: &Connection) -> Result<()> {
     ensure!(
         shared.saved.borrow().contains(&c.remote_id()),
-        "This phone is not connected to that computer"
+        "This phone is not connected to that device"
     );
     Ok(())
 }

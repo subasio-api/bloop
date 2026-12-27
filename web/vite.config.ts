@@ -1,5 +1,23 @@
 import { defineConfig, loadEnv } from "vite";
+// @ts-expect-error: only this file runs in Node, so its types are not installed.
+import { execFileSync } from "node:child_process";
+import { version } from "../src-tauri/tauri.conf.json";
 import { checkOrigin } from "./origin";
+
+/** Which commit this is made of, with a + when files were changed since. Two
+    builds can have the same version, and the person should see which it is. */
+function build() {
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { stdio: ["ignore", "pipe", "ignore"] })
+      .toString()
+      .trim();
+  try {
+    const own = git("status", "--porcelain", "--untracked-files=no");
+    return git("rev-parse", "--short=7", "HEAD") + (own ? "+" : "");
+  } catch {
+    return "";
+  }
+}
 
 const page = (name: string) =>
   decodeURIComponent(new URL(`./${name}.html`, import.meta.url).pathname);
@@ -13,7 +31,11 @@ export default defineConfig(({ mode }) => {
   return {
     base: "./",
     // The app compares this with where it is running, at startup.
-    define: { __BLOOP_ORIGIN__: JSON.stringify(origin ?? "") },
+    define: {
+      __BLOOP_ORIGIN__: JSON.stringify(origin ?? ""),
+      __BLOOP_VERSION__: JSON.stringify(version),
+      __BLOOP_BUILD__: JSON.stringify(build()),
+    },
     build: {
       target: "es2022",
       assetsInlineLimit: 0,

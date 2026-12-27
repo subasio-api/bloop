@@ -1,10 +1,7 @@
 //! Showing and entering spoken codes. The exchange itself is in `protocol::pairing`.
 use super::*;
-use protocol::pairing::{Me, NO_MATCH, PAIR_ALPN, check, proof, put, session, start, take};
-
-const TRIES: usize = 3;
-/// How long a code can be used.
-pub const CODE_LIFE: Duration = Duration::from_secs(600);
+pub use protocol::pairing::CODE_LIFE;
+use protocol::pairing::{Me, PAIR_ALPN, answer};
 
 /// A code that is on screen and waiting.
 pub struct Showing {
@@ -17,6 +14,7 @@ impl Node {
             secret,
             route: device_code(&self.endpoint.addr()),
             name: &self.advertised,
+            phone: false,
         }
     }
     /// A throwaway endpoint, so the real identity stays private until the proof.
@@ -76,7 +74,7 @@ impl Node {
                 Ok(Ok(c)) => break Ok(c),
                 _ if since.elapsed() > Duration::from_secs(30) => {
                     break Err(anyhow::anyhow!(
-                        "No computer is showing that code. Check the number, and that the code is still on its screen."
+                        "No device is showing that code. Check the number, and that the code is still on its screen."
                     ));
                 }
                 _ => sleep(Duration::from_secs(1)).await,
@@ -88,7 +86,7 @@ impl Node {
                 c.close(0u32.into(), b"done");
                 r.unwrap_or_else(|_| {
                     Err(anyhow::anyhow!(
-                        "The other computer stopped answering. Try again."
+                        "The other device stopped answering. Try again."
                     ))
                 })
             }
@@ -100,75 +98,22 @@ impl Node {
     async fn join_over(&self, c: &Connection, code: &PairCode) -> Result<Paired> {
         self.me(self.endpoint.secret_key()).join(c, code).await
     }
-    /// `true` in the error means a guess at the words was used up.
-    async fn show_over(
-        &self,
-        c: &Connection,
-        code: &PairCode,
-    ) -> std::result::Result<Paired, (bool, anyhow::Error)> {
-        let early = |e: anyhow::Error| (false, e);
-        let guess = |e: anyhow::Error| (true, e);
-        let session = session(c).map_err(early)?;
-        let (mut s, mut r) = c.accept_bi().await.map_err(|e| early(e.into()))?;
-        let theirs = take(&mut r).await.map_err(early)?;
-        let (spake, message) = start(code, true);
-        let key = spake
-            .finish(&theirs)
-            .map_err(|_| guess(anyhow::anyhow!(NO_MATCH)))?;
-        // From here on the other side can test one guess, so it always counts.
-        async {
-            put(&mut s, &message).await?;
-            check(&take(&mut r).await?, proof(&key, b"join", &session))?;
-            put(&mut s, proof(&key, b"show", &session).as_bytes()).await?;
-            let me = self.me(self.endpoint.secret_key());
-            let paired = me.read_card(&take(&mut r).await?, b"join", &session)?;
-            put(&mut s, &me.card(b"show", &session)?).await?;
-            s.finish()?;
-            let _ = timeout(Duration::from_secs(5), c.closed()).await;
-            Ok(paired)
-        }
-        .await
-        .map_err(guess)
-    }
 }
 impl Showing {
     /// Wait for the other device. Ends after a match, too many wrong tries or
     /// `CODE_LIFE`. Dropping this future ends the code at once.
     pub async fn wait(self, node: &Node) -> Result<Paired> {
-        let result = timeout(CODE_LIFE, self.answer(node))
-            .await
-            .unwrap_or_else(|_| Err(anyhow::anyhow!("This code has expired. Make a new one.")));
+        let me = || node.me(node.endpoint.secret_key());
+        let result = answer(&self.endpoint, &self.code, me).await;
         self.endpoint.close().await;
         result
-    }
-    async fn answer(&self, node: &Node) -> Result<Paired> {
-        let mut tries = 0;
-        // One at a time, so nobody can test many guesses in parallel.
-        while let Some(incoming) = self.endpoint.accept().await {
-            let Ok(Ok(c)) = timeout(Duration::from_secs(10), incoming).await else {
-                continue;
-            };
-            let used = match timeout(Duration::from_secs(15), node.show_over(&c, &self.code)).await
-            {
-                Ok(Ok(paired)) => return Ok(paired),
-                Ok(Err((used, _))) => used,
-                Err(_) => true,
-            };
-            c.close(1u32.into(), b"no match");
-            tries += usize::from(used);
-            ensure!(
-                tries < TRIES,
-                "The words were wrong three times, so this code has ended. Make a new one."
-            );
-        }
-        anyhow::bail!("Pairing stopped.")
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use protocol::pairing::words;
+    use protocol::pairing::{NO_MATCH, TRIES, put, take, words};
     async fn node(dir: &std::path::Path, name: &str) -> Arc<Node> {
         Node::bind_named(dir.join(name), dir.join("out"), true, name.into())
             .await
@@ -294,7 +239,7 @@ mod tests {
         };
         let show = async {
             let c = real.accept().await.unwrap().await.unwrap();
-            let r = a.show_over(&c, &code).await;
+            let r = a.me(a.endpoint.secret_key()).show(&c, &code).await;
             c.close(1u32.into(), b"no match");
             r
         };

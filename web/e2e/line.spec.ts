@@ -7,7 +7,7 @@ import { Line } from "../line.ts";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const g = globalThis as any;
 
-function rig(seen?: () => void, hidden = false, over: object = {}) {
+function rig(seen?: () => void, hidden = false, over: object = {}, leads = true) {
   // A fake clock, so the backoff delay can be read and stepped exactly.
   let now = 0;
   let next = 1;
@@ -65,7 +65,11 @@ function rig(seen?: () => void, hidden = false, over: object = {}) {
       this.iceGatheringState = "complete";
       this.onicegatheringstatechange?.();
     }
+    ondatachannel: ((e: any) => void) | null = null;
     async setRemoteDescription() {}
+    async createAnswer() {
+      return { type: "answer", sdp: "ours" };
+    }
     close() {
       this.closed = true;
     }
@@ -89,6 +93,7 @@ function rig(seen?: () => void, hidden = false, over: object = {}) {
     { id: "d", name: "Mac", route: "r" },
     () => states.push(line.state),
     seen,
+    leads,
   );
   return {
     line,
@@ -295,6 +300,59 @@ test("an ended line is not reconnected by a cut", async () => {
     await r.settle();
     expect(r.pcs).toHaveLength(1);
   } finally {
+    r.restore();
+  }
+});
+
+test("of two phones one opens the channel, and the other only answers", async () => {
+  const r = rig(undefined, false, {}, false);
+  try {
+    await r.settle();
+    // It looks whether the other is there, which wakes that one, and waits.
+    expect(r.pcs).toHaveLength(0);
+    expect(r.line.state).toBe("Relay");
+    expect(await r.line.answer("offer")).toBe("ours");
+    expect(r.pcs).toHaveLength(1);
+    expect(r.engine.channels).toBe(0);
+    // The channel comes from the other side, and may be open already.
+    const first: any = { readyState: "open", bufferedAmount: 0, send() {} };
+    r.pcs[0].ondatachannel!({ channel: first });
+    expect(r.engine.channels).toBe(1);
+    expect(r.line.state).toBe("Direct");
+    // Asked again, the other side lost it: the old one makes room.
+    await r.line.answer("offer");
+    expect(r.pcs).toHaveLength(2);
+    expect(r.pcs[0].closed).toBe(true);
+    expect(r.engine.freed).toBe(1);
+    // One that never opens does not stay.
+    r.advance(20000);
+    expect(r.pcs[1].closed).toBe(true);
+    expect(r.engine.channels).toBe(1);
+  } finally {
+    r.line.end();
+    r.restore();
+  }
+});
+
+test("hearing from the other phone wakes the one that opens, and only now and then", async () => {
+  const away = async () => {
+    throw new Error("away");
+  };
+  const r = rig(undefined, false, { details: away, reach: away });
+  try {
+    await r.settle();
+    await r.settle();
+    expect(r.line.state).toBe("Away");
+    Object.assign(r.engine, { details: async () => "answer" });
+    r.line.here(50_000);
+    await r.settle();
+    expect(r.pcs).toHaveLength(2);
+    expect(r.line.state).toBe("Relay");
+    r.line.here(55_000);
+    await r.settle();
+    expect(r.pcs).toHaveLength(2);
+  } finally {
+    r.line.end();
     r.restore();
   }
 });

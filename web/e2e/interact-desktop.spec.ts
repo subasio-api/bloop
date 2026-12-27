@@ -212,7 +212,7 @@ test("off by default, and then nothing of it is there, asked or heard", async ({
   const heard = (await calls(page, "listen")).map((c) => c.value);
   expect(heard).not.toContain("call");
   await page.getByRole("button", { name: "Settings" }).click();
-  const toggle = page.getByRole("checkbox", { name: "Bloop Interact" });
+  const toggle = page.getByRole("checkbox", { name: "Calls" });
   await expect(toggle).not.toBeChecked();
   await toggle.check();
   expect(JSON.parse((await calls(page, "module"))[0].value)).toEqual({

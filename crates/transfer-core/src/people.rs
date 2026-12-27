@@ -89,11 +89,14 @@ impl Permissions {
     pub fn defaults(tier: Tier) -> Self {
         match tier {
             Tier::Guest | Tier::Known => Self::default(),
-            // Auto-hold with one-click save.
+            // Auto-hold with one-click save. Nobody is trusted more than
+            // oneself, so messages and calls work here too.
             Tier::Own => Self {
+                auto_accept: false,
                 away_hold: true,
+                message: true,
+                interact: true,
                 clipboard: true,
-                ..Self::default()
             },
             // Messages and calls on for trusted friends [Default]; holding is opt-in.
             Tier::Trusted => Self {
@@ -110,8 +113,9 @@ impl Permissions {
             Tier::Own => Self {
                 auto_accept: true,
                 away_hold: true,
+                message: true,
+                interact: true,
                 clipboard: true,
-                ..Self::default()
             },
             Tier::Trusted => Self {
                 auto_accept: true,
@@ -1319,13 +1323,15 @@ mod tests {
             );
             assert!(p.set_permission(&sam, perm, false).is_ok());
         }
-        assert!(p.set_permission(&mac, Perm::Message, true).is_err());
         assert!(p.set_permission(&mac, Perm::Clipboard, true).is_ok());
         p.set_tier(&sam, Tier::Trusted).unwrap();
         assert!(p.set_permission(&sam, Perm::Clipboard, true).is_err());
         assert!(p.may(&k('b'), What::Message) && p.may(&k('b'), What::Call));
         p.set_permission(&sam, Perm::Interact, false).unwrap();
         assert!(!p.may(&k('b'), What::Call));
+        // One's own devices write to and call each other as friends do.
+        assert!(p.may(&k('a'), What::Message) && p.may(&k('a'), What::Call));
+        p.set_permission(&mac, Perm::Message, false).unwrap();
         assert!(!p.may(&k('a'), What::Message));
         assert!(p.may(&k('a'), What::Clipboard));
 

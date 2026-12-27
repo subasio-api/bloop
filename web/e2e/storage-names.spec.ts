@@ -16,7 +16,7 @@ test("everything kept in the browser is named bloop, and nothing else is read", 
   });
   await page.goto(ORIGIN);
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   const kept = await page.evaluate(() => ({ ...localStorage }));
   expect(kept.devices).toContain("Not ours");

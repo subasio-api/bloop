@@ -86,6 +86,7 @@ async function launch(page: Page, first: object, origin = ORIGIN) {
       stop: done,
     });
   }, first);
+  await page.locator('[data-tab="reach"]').click();
   await page.getByRole("button", { name: "Reach Studio" }).click();
 }
 const now = (page: Page, answer: object) =>

@@ -79,17 +79,22 @@ for (const [name, width, height] of [
   }) => {
     await page.setViewportSize({ width, height });
     const crashes = await open(page, [OLD, NEW]);
-    const computers = page.getByRole("region", { name: "Computers" });
+    const computers = page.getByRole("region", { name: "Devices" });
     await expect(computers).toContainText("Old Mac");
     await expect(computers).toContainText("Office PC");
     // An entry saved before the time existed says so, and is not broken.
-    await expect(computers).toContainText("Last seen: not yet");
+    const seen = page.locator(".seen");
+    await page.getByRole("button", { name: "More about Old Mac" }).click();
+    await expect(seen).toHaveText("Last seen: not yet");
+    await page.getByRole("button", { name: "Back" }).click();
     // The stored time is shown as a day, since it is days old.
     const day = new Date(NEW.seen).toLocaleDateString(undefined, {
       day: "numeric",
       month: "short",
     });
-    await expect(computers).toContainText(`Last seen ${day}`);
+    await page.getByRole("button", { name: "More about Office PC" }).click();
+    await expect(seen).toHaveText(`Last seen ${day}`);
+    await page.getByRole("button", { name: "Back" }).click();
     // Nothing spills sideways.
     const wide = await page.evaluate(
       () =>

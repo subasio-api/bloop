@@ -7,6 +7,7 @@ import { useBloop } from "./model";
 import { cmd } from "./api";
 import { ReadyList } from "./ready-list";
 import { SendPanel } from "./send-panel";
+import { Feature, Places } from "./sections";
 import { PeerList } from "./peer-list";
 import { TransferList } from "./transfer-list";
 import { HistoryList } from "./history-list";
@@ -44,6 +45,7 @@ function App() {
     gated,
     running,
     talk,
+    place,
   } = app;
   const warning = error && (
     <aside role="alert">
@@ -125,6 +127,7 @@ function App() {
             <Settings />
           </IconButton>
         </div>
+        <Places app={app} />
       </header>
       <main>
         {!modal && <ReachSign app={app} />}
@@ -152,10 +155,16 @@ function App() {
         ) : null}
         <CallScreen app={app} />
         <ReadyList app={app} />
-        <SendPanel app={app} />
-        <PeerList app={app} />
+        {/* Hidden, not gone: what was typed there stays. */}
+        <div hidden={place !== "send"}>
+          <SendPanel app={app} />
+          <PeerList app={app} />
+        </div>
+        {place !== "send" && <Feature app={app} of={place} key={place} />}
         <TransferList app={app} />
-        <HistoryList app={app} />
+        <div hidden={place !== "send"}>
+          <HistoryList app={app} />
+        </div>
       </main>
       {modal && (
         <Modal

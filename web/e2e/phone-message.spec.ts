@@ -50,6 +50,7 @@ async function open(
   );
   await page.goto(PAGE);
   await expect(page.getByRole("heading", { name: "Bloop" })).toBeVisible();
+  await page.locator('[data-tab="messages"]').click();
   if (there) await reach(page);
   return errors;
 }
@@ -67,7 +68,6 @@ const reach = async (page: Page) => {
     m.there = true;
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(page.getByText(/relay/i).first()).toBeAttached();
 };
 const arrive = (page: Page, what: object, bytes?: number[]) =>
   mock(page, (m, [what, bytes]) => m.arrive(what, bytes ?? undefined), [
@@ -93,49 +93,56 @@ const databases = (page: Page) =>
     (await indexedDB.databases()).map((d) => d.name).sort(),
   );
 const settings = async (page: Page) => {
-  const at = page.locator("[data-message-settings]");
-  await at.locator("summary").click();
-  return at;
+  await page.locator('[data-tab="settings"]').click();
+  return page.locator("main");
 };
 
-test("off, there is one folded line and nothing else; on, only what was chosen", async ({
+test("off, nothing of it runs; on, each device can be left out", async ({
   page,
 }) => {
   const errors = await open(page, { on: false });
-  await expect(button(page)).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: `Send a note to ${MAC.name}` }),
-  ).toBeVisible();
-  expect(await mock(page, (m) => !!m.talk)).toBe(false);
+  const nothing = async () => {
+    await expect(button(page)).toHaveCount(0);
+    expect(await mock(page, (m) => !!m.talk)).toBe(false);
+  };
+  await nothing();
   expect(await databases(page)).toEqual([]);
   expect(await page.evaluate(() => Object.keys(localStorage))).not.toContain(
     "bloop.message",
   );
-
-  const at = await settings(page);
-  const main = at.getByRole("switch", { name: "Bloop Message" });
-  await expect(main).not.toBeChecked();
-  await expect(at.getByRole("checkbox")).toHaveCount(0);
-  await main.click();
-  await expect(main).toBeChecked();
+  // It says what it is for, and what to do at the other side.
+  await expect(page.locator("main")).toContainText("turn it on there too");
+  await page.getByRole("button", { name: "Turn on Messages" }).click();
+  // Every device was connected with the person's own code, so all may write.
+  await expect(button(page)).toHaveCount(1);
+  await expect(button(page, PC.name)).toHaveCount(1);
   expect(await databases(page)).toEqual(["bloop-messages"]);
+
+  let at = await settings(page);
   await expect(at.getByText(/iOS can clear them/)).toBeVisible();
-  // On, but with nobody yet: trust is given one computer at a time.
-  await expect(button(page)).toHaveCount(0);
   await expect(
     at.getByRole("switch", { name: "Show when a message waits" }),
   ).not.toBeChecked();
-  await at.getByRole("checkbox", { name: MAC.name }).check();
+  await at.getByRole("switch", { name: `Messages with ${PC.name}` }).uncheck();
+  await page.locator('[data-tab="messages"]').click();
   await expect(button(page)).toHaveCount(1);
   await expect(button(page, PC.name)).toHaveCount(0);
-  await expect(
-    page.getByRole("button", { name: `Send a note to ${PC.name}` }),
-  ).toBeVisible();
 
+  // Off and on again: who was left out stays out, until allowed again.
+  at = await settings(page);
+  const main = at.getByRole("switch", { name: "Messages", exact: true });
   await main.click();
   await expect(main).not.toBeChecked();
-  await expect(button(page)).toHaveCount(0);
-  expect(await mock(page, (m) => !!m.talk)).toBe(false);
+  await expect(at.locator("[data-message-settings]")).toHaveCount(0);
+  await nothing();
+  await main.click();
+  await expect(main).toBeChecked();
+  await page.locator('[data-tab="messages"]').click();
+  await expect(button(page, PC.name)).toHaveCount(0);
+  await page
+    .getByRole("button", { name: `Allow messages with ${PC.name}` })
+    .click();
+  await expect(button(page, PC.name)).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
@@ -143,7 +150,7 @@ test("it is not switched while a file waits for an answer", async ({ page }) => 
   await open(page, { on: false });
   await mock(page, (m, from) => m.push({ id: "in-1", state: "Request", from, files: [{ name: "a", size: 1 }], total: 1 }), MAC.id);
   const at = await settings(page);
-  await at.getByRole("switch", { name: "Bloop Message" }).click();
+  await at.getByRole("switch", { name: "Messages", exact: true }).click();
   await expect(at.getByRole("alert")).toHaveText(
     "Wait until no files are moving and no request is waiting, then try again.",
   );
@@ -268,6 +275,7 @@ test("messages are kept encrypted, and are there after a reload", async ({
   expect(kept.out).toBe(false);
   expect(kept.raw).not.toMatch(/secret|device|text/);
   await page.reload();
+  await page.locator('[data-tab="messages"]').click();
   await talk(page);
   await expect(log(page)).toContainText("A very secret plan");
   await expect(log(page)).toContainText("Another secret");
@@ -283,6 +291,7 @@ test("removing a computer takes its messages along, even with messages off", asy
     localStorage.setItem("bloop.devices", JSON.stringify([pc]));
   }, PC);
   await page.reload();
+  await page.locator('[data-tab="messages"]').click();
   await expect(button(page, PC.name)).toBeVisible();
   await expect
     .poll(() => mock(page, (m) => [...m.talk.store.devices()]))
@@ -319,6 +328,7 @@ test("files go with their words once the computer was offered them", async ({
   await mock(page, (m) => m.push({ id: m.sent[0], state: "Complete", done: 3 }));
   await expect(mine).not.toContainText("Waiting");
   await page.reload();
+  await page.locator('[data-tab="messages"]').click();
   await talk(page);
   await expect(log(page).locator(".mine")).toContainText("plan.pdf");
   await expect(log(page).locator(".mine")).toContainText("has it");
@@ -531,7 +541,7 @@ test("ringing is off, asks only when turned on, and tells only friends", async (
       { route: MAC.route, endpoint: "https://web.push.apple.com/1", sizes: [65, 32] },
     ]);
   // A computer that may no longer write may no longer ring either.
-  await page.getByRole("checkbox", { name: MAC.name }).uncheck();
+  await page.getByRole("switch", { name: `Messages with ${MAC.name}` }).uncheck();
   await expect
     .poll(() => page.evaluate("window.__sub()"))
     .toBe("https://web.push.apple.com/2");

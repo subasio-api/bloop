@@ -10,10 +10,18 @@ Operate mode. The user specified a quiet native utility with a device toolbar, f
 - Every screen handles idle, pairing, connecting, transferring, held, offline and error states. No glows, gradients or dashboard metrics.
 
 ## Message (0.7.0)
-- Off by default, with nothing on any screen but its switch in Settings. On, a friend who may write gets a Message button beside their device. No sidebar, tabs, feed or groups.
+- Off by default: then only its place at the top and its switch in Settings show (see Finding things). On, whoever may write gets a Message button on their device. No sidebar, feed or groups.
 - A thread is a dialog over the main screen: search, messages, one field. Enter sends, Shift and Enter makes a new line, Escape leaves the search and then the thread, and the keyboard returns to the button that opened it.
 - Files in a thread use the same request and held cards as the main screen, and show their own progress with pause, resume and cancel.
 - Under each message of yours is one honest line: "Waiting for Maya · Expires in 30 days", "Delivered", "Read". Never "Sent" for something nobody confirmed.
 - What was typed stays when sending fails or the thread is closed.
 - On the phone a thread is a page of its own with a way back. Only the messages scroll. The microphone takes the place of Send while nothing is typed. While recording: the time, where it goes, and Stop. A note that has not gone out yet can be deleted; one that goes out as it is spoken cannot, and the page does not offer it.
 - A notice on a locked phone always says the same: "Something is waiting for you. Open Bloop to get it." Never who or what.
+
+## Finding things (after the 1.0.0 pilot, 27 December 2026)
+- The owner turned everything on and could not find or understand any of it. So each feature has a place: Send, Messages, Calls, Reach. On the desktop they are a row under the header; on the phone they are tabs at the bottom, with Settings last. This replaces "no tabs" and "nothing on any screen but its switch".
+- A place is there while its feature is off. It then says what the feature is for, the steps on both devices, and has the one button that turns it on. On, it lists who it works with, one main action each. Somebody not allowed yet gets Allow right there, never a dead end. "How it works" stays below.
+- People see Messages, Calls and Reach. Bloop Message, Interact and Reach are names for the documents and the code.
+- A device card on the desktop carries every action it has: Message, Call, Reach. On the phone the dots beside a device open its page with the same actions, its safety code, Rename and Disconnect.
+- Settings, on both: Features first, then the rest in groups, and About with the version and this device's safety ID last.
+- A phone that does not answer is asleep, which is normal. The words say what to do: open Bloop on it.

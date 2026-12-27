@@ -169,7 +169,7 @@ fn live(app: &AppHandle, now: &Overview) -> String {
     let names: Vec<String> = (now.devices.iter())
         .map(|x| who(app, &Weak::new(), &x.key))
         .collect();
-    format!("Bloop Reach is live: {}", names.join(", "))
+    format!("Reach is live: {}", names.join(", "))
 }
 /// The sign beside the clock that something is allowed. It stays as long as
 /// anything is, also while the window is closed.
@@ -262,7 +262,7 @@ async fn agent(n: &Node, reach: Arc<Reach>, ask: AskAgent) -> Result<()> {
     }
 }
 pub(crate) async fn run(d: &Desktop, n: &Arc<Node>, op: Op, value: String) -> Result<()> {
-    let reach = d.reach.reach().context("Bloop Reach is off.")?;
+    let reach = d.reach.reach().context("Reach is off.")?;
     match op {
         Op::ReachStop => tokio::task::spawn_blocking(move || reach.stop()).await?,
         Op::ReachRecord => {

@@ -99,7 +99,7 @@ for (const [name, width, height] of [
       ).toBeVisible();
       // Nothing is started or asked for before the app is installed.
       await expect(
-        page.getByRole("heading", { name: "Connect your computer" }),
+        page.getByRole("heading", { name: "Connect a device" }),
       ).toHaveCount(0);
       expect(
         await page.evaluate(
@@ -120,7 +120,7 @@ test.describe("iPhone in Safari", () => {
     await page.getByRole("button", { name: "Use it in Safari this time" }).click();
     await expect(installHeading(page)).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: "Connect your computer" }),
+      page.getByRole("heading", { name: "Connect a device" }),
     ).toBeVisible();
     expect(problems).toEqual([]);
   });
@@ -144,7 +144,7 @@ test.describe("iPhone from the Home Screen", () => {
     await page.setViewportSize({ width: 375, height: 812 });
     const problems = await open(page, { standalone: true });
     await expect(
-      page.getByRole("heading", { name: "Connect your computer" }),
+      page.getByRole("heading", { name: "Connect a device" }),
     ).toBeVisible();
     await expect(installHeading(page)).toHaveCount(0);
     expect(problems).toEqual([]);
@@ -155,7 +155,7 @@ test("a desktop browser never shows the install hint", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   const problems = await open(page);
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   await expect(installHeading(page)).toHaveCount(0);
   expect(problems).toEqual([]);

@@ -1,5 +1,5 @@
-// Bloop Interact on the phone: its switch, and the page of a call. Nothing of it
-// exists while the switch is off, and the microphone is asked for by a call
+// The page of a call. Nothing of it
+// exists while calls are off, and the microphone is asked for by a call
 // alone.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileUp, Hand, Mic, MicOff, Pencil, PhoneOff } from "lucide-react";
@@ -141,40 +141,5 @@ export function CallPage({
         </>
       )}
     </main>
-  );
-}
-
-export function InteractSettings({ bloop }: { bloop: Bloop }) {
-  const [problem, setProblem] = useState("");
-  return (
-    <details className="settings">
-      <summary>Bloop Interact{bloop.interact ? " · On" : ""}</summary>
-      <div className="panel">
-        <label className="switch">
-          <span className="grow">Bloop Interact</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={bloop.interact}
-            onChange={(e) =>
-              setProblem(
-                bloop.setInteract(e.target.checked)
-                  ? ""
-                  : "This browser won’t remember that, so nothing changed.",
-              )
-            }
-          />
-        </label>
-        <small>
-          Call your computers and see a window they show you. It has to be
-          turned on there too. The microphone is only used during a call.
-        </small>
-        {problem && (
-          <small className="bad" role="alert">
-            {problem}
-          </small>
-        )}
-      </div>
-    </details>
   );
 }

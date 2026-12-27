@@ -255,7 +255,7 @@ export const sentence = (why: string) =>
 export const AWAY =
   "The computer can’t be reached. Open Bloop on it, then try again.";
 export const OFF =
-  "Reach is off on that computer. Turn it on there, in Settings.";
+  "Reach is off on that computer. Turn it on there, under Reach.";
 
 export type Waiting = {
   card: Card;

@@ -40,7 +40,7 @@ async function open(page: Page) {
   });
   await page.goto(PAGE);
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   return crashes;
 }
@@ -104,7 +104,7 @@ test("the steps name the computer's real button and where the safety ID is", asy
   // and the computer's safety ID there.
   const steps = page.locator("[data-steps]");
   await expect(steps).toContainText("Connect a phone");
-  await expect(steps).not.toContainText("Connect a device");
+  await expect(steps).toContainText("Show a code");
   await submit(page, "4821 violet lantern moss");
   await answer(page, MAC);
   await expect(page.getByText("Its Connect a phone window should show")).toBeVisible();
@@ -197,7 +197,7 @@ for (const [name, width, height] of [
     await answer(page, MAC);
     await page.waitForTimeout(100);
     await expect(
-      page.getByRole("heading", { name: "Connect your computer" }),
+      page.getByRole("heading", { name: "Connect a device" }),
     ).toBeVisible();
     await expect(page.getByLabel("Safety ID")).toHaveCount(0);
     expect(await kept(page)).toEqual([]);
@@ -250,7 +250,7 @@ test("a code in the web address is ignored: codes are only typed", async ({
   });
   await page.goto(`${PAGE}#pair=4821+violet%20lantern+moss`);
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   await expect(page.getByLabel("Code")).toHaveValue("");
   await expect(
@@ -270,7 +270,7 @@ test("'They differ' discards the computer and returns to a clean code entry", as
   await page.getByRole("button", { name: "They differ" }).click();
 
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   await expect(page.getByLabel("Code")).toHaveValue("");
   await expect(

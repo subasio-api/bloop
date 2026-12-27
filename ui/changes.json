@@ -1,8 +1,10 @@
 [
-  "Bloop Message: write to friends you trust, reply, search and send files in one place, encrypted all the way to their devices. It is off until you turn it on in Settings.",
-  "On your phone, Bloop Message also records voice notes, which go out while you speak. Turn it on at the end of the page.",
-  "Bloop Reach: check on this computer from your own phone, use one of its windows, and run commands you approve there. It is off until you turn it on in Settings, nothing is allowed until you allow it, and one shortcut stops it all.",
-  "Let an agent help: an agent you already use on this computer, such as Claude Code, can read your windows through Bloop Reach, and you approve each click, text and command on your phone. Take over whenever you like.",
-  "Bloop Interact: call people you trust and show them one window, with small text kept sharp. Password managers are never shown. It is off until you turn it on in Settings.",
+  "Send, Messages, Calls and Reach now each have a place at the top of the window, with how it works and who it works with.",
+  "The phone app has tabs and settings, and two phones can connect and send each other files and messages.",
+  "Messages: write to your own devices and to friends you trust, reply, search and send files in one place, encrypted all the way to their devices. It is off until you turn it on.",
+  "On your phone, Messages also records voice notes, which go out while you speak. Turn it on under Messages.",
+  "Reach: check on this computer from your own phone, use one of its windows, and run commands you approve there. It is off until you turn it on, nothing is allowed until you allow it, and one shortcut stops it all.",
+  "Let an agent help: an agent you already use on this computer, such as Claude Code, can read your windows through Reach, and you approve each click, text and command on your phone. Take over whenever you like.",
+  "Calls: call people you trust and show them one window, with small text kept sharp. Password managers are never shown. It is off until you turn it on.",
   "Canceling on the receiving device now always shows Canceled on the sender."
 ]

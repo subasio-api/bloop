@@ -158,21 +158,27 @@ pub async fn run(shared: Rc<Shared>, id: String, route: String, files: Vec<File>
         };
         match end {
             End::Canceled => {
-                out.state("Canceled", "Canceled on the computer");
+                out.state("Canceled", "Canceled on the other device");
                 break;
             }
             End::Failed(why) => {
                 out.state("Failed", &why);
                 break;
             }
-            End::Busy => out.state("Waiting", "The computer still has an earlier request open."),
+            End::Busy => out.state(
+                "Waiting",
+                "The other device still has an earlier request open.",
+            ),
             // It was moving a moment ago, so go straight on.
             End::Lost if out.done.get() > reached => {
                 reached = out.done.get();
                 wait = 1;
                 continue;
             }
-            End::Lost => out.state("Waiting", "Looking for the computer. Is Bloop open there?"),
+            End::Lost => out.state(
+                "Waiting",
+                "Looking for the other device. Is Bloop open there?",
+            ),
         }
         tokio::select! {
             _ = sleep(Duration::from_secs(wait)) => {}

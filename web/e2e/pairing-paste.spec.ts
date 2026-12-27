@@ -41,7 +41,7 @@ async function open(page: Page, width = 375, height = 812) {
   await page.setViewportSize({ width, height });
   await page.goto(PAGE);
   await expect(
-    page.getByRole("heading", { name: "Connect your computer" }),
+    page.getByRole("heading", { name: "Connect a device" }),
   ).toBeVisible();
   return crashes;
 }

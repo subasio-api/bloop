@@ -168,7 +168,7 @@ test("Reach is off, and then nothing of it is on the main window", async ({
     "reach",
   );
   await page.getByRole("button", { name: "Settings" }).click();
-  const toggle = page.getByRole("checkbox", { name: "Bloop Reach" });
+  const toggle = page.getByRole("checkbox", { name: "Reach" });
   await expect(toggle).not.toBeChecked();
   await toggle.check();
   expect((await calls(page, "module")).map((c) => JSON.parse(c.value))).toEqual(
@@ -185,7 +185,7 @@ test("allowing, approving and stopping, with the sign on every screen", async ({
 }) => {
   await launch(page);
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("checkbox", { name: "Bloop Reach" }).check();
+  await page.getByRole("checkbox", { name: "Reach" }).check();
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Reach for My phone" }).click();
   const dialog = page.getByRole("dialog", { name: "Reach for My phone" });
@@ -259,7 +259,7 @@ test("an agent can be let in once the phone approves, and stopped at once", asyn
 }) => {
   await launch(page);
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("checkbox", { name: "Bloop Reach" }).check();
+  await page.getByRole("checkbox", { name: "Reach" }).check();
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Reach for My phone" }).click();
   const dialog = page.getByRole("dialog", { name: "Reach for My phone" });
@@ -350,7 +350,7 @@ test("turning Reach off closes its place and takes it all away", async ({
 }) => {
   await launch(page);
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("checkbox", { name: "Bloop Reach" }).check();
+  await page.getByRole("checkbox", { name: "Reach" }).check();
   await page.getByRole("button", { name: "Close" }).click();
   await page.getByRole("button", { name: "Reach for My phone" }).click();
   await page.evaluate(() => {

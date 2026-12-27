@@ -47,12 +47,12 @@ test("a build that names a home folder is noticed", () => {
 
 test("the app's release notes describe this release", () => {
   const notes = JSON.parse(read("ui/changes.json")) as string[];
-  expect(notes.join(" ")).toMatch(/Bloop Message/);
+  expect(notes.join(" ")).toMatch(/Messages: .* off until you turn it on/);
   expect(notes).toContain(
     "Canceling on the receiving device now always shows Canceled on the sender.",
   );
-  expect(notes.join(" ")).toMatch(/Bloop Reach: .* off until you turn it on/);
+  expect(notes.join(" ")).toMatch(/Reach: .* off until you turn it on/);
   expect(notes.join(" ")).toMatch(
-    /Bloop Interact: .* off until you turn it on/,
+    /Calls: .* off until you turn it on/,
   );
 });

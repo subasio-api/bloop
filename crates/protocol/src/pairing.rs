@@ -9,16 +9,21 @@
 use crate::routes::{fingerprint, parse_device};
 use anyhow::{Context, Result, ensure};
 use iroh::{
-    EndpointId, SecretKey,
+    Endpoint, EndpointId, SecretKey,
     endpoint::{Connection, RecvStream, SendStream},
 };
+use n0_future::time::{Duration, timeout};
 use serde::{Deserialize, Serialize};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use tokio::io::AsyncReadExt;
 
 pub const PAIR_ALPN: &[u8] = b"bloop/pair/1";
 pub const NO_MATCH: &str =
-    "Those words did not match. Check them, or ask for a new code on the other computer.";
+    "Those words did not match. Check them, or ask for a new code on the other device.";
+/// Wrong words a code survives.
+pub const TRIES: usize = 3;
+/// How long a code can be used.
+pub const CODE_LIFE: Duration = Duration::from_secs(600);
 
 pub fn words() -> Vec<&'static str> {
     include_str!("words.txt").split_whitespace().collect()
@@ -89,6 +94,8 @@ pub struct Paired {
     pub name: String,
     /// Device code with its current addresses.
     pub route: String,
+    /// It says it is a phone. Older versions never say, and then it is `false`.
+    pub phone: bool,
 }
 #[derive(Serialize, Deserialize)]
 struct Card {
@@ -96,6 +103,8 @@ struct Card {
     name: String,
     proof: Vec<u8>,
 }
+/// Follows a phone's card. Versions before 1.0 read the card and ignore it.
+const PHONE: u8 = 1;
 
 pub async fn put(s: &mut SendStream, bytes: &[u8]) -> Result<()> {
     s.write_all(&(bytes.len() as u16).to_be_bytes()).await?;
@@ -144,17 +153,23 @@ pub struct Me<'a> {
     pub secret: &'a SecretKey,
     pub route: String,
     pub name: &'a str,
+    /// This is a phone, so that another phone knows neither can hold a port open.
+    pub phone: bool,
 }
 impl Me<'_> {
     pub fn card(&self, role: &[u8], session: &[u8; 32]) -> Result<Vec<u8>> {
-        Ok(postcard::to_stdvec(&Card {
+        let mut card = postcard::to_stdvec(&Card {
             route: self.route.clone(),
             name: self.name.to_owned(),
             proof: self.secret.sign(&signed(role, session)).to_bytes().to_vec(),
-        })?)
+        })?;
+        if self.phone {
+            card.push(PHONE);
+        }
+        Ok(card)
     }
     pub fn read_card(&self, bytes: &[u8], role: &[u8], session: &[u8; 32]) -> Result<Paired> {
-        let card: Card = postcard::from_bytes(bytes)?;
+        let (card, rest): (Card, _) = postcard::take_from_bytes(bytes)?;
         let addr = parse_device(&card.route)?;
         let signature: [u8; 64] = card.proof.try_into().ok().context("Invalid identity")?;
         addr.id
@@ -162,10 +177,10 @@ impl Me<'_> {
                 &signed(role, session),
                 &iroh::Signature::from_bytes(&signature),
             )
-            .map_err(|_| anyhow::anyhow!("The other computer could not prove its identity."))?;
+            .map_err(|_| anyhow::anyhow!("The other device could not prove its identity."))?;
         ensure!(
             addr.id != self.secret.public(),
-            "That is this computer. Enter the code on the other one."
+            "That is this device. Enter the code on the other one."
         );
         let name: String = card
             .name
@@ -181,6 +196,7 @@ impl Me<'_> {
                 name
             },
             route: card.route,
+            phone: rest.first() == Some(&PHONE),
         })
     }
     /// The side that types the code.
@@ -203,5 +219,92 @@ impl Me<'_> {
         let paired = self.read_card(&take(&mut r).await?, b"show", &session)?;
         s.finish()?;
         Ok(paired)
+    }
+    /// The side that shows the code, for one try. `true` in the error means a
+    /// guess at the words was used up.
+    pub async fn show(
+        &self,
+        c: &Connection,
+        code: &PairCode,
+    ) -> std::result::Result<Paired, (bool, anyhow::Error)> {
+        let early = |e: anyhow::Error| (false, e);
+        let guess = |e: anyhow::Error| (true, e);
+        let session = session(c).map_err(early)?;
+        let (mut s, mut r) = c.accept_bi().await.map_err(|e| early(e.into()))?;
+        let theirs = take(&mut r).await.map_err(early)?;
+        let (spake, message) = start(code, true);
+        let key = spake
+            .finish(&theirs)
+            .map_err(|_| guess(anyhow::anyhow!(NO_MATCH)))?;
+        // From here on the other side can test one guess, so it always counts.
+        async {
+            put(&mut s, &message).await?;
+            check(&take(&mut r).await?, proof(&key, b"join", &session))?;
+            put(&mut s, proof(&key, b"show", &session).as_bytes()).await?;
+            let paired = self.read_card(&take(&mut r).await?, b"join", &session)?;
+            put(&mut s, &self.card(b"show", &session)?).await?;
+            s.finish()?;
+            let _ = timeout(Duration::from_secs(5), c.closed()).await;
+            Ok(paired)
+        }
+        .await
+        .map_err(guess)
+    }
+}
+/// Answer at a code's meeting address until somebody knew the words. Ends after
+/// too many wrong tries or `CODE_LIFE`. `me` is asked anew for each try, because
+/// addresses change. Closing `meeting` is the caller's.
+pub async fn answer<'a>(
+    meeting: &Endpoint,
+    code: &PairCode,
+    me: impl Fn() -> Me<'a>,
+) -> Result<Paired> {
+    let work = async {
+        let mut tries = 0;
+        // One at a time, so nobody can test many guesses in parallel.
+        while let Some(incoming) = meeting.accept().await {
+            let Ok(Ok(c)) = timeout(Duration::from_secs(10), incoming).await else {
+                continue;
+            };
+            let used = match timeout(Duration::from_secs(15), me().show(&c, code)).await {
+                Ok(Ok(paired)) => return Ok(paired),
+                Ok(Err((used, _))) => used,
+                Err(_) => true,
+            };
+            c.close(1u32.into(), b"no match");
+            tries += usize::from(used);
+            ensure!(
+                tries < TRIES,
+                "The words were wrong three times, so this code has ended. Make a new one."
+            );
+        }
+        anyhow::bail!("Pairing stopped.")
+    };
+    (timeout(CODE_LIFE, work).await)
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("This code has expired. Make a new one.")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_phone_says_so_and_older_versions_still_read_its_card() {
+        let (a, b) = (SecretKey::generate(), SecretKey::generate());
+        let me = |secret, phone| Me {
+            secret,
+            route: format!("{}", SecretKey::public(secret)),
+            name: "Mine",
+            phone,
+        };
+        let session = [7; 32];
+        for phone in [true, false] {
+            let bytes = me(&a, phone).card(b"join", &session).unwrap();
+            let read = me(&b, true).read_card(&bytes, b"join", &session).unwrap();
+            assert_eq!((read.id, read.phone), (a.public(), phone));
+            // What 0.6.0 does with it.
+            let old: Card = postcard::from_bytes(&bytes).unwrap();
+            assert_eq!(old.name, "Mine");
+        }
     }
 }

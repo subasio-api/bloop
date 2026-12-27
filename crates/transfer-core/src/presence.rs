@@ -181,14 +181,18 @@ impl Node {
                 continue;
             }
             slots -= 1;
+            // What is known stays until there is news: a device that sleeps
+            // takes 25 seconds to say nothing, and is asked again 18 later.
+            let known = entries.get(&id).filter(|_| !force);
+            let result = known.map(|e| e.result.clone()).unwrap_or(Presence {
+                state: "Checking",
+                route: String::new(),
+                rtt: 0,
+            });
             entries.insert(
                 id.clone(),
                 Entry {
-                    result: Presence {
-                        state: "Checking",
-                        route: String::new(),
-                        rtt: 0,
-                    },
+                    result,
                     checked: Instant::now(),
                     hint: addr.clone(),
                     running: true,
@@ -314,6 +318,44 @@ mod tests {
             relay_route(&"https://relay.example.org".parse().unwrap()),
             RELAY
         );
+    }
+
+    /// A sleeping device takes 25 seconds to stay silent and is asked again
+    /// soon after, so without this it would nearly always read "Checking".
+    #[tokio::test]
+    async fn asking_again_keeps_the_last_answer_until_there_is_a_new_one() {
+        let d = tempfile::tempdir().unwrap();
+        let (node, _) = Node::bind(d.path().join("a"), d.path().join("out"), false)
+            .await
+            .unwrap();
+        let someone = |n: u8| EndpointAddr::from(iroh::SecretKey::from_bytes(&[n; 32]).public());
+        let (old, pressed, new) = (someone(1), someone(2), someone(3));
+        for a in [&old, &pressed] {
+            node.presence.lock().unwrap().insert(
+                a.id.to_string(),
+                Entry {
+                    result: Presence {
+                        state: "Unreachable",
+                        route: String::new(),
+                        rtt: 0,
+                    },
+                    checked: Instant::now() - Duration::from_secs(19),
+                    hint: a.clone(),
+                    running: false,
+                },
+            );
+        }
+        let state =
+            |all: BTreeMap<String, Presence>, a: &EndpointAddr| all[&a.id.to_string()].state;
+        // By itself: what was known stays. Someone never asked has no answer.
+        let all = node.check_devices(vec![old.clone(), new.clone()], false);
+        assert!(node.presence.lock().unwrap()[&old.id.to_string()].running);
+        assert_eq!(state(all.clone(), &old), "Unreachable");
+        assert_eq!(state(all, &new), "Checking");
+        // The person asked: the answer shows that it is being looked for.
+        let all = node.check_devices(vec![pressed.clone()], true);
+        assert_eq!(state(all, &pressed), "Checking");
+        node.endpoint.close().await;
     }
 
     /// Saved devices stay reachable after they move, whether or not the address

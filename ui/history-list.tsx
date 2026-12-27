@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Check, Clipboard, File, FolderOpen, Inbox } from "lucide-react";
 import { size } from "./people-view";
 import { routeLabel } from "./route";
-import { QuickNote, Thread } from "./history-thread";
+import { canReply, QuickNote, Thread } from "./history-thread";
 import { SendAgain, missingNotice } from "./send-again";
 import { FileList, routeText } from "./history-entry";
 import { HistoryEmpty } from "./history-empty";
@@ -30,6 +30,7 @@ export function HistoryList({ app }: { app: Model }) {
   const [historyOpen, setHistoryOpen] = useState(false);
   /** Reply drafts by history entry, and the entry whose reply is on its way. */
   const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({}),
+    [writing, setWriting] = useState<number | null>(null),
     [replying, setReplying] = useState<number | null>(null);
   const [noteTo, setNoteTo] = useState(""),
     [noteDraft, setNoteDraft] = useState(""),
@@ -139,16 +140,29 @@ export function HistoryList({ app }: { app: Model }) {
                         ))}
                       </details>
                     )}
-                    <Thread
-                      job={j}
-                      who={j.peer ? personDevice(j.peer) : "Them"}
-                      draft={replyDrafts[j.at] ?? ""}
-                      edit={(text) =>
-                        setReplyDrafts((d) => ({ ...d, [j.at]: text }))
-                      }
-                      sending={replying === j.at}
-                      act={reply}
-                    />
+                    {canReply(j) &&
+                    !j.replies?.length &&
+                    !replyDrafts[j.at] &&
+                    writing !== j.at ? (
+                      <button
+                        className="plain reply-to"
+                        aria-label={`Reply to ${j.peer ? personDevice(j.peer) : "them"} about ${j.file}`}
+                        onClick={() => setWriting(j.at)}
+                      >
+                        Reply
+                      </button>
+                    ) : (
+                      <Thread
+                        job={j}
+                        who={j.peer ? personDevice(j.peer) : "Them"}
+                        draft={replyDrafts[j.at] ?? ""}
+                        edit={(text) =>
+                          setReplyDrafts((d) => ({ ...d, [j.at]: text }))
+                        }
+                        sending={replying === j.at}
+                        act={reply}
+                      />
+                    )}
                   </div>
                   {/* A changed file needs a new selection; retrying the old one cannot work. */}
                   {retryable.has(j.id) &&

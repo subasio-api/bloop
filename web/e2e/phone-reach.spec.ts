@@ -89,8 +89,12 @@ const say = (page: Page, ask: string, answer: object) =>
   );
 const asks = (page: Page) =>
   page.evaluate(() => (window as any).__mock.reach.asks as any[]);
-const reach = (page: Page) =>
-  page.getByRole("button", { name: "Reach Studio" }).click();
+const reach = async (page: Page) => {
+  const row = page.getByRole("button", { name: "Reach Studio" });
+  if (!(await row.isVisible()))
+    await page.locator('[data-tab="reach"]').click();
+  await row.click();
+};
 
 test("off by default, with nothing of it on the page, kept or asked", async ({
   page,
@@ -99,9 +103,9 @@ test("off by default, with nothing of it on the page, kept or asked", async ({
   await expect(page.getByRole("button", { name: "Reach Studio" })).toHaveCount(
     0,
   );
-  await page.getByText("Bloop Reach", { exact: true }).first().click();
-  const toggle = page.getByRole("switch", { name: "Bloop Reach" });
-  await expect(toggle).not.toBeChecked();
+  await page.locator('[data-tab="reach"]').click();
+  const on = page.getByRole("button", { name: "Turn on Reach" });
+  await expect(on).toBeVisible();
   expect(await asks(page)).toEqual([]);
   expect(
     await page.evaluate(() => localStorage.getItem("bloop.reach")),
@@ -111,13 +115,15 @@ test("off by default, with nothing of it on the page, kept or asked", async ({
       (await indexedDB.databases()).map((d) => d.name),
     ),
   ).toEqual([]);
-  await toggle.check();
+  await on.click();
   await expect(
     page.getByRole("button", { name: "Reach Studio" }),
   ).toBeVisible();
   // On asks nothing either, until its page is opened.
   expect(await asks(page)).toEqual([]);
-  await toggle.uncheck();
+  await page.locator('[data-tab="settings"]').click();
+  await page.getByRole("switch", { name: "Reach" }).uncheck();
+  await page.locator('[data-tab="reach"]').click();
   await expect(page.getByRole("button", { name: "Reach Studio" })).toHaveCount(
     0,
   );
@@ -128,7 +134,7 @@ test("says why nothing is there, in one sentence each", async ({ page }) => {
   await page.evaluate(() => ((window as any).__mock.reach.how = "off"));
   await reach(page);
   await expect(page.getByRole("status")).toContainText(
-    "Turn it on there, in Settings",
+    "Turn it on there, under Reach",
   );
   await page.getByRole("button", { name: "Back" }).click();
   await answers(page, { hello: { say: "no", why: "not-yours" } });

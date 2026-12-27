@@ -257,10 +257,10 @@ pub async fn handle(shared: &Rc<Shared>, c: &Connection) -> Result<()> {
     };
     match verdict(c, e).await {
         // The computer calls again and continues where this stopped.
-        End::Lost | End::Busy => state("Waiting", "Waiting for the computer to continue."),
+        End::Lost | End::Busy => state("Waiting", "Waiting for the other device to continue."),
         End::Canceled => {
             shared.partial.borrow_mut().remove(&id);
-            state("Canceled", "Canceled on the computer");
+            state("Canceled", "Canceled on the other device");
         }
         End::Failed(why) => {
             shared.partial.borrow_mut().remove(&id);

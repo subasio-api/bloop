@@ -1,6 +1,5 @@
 import { useState } from "react";
 import {
-  Activity,
   MessageCircle,
   Monitor,
   Phone,
@@ -150,9 +149,7 @@ export function PeerList({ app }: { app: Model }) {
               const reach =
                 !!snap?.reach && reachable(snap.people?.people, phoneIds, p.id);
               const person =
-                !reach &&
-                snap?.messages &&
-                personToMessage(snap.people?.people, p.id);
+                snap?.messages && personToMessage(snap.people?.people, p.id);
               const calls =
                 !!snap?.call && callable(snap.people?.people, phoneIds, p.id);
               // Without any of these the device alone.
@@ -163,40 +160,42 @@ export function PeerList({ app }: { app: Model }) {
               return (
                 <div className="peer-line" key={p.id}>
                   {device}
-                  {reach && (
-                    <button
-                      aria-label={`Reach for ${deviceName(p.id)}`}
-                      onClick={() => openReach(p.id)}
-                    >
-                      <Activity />
-                      Reach
-                    </button>
-                  )}
-                  {person && (
-                    <button
-                      aria-label={
-                        `Messages with ${person.name}` +
-                        (unread ? `, ${unread} new` : "")
-                      }
-                      onClick={() => openMessages(person.id)}
-                    >
-                      <MessageCircle />
-                      Message
-                      {unread > 0 && <span className="count">{unread}</span>}
-                    </button>
-                  )}
-                  {calls && (
-                    <button
-                      aria-label={`Call ${deviceName(p.id)}`}
-                      disabled={
-                        !!snap?.call?.now && snap.call.now.state !== "ended"
-                      }
-                      onClick={() => act("call", p.id)}
-                    >
-                      <Phone />
-                      Call
-                    </button>
-                  )}
+                  <div className="peer-does">
+                    {person && (
+                      <button
+                        aria-label={
+                          `Messages with ${person.name}` +
+                          (unread ? `, ${unread} new` : "")
+                        }
+                        onClick={() => openMessages(person.id)}
+                      >
+                        <MessageCircle />
+                        Message
+                        {unread > 0 && <span className="count">{unread}</span>}
+                      </button>
+                    )}
+                    {calls && (
+                      <button
+                        aria-label={`Call ${deviceName(p.id)}`}
+                        disabled={
+                          !!snap?.call?.now && snap.call.now.state !== "ended"
+                        }
+                        onClick={() => act("call", p.id)}
+                      >
+                        <Phone />
+                        Call
+                      </button>
+                    )}
+                    {reach && (
+                      <button
+                        aria-label={`Reach for ${deviceName(p.id)}`}
+                        onClick={() => openReach(p.id)}
+                      >
+                        <Monitor />
+                        Reach
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}

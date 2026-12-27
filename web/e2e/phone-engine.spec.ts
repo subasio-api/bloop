@@ -28,10 +28,14 @@ async function phone(browser: Browser, out: (text: string) => void) {
 }
 async function two(browser: Browser, friends = [true, true]) {
   const pages: Page[] = [];
-  const wire = { open: true };
+  /** `delay`: how long a packet travels, in ms. `sent`: what the first phone sent. */
+  const wire = { open: true, delay: 0, sent: [] as [number, number][] };
   const carry = (to: number) => (text: string) => {
-    if (wire.open)
-      void call(pages[to], "received", text).catch(() => {});
+    if (to === 1) wire.sent.push([Date.now(), (text.length * 3) / 4]);
+    const hand = () => void call(pages[to], "received", text).catch(() => {});
+    if (!wire.open) return;
+    if (wire.delay) setTimeout(hand, wire.delay);
+    else hand();
   };
   pages.push(await phone(browser, carry(1)));
   pages.push(await phone(browser, carry(0)));
@@ -54,9 +58,10 @@ test("messages go both ways, sealed, and each arrives once", async ({
   await call(a, "write", idb, "Second");
   expect(await call(a, "hand", idb)).toBe("done");
   expect(await texts(b, ida)).toEqual(["Hello", "Second"]);
-  expect(
-    (await call(a, "list", idb)).map((m: any) => m.to[0].state),
-  ).toEqual(["delivered", "delivered"]);
+  expect((await call(a, "list", idb)).map((m: any) => m.to[0].state)).toEqual([
+    "delivered",
+    "delivered",
+  ]);
 
   const [first] = await call(b, "list", ida);
   await call(b, "write", ida, "An answer", first.id);
@@ -70,6 +75,59 @@ test("messages go both ways, sealed, and each arrives once", async ({
   // Nothing waits any more, so nothing goes twice.
   expect(await call(a, "hand", idb)).toBe("done");
   expect(await texts(b, ida)).toEqual(["Hello", "Second", "An answer"]);
+});
+
+test("a file goes from phone to phone, once it was accepted", async ({
+  browser,
+}) => {
+  const { a, b, ida, idb } = await two(browser);
+  const bytes = Array.from({ length: 5000 }, (_, i) => i % 251);
+  await call(a, "send", "out-1", idb, "photo.jpg", bytes);
+  const asked = async () =>
+    (await call(b, "told")).find((c: any) => c.state === "Request");
+  await expect.poll(asked).toMatchObject({
+    from: ida,
+    message: "For you",
+    files: [{ name: "photo.jpg", size: 5000 }],
+  });
+  expect(await call(b, "files")).toEqual({});
+  await call(b, "accept", (await asked()).id);
+  for (const page of [a, b])
+    await expect
+      .poll(async () => (await call(page, "told")).at(-1).state)
+      .toBe("Complete");
+  expect(Object.values(await call(b, "files"))).toEqual([bytes]);
+});
+
+// A browser's channel takes seconds to recover once a burst overran the other
+// end: the first large file between two phones stood still for 9 to 19 seconds.
+test("a phone never has more than 512 KB on the way at once", async ({
+  browser,
+}) => {
+  const { a, b, idb, wire } = await two(browser);
+  const size = 6_000_000;
+  await call(a, "sendZeros", "out-1", idb, "film.mov", size);
+  const asked = async () =>
+    (await call(b, "told")).find((c: any) => c.state === "Request");
+  await expect.poll(asked).toBeTruthy();
+  wire.delay = 150;
+  await call(b, "accept", (await asked()).id);
+  await expect
+    .poll(async () => (await call(a, "told")).at(-1).state, { timeout: 25_000 })
+    .toBe("Complete");
+  expect(await call(b, "sizes")).toEqual([size]);
+  // Nothing sent within one round trip can have been confirmed yet.
+  let most = 0;
+  for (const [from] of wire.sent)
+    most = Math.max(
+      most,
+      wire.sent
+        .filter(([at]) => at >= from && at < from + 2 * wire.delay)
+        .reduce((n, [, bytes]) => n + bytes, 0),
+    );
+  // It did fill up, and packets are a little larger than what they carry.
+  expect(most).toBeGreaterThan(256 * 1024);
+  expect(most).toBeLessThan(600 * 1024);
 });
 
 test("a voice note arrives whole, in pieces small enough to carry", async ({

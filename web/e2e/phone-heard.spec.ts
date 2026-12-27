@@ -251,6 +251,7 @@ test("a disconnected computer's notes and replies go with it", async ({ page }) 
   expect(await push(page, { state: "Note", from: MAC.id, message: "hello" })).toBe(true);
   expect(await push(page, reply(SENT, "thanks"))).toBe(true);
   await expect(page.getByRole("region", { name: "Notes" })).toBeVisible();
+  await page.getByRole("button", { name: "More about MacBook" }).click();
   await page.getByRole("button", { name: "Disconnect MacBook" }).click();
   await page.getByRole("button", { name: "Confirm disconnect MacBook" }).click();
   // Gone from here, a computer's notes are refused, as from any stranger.

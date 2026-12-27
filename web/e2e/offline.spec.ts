@@ -24,7 +24,7 @@ for (const [name, width, height] of [
     await page.setViewportSize({ width, height });
     await page.goto(PAGE);
     await expect(
-      page.getByRole("heading", { name: "Connect your computer" }),
+      page.getByRole("heading", { name: "Connect a device" }),
     ).toBeVisible();
     const notice = page.getByText("This phone is offline.");
     await expect(notice).toHaveCount(0);
@@ -65,7 +65,7 @@ test("the main screen says when the phone is offline and clears when back", asyn
   const notice = page.getByText("This phone is offline.");
   await expect(notice).toHaveCount(0);
 
-  const row = page.getByRole("region", { name: "Computers" });
+  const row = page.getByRole("region", { name: "Devices" });
   await expect(row).not.toContainText("Offline. Waiting for the network.");
 
   await context.setOffline(true);
