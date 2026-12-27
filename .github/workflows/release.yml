@@ -58,7 +58,9 @@ jobs:
       - run: npm run build
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - run: cargo test --workspace --locked
+      # Calls are judged by the millisecond, so nothing else runs beside them.
+      - run: cargo test --workspace --locked --no-fail-fast -- --skip call::tests
+      - run: cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests
       - name: Build Windows installers
         run: |
           set -eu

@@ -29,7 +29,9 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo check --workspace --locked
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace --locked --no-fail-fast
+      # Calls are judged by the millisecond, so nothing else runs beside them.
+      - run: cargo test --workspace --locked --no-fail-fast -- --skip call::tests
+      - run: cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests
       - run: cargo build --release --locked -p transfer-cli
       - if: runner.os == 'macOS'
         run: npm run tauri build -- --bundles dmg
