@@ -95,7 +95,9 @@ async fn five_percent_loss_never_stalls_the_picture() {
     let mut gaps: Vec<_> = came.windows(2).map(|w| w[1] - w[0]).collect();
     gaps.sort();
     // What the packets do alone is measured in the crate `screen`.
-    assert!(came.len() > 150, "{} pictures", came.len());
+    // How many depends on the computer: Windows sleeps in steps of 16 ms, and
+    // one of its CI machines managed 130. The gaps say whether it ever stalled.
+    assert!(came.len() > 100, "{} pictures", came.len());
     assert!(
         gaps[gaps.len() - 1] < Duration::from_millis(500),
         "{gaps:?}"

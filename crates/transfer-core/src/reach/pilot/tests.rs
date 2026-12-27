@@ -1159,7 +1159,8 @@ async fn no_line_makes_anything_happen() {
         };
         // Chance alone seldom asks for something that can be done.
         let (name, args) = match n % 50 {
-            0 => ("run", json!({"program": "/bin/sh"})),
+            // On every system, unlike a shell.
+            0 => ("run", json!({"program": "sort"})),
             _ => (name, args.into()),
         };
         let line =
