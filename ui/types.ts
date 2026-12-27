@@ -86,6 +86,8 @@ export type Snapshot = {
   pairing: { code: string; peer: string | null; error: string } | null;
   preparing: { done: number; total: number } | null;
   people?: PeopleView;
+  /** Optional parts this version has whole; missing means none. */
+  modules?: string[];
   prefs: {
     blocked?: Record<string, string>;
     known_only?: boolean;
@@ -107,6 +109,8 @@ export type Snapshot = {
     hold_after_secs?: number;
     /** The personal relay chosen in Settings; empty uses this build's list. */
     relay?: string;
+    /** The optional parts turned on; missing means all off. */
+    modules?: Partial<Record<string, boolean>>;
   };
 };
 export type QR = { text: string; svg: string };

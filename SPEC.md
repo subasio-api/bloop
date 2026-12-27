@@ -29,6 +29,13 @@ Desktop sharing is explicit and survives minimizing and closing to the tray. Sto
 - Relay: the one typed in Settings, or the `BLOOP_RELAYS` built in, is each device's home relay and comes before the public ones. If it does not answer within 8 seconds of starting, or stays away for 45, the device waits on the public relays and goes back once it answers and nothing is moving. Device codes name only public relays, because a reader refuses a whole code over one relay it does not list. 0.4.2 devices, which only use public relays, then reach that device directly or not at all.
 - A public relay is shown as "Relay (slower)". With 50 MB or more left to move, Bloop suggests the same Wi-Fi or a hotspot.
 
+## Optional modules (0.7.0, in progress)
+- `crates/transfer-core/src/modules.rs` lists them: `message`, `interact`, `reach`. All start off. None is finished, so Settings offers none, and a settings file that names one turns nothing on.
+- `Module::built` says a module is whole: engine, tested screen and all. Until then it offers no protocol and Settings does not list it.
+- A module's switch comes before what a person is allowed (`Node::may`).
+- Off costs nothing: no protocol, task, thread, file or element beyond those of 0.6.0, and `settings.json` does not mention modules. `npm run test:footprint` compares the engine with v0.6.0 on the same computer (add `-- --app` for the Mac app), and `web/e2e/zero-footprint.spec.ts` compares the window.
+- Turning a module on or off restarts the network, so it waits until no files are moving and no request is waiting.
+
 ## Transfers: `bloop/2`, with `bloop/1` for 0.4.2
 - Computers offer `bloop/2` and `bloop/1`; `bloop/2` is used when both have it. `bloop/1` is unchanged for 0.4.2.
 - The file list is sent without hashing anything. A file's hash in it stands for name, size and date only. A sender talking to `bloop/1` reads and hashes every file first and redials.

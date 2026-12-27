@@ -74,8 +74,13 @@ impl Flow {
 }
 /// A bare endpoint with the app's transport, for measuring the link itself.
 pub async fn raw(flow: Flow, alpn: &[u8]) -> Result<(Endpoint, Direct)> {
-    let (endpoint, direct) =
-        open_endpoint(SecretKey::generate(), protocol::Home::None, flow).await?;
+    let (endpoint, direct) = open_endpoint(
+        SecretKey::generate(),
+        protocol::Home::None,
+        flow,
+        Modules::NONE,
+    )
+    .await?;
     endpoint.set_alpns(vec![alpn.to_vec()]);
     Ok((endpoint, direct))
 }
@@ -86,7 +91,16 @@ impl Node {
         folder: PathBuf,
         flow: Flow,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
-        Self::bind_flow(store, folder, true, "Bench".into(), false, flow).await
+        Self::bind_flow(
+            store,
+            folder,
+            true,
+            "Bench".into(),
+            false,
+            flow,
+            Modules::NONE,
+        )
+        .await
     }
     /// The channel this node uses for packets to `id`.
     pub fn lab_attach(&self, id: EndpointId) -> Channel {

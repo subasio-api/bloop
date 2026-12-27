@@ -66,8 +66,15 @@ async fn start_home(app: &AppHandle, d: &Desktop, own_dropped: bool) -> Result<(
         node.endpoint.close().await;
     }
     let p = d.prefs.lock().unwrap().clone();
-    let (n, mut events) =
-        Node::bind_home(home(), p.inbox(), p.offline, p.display_name(), own_dropped).await?;
+    let (n, mut events) = Node::bind_modules(
+        home(),
+        p.inbox(),
+        p.offline,
+        p.display_name(),
+        own_dropped,
+        p.modules,
+    )
+    .await?;
     p.apply(&n);
     // Said after offers to saved devices, the same number the updater judges by.
     *n.release.lock().unwrap() = app.package_info().version.to_string();
@@ -1127,6 +1134,30 @@ mod tests {
         // Nothing secret is stored with it: the relay judges devices by identity.
         let text = serde_json::to_string(&back)?;
         assert!(!text.to_ascii_lowercase().contains("token"), "{text}");
+        Ok(())
+    }
+    #[test]
+    fn modules_start_off_leave_no_trace_and_unfinished_ones_stay_off() -> Result<()> {
+        let old: Settings =
+            serde_json::from_slice(br#"{"light":true,"offline":false,"trusted":[]}"#)?;
+        assert!(old.modules.is_off());
+        // All off is saved as 0.6.0 saves it: not even a name.
+        assert!(serde_json::to_value(&old)?.get("modules").is_none());
+        for m in Module::ALL {
+            let ask = |on: bool| json!({"name": m.name(), "on": on}).to_string();
+            assert_eq!(switch_module(old.modules, &ask(true)).is_ok(), m.built());
+            assert!(switch_module(old.modules, &ask(false))?.is_off());
+            // Turned on by a later version, then opened here: the choice is
+            // kept for that version, and can be taken back.
+            let mut later = old.clone();
+            later.modules.set(m, true);
+            let back: Settings = serde_json::from_value(serde_json::to_value(&later)?)?;
+            assert_eq!(back.modules, later.modules);
+            assert!(!back.extra.contains_key("modules"));
+            assert!(switch_module(back.modules, &ask(false))?.is_off());
+        }
+        assert!(switch_module(old.modules, r#"{"name":"else","on":true}"#).is_err());
+        assert!(switch_module(old.modules, "message").is_err());
         Ok(())
     }
     #[test]

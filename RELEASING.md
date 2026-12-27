@@ -18,6 +18,12 @@ The command creates a version commit and tag, checks the Mac build, packages a D
 
 For transient runner failures, rerun the failed release job on GitHub. If the local command stops before dispatch, retry the same command at the same tagged commit. Never move a pushed tag. Fix code failures in a new version. Do not replace the signing key without a migration plan for installed clients.
 
+## Mac signing certificate
+
+From 0.7.0 every Mac build is signed with one certificate, made once with `sh scripts/mac-signing.sh setup <backup file>`. The key lives in the login keychain and in the backup, locked with a passphrase; neither belongs in this repository. `npm run ship` stops without it. On another Mac, use `restore <backup file>`. Losing both means a new certificate, and every Mac asks for Bloop's permissions again. It is not an Apple certificate, so the first-open warning stays.
+
+`sh scripts/mac-signing-test.sh` checks the setup in a keychain of its own. `scripts/mac-permission/try.sh` checks a real permission across two updates and needs a person.
+
 Bloop through v0.3.0 requires one manual installation. v0.4.0 and later check on startup and every six hours outside offline-only mode. Optional updates install on idle tray Quit. Required updates (see below) install from the blocking update screen.
 
 ## Required updates

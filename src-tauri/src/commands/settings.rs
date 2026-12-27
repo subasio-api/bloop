@@ -102,6 +102,19 @@ pub(crate) async fn run(
             );
             p.relay = chosen;
         }
+        Op::Module => {
+            let next = switch_module(p.modules, &value)?;
+            if next == p.modules {
+                return Ok(());
+            }
+            // Offered protocols are fixed when the network starts, so this
+            // restarts it, under the same rule as changing the relay.
+            anyhow::ensure!(
+                !n.home_move_blocked(),
+                "Wait until no files are moving and no request is waiting, then try again."
+            );
+            p.modules = next;
+        }
         Op::Alias => {
             anyhow::ensure!(value.len() <= 120, "Name too long");
             p.alias = value.trim().to_owned();
@@ -220,7 +233,7 @@ pub(crate) async fn run(
         // Saved above, so the next launch uses the same relay.
         use_personal_relay(&relay);
     }
-    if op == Op::Offline || op == Op::Relay {
+    if matches!(op, Op::Offline | Op::Relay | Op::Module) {
         start(app, d).await?;
     }
 

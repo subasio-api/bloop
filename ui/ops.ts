@@ -32,6 +32,7 @@ export const OPS = [
   "keep-history",
   "hold-after",
   "relay",
+  "module",
   "people",
   "phone-app",
   "phone-interfaces",

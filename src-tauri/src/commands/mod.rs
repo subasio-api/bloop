@@ -235,7 +235,8 @@ pub(crate) async fn execute(
         | Op::KnownOnly
         | Op::KeepHistory
         | Op::HoldAfter
-        | Op::Relay => settings::run(&app, d, &n, op, value).await?,
+        | Op::Relay
+        | Op::Module => settings::run(&app, d, &n, op, value).await?,
         Op::People => people::run(d, &n, value).await?,
         Op::PairShow | Op::PairJoin | Op::PairEnd => pairing::run(&app, d, n, op, value).await?,
         Op::UnpackHeld | Op::DiscardHeld => return held::run(n, op, value).await,

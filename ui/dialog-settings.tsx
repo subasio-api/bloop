@@ -1,5 +1,6 @@
 import { Folder } from "lucide-react";
 import { HoldAndRelay, relayAllowlist } from "./settings-panel";
+import { ModuleSwitches } from "./module-switches";
 import { cmd } from "./api";
 import type { Model } from "./model";
 
@@ -124,6 +125,11 @@ export function SettingsDialog({ app }: { app: Model }) {
               : "the last saved device you sent to"}
             . Images and text are saved locally first.
           </small>
+          <ModuleSwitches
+            offered={snap?.modules}
+            chosen={prefs?.modules}
+            set={(change) => act("module", change)}
+          />
           <button className="wide" onClick={() => open("Devices")}>
             Manage devices
           </button>

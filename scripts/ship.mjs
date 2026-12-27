@@ -68,15 +68,23 @@ run(
   "warnings",
 );
 run("cargo", "test", "--workspace", "--locked");
+// The same certificate every time, or macOS takes the update for another app.
+const signer = get("sh", "scripts/mac-signing.sh", "identity");
 execFileSync("npm", ["run", "tauri", "build", "--", "--bundles", "app,dmg"], {
   stdio: "inherit",
-  env: cleanBuildEnv(),
+  env: { ...cleanBuildEnv(), APPLE_SIGNING_IDENTITY: signer },
 });
 assert(
   !namesHome(path + "macos/Bloop.app/Contents/MacOS/bloop-desktop"),
   "The app names this computer's home folder. Do not publish it.",
 );
 run("codesign", "--verify", "--deep", "--strict", path + "macos/Bloop.app");
+assert(
+  get("codesign", "-d", "-r-", path + "macos/Bloop.app").includes(
+    `certificate leaf = H"${signer.toLowerCase()}"`,
+  ),
+  "The app is not signed with Bloop's certificate.",
+);
 run("hdiutil", "verify", dmg);
 assert.equal(
   get(

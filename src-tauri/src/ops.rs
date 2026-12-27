@@ -47,6 +47,7 @@ ops! {
     KeepHistory = "keep-history",
     HoldAfter = "hold-after",
     Relay = "relay",
+    Module = "module",
     People = "people",
     PhoneApp = "phone-app",
     PhoneInterfaces = "phone-interfaces",

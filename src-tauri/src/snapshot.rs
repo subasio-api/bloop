@@ -132,5 +132,10 @@ pub(crate) async fn snapshot(
     // Which relay this computer waits on: "own", "fallback", "public" or "none".
     snapshot["home"] = json!(n.home.as_str());
     snapshot["seq"] = json!(seq);
+    // The optional modules Settings may offer; left out when there are none.
+    let modules = Module::offered();
+    if !modules.is_empty() {
+        snapshot["modules"] = json!(modules);
+    }
     Ok(snapshot)
 }

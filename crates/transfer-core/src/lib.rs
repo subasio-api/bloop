@@ -3,6 +3,7 @@ mod files;
 pub mod hold;
 #[doc(hidden)]
 pub mod lab;
+pub mod modules;
 mod notes;
 mod pairing;
 pub mod people;
@@ -27,6 +28,7 @@ pub fn thumb_view(t: &Thumb) -> Option<serde_json::Value> {
     let kind = protocol::image_kind(&t.bytes)?;
     Some(serde_json::json!({"type": kind, "data": protocol::base64(&t.bytes)}))
 }
+pub use modules::{Module, Modules};
 pub use notes::{QUICK_NOTES, REPLIES, Reply};
 pub use pairing::{CODE_LIFE, Showing};
 pub use presence::Presence;
@@ -442,6 +444,9 @@ pub struct Node {
     /// Release numbers saved devices said about themselves this run, by
     /// device key. The app saves them with the device (`People::hear_release`).
     heard: Map<String>,
+    /// The optional modules this run started with. Changing one means
+    /// binding again, because the offered protocols are fixed here.
+    modules: Modules,
 }
 /// An endpoint waiting on the relays of `home`, with its direct channel to
 /// phones. A fresh channel each time, so a closed endpoint keeps nothing.
@@ -449,6 +454,7 @@ async fn open_endpoint(
     secret: SecretKey,
     home: protocol::Home,
     flow: lab::Flow,
+    modules: Modules,
 ) -> Result<(Endpoint, Direct)> {
     let mut builder = if home == protocol::Home::None {
         Endpoint::builder(presets::Minimal)
@@ -465,16 +471,18 @@ async fn open_endpoint(
         builder = builder.clear_ip_transports();
     }
     let direct = Direct::default();
+    let mut alpns = vec![
+        PRESENCE_ALPN.to_vec(),
+        ALPN2.to_vec(),
+        ALPN.to_vec(),
+        DIRECT_ALPN.to_vec(),
+        NOTE_ALPN.to_vec(),
+    ];
+    alpns.extend(modules.alpns());
     let endpoint = builder
         .secret_key(secret)
         .add_custom_transport(Arc::new(direct.clone()))
-        .alpns(vec![
-            PRESENCE_ALPN.to_vec(),
-            ALPN2.to_vec(),
-            ALPN.to_vec(),
-            DIRECT_ALPN.to_vec(),
-            NOTE_ALPN.to_vec(),
-        ])
+        .alpns(alpns)
         .transport_config(flow.config())
         .bind()
         .await?;
@@ -557,11 +565,32 @@ impl Node {
         advertised: String,
         own_dropped: bool,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
+        let none = Modules::NONE;
+        Self::bind_modules(store, folder, offline, advertised, own_dropped, none).await
+    }
+    /// Like [`Node::bind_home`], with the optional modules in `modules` on.
+    pub async fn bind_modules(
+        store: PathBuf,
+        folder: PathBuf,
+        offline: bool,
+        advertised: String,
+        own_dropped: bool,
+        modules: Modules,
+    ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
         let flow = lab::Flow {
             pace: lab::Pace::chosen(std::env::var("BLOOP_CC").ok(), &store),
             ..Default::default()
         };
-        Self::bind_flow(store, folder, offline, advertised, own_dropped, flow).await
+        Self::bind_flow(
+            store,
+            folder,
+            offline,
+            advertised,
+            own_dropped,
+            flow,
+            modules,
+        )
+        .await
     }
     async fn bind_flow(
         store: PathBuf,
@@ -570,6 +599,7 @@ impl Node {
         advertised: String,
         own_dropped: bool,
         flow: lab::Flow,
+        modules: Modules,
     ) -> Result<(Arc<Self>, mpsc::UnboundedReceiver<Progress>)> {
         fs::create_dir_all(&store)?;
         let key = store.join("identity");
@@ -591,7 +621,7 @@ impl Node {
         if own_dropped {
             home = protocol::settle_home(home, false);
         }
-        let (mut endpoint, mut direct) = open_endpoint(secret.clone(), home, flow).await?;
+        let (mut endpoint, mut direct) = open_endpoint(secret.clone(), home, flow, modules).await?;
         if home == protocol::Home::Own {
             let reached = timeout(protocol::OWN_HOME_WAIT, endpoint.online())
                 .await
@@ -600,7 +630,7 @@ impl Node {
             if home == protocol::Home::Fallback {
                 eprintln!("Own relay not reached; waiting on the public relays");
                 endpoint.close().await;
-                (endpoint, direct) = open_endpoint(secret, home, flow).await?;
+                (endpoint, direct) = open_endpoint(secret, home, flow, modules).await?;
             }
         }
         // Multicast can be unavailable on restricted networks. It must not
@@ -659,6 +689,7 @@ impl Node {
             old: flow.old,
             release: Default::default(),
             heard: Default::default(),
+            modules,
         });
         if let Some(mut stream) = stream {
             let n = node.clone();
@@ -795,6 +826,16 @@ impl Node {
     /// Release numbers saved devices said about themselves this run.
     pub fn heard_releases(&self) -> BTreeMap<String, String> {
         self.heard.lock().unwrap().clone()
+    }
+    /// The optional modules this run started with.
+    pub fn modules(&self) -> Modules {
+        self.modules
+    }
+    /// Whether `key` may do `what` here. For a module's permission its switch
+    /// comes first: while it is off, nothing granted to a person counts.
+    pub fn may(&self, key: &str, what: people::What) -> bool {
+        Module::of(what).is_none_or(|m| self.modules.on(m))
+            && self.people.lock().unwrap().may(key, what)
     }
     /// What `peer` said about its release this run, else what is saved for it.
     fn peer_caps(&self, peer: &str) -> (Option<String>, Vec<String>) {

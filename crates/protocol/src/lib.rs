@@ -25,3 +25,6 @@ pub const DIRECT_ALPN: &[u8] = b"bloop/direct/1";
 /// Replies and quick notes between saved devices (see [`note`]). v0.4.2 does
 /// not offer it, so it simply refuses the handshake.
 pub const NOTE_ALPN: &[u8] = b"bloop/note/1";
+/// Messages between trusted friends. Offered only while that module is on, so
+/// everyone else refuses the handshake and gets a note instead.
+pub const MSG_ALPN: &[u8] = b"bloop/msg/1";

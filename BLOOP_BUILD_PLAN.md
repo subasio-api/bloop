@@ -361,7 +361,7 @@ Accounts, cloud storage, sending to someone whose computer is off by storing the
 
 The owner has since asked for more, after 0.6.0 ships and never inside it, in this order:
 
-1. **Message**: encrypted messages between trusted friends.
+1. **Message**: encrypted messages between trusted friends. On a Mac the key to stored messages is an owner-only file beside Bloop's identity, not a keychain item: without an Apple team ID, macOS ties a keychain item to one build and would ask for a password after every update. On Windows it is in the system credential store. The file protects a copied database, not against someone who can already read the user's files; say so wherever this is described. **[Owner, 26 December 2026]**
 2. **Reach Policy and Pulse**: rules for what your own devices may ask of each other, and their status.
 3. **Interact Voice, and Unified Screen (Glass)**: calls and screen sharing.
 4. **Reach Pilot**: acting on your own devices from another one, within those rules.

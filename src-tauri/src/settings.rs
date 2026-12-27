@@ -55,6 +55,28 @@ pub(crate) struct Settings {
     /// admits devices by identity (its allowlist).
     #[serde(default)]
     pub(crate) relay: String,
+    /// The optional modules turned on. Left out while all are off, so the
+    /// file is then the one 0.6.0 writes.
+    #[serde(default, skip_serializing_if = "Modules::is_off")]
+    pub(crate) modules: Modules,
+}
+/// A module switch as the window sends it: the state wanted, so a repeat
+/// changes nothing. An unfinished module can be turned off, never on.
+pub(crate) fn switch_module(modules: Modules, change: &str) -> Result<Modules> {
+    #[derive(Deserialize)]
+    struct Change {
+        name: String,
+        on: bool,
+    }
+    let change: Change = serde_json::from_str(change)?;
+    let module = Module::parse(&change.name).context("Unknown setting")?;
+    anyhow::ensure!(
+        module.built() || !change.on,
+        "This version of Bloop doesn't have that yet."
+    );
+    let mut next = modules;
+    next.set(module, change.on);
+    Ok(next)
 }
 impl Settings {
     pub(crate) fn display_name(&self) -> String {
