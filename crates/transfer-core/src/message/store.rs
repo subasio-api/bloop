@@ -8,7 +8,7 @@
 use super::{key, step};
 use anyhow::{Context, Result, ensure};
 use protocol::{
-    msg::{Content, MessageId},
+    msg::{Content, Files, MessageId},
     ratchet::{Keys, Line, Sealed},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
@@ -42,6 +42,8 @@ pub enum State {
     Unsure = 4,
     /// The device took it as a note: it has no Bloop Message, or has it off.
     Noted = 5,
+    /// Its person has read it, and chose to say so.
+    Read = 6,
 }
 /// Why a message still waits, when it is not just that the device is away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -61,7 +63,7 @@ pub enum Why {
 }
 fn state(n: u8) -> State {
     use State::*;
-    [Waiting, Delivered, Expired, Noting, Unsure, Noted]
+    [Waiting, Delivered, Expired, Noting, Unsure, Noted, Read]
         .into_iter()
         .find(|s| *s as u8 == n)
         .unwrap_or(Unsure)
@@ -78,6 +80,16 @@ pub struct Delivery {
     pub device: String,
     pub state: State,
     pub why: Why,
+    /// When a message that still waits is given up.
+    pub expires: u64,
+}
+/// The beginning of the message another one answers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Quote {
+    /// As in [`Message`].
+    pub author: String,
+    /// Its text, or the name of the files it brought.
+    pub text: String,
 }
 /// A message as the window shows it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -90,6 +102,9 @@ pub struct Message {
     pub kind: u8,
     pub text: String,
     pub re: Option<MessageId>,
+    /// What `re` names, while it is here.
+    pub quote: Option<Quote>,
+    pub files: Option<Files>,
     /// When it was written here, or arrived here.
     pub at: u64,
     /// For a message of mine: how it stands with each device.
@@ -99,6 +114,7 @@ pub struct Message {
 pub struct Next {
     pub seq: i64,
     pub id: MessageId,
+    pub kind: u8,
     pub text: String,
     pub expires: u64,
     /// `None` until there is a line to that device.
@@ -132,6 +148,13 @@ pub struct Parcel {
 
 pub struct Store(Connection);
 
+/// The messages with a person, whose devices are the JSON list `?1`.
+const WITH: &str = "(m.author IN(SELECT value FROM json_each(?1)) OR (m.author='' AND EXISTS(
+  SELECT 1 FROM deliveries d WHERE d.message=m.seq AND d.device IN
+  (SELECT value FROM json_each(?1)))))";
+
+// `read` is 0 for a message nobody has looked at, 1 for one that was read, and
+// 2 for one that was read and whose author is still to be told.
 const TABLES: &str = "
 CREATE TABLE own(
   one INTEGER PRIMARY KEY CHECK(one=1), keys BLOB NOT NULL, mirror INTEGER NOT NULL DEFAULT 0);
@@ -145,7 +168,11 @@ CREATE TABLE lines(
 CREATE TABLE messages(
   seq INTEGER PRIMARY KEY AUTOINCREMENT, author TEXT NOT NULL, id BLOB NOT NULL,
   kind INTEGER NOT NULL, text TEXT NOT NULL, re BLOB, at INTEGER NOT NULL,
-  written INTEGER NOT NULL, UNIQUE(author,id));
+  written INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', files BLOB,
+  read INTEGER NOT NULL DEFAULT 0, UNIQUE(author,id));
+CREATE INDEX named ON messages(id);
+CREATE INDEX unread ON messages(author,seq) WHERE read=0;
+CREATE INDEX untold ON messages(author,seq) WHERE read=2;
 CREATE TABLE deliveries(
   message INTEGER NOT NULL REFERENCES messages(seq), device TEXT NOT NULL,
   state INTEGER NOT NULL DEFAULT 0, why INTEGER NOT NULL DEFAULT 0,
@@ -154,11 +181,11 @@ CREATE TABLE deliveries(
 CREATE INDEX waiting ON deliveries(device,message) WHERE state=0;
 CREATE INDEX sent ON deliveries(device,message);
 CREATE VIRTUAL TABLE words USING fts5(
-  text, content='messages', content_rowid='seq', tokenize='unicode61 remove_diacritics 2');
+  text, name, content='messages', content_rowid='seq', tokenize='unicode61 remove_diacritics 2');
 CREATE TRIGGER words_in AFTER INSERT ON messages BEGIN
-  INSERT INTO words(rowid,text) VALUES(new.seq,new.text); END;
+  INSERT INTO words(rowid,text,name) VALUES(new.seq,new.text,new.name); END;
 CREATE TRIGGER words_out AFTER DELETE ON messages BEGIN
-  INSERT INTO words(words,rowid,text) VALUES('delete',old.seq,old.text); END;
+  INSERT INTO words(words,rowid,text,name) VALUES('delete',old.seq,old.text,old.name); END;
 PRAGMA user_version=1;";
 
 impl Store {
@@ -240,7 +267,8 @@ impl Store {
     pub fn waiting(&self) -> Result<Vec<String>> {
         let mut q = (self.0).prepare(
             "SELECT device FROM deliveries WHERE state=0
-             UNION SELECT device FROM held WHERE sealed IS NOT NULL",
+             UNION SELECT device FROM held WHERE sealed IS NOT NULL
+             UNION SELECT author FROM messages WHERE read=2",
         )?;
         let all = q.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
         Ok(all)
@@ -253,7 +281,8 @@ impl Store {
         self.change(|t| {
             let found = t
                 .query_row(
-                    "SELECT m.seq,m.id,m.text,m.kind,m.re,m.written,d.first,d.line,d.sealed,d.expires
+                    "SELECT m.seq,m.id,m.text,m.kind,m.re,m.written,d.first,d.line,d.sealed,d.expires,
+                            m.files
                      FROM deliveries d JOIN messages m ON m.seq=d.message
                      WHERE d.device=? AND d.state=0 AND d.message>? ORDER BY d.message LIMIT 1",
                     params![device, after],
@@ -264,6 +293,7 @@ impl Store {
                             kind: r.get(3)?,
                             re: r.get(4)?,
                             at: r.get::<_, i64>(5)? as u64,
+                            files: files(r.get(10)?),
                         };
                         let sealed = match r.get::<_, Option<Vec<u8>>>(8)? {
                             Some(bytes) => Some(Sealed {
@@ -299,6 +329,7 @@ impl Store {
             Ok(Some(Next {
                 seq,
                 id: content.id,
+                kind: content.kind,
                 text: content.text,
                 expires,
                 sealed,
@@ -370,10 +401,75 @@ impl Store {
     pub fn expire(&mut self, now: u64) -> Result<usize> {
         self.change(|t| {
             t.execute("DELETE FROM held WHERE expires<=?", [now as i64])?;
+            // Nobody waits that long to hear that something was read.
+            t.execute(
+                "UPDATE messages SET read=1 WHERE read=2 AND at<=?",
+                [now.saturating_sub(EXPIRY.as_millis() as u64) as i64],
+            )?;
             Ok(t.execute(
                 "UPDATE deliveries SET state=2,sealed=NULL WHERE state=0 AND expires<=?",
                 [now as i64],
             )?)
+        })
+    }
+
+    /// Everything from `devices` up to `seq` was looked at. With `tell`, their
+    /// authors are to hear of it. Whether anything was new.
+    pub fn read(&mut self, devices: &[String], seq: i64, tell: bool) -> Result<bool> {
+        self.change(|t| {
+            Ok(t.execute(
+                "UPDATE messages SET read=?1 WHERE read=0 AND seq<=?2 AND author<>'' AND author IN
+                 (SELECT value FROM json_each(?3))",
+                params![1 + u8::from(tell), seq, serde_json::to_string(devices)?],
+            )? > 0)
+        })
+    }
+    /// How many messages of each device nobody has looked at.
+    pub fn unread(&self) -> Result<Vec<(String, u64)>> {
+        let mut q = (self.0).prepare(
+            "SELECT author,count(*) FROM messages WHERE read=0 AND author<>'' GROUP BY author",
+        )?;
+        let all = q
+            .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?
+            .collect::<Result<_, _>>()?;
+        Ok(all)
+    }
+    /// The oldest `limit` messages of `device` that were read without it
+    /// having heard so.
+    pub fn untold(&self, device: &str, limit: usize) -> Result<Vec<(i64, MessageId)>> {
+        let mut q = (self.0).prepare(
+            "SELECT seq,id FROM messages WHERE read=2 AND author=? ORDER BY seq LIMIT ?",
+        )?;
+        let all = q
+            .query_map(params![device, limit as i64], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(all)
+    }
+    /// `device` heard what was read up to `seq`, or is not to hear it.
+    pub fn told(&mut self, device: &str, seq: i64) -> Result<()> {
+        self.change(|t| {
+            t.execute(
+                "UPDATE messages SET read=1 WHERE read=2 AND author=? AND seq<=?",
+                params![device, seq],
+            )?;
+            Ok(())
+        })
+    }
+    /// `device` says its person read these of mine. That also means they
+    /// arrived. Whether it is news.
+    pub fn was_read(&mut self, device: &str, ids: &[MessageId]) -> Result<bool> {
+        self.change(|t| {
+            let mut news = 0;
+            for id in ids {
+                news += t.execute(
+                    "UPDATE deliveries SET state=6,sealed=NULL WHERE device=?1 AND state IN(0,1,2)
+                     AND message=(SELECT seq FROM messages WHERE author='' AND id=?2)",
+                    params![device, id],
+                )?;
+            }
+            Ok(news > 0)
         })
     }
 
@@ -559,16 +655,31 @@ impl Store {
     /// oldest first.
     pub fn thread(&self, devices: &[String], before: i64, limit: usize) -> Result<Vec<Message>> {
         self.list(
-            "SELECT seq,id,author,kind,text,re,at FROM messages WHERE seq<?2 AND
-             (author IN(SELECT value FROM json_each(?1)) OR (author='' AND EXISTS(
-               SELECT 1 FROM deliveries d WHERE d.message=seq AND d.device IN
-               (SELECT value FROM json_each(?1)))))
-             ORDER BY seq DESC LIMIT ?3",
+            &format!(
+                "SELECT m.seq,m.id,m.author,m.kind,m.text,m.re,m.at,m.files FROM messages m
+                 WHERE m.seq<?2 AND {WITH} ORDER BY m.seq DESC LIMIT ?3"
+            ),
             params![serde_json::to_string(devices)?, before, limit as i64],
         )
     }
-    /// The newest messages containing every word typed, or its beginning.
-    pub fn search(&self, typed: &str, limit: usize) -> Result<Vec<Message>> {
+    /// Where a page of `thread` ends that shows up to `after` messages newer
+    /// than the one at `seq`.
+    pub fn page_with(&self, devices: &[String], seq: i64, after: usize) -> Result<i64> {
+        let end = (self.0)
+            .query_row(
+                &format!(
+                    "SELECT m.seq FROM messages m WHERE m.seq>?2 AND {WITH}
+                     ORDER BY m.seq LIMIT 1 OFFSET ?3"
+                ),
+                params![serde_json::to_string(devices)?, seq, after as i64],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(end.unwrap_or(i64::MAX))
+    }
+    /// The newest messages with any of `devices` that contain every word typed,
+    /// or its beginning, in their text or in the name of the files they bring.
+    pub fn search(&self, devices: &[String], typed: &str, limit: usize) -> Result<Vec<Message>> {
         // Each word is quoted, so nothing typed is taken for a command.
         let words: Vec<String> = typed
             .split_whitespace()
@@ -578,9 +689,16 @@ impl Store {
             return Ok(vec![]);
         }
         self.list(
-            "SELECT seq,id,author,kind,messages.text,re,at FROM words
-             JOIN messages ON seq=words.rowid WHERE words MATCH ?1 ORDER BY seq DESC LIMIT ?2",
-            params![words.join(" "), limit as i64],
+            &format!(
+                "SELECT m.seq,m.id,m.author,m.kind,m.text,m.re,m.at,m.files FROM words
+                 JOIN messages m ON m.seq=words.rowid WHERE words MATCH ?2 AND {WITH}
+                 ORDER BY m.seq DESC LIMIT ?3"
+            ),
+            params![
+                serde_json::to_string(devices)?,
+                words.join(" "),
+                limit as i64
+            ],
         )
     }
     fn list(&self, sql: &str, with: impl rusqlite::Params) -> Result<Vec<Message>> {
@@ -594,14 +712,32 @@ impl Store {
                     kind: r.get(3)?,
                     text: r.get(4)?,
                     re: r.get(5)?,
+                    quote: None,
+                    files: files(r.get(7)?),
                     at: r.get::<_, i64>(6)? as u64,
                     to: vec![],
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         all.reverse();
-        let mut q = (self.0)
-            .prepare("SELECT device,state,why FROM deliveries WHERE message=? ORDER BY device")?;
+        let mut q = (self.0).prepare(
+            "SELECT author,CASE text WHEN '' THEN name ELSE substr(text,1,140) END
+             FROM messages WHERE id=? LIMIT 1",
+        )?;
+        for m in &mut all {
+            let Some(re) = m.re else { continue };
+            m.quote = q
+                .query_row([re], |r| {
+                    Ok(Quote {
+                        author: r.get(0)?,
+                        text: r.get(1)?,
+                    })
+                })
+                .optional()?;
+        }
+        let mut q = (self.0).prepare(
+            "SELECT device,state,why,expires FROM deliveries WHERE message=? ORDER BY device",
+        )?;
         for m in all.iter_mut().filter(|m| m.author.is_empty()) {
             m.to = q
                 .query_map([m.seq], |r| {
@@ -609,22 +745,49 @@ impl Store {
                         device: r.get(0)?,
                         state: state(r.get(1)?),
                         why: why(r.get(2)?),
+                        expires: r.get::<_, i64>(3)? as u64,
                     })
                 })?
                 .collect::<Result<_, _>>()?;
         }
         Ok(all)
     }
+    /// The words of a message of `author`, for a notice. `None` for files,
+    /// which have their own, and for what this version cannot show.
+    pub fn words_of(&self, author: &str, id: MessageId) -> Result<Option<String>> {
+        Ok((self.0)
+            .query_row(
+                "SELECT text FROM messages WHERE author=? AND id=? AND kind=0",
+                params![author, id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
 }
 
+/// Saved as they were received, already checked.
+fn files(saved: Option<Vec<u8>>) -> Option<Files> {
+    postcard::from_bytes(&saved?).ok()
+}
 fn own(t: &Transaction) -> Result<Keys> {
     let saved: Vec<u8> = t.query_row("SELECT keys FROM own", [], |r| r.get(0))?;
     Keys::load(&saved)
 }
 fn insert(t: &Transaction, author: &str, c: &Content, now: u64) -> Result<i64> {
     t.execute(
-        "INSERT INTO messages(author,id,kind,text,re,at,written) VALUES(?,?,?,?,?,?,?)",
-        params![author, c.id, c.kind, c.text, c.re, now as i64, c.at as i64],
+        "INSERT INTO messages(author,id,kind,text,re,at,written,name,files)
+         VALUES(?,?,?,?,?,?,?,?,?)",
+        params![
+            author,
+            c.id,
+            c.kind,
+            c.text,
+            c.re,
+            now as i64,
+            c.at as i64,
+            c.files.as_ref().map_or("", |f| &f.name),
+            c.files.as_ref().map(postcard::to_stdvec).transpose()?
+        ],
     )?;
     Ok(t.last_insert_rowid())
 }
@@ -665,6 +828,7 @@ mod tests {
             at: 1,
             re: None,
             text: text.into(),
+            files: None,
         }
     }
     fn names(d: &str) -> Vec<String> {
@@ -906,7 +1070,7 @@ mod tests {
         }
         m.set_mirror(true).unwrap();
         m.hold_for("a", "c", id, &sealed, 9).unwrap();
-        assert!(m.search("zebra", 9).unwrap().is_empty());
+        assert!(m.search(&names("c"), "zebra", 9).unwrap().is_empty());
     }
 
     #[test]
@@ -960,6 +1124,121 @@ mod tests {
     }
 
     #[test]
+    fn a_page_can_be_opened_around_any_message() {
+        let (_dir, mut a, _b) = pair();
+        for n in 1..=9 {
+            a.write(&names(["b", "c"][n as usize % 2]), &content(n, "x"), 1)
+                .unwrap();
+        }
+        // With `b`: 2, 4, 6 and 8.
+        let page = |seq, after| {
+            let end = a.page_with(&names("b"), seq, after).unwrap();
+            let all = a.thread(&names("b"), end, 3).unwrap();
+            all.into_iter().map(|m| m.id[0]).collect::<Vec<_>>()
+        };
+        assert_eq!(page(4, 1), [2, 4, 6]);
+        assert_eq!(page(4, 0), [2, 4]);
+        assert_eq!(page(4, 50), [4, 6, 8]);
+    }
+
+    #[test]
+    fn files_are_kept_found_by_name_and_quoted() {
+        let (_dir, mut a, mut b) = pair();
+        let files = Files {
+            transfer: [5; 32],
+            to: [6; 32],
+            name: "Holiday plan.pdf".into(),
+            count: 2,
+            total: 9,
+            preview: vec![0xff, 0xd8, 0xff, 0xe0],
+        };
+        let sent = Content {
+            kind: Content::FILES,
+            files: Some(files.clone()),
+            ..content(1, "")
+        };
+        a.write(&names("b"), &sent, 1).unwrap();
+        let next = a.next("b", 0, true).unwrap().unwrap();
+        let sealed = next.sealed.unwrap();
+        assert_eq!(b.take("a", next.id, &sealed, false, 2).unwrap(), Taken::New);
+        assert_eq!(b.words_of("a", next.id).unwrap(), None);
+        let answer = Content {
+            re: Some(next.id),
+            ..content(2, "nice")
+        };
+        b.write(&names("a"), &answer, 3).unwrap();
+        let all = b.thread(&names("a"), i64::MAX, 9).unwrap();
+        assert_eq!(all[0].files, Some(files));
+        let quote = all[1].quote.clone().unwrap();
+        assert_eq!(
+            (quote.author.as_str(), quote.text.as_str()),
+            ("a", "Holiday plan.pdf")
+        );
+        let found = b.search(&names("a"), "holi", 9).unwrap();
+        assert_eq!(found.len(), 1);
+    }
+
+    #[test]
+    fn reading_is_told_once_and_only_when_asked_to() {
+        let (_dir, mut a, mut b) = pair();
+        let arrive = |a: &mut Store, b: &mut Store, n: u8| {
+            let seq = a.write(&names("b"), &content(n, "hi"), 1).unwrap();
+            let next = a.next("b", seq - 1, true).unwrap().unwrap();
+            b.take("a", next.id, &next.sealed.unwrap(), false, 2)
+                .unwrap();
+            next.seq
+        };
+        let one = arrive(&mut a, &mut b, 1);
+        a.mark(one, "b", State::Delivered, Why::Away).unwrap();
+        arrive(&mut a, &mut b, 2);
+        assert_eq!(b.unread().unwrap(), [("a".to_owned(), 2)]);
+        assert!(b.waiting().unwrap().is_empty());
+        // Read without telling: nothing goes out, also not later.
+        assert!(b.read(&names("a"), 1, false).unwrap());
+        assert!(!b.read(&names("a"), 1, true).unwrap());
+        assert!(b.untold("a", 9).unwrap().is_empty());
+        assert!(b.read(&names("a"), i64::MAX, true).unwrap());
+        assert!(b.unread().unwrap().is_empty());
+        assert_eq!(b.waiting().unwrap(), ["a"]);
+        let told = b.untold("a", 9).unwrap();
+        assert_eq!(told, [(2, [2; 16])]);
+        b.told("a", 2).unwrap();
+        assert!(b.waiting().unwrap().is_empty());
+        // The second never got its answer, so this is how it is known to have
+        // arrived. A stranger's word, or a wrong id, changes nothing.
+        assert!(!a.was_read("c", &[[2; 16]]).unwrap());
+        assert!(!a.was_read("b", &[[9; 16]]).unwrap());
+        assert!(a.was_read("b", &[[2; 16]]).unwrap());
+        assert!(!a.was_read("b", &[[2; 16]]).unwrap());
+        let states: Vec<_> = (a.thread(&names("b"), i64::MAX, 9).unwrap().iter())
+            .map(|m| m.to[0].state)
+            .collect();
+        assert_eq!(states, [State::Delivered, State::Read]);
+        assert!(a.waiting().unwrap().is_empty());
+        // Nothing takes it back.
+        a.mark(2, "b", State::Delivered, Why::Away).unwrap();
+        assert_eq!(
+            a.thread(&names("b"), i64::MAX, 1).unwrap()[0].to[0].state,
+            State::Read
+        );
+    }
+
+    #[test]
+    fn telling_what_was_read_is_given_up_in_the_end() {
+        let (_dir, mut a, mut b) = pair();
+        a.write(&names("b"), &content(1, "hi"), 1).unwrap();
+        let next = a.next("b", 0, true).unwrap().unwrap();
+        b.take("a", next.id, &next.sealed.unwrap(), false, 5)
+            .unwrap();
+        b.read(&names("a"), i64::MAX, true).unwrap();
+        let month = EXPIRY.as_millis() as u64;
+        b.expire(month + 4).unwrap();
+        assert_eq!(b.waiting().unwrap(), ["a"]);
+        b.expire(month + 5).unwrap();
+        assert!(b.waiting().unwrap().is_empty());
+    }
+
+    #[test]
     fn threads_and_search_find_the_right_messages() {
         let (_dir, mut a, _b) = pair();
         a.write(&names("b"), &content(1, "Lunch at the café?"), 1)
@@ -974,13 +1253,17 @@ mod tests {
         assert_eq!(texts(a.thread(&names("c"), 3, 9).unwrap()), [2]);
         let both = a.thread(&["b".into(), "c".into()], i64::MAX, 9).unwrap();
         assert_eq!(texts(both), [1, 2, 3]);
-        assert_eq!(texts(a.search("CAFE", 9).unwrap()), [1, 2]);
-        assert_eq!(texts(a.search("lunch café", 9).unwrap()), [1]);
+        let everyone = ["b".to_owned(), "c".to_owned()];
+        let find = |typed: &str| a.search(&everyone, typed, 9);
+        assert_eq!(texts(find("CAFE").unwrap()), [1, 2]);
+        assert_eq!(texts(find("lunch café").unwrap()), [1]);
         // Typed punctuation is never a search command.
-        assert_eq!(texts(a.search("\"quotes\" OR", 9).unwrap()), [2]);
+        assert_eq!(texts(find("\"quotes\" OR").unwrap()), [2]);
         for odd in ["\"", "*", "(", "text:x", "NEAR(", "' --", "^"] {
-            a.search(odd, 9).unwrap();
+            find(odd).unwrap();
         }
-        assert!(a.search("  ", 9).unwrap().is_empty());
+        assert!(find("  ").unwrap().is_empty());
+        // Only what was said with that person.
+        assert_eq!(texts(a.search(&names("c"), "cafe", 9).unwrap()), [2]);
     }
 }

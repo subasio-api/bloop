@@ -137,5 +137,9 @@ pub(crate) async fn snapshot(
     if !modules.is_empty() {
         snapshot["modules"] = json!(modules);
     }
+    // Only while messages are on; the window shows nothing of them otherwise.
+    if let Some(messages) = n.messages_overview().await? {
+        snapshot["messages"] = json!(messages);
+    }
     Ok(snapshot)
 }

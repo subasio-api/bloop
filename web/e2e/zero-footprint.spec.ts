@@ -3,6 +3,8 @@
 // `zero-footprint.json` was recorded from the window at the tag v0.6.0, with a
 // trusted friend saved who is allowed everything. A deliberate change to a core
 // screen is recorded again with BLOOP_RECORD=1, and the difference reviewed.
+// This version offers Bloop Message, so Settings has its switch, which is off;
+// that switch is the only difference allowed, and it is checked on its own.
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 
@@ -37,6 +39,7 @@ const snapshot = {
   held: [],
   pairing: null,
   preparing: null,
+  modules: ["message"],
   people: {
     alerts: [],
     hold_total: 10 * 2 ** 30,
@@ -146,6 +149,14 @@ test("with every module off the window is exactly the one 0.6.0 had", async ({
   seen.asked = (
     (await page.evaluate("[...window.__asked]")) as string[]
   ).sort();
+
+  // The one addition: a switch that is off, and what it is for.
+  const from = seen.settings.findIndex((l) => l.endsWith(" Bloop Message"));
+  expect(from).toBeGreaterThan(0);
+  const added = seen.settings.splice(from - 1, 4);
+  expect(added[0].trim()).toBe("div");
+  expect(added[2].trim()).toBe('input type="checkbox"');
+  expect(added[3].trim()).toMatch(/^small  ?Write to trusted friends/);
 
   if (process.env.BLOOP_RECORD)
     writeFileSync(BASELINE, JSON.stringify(seen, null, 1) + "\n");

@@ -320,6 +320,7 @@ pub const GATED_OPS: &[&str] = &[
     "send-again",
     "retry",
     "quick-note",
+    "message-send",
     "share-ticket",
     "pair-show",
     "pair-join",
@@ -486,6 +487,7 @@ mod tests {
             "send-again",
             "retry",
             "quick-note",
+            "message-send",
             "share-ticket",
             "pair-show",
             "pair-join",
@@ -496,6 +498,7 @@ mod tests {
         }
         for op in [
             "reply",
+            "messages",
             "receive",
             "accept-only",
             "unpack-held",

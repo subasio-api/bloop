@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { Monitor, Plus, Radio, Smartphone, Star } from "lucide-react";
+import {
+  MessageCircle,
+  Monitor,
+  Plus,
+  Radio,
+  Smartphone,
+  Star,
+} from "lucide-react";
+import { personToMessage } from "./message-rules";
 import { safety } from "./people-view";
 import type { Model } from "./model";
 
@@ -16,6 +24,7 @@ export function PeerList({ app }: { app: Model }) {
     send,
     open,
     presenceLabel,
+    openMessages,
   } = app;
   const [query, search] = useState(""),
     [group, filter] = useState("");
@@ -92,43 +101,66 @@ export function PeerList({ app }: { app: Model }) {
         ) : null}
         {peers.length ? (
           <div className="peers">
-            {visible.map((p) => (
-              <button
-                key={p.id}
-                className={`peer ${drag === p.id ? "over" : ""} ${prefs?.colors?.[p.id] ? `tone-${prefs.colors[p.id]}` : ""}`}
-                data-peer={p.id}
-                disabled={!!busy}
-                onClick={() => send(p.id)}
-              >
-                {phoneIds.has(p.id) ? (
-                  <Smartphone aria-label="Phone" />
-                ) : pinned.has(p.id) ? (
-                  <Star />
-                ) : (
-                  <Monitor />
-                )}
-                <span className="peer-info">
-                  <strong>{prefs?.labels?.[p.id] || p.name}</strong>
-                  {!!prefs?.groups?.[p.id]?.length && (
-                    <small>{prefs.groups[p.id].join(" · ")}</small>
+            {visible.map((p) => {
+              const device = (
+                <button
+                  key={p.id}
+                  className={`peer ${drag === p.id ? "over" : ""} ${prefs?.colors?.[p.id] ? `tone-${prefs.colors[p.id]}` : ""}`}
+                  data-peer={p.id}
+                  disabled={!!busy}
+                  onClick={() => send(p.id)}
+                >
+                  {phoneIds.has(p.id) ? (
+                    <Smartphone aria-label="Phone" />
+                  ) : pinned.has(p.id) ? (
+                    <Star />
+                  ) : (
+                    <Monitor />
                   )}
-                  {!prefs?.saved[p.id] && (
-                    <small>
-                      Not saved · <code>{safety(p.id)}</code>
+                  <span className="peer-info">
+                    <strong>{prefs?.labels?.[p.id] || p.name}</strong>
+                    {!!prefs?.groups?.[p.id]?.length && (
+                      <small>{prefs.groups[p.id].join(" · ")}</small>
+                    )}
+                    {!prefs?.saved[p.id] && (
+                      <small>
+                        Not saved · <code>{safety(p.id)}</code>
+                      </small>
+                    )}
+                    <small
+                      className={
+                        snap?.presence?.[p.id]?.state === "Reachable"
+                          ? "reachable"
+                          : ""
+                      }
+                    >
+                      {presenceLabel(p.id)}
                     </small>
-                  )}
-                  <small
-                    className={
-                      snap?.presence?.[p.id]?.state === "Reachable"
-                        ? "reachable"
-                        : ""
+                  </span>
+                </button>
+              );
+              // Without messages, or for anyone else, the device alone.
+              const person =
+                snap?.messages && personToMessage(snap.people?.people, p.id);
+              if (!person) return device;
+              const unread = snap.messages?.unread[person.id] ?? 0;
+              return (
+                <div className="peer-line" key={p.id}>
+                  {device}
+                  <button
+                    aria-label={
+                      `Messages with ${person.name}` +
+                      (unread ? `, ${unread} new` : "")
                     }
+                    onClick={() => openMessages(person.id)}
                   >
-                    {presenceLabel(p.id)}
-                  </small>
-                </span>
-              </button>
-            ))}
+                    <MessageCircle />
+                    Message
+                    {unread > 0 && <span className="count">{unread}</span>}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div className="empty">

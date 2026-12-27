@@ -8,3 +8,10 @@ Operate mode. The user specified a quiet native utility with a device toolbar, f
 - Phone web app mirrors these screens at 320 and 375 px. During a transfer it shows an inline "Keep Bloop open…" notice, not a modal.
 - Settings is the single place for relay address and allowlist, hold timer, hold limits and download folder. It never lists features this version does not have.
 - Every screen handles idle, pairing, connecting, transferring, held, offline and error states. No glows, gradients or dashboard metrics.
+
+## Message (0.7.0)
+- Off by default, with nothing on any screen but its switch in Settings. On, a friend who may write gets a Message button beside their device. No sidebar, tabs, feed or groups.
+- A thread is a dialog over the main screen: search, messages, one field. Enter sends, Shift and Enter makes a new line, Escape leaves the search and then the thread, and the keyboard returns to the button that opened it.
+- Files in a thread use the same request and held cards as the main screen, and show their own progress with pause, resume and cancel.
+- Under each message of yours is one honest line: "Waiting for Maya · Expires in 30 days", "Delivered", "Read". Never "Sent" for something nobody confirmed.
+- What was typed stays when sending fails or the thread is closed.

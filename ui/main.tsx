@@ -15,6 +15,7 @@ import { SettingsDialog } from "./dialog-settings";
 import { PairingDialog } from "./dialog-pairing";
 import { DevicesDialog } from "./dialog-devices";
 import { ShareDialogs } from "./dialog-share";
+import { MessageDialog } from "./message-thread";
 import "./tokens.css";
 
 function App() {
@@ -40,6 +41,7 @@ function App() {
     update,
     gated,
     running,
+    talk,
   } = app;
   const warning = error && (
     <aside role="alert">
@@ -151,13 +153,23 @@ function App() {
         <HistoryList app={app} />
       </main>
       {modal && (
-        <Modal key={modal} title={modal} close={close}>
+        <Modal
+          key={modal}
+          title={
+            (modal === "Messages" &&
+              snap?.people?.people.find((p) => p.id === talk)?.name) ||
+            modal
+          }
+          className={modal === "Messages" ? "talk" : undefined}
+          close={close}
+        >
           {warning}
           <ShareDialogs app={app} />
           <ConnectionDialog app={app} />
           <SettingsDialog app={app} />
           <PairingDialog app={app} />
           <DevicesDialog app={app} />
+          <MessageDialog app={app} />
         </Modal>
       )}
     </div>

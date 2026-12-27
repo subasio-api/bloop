@@ -34,6 +34,11 @@ impl Node {
         self.nudge(&id);
     }
 
+    /// Whether the last check found this device there.
+    pub(super) fn reachable(&self, id: &str) -> bool {
+        (self.presence.lock().unwrap().get(id)).is_some_and(|e| e.result.state == "Reachable")
+    }
+
     /// Merge fresh LAN discoveries with the stored hint; never use relays in direct-only mode.
     pub(super) fn route_to(&self, mut addr: EndpointAddr) -> EndpointAddr {
         if let Some(peer) = self.peers.lock().unwrap().get(&addr.id.to_string())

@@ -6,7 +6,6 @@
 //! counter, taken while the jobs are read, so a higher number is never older.
 use crate::*;
 use std::sync::Weak;
-use tauri::Emitter;
 
 /// About 13 a second: smooth to watch, and no more.
 const TICK: std::time::Duration = std::time::Duration::from_millis(75);

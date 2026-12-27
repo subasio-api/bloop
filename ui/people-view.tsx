@@ -24,6 +24,8 @@ import {
 export type Perms = {
   auto_accept: boolean;
   away_hold: boolean;
+  /** Bloop Message; shown and used only while that is on. */
+  message?: boolean;
 };
 export type Tier = "guest" | "own" | "known" | "trusted";
 export type PersonDevice = {
@@ -50,6 +52,10 @@ export type Person = {
   hold_paused: boolean;
   hold_quota: number;
   hold_expiry_ms: number;
+  /** They may see when I am writing to them. */
+  typing?: boolean;
+  /** They may see when I have read their messages. */
+  receipts?: boolean;
   devices: PersonDevice[];
   last_seen: number;
   /** Notices for devices running a release below the supported minimum. */
@@ -139,8 +145,11 @@ export function People({
   change,
   presence = {},
   now = Date.now(),
+  messages = false,
 }: {
   view: PeopleView;
+  /** Bloop Message is on, so its choices per person are offered. */
+  messages?: boolean;
   change: (action: Record<string, unknown>) => Promise<boolean>;
   presence?: Record<string, Reachability>;
   now?: number;
@@ -245,6 +254,9 @@ export function People({
                   />
                 </label>
               ))}
+              {messages && p.offered.message && (
+                <MessageChoices p={p} change={change} />
+              )}
               {p.offered.away_hold && (
                 <div className="device-tools">
                   <select
@@ -385,6 +397,46 @@ export function People({
           </div>
         );
       })}
+    </>
+  );
+}
+
+/** What a trusted friend may do and see with Bloop Message. The last two tell
+ *  them something about you, so both start off. */
+function MessageChoices({
+  p,
+  change,
+}: {
+  p: Person;
+  change: (action: Record<string, unknown>) => Promise<boolean>;
+}) {
+  const row = (text: string, on: boolean, action: Record<string, unknown>) => (
+    <label>
+      {text}
+      <input
+        type="checkbox"
+        checked={on}
+        disabled={!!p.root_claim}
+        onChange={() => change({ ...action, person: p.id, on: !on })}
+      />
+    </label>
+  );
+  return (
+    <>
+      {row("Messages", !!p.perms.message, {
+        do: "permission",
+        perm: "message",
+      })}
+      {p.perms.message && (
+        <>
+          {row(`Let ${p.name} see when I’m writing`, !!p.typing, {
+            do: "typing",
+          })}
+          {row(`Let ${p.name} see when I’ve read messages`, !!p.receipts, {
+            do: "receipts",
+          })}
+        </>
+      )}
     </>
   );
 }

@@ -1,6 +1,7 @@
 //! What the window asks for, one module per subject.
 use crate::*;
 pub(crate) mod held;
+pub(crate) mod message;
 pub(crate) mod pairing;
 pub(crate) mod people;
 mod settings;
@@ -239,6 +240,9 @@ pub(crate) async fn execute(
         | Op::Module => settings::run(&app, d, &n, op, value).await?,
         Op::People => people::run(d, &n, value).await?,
         Op::PairShow | Op::PairJoin | Op::PairEnd => pairing::run(&app, d, n, op, value).await?,
+        Op::Messages | Op::MessageSend | Op::MessageRead | Op::MessageTyping | Op::MessageHold => {
+            return message::run(d, n, op, value, paths).await;
+        }
         Op::UnpackHeld | Op::DiscardHeld => return held::run(n, op, value).await,
         Op::ShareTicket
         | Op::Retry

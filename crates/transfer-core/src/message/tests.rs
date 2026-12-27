@@ -178,7 +178,10 @@ async fn messages_go_both_ways_in_order() {
     }
     let two = &b.message_thread(&to_a, None, 99).await.unwrap()[1];
     assert_eq!((two.re, two.author.as_str()), (Some(id), ""));
-    assert_eq!(a.search_messages("tw", 9).await.unwrap()[0].author, to_b);
+    assert_eq!(
+        a.search_messages(&to_b, "tw", 9).await.unwrap()[0].author,
+        to_b
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -373,6 +376,7 @@ async fn a_message_already_on_its_way_never_goes_twice_as_a_note() {
         at: 1,
         re: None,
         text: "second".into(),
+        files: None,
     };
     let (to, m) = (vec![to_b.clone()], a.messages().unwrap());
     m.with(move |s| s.write(&to, &content, now_ms()))
@@ -542,7 +546,7 @@ async fn my_other_computer_delivers_while_this_one_is_off() {
     // Being held is not being delivered, and the holder cannot read it.
     let waits = (State::Waiting, Why::Away);
     assert_eq!(states(&a, &to_b).await, [DELIVERED, waits, waits]);
-    assert!(m.search_messages("t", 9).await.unwrap().is_empty());
+    assert!(m.search_messages(&to_b, "t", 9).await.unwrap().is_empty());
     // This one goes off, the holder restarts, and only then the friend is back.
     a.endpoint.close().await;
     drop(a);
@@ -600,6 +604,7 @@ async fn only_my_own_computer_that_agreed_holds_or_carries() {
             at: 1,
             re: None,
             text: text.into(),
+            files: None,
         };
         let (to, s) = (to_b.clone(), a.messages().unwrap());
         async move {
@@ -742,6 +747,205 @@ async fn turned_off_again_it_does_nothing_and_loses_nothing() {
     let a = bind(&dir.path().join("a"), ON).await;
     knows(&a, &route(&b));
     until(&a, &to_b, &[DELIVERED]).await;
+}
+
+/// `route` as the window knows where a device is.
+fn at(route: &str) -> EndpointAddr {
+    let (key, port) = route.split_once(' ').unwrap();
+    let at = ([127, 0, 0, 1], port.parse().unwrap()).into();
+    EndpointAddr::new(key.parse().unwrap()).with_ip_addr(at)
+}
+async fn soon(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    let wait = timeout(Duration::from_secs(20), async {
+        while !done().await {
+            sleep(Duration::from_millis(10)).await;
+        }
+    });
+    assert!(wait.await.is_ok(), "{what}");
+}
+const JPEG: [u8; 6] = [0xff, 0xd8, 0xff, 0xe0, 1, 2];
+
+/// Files in a thread are an ordinary transfer: nothing lands before a yes, it
+/// is the same bytes, and the message only says which transfer it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_come_with_a_message_and_only_after_a_yes() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, to_b, to_a) = pair(dir.path(), ON, ON).await;
+    let file = dir.path().join("plan.txt");
+    std::fs::write(&file, "the plan ".repeat(50_000)).unwrap();
+    let send = async |text: &str| {
+        let share = list(vec![file.clone()]).unwrap();
+        a.write_files(&to_b, at(&route(&b)), share, text, None, JPEG.into())
+            .await
+    };
+    assert!(send(&"x".repeat(Extra::MESSAGE + 1)).await.is_err());
+    assert!(a.jobs.lock().unwrap().is_empty(), "refused before anything");
+    send("have a look").await.unwrap();
+    until(&a, &to_b, &[DELIVERED]).await;
+    let got = b.message_thread(&to_a, None, 9).await.unwrap().remove(0);
+    let files = got.files.unwrap();
+    assert_eq!(
+        (got.text.as_str(), got.kind),
+        ("have a look", Content::FILES)
+    );
+    assert_eq!((files.name.as_str(), files.count), ("plan.txt", 1));
+    assert_eq!(files.preview, JPEG);
+    assert_eq!(files.to, *b.endpoint.id().as_bytes());
+    let id = format!("in-{to_a}-{}", blake3::Hash::from(files.transfer));
+    let state = |n: &Node, id: &str| {
+        let jobs = n.jobs.lock().unwrap();
+        jobs.get(id).map(|j| j.snapshot().state).unwrap_or_default()
+    };
+    soon("asks first", async || state(&b, &id) == "Request").await;
+    let landed = dir.path().join("b/out/plan.txt");
+    assert!(!landed.exists());
+    b.jobs.lock().unwrap()[&id].accept(None);
+    soon("arrives", async || state(&b, &id) == "Complete").await;
+    assert_eq!(hash(&landed).unwrap(), hash(&file).unwrap());
+    // Both sides find it in their history under the id in the message.
+    let transfer = blake3::Hash::from(files.transfer).to_string();
+    soon("ends on both", async || {
+        [&a, &b]
+            .iter()
+            .all(|n| n.history().iter().any(|p| p.transfer == transfer))
+    })
+    .await;
+    // Only for people who may be written to.
+    a.people
+        .lock()
+        .unwrap()
+        .set_tier(&to_b, Tier::Known)
+        .unwrap();
+    assert!(send("no").await.is_err() && a.files_device(&to_b).is_err());
+}
+
+/// The offer carries the words too, so a device without messages gets the
+/// files once and no note beside them.
+#[tokio::test(flavor = "multi_thread")]
+async fn files_to_a_device_without_messages_are_an_ordinary_offer() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, to_b, _) = pair(dir.path(), ON, Modules::NONE).await;
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+    let share = list(vec![file]).unwrap();
+    a.write_files(&to_b, at(&route(&b)), share, "see this", None, vec![])
+        .await
+        .unwrap();
+    a.write_message(&to_b, "and this", None).await.unwrap();
+    until(&a, &to_b, &[NOTED, NOTED]).await;
+    soon("offered", async || {
+        let jobs = b.jobs.lock().unwrap();
+        jobs.values().any(|j| j.snapshot().message == "see this")
+    })
+    .await;
+    let notes: Vec<_> = b.history().into_iter().map(|p| p.message).collect();
+    assert_eq!(notes, ["and this"]);
+}
+
+/// Neither is said unless it was turned on for that very person.
+#[tokio::test(flavor = "multi_thread")]
+async fn reading_and_typing_are_told_only_to_those_chosen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, to_b, to_a) = pair(dir.path(), ON, ON).await;
+    let seen = async |n: &Node| n.messages_overview().await.unwrap().unwrap();
+    a.write_message(&to_b, "one", None).await.unwrap();
+    until(&a, &to_b, &[DELIVERED]).await;
+    assert_eq!(seen(&b).await.unread, [(to_a.clone(), 1)].into());
+    b.typing_to(&to_a).unwrap();
+    b.read_messages(&to_a, i64::MAX).await.unwrap();
+    assert!(seen(&b).await.unread.is_empty());
+    sleep(Duration::from_millis(500)).await;
+    assert_eq!(states(&a, &to_b).await, [DELIVERED]);
+    assert!(seen(&a).await.typing.is_empty());
+
+    let choose = |action: people::Action| b.people.lock().unwrap().apply(action).unwrap();
+    let person = to_a.clone();
+    choose(people::Action::Receipts { person, on: true });
+    let person = to_a.clone();
+    choose(people::Action::Typing { person, on: true });
+    a.write_message(&to_b, "two", None).await.unwrap();
+    until(&a, &to_b, &[DELIVERED; 2]).await;
+    b.typing_to(&to_a).unwrap();
+    soon("typing shows", async || {
+        seen(&a).await.typing == [to_b.clone()]
+    })
+    .await;
+    b.read_messages(&to_a, i64::MAX).await.unwrap();
+    // The first was read before, and stays untold.
+    until(&a, &to_b, &[DELIVERED, (State::Read, Why::Away)]).await;
+    // What is written ends the writing.
+    b.write_message(&to_a, "three", None).await.unwrap();
+    soon("typing ends", async || seen(&a).await.typing.is_empty()).await;
+}
+
+/// Read while the author was away, so it hears later. Turned off meanwhile,
+/// it never does.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_was_read_is_told_when_the_author_is_back() {
+    for still in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, to_b, to_a) = pair(dir.path(), ON, ON).await;
+        a.write_message(&to_b, "one", None).await.unwrap();
+        until(&a, &to_b, &[DELIVERED]).await;
+        let old = route(&a);
+        a.endpoint.close().await;
+        drop(a);
+        let _gone = vacate(&old);
+        let set = |on| {
+            let person = to_a.clone();
+            let action = people::Action::Receipts { person, on };
+            b.people.lock().unwrap().apply(action).unwrap();
+        };
+        set(true);
+        b.read_messages(&to_a, i64::MAX).await.unwrap();
+        sleep(Duration::from_millis(300)).await;
+        set(still);
+        let a = bind(&dir.path().join("a"), ON).await;
+        knows(&a, &route(&b));
+        knows(&b, &route(&a));
+        if still {
+            until(&a, &to_b, &[(State::Read, Why::Away)]).await;
+        }
+        soon("nothing is left to tell", async || {
+            let m = b.messages().unwrap();
+            m.with(|s| s.waiting()).await.unwrap().is_empty()
+        })
+        .await;
+        if !still {
+            assert_eq!(states(&a, &to_b).await, [DELIVERED]);
+        }
+    }
+}
+
+/// How long a picture takes from sending to being there, on this computer.
+/// Not a gate: it depends on what else the computer does.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "measures, run by itself with --release"]
+async fn how_fast_a_preview_is_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, to_b, to_a) = pair(dir.path(), ON, ON).await;
+    let mut changed = b.messages_changed().unwrap();
+    let mut took = vec![];
+    for n in 0..21 {
+        let file = dir.path().join(format!("{n}.jpg"));
+        std::fs::write(&file, vec![n; 3 << 20]).unwrap();
+        let mut preview = vec![0; msg::Files::PREVIEW];
+        preview[..JPEG.len()].copy_from_slice(&JPEG);
+        let begun = Instant::now();
+        let share = list(vec![file]).unwrap();
+        a.write_files(&to_b, at(&route(&b)), share, "", None, preview)
+            .await
+            .unwrap();
+        while b.message_thread(&to_a, None, 99).await.unwrap().len() <= n as usize {
+            changed.changed().await.unwrap();
+        }
+        took.push(begun.elapsed());
+    }
+    took.sort();
+    eprintln!(
+        "preview there after {:?}, at worst {:?}",
+        took[10], took[20]
+    );
 }
 
 /// The other process in the tests below. It takes its part from the

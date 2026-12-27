@@ -892,3 +892,172 @@ aside[role="alert"] small {
 .reply .caution {
   flex-basis: 100%;
 }
+/* Bloop Message. None of this is on the page while it is off. */
+.peer-line {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  min-width: 0;
+}
+.peers .peer-line .peer {
+  flex: 1;
+}
+.count {
+  min-width: 22px;
+  padding: 0 6px;
+  border-radius: 11px;
+  background: var(--ink);
+  color: var(--canvas);
+  font-size: 13px;
+  line-height: 22px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+dialog.talk {
+  width: min(600px, 92vw);
+}
+.messages {
+  display: flex;
+  flex-direction: column;
+  height: min(620px, calc(100vh - 170px));
+}
+.messages input[type="search"] {
+  margin-top: 0;
+  flex: none;
+}
+.messages ol,
+.composer ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.log,
+.found {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  /* The window keeps the place itself. */
+  overflow-anchor: none;
+  padding: 4px;
+}
+.log > .plain {
+  width: 100%;
+}
+.log li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.log li.mine {
+  flex-direction: row-reverse;
+}
+.log h3 {
+  flex-basis: 100%;
+  margin: 12px 0 4px;
+  font-size: 13px;
+  text-align: center;
+  color: var(--muted);
+}
+.bubble {
+  max-width: calc(100% - 48px);
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mine .bubble {
+  background: color-mix(in srgb, var(--panel), var(--ink) 6%);
+}
+.sought .bubble {
+  border-color: var(--focus);
+}
+.bubble small,
+.bubble .message {
+  margin: 0;
+}
+.bubble blockquote {
+  margin: 4px 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--edge);
+}
+.bubble blockquote span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+}
+.stands,
+.attached {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.attached .grow {
+  flex: 1 1 140px;
+}
+/* The bubble is already its frame. */
+.bubble aside {
+  margin: 4px 0;
+  padding: 0;
+  border: none;
+  background: none;
+}
+.picture .thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 200px;
+  margin: 6px 0;
+  border-radius: 8px;
+}
+.found button {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 8px;
+  padding: 8px 12px;
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+}
+.found small {
+  margin: 0;
+}
+.writing {
+  flex: none;
+  min-height: 20px;
+}
+.composer {
+  flex: none;
+}
+.composer li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+}
+.messages .line.answering {
+  margin: 0;
+}
+.compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  max-height: 140px;
+  margin: 0;
+  padding: 10px 12px;
+  resize: none;
+  field-sizing: content;
+}
+.compose button {
+  min-height: 44px;
+}

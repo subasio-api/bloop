@@ -7,7 +7,7 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use tauri::{
-    AppHandle, Manager, State,
+    AppHandle, Emitter, Manager, State,
     menu::MenuBuilder,
     tray::{TrayIconBuilder, TrayIconEvent},
 };
@@ -85,6 +85,17 @@ async fn start_home(app: &AppHandle, d: &Desktop, own_dropped: bool) -> Result<(
             announce(&handle, &node, info);
         }
     });
+    if let Some(mut changed) = n.messages_changed() {
+        // Ends with this engine. Without messages there is no such task.
+        let handle = app.clone();
+        tokio::spawn(async move {
+            while changed.changed().await.is_ok() {
+                let _ = handle.emit_to("main", "messages", ());
+                // Many at once are one look.
+                tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+            }
+        });
+    }
     n.restore()?;
     tidy(&home().join("clipboard"), |p| n.needs(p));
     *current = Some(n);
@@ -249,6 +260,10 @@ fn notice(who: &str, p: &Progress) -> Option<(String, String)> {
                 format!("{who} replied about {what}")
             }
         }
+        message::ARRIVED => {
+            body = p.message.chars().take(200).collect();
+            format!("Message from {who}")
+        }
         "Note" if !p.sending => {
             body = p.message.clone();
             format!("Note from {who}")
@@ -275,6 +290,12 @@ fn announce(app: &AppHandle, node: &Weak<Node>, info: Progress) {
             if !running {
                 return;
             }
+        }
+        // Someone who looks at Bloop sees a message there.
+        let looking = info.state == message::ARRIVED
+            && (app.get_webview_window("main")).is_some_and(|w| w.is_focused().unwrap_or(false));
+        if looking {
+            return;
         }
         // Muted people still show in the window, just without a notice.
         let muted = app
@@ -1335,6 +1356,12 @@ mod tests {
             notice("Maya", &note),
             Some(("Note from Maya".into(), "Leaving in 5".into()))
         );
+        note.state = message::ARRIVED.into();
+        assert_eq!(
+            notice("Maya", &note),
+            Some(("Message from Maya".into(), "Leaving in 5".into()))
+        );
+        note.state = "Note".into();
         // Your own note needs no notice.
         note.sending = true;
         assert_eq!(notice("Maya", &note), None);

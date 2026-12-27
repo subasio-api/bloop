@@ -34,11 +34,11 @@ impl Module {
         Module::ALL.into_iter().find(|m| m.name() == name)
     }
     /// Whether this version has the whole module: engine, tested screen and
-    /// all. Only then can it be turned on or seen. Message changes this in
-    /// the same change that brings its screen.
+    /// all. Only then can it be turned on or seen.
     pub const fn built(self) -> bool {
         match self {
-            Module::Message | Module::Interact | Module::Reach => false,
+            Module::Message => true,
+            Module::Interact | Module::Reach => false,
         }
     }
     /// The protocol it speaks, for a module that has one.

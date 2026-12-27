@@ -47,6 +47,9 @@ test("a build that names a home folder is noticed", () => {
 
 test("the app's release notes describe this release", () => {
   const notes = JSON.parse(read("ui/changes.json")) as string[];
-  expect(notes.join(" ")).toMatch(/phone app/i);
-  expect(notes.join(" ")).not.toMatch(/Message|Interact|Reach/);
+  expect(notes.join(" ")).toMatch(/Bloop Message/);
+  expect(notes).toContain(
+    "Canceling on the receiving device now always shows Canceled on the sender.",
+  );
+  expect(notes.join(" ")).not.toMatch(/Interact|Reach/);
 });

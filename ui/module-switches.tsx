@@ -6,8 +6,8 @@ export type ModuleName = "message";
 
 const WORDS: Record<ModuleName, [title: string, detail: string]> = {
   message: [
-    "Messages",
-    "Write to trusted friends from their place in Bloop. Off means nothing of it runs or is stored.",
+    "Bloop Message",
+    "Write to trusted friends, encrypted all the way to their devices. While it is off, none of it runs.",
   ],
 };
 const known = (name: string): name is ModuleName => Object.hasOwn(WORDS, name);

@@ -2,6 +2,7 @@
 // window takes from here what it shows.
 import { useEffect, useRef, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { safety } from "./people-view";
 import { who } from "./history-entry";
 import { routeLabel } from "./route";
@@ -217,6 +218,14 @@ export function useBloop() {
     copy(false);
     fail("");
   }
+  /** The person whose messages are open. */
+  const [talk, setTalk] = useState("");
+  /** Takes files dropped on the window while messages are open. */
+  const attach = useRef<((paths: string[]) => void) | undefined>(undefined);
+  function openMessages(person: string) {
+    setTalk(person);
+    open("Messages");
+  }
   useBloopEvents({
     native,
     shown,
@@ -224,10 +233,27 @@ export function useBloop() {
     refresh,
     report,
     fail,
-    add,
+    add: (paths) => (attach.current ?? add)(paths),
     over,
     send,
   });
+  // Only while messages are on is anything heard, or asked, about them.
+  const messaging = !!snap?.messages;
+  useEffect(() => {
+    if (!native || !messaging) return;
+    const heard = listen("messages", () => {
+      if (!document.hidden) void refresh().catch(() => {});
+    });
+    // A window that cannot listen still has the poll.
+    heard.catch(() => {});
+    return () => void heard.then((stop) => stop()).catch(() => {});
+  }, [native, messaging]);
+  // Turned off, or the person is gone: there is nothing left to show.
+  const talking =
+    messaging && !!snap?.people?.people.some((p) => p.id === talk);
+  useEffect(() => {
+    if (modal === "Messages" && !talking) open("");
+  }, [modal, talking]);
   const [release, announce] = useState("");
   useEffect(() => {
     if (!snap?.version) return;
@@ -459,5 +485,8 @@ export function useBloop() {
     update,
     gated,
     running,
+    talk,
+    openMessages,
+    attach,
   };
 }

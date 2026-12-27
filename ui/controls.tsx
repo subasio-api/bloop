@@ -19,10 +19,12 @@ export function IconButton({
 export function Modal({
   title,
   close,
+  className,
   children,
 }: {
   title: string;
   close: () => void;
+  className?: string;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -32,6 +34,7 @@ export function Modal({
   return (
     <dialog
       aria-label={title}
+      className={className}
       ref={ref}
       onCancel={close}
       onClick={(e) => {

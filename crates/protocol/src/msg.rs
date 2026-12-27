@@ -10,7 +10,7 @@
 //! So a retry can be recognised without opening it.
 //!
 //! Later versions add variants at the end of the enums and fields after
-//! [`Content`]. This one answers [`Answer::Refused`] to an ask it does not
+//! [`Content`], as [`Files`] already is. This one answers [`Answer::Refused`] to an ask it does not
 //! know, and ignores what follows a content. Nothing here is trusted before
 //! [`Content::checked`].
 use crate::ratchet::Sealed;
@@ -26,6 +26,8 @@ pub type MessageId = [u8; 16];
 pub const FRAME: usize = 64 * 1024;
 /// The longest text, in characters.
 pub const TEXT: usize = 4000;
+/// The most messages one [`Ask::Read`] names.
+pub const READS: usize = 256;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -54,6 +56,14 @@ pub enum Ask {
         id: MessageId,
         sealed: Sealed,
     },
+    /// I am writing to you right now. Only from someone who chose to say so.
+    /// Nothing keeps it.
+    Typing,
+    /// I have read these messages of yours, at most [`READS`]. Only from
+    /// someone who chose to say so.
+    Read {
+        ids: Vec<MessageId>,
+    },
 }
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub enum Answer {
@@ -63,7 +73,8 @@ pub enum Answer {
         identity: [u8; 32],
         one_time: [u8; 32],
     },
-    /// It is on this device's disk, now or from an earlier try.
+    /// It is on this device's disk, now or from an earlier try. Also the
+    /// answer to `Typing` and `Read`: noted.
     Kept,
     /// This device cannot open it: it lost the line. Start a new one.
     Unreadable,
@@ -82,16 +93,62 @@ pub struct Content {
     /// The message this one answers.
     pub re: Option<MessageId>,
     pub text: String,
+    /// What a [`Content::FILES`] is about. Written after the other fields, and
+    /// only for that kind.
+    #[serde(skip)]
+    pub files: Option<Files>,
+}
+/// Files sent along with a message. They travel as an ordinary transfer, which
+/// is offered, accepted and verified like any other; this only says which one
+/// belongs here. `text` is what was written with them, and may be empty.
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub struct Files {
+    /// The transfer's manifest id.
+    pub transfer: [u8; 32],
+    /// The device the files go to. The message goes to all of a person's.
+    pub to: [u8; 32],
+    /// The first file or folder.
+    pub name: String,
+    pub count: u32,
+    pub total: u64,
+    /// A small picture of the first image, or empty.
+    pub preview: Vec<u8>,
+}
+impl Files {
+    /// The largest preview, as in an offer.
+    pub const PREVIEW: usize = crate::More::THUMB_BYTES;
+    const NAME: usize = 255;
+
+    /// Nothing another device says is trusted. A preview that is too large or
+    /// no image is dropped, and the rest stays.
+    fn checked(mut self) -> Option<Self> {
+        self.name = (self.name.chars())
+            .filter(|c| !c.is_control())
+            .take(Self::NAME)
+            .collect();
+        if self.preview.len() > Self::PREVIEW || crate::image_kind(&self.preview).is_none() {
+            self.preview = vec![];
+        }
+        (!self.name.trim().is_empty() && self.count > 0).then_some(self)
+    }
 }
 impl Content {
     pub const TEXT: u8 = 0;
+    pub const FILES: u8 = 1;
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        Ok(postcard::to_stdvec(self)?)
+        Ok(match &self.files {
+            Some(files) => postcard::to_stdvec(&(self, files))?,
+            None => postcard::to_stdvec(self)?,
+        })
     }
     /// The content in these bytes, checked.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let (content, _later) = postcard::take_from_bytes::<Self>(bytes).ok()?;
+        let (mut content, later) = postcard::take_from_bytes::<Self>(bytes).ok()?;
+        if content.kind == Self::FILES {
+            let (files, _later) = postcard::take_from_bytes::<Files>(later).ok()?;
+            content.files = Some(files.checked()?);
+        }
         content.checked()
     }
     /// Control characters other than line breaks go, and the text is capped.
@@ -122,6 +179,16 @@ pub fn check_input(text: &str) -> Result<String> {
     ensure!(!text.is_empty(), "Write something first.");
     Ok(text)
 }
+/// What a person typed to go with files. It may be empty, and is short enough
+/// to travel with the offer too, for a device without messages.
+pub fn check_caption(text: &str) -> Result<String> {
+    ensure!(
+        text.trim().chars().count() <= crate::Extra::MESSAGE,
+        "Keep the text with files under {} characters.",
+        crate::Extra::MESSAGE
+    );
+    Ok(clean(text))
+}
 
 pub async fn put<T: Serialize>(s: &mut SendStream, x: &T) -> Result<()> {
     let bytes = postcard::to_stdvec(x)?;
@@ -151,7 +218,79 @@ mod tests {
             at: 5,
             re: Some([8; 16]),
             text: text.into(),
+            files: None,
         }
+    }
+    fn files() -> Files {
+        Files {
+            transfer: [1; 32],
+            to: [2; 32],
+            name: "a.jpg".into(),
+            count: 1,
+            total: 300,
+            preview: vec![0xff, 0xd8, 0xff, 0xe0],
+        }
+    }
+    fn with(files: Files) -> Content {
+        Content {
+            kind: Content::FILES,
+            files: Some(files),
+            ..content("")
+        }
+    }
+
+    #[test]
+    fn files_follow_the_content_and_are_checked() {
+        let sent = with(files());
+        let bytes = sent.encode().unwrap();
+        assert_eq!(Content::decode(&bytes), Some(sent));
+        // Later fields are ignored here as well.
+        let later = [bytes.clone(), vec![9; 5]].concat();
+        assert_eq!(Content::decode(&later), Some(with(files())));
+        // Cut short, without a name or without a file: not a message.
+        assert_eq!(Content::decode(&bytes[..bytes.len() - 5]), None);
+        for bad in [
+            Files {
+                name: " \u{7}".into(),
+                ..files()
+            },
+            Files {
+                count: 0,
+                ..files()
+            },
+        ] {
+            assert_eq!(Content::decode(&with(bad).encode().unwrap()), None);
+        }
+        // What is no small image is never shown as one.
+        for preview in [b"<svg onload=x>".to_vec(), vec![0xff; 9], {
+            let mut big = vec![0; Files::PREVIEW + 1];
+            big[..4].copy_from_slice(&[0xff, 0xd8, 0xff, 0xe0]);
+            big
+        }] {
+            let odd = with(Files { preview, ..files() });
+            let got = Content::decode(&odd.encode().unwrap()).unwrap();
+            assert!(got.files.unwrap().preview.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_largest_message_fits_a_frame() {
+        let mut preview = vec![0; Files::PREVIEW];
+        preview[..4].copy_from_slice(&[0xff, 0xd8, 0xff, 0xe0]);
+        let most = Content {
+            text: "\u{1f600}".repeat(TEXT),
+            ..with(Files {
+                name: "\u{1f600}".repeat(Files::NAME),
+                preview,
+                ..files()
+            })
+        };
+        // Sealing adds a few hundred bytes at most.
+        assert!(most.encode().unwrap().len() + 1024 < FRAME);
+        let ids = Ask::Read {
+            ids: vec![[9; 16]; READS],
+        };
+        assert!(postcard::to_stdvec(&ids).unwrap().len() < FRAME);
     }
 
     #[test]
@@ -220,6 +359,8 @@ mod tests {
             ask(&Ask::Carry { from, id, sealed }),
             format!("04{nine}{seven}01014c020102")
         );
+        assert_eq!(ask(&Ask::Typing), "05");
+        assert_eq!(ask(&Ask::Read { ids: vec![id] }), format!("0601{seven}"));
         let answer = |a: &Answer| hex(&postcard::to_stdvec(a).unwrap());
         assert_eq!(answer(&Answer::Refused), "00");
         let keys = Answer::Keys {
@@ -236,6 +377,15 @@ mod tests {
         assert_eq!(
             hex(&content("hi").encode().unwrap()),
             format!("00{}0501{}026869", "07".repeat(16), "08".repeat(16))
+        );
+        let (one, two) = ("01".repeat(32), "02".repeat(32));
+        assert_eq!(
+            hex(&with(files()).encode().unwrap()),
+            format!(
+                "01{}0501{}00{one}{two}05612e6a706701ac0204ffd8ffe0",
+                "07".repeat(16),
+                "08".repeat(16)
+            )
         );
     }
 }

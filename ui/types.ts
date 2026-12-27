@@ -3,6 +3,7 @@ import type { PeopleView } from "./people-view";
 import type { Thumb } from "./request-cards";
 import type { Reply } from "./history-thread";
 import type { UpdateStatus } from "./update-gate";
+import type { Overview } from "./message-rules";
 
 export type Peer = { name: string; id: string };
 export type Presence = {
@@ -53,6 +54,8 @@ export type Held = {
   /** The sender's keep-for hint in ms; 0 or missing means none. */
   expiryHint?: number;
   message: string;
+  /** The transfer's manifest id. */
+  transfer?: string;
   total: number;
   count: number;
   /** `entry` is the file's position in the transfer, which saving takes. */
@@ -88,6 +91,8 @@ export type Snapshot = {
   people?: PeopleView;
   /** Optional parts this version has whole; missing means none. */
   modules?: string[];
+  /** Bloop Message, while it is on and works; missing otherwise. */
+  messages?: Overview;
   prefs: {
     blocked?: Record<string, string>;
     known_only?: boolean;

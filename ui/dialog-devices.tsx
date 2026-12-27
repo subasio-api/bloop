@@ -39,6 +39,7 @@ export function DevicesDialog({ app }: { app: Model }) {
             <People
               view={snap.people}
               presence={snap.presence}
+              messages={!!snap.messages}
               change={(action) => act("people", JSON.stringify(action))}
             />
           )}

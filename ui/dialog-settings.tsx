@@ -130,6 +130,26 @@ export function SettingsDialog({ app }: { app: Model }) {
             chosen={prefs?.modules}
             set={(change) => act("module", change)}
           />
+          {/* Only useful to someone with another computer of their own. */}
+          {snap?.messages &&
+            snap.people?.people.some((p) => p.tier === "own") && (
+              <>
+                <label>
+                  Deliver messages for my other computers
+                  <input
+                    type="checkbox"
+                    checked={snap.messages.holds}
+                    onChange={(e) =>
+                      act("message-hold", e.target.checked ? "on" : "off")
+                    }
+                  />
+                </label>
+                <small>
+                  While one of them is off, this computer passes on what it
+                  wrote. It can’t read those messages.
+                </small>
+              </>
+            )}
           <button className="wide" onClick={() => open("Devices")}>
             Manage devices
           </button>

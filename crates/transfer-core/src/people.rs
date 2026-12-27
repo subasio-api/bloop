@@ -187,6 +187,13 @@ pub struct Person {
     pub hold_quota: u64,
     pub hold_expiry_ms: u64,
     pub devices: Vec<Device>,
+    /// Tell them while I am writing to them. Off is not written, so without
+    /// Bloop Message the settings are the ones 0.6.0 writes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub typing: bool,
+    /// Tell them when I have read their messages. Off is not written either.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub receipts: bool,
 }
 
 impl Default for Person {
@@ -205,6 +212,8 @@ impl Default for Person {
             hold_quota: HOLD_PER_PERSON,
             hold_expiry_ms: HOLD_EXPIRY_MS,
             devices: Vec::new(),
+            typing: false,
+            receipts: false,
         }
     }
 }
@@ -310,6 +319,14 @@ pub enum Action {
         on: bool,
     },
     PauseHold {
+        person: String,
+        on: bool,
+    },
+    Typing {
+        person: String,
+        on: bool,
+    },
+    Receipts {
         person: String,
         on: bool,
     },
@@ -851,6 +868,7 @@ impl People {
         let p = self.person_mut(id)?;
         p.tier = tier;
         p.perms = Permissions::defaults(tier);
+        (p.typing, p.receipts) = (false, false);
         Ok(())
     }
 
@@ -893,6 +911,18 @@ impl People {
 
     pub fn set_hold_paused(&mut self, id: &str, paused: bool) -> Result<()> {
         self.person_mut(id)?.hold_paused = paused;
+        Ok(())
+    }
+
+    /// Change what a person is told about me. Only for someone who may write
+    /// here: it means nothing for anyone else.
+    fn set_tells(&mut self, id: &str, change: impl Fn(&mut Person)) -> Result<()> {
+        let p = self.person_mut(id)?;
+        ensure!(
+            Permissions::offered(p.tier).message,
+            "Not available for this kind of contact"
+        );
+        change(p);
         Ok(())
     }
 
@@ -1069,6 +1099,8 @@ impl People {
             Action::Color { person, color } => self.set_color(&person, &color),
             Action::Mute { person, on } => self.set_muted(&person, on),
             Action::PauseHold { person, on } => self.set_hold_paused(&person, on),
+            Action::Typing { person, on } => self.set_tells(&person, |p| p.typing = on),
+            Action::Receipts { person, on } => self.set_tells(&person, |p| p.receipts = on),
             Action::HoldLimits {
                 person,
                 quota,

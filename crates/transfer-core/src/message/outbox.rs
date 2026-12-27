@@ -239,6 +239,39 @@ impl Node {
             }
         }
     }
+    /// Tell `device` which of its messages were read here, if its person is to
+    /// know. Asked again each time: that can be turned off while it waits.
+    async fn tell_read(&self, messages: &Messages, device: &str, c: &Connection) -> Result<End> {
+        loop {
+            if !self.may(device, people::What::Message) {
+                return Ok(End::Done);
+            }
+            let d = device.to_owned();
+            if !self.tells(device, |p| p.receipts) {
+                messages.with(move |s| s.told(&d, i64::MAX)).await?;
+                return Ok(End::Done);
+            }
+            let read = messages.with(move |s| s.untold(&d, msg::READS)).await?;
+            let Some(&(last, _)) = read.last() else {
+                return Ok(End::Done);
+            };
+            let ids = read.into_iter().map(|(_, id)| id).collect();
+            if ask(c, &Ask::Read { ids }).await? != Answer::Kept {
+                return Ok(End::Stuck(Why::Refused));
+            }
+            let d = device.to_owned();
+            messages.with(move |s| s.told(&d, last)).await?;
+        }
+    }
+    /// Tell the devices of `person` that are there right now that this person
+    /// is writing. One that is not, or does not answer at once, never hears it.
+    pub(super) async fn say_typing(&self, device: &str) -> Result<()> {
+        let at = self.whereabouts(device.parse()?);
+        let c = timeout(ANSWER, self.reach(at, vec![])).await??;
+        let said = ask(&c, &Ask::Typing).await;
+        c.close(0u32.into(), b"");
+        said.map(drop)
+    }
     /// Bring `device` what is held for it.
     async fn carry(&self, messages: &Messages, device: &str, c: &Connection) -> Result<End> {
         loop {
@@ -419,6 +452,9 @@ impl Node {
             if c.alpn() == MSG_ALPN {
                 let mut end = self.drain(messages, device, &c).await;
                 if matches!(end, Ok(End::Done)) {
+                    end = self.tell_read(messages, device, &c).await;
+                }
+                if matches!(end, Ok(End::Done)) {
                     end = self.carry(messages, device, &c).await;
                 }
                 c.close(0u32.into(), b"");
@@ -428,10 +464,12 @@ impl Node {
             let end = self.note(messages, device, &c, &mut after).await;
             c.close(0u32.into(), b"");
             if let Some(end) = end? {
-                // What is held for it cannot go as a note, so that still waits.
+                // What is held for it cannot go as a note, nor what was read,
+                // so that still waits.
                 let d = device.to_owned();
-                if matches!(end, End::Done) && messages.with(move |s| s.parcel(&d)).await?.is_some()
-                {
+                let more = messages
+                    .with(move |s| Ok(s.parcel(&d)?.is_some() || !s.untold(&d, 1)?.is_empty()));
+                if matches!(end, End::Done) && more.await? {
                     return Ok(End::Stuck(Why::Away));
                 }
                 return Ok(end);
@@ -523,6 +561,14 @@ impl Node {
                     _ => End::Stuck(Why::Away),
                 }));
             };
+            if next.kind != Content::TEXT && next.sealed.is_none() {
+                // The offer of the files says all of it to a device without
+                // messages, so there is nothing to hand over.
+                *after = next.seq;
+                self.mark(messages, device, next.seq, State::Noted, Why::Away)
+                    .await?;
+                continue;
+            }
             let Some(why) = no_note(&next) else {
                 return Ok(Ok(next));
             };

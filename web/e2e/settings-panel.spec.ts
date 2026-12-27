@@ -372,7 +372,7 @@ test("Settings offers nothing that this version does not have", () => {
   for (const file of readdirSync(ui).filter((f) => /\.tsx?$/.test(f))) {
     const source = readFileSync(new URL(file, ui), "utf8");
     expect(source, file).not.toMatch(
-      /Bloop (Message|Interact|Reach)|Share clipboard|not in this version/,
+      /Bloop (Interact|Reach)|Share clipboard|not in this version/,
     );
   }
 });
