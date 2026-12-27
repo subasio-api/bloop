@@ -37,6 +37,8 @@ pub struct Feel {
 pub struct Pace {
     pub kbps: u32,
     pub mode: Mode,
+    /// Of the voice's packets, in percent, evened out over some seconds.
+    voice: f32,
     bad: Option<Instant>,
     good: Option<Instant>,
 }
@@ -45,6 +47,7 @@ impl Default for Pace {
         Self {
             kbps: FIRST,
             mode: Mode::Moving,
+            voice: 0.,
             bad: None,
             good: None,
         }
@@ -53,9 +56,14 @@ impl Default for Pace {
 impl Pace {
     pub fn feel(&mut self, now: Instant, f: Feel) {
         let queue = f.queue.as_millis();
+        // What is said of the voice covers two seconds, about a hundred packets,
+        // so of a line that loses 5 percent it says anything from 1 to 12. Taken
+        // as it is, every bad moment cost some picture and no good one was good
+        // enough to give it back.
+        self.voice += (f32::from(f.voice_lost) - self.voice) / 4.;
         // The picture mends its own losses. The voice cannot wait for that.
-        let poor = f.lost > 15 || f.voice_lost > 8 || queue > 120;
-        let fine = f.lost < 8 && f.voice_lost < 3 && queue < 40;
+        let poor = f.lost > 15 || self.voice > 10. || queue > 120;
+        let fine = f.lost < 8 && self.voice < 8. && queue < 40;
         if poor {
             self.good = None;
             let since = *self.bad.get_or_insert(now);
@@ -117,6 +125,55 @@ mod tests {
         assert_eq!(modes[2], Mode::VoiceOnly, "not at the first good second");
         assert_eq!(*modes.last().unwrap(), Mode::Moving);
         assert!(pace.kbps > LEAST);
+    }
+    /// What a voice says it lost, every second: the worse of two directions,
+    /// each over the last 108 of 50 packets a second, as `Listener::lost`.
+    fn voice(seed: u64, percent: u64, seconds: u32) -> Vec<Feel> {
+        let mut dice = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+        let mut ways = [vec![], vec![]];
+        (0..seconds)
+            .map(|_| {
+                let lost = ways.iter_mut().map(|way: &mut Vec<bool>| {
+                    for _ in 0..50 {
+                        dice ^= dice << 13;
+                        dice ^= dice >> 7;
+                        dice ^= dice << 17;
+                        way.push((dice >> 20) % 100 < percent);
+                    }
+                    let last = &way[way.len().saturating_sub(108)..];
+                    let gone = last.iter().filter(|gone| **gone).count();
+                    (gone * 100).div_ceil(last.len()) as u8
+                });
+                Feel {
+                    voice_lost: lost.max().unwrap(),
+                    ..Default::default()
+                }
+            })
+            .collect()
+    }
+    /// Chance puts many losses together now and then. That is no weaker line.
+    #[test]
+    fn five_percent_of_a_voice_lost_by_chance_never_takes_the_picture_away() {
+        for seed in 1..=40 {
+            let (mut pace, mut now) = (Pace::default(), Instant::now());
+            for (second, f) in voice(seed, 5, 600).into_iter().enumerate() {
+                now += Duration::from_secs(1);
+                pace.feel(now, f);
+                assert_eq!(pace.mode, Mode::Moving, "call {seed}, second {second}");
+            }
+            assert!(pace.kbps > FIRST, "call {seed}: {} kbit/s", pace.kbps);
+        }
+    }
+    #[test]
+    fn a_voice_that_loses_much_still_comes_first() {
+        for seed in 1..=200 {
+            let (mut pace, mut now) = (Pace::default(), Instant::now());
+            for f in voice(seed, 20, 20) {
+                now += Duration::from_secs(1);
+                pace.feel(now, f);
+            }
+            assert_eq!(pace.mode, Mode::VoiceOnly, "call {seed}");
+        }
     }
     #[test]
     fn a_line_that_only_loses_some_keeps_its_picture() {
