@@ -1,11 +1,14 @@
-// Bloop Reach on the phone: what one computer allows, how it is doing, and what
-// runs there. It exists while its page is open and on screen, and asks nothing
-// otherwise.
+// Bloop Reach on the phone: what every device has with a computer (ui/far.ts), and
+// beside it the agent there that asks this phone for a yes.
+import { Far, sentence, type Lease, type Line, type Window } from "../ui/far";
 import {
   approve,
+  INSECURE,
   makeKey,
   readCard,
+  readOpenCard,
   readTouchCard,
+  wayOf,
   type Card,
   type Key,
   type TouchCard,
@@ -13,12 +16,6 @@ import {
 import { REACH_KEY } from "./keys";
 import type { Device } from "./line";
 
-export type Lease = {
-  id: string;
-  may: "look" | "run" | "glass";
-  until: number;
-  folders: string[];
-};
 export type Run = {
   id: string;
   words: string[];
@@ -58,21 +55,6 @@ export type Allowed = {
   runs: Run[];
   notices: Notice[];
 };
-export type Numbers = {
-  at: number;
-  cpu: number;
-  cores: number;
-  memory: [number, number];
-  disk: [number, number];
-  up: number;
-  busy: { name: string; cpu: number; memory: number }[];
-  windows: string[] | null;
-};
-export type Rules = { line?: string; end?: boolean; quiet?: number };
-
-/** A window of the computer that is not private. */
-export type Window = { id: number; app: string; title: string };
-
 /** What the phone keeps: whether it is on, and the public half of its key. */
 export type ReachChoice = { on: boolean; key?: Key };
 export function reachChoice(): ReachChoice {
@@ -117,42 +99,6 @@ export type Asker = {
   ): Promise<{ say(text: string): void; free(): void }>;
 };
 
-/** Cut a typed line into a program and its arguments, as a shell would, and
-    without one: nothing else in it has a meaning. `undefined` while a quote is
-    open. */
-export function wordsOf(line: string): string[] | undefined {
-  const words: string[] = [];
-  let word: string | undefined;
-  let quote = "";
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    const next = line[i + 1];
-    if (quote) {
-      if (c === quote) quote = "";
-      else if (c === "\\" && quote === '"' && (next === '"' || next === "\\"))
-        word += line[++i];
-      else word += c;
-    } else if (c === '"' || c === "'") {
-      quote = c;
-      word ??= "";
-    } else if (/\s/.test(c)) {
-      if (word !== undefined) words.push(word);
-      word = undefined;
-      // Any other backslash is one, as in C:\Tools.
-    } else if (c === "\\" && next !== undefined && /[\s"'\\]/.test(next))
-      word = (word ?? "") + line[++i];
-    else word = (word ?? "") + c;
-  }
-  if (quote) return undefined;
-  if (word !== undefined) words.push(word);
-  return words;
-}
-/** Typed for a shell, which there is none of. */
-export const looksLikeShell = (words: string[]) =>
-  words.some(
-    (w) => /^(\||\|\||&&?|;|[012]?>>?|<)/.test(w) || /[;*$`]|^~/.test(w),
-  );
-
 const HIDDEN =
   // eslint-disable-next-line no-control-regex
   /[\0-\x08\x0b-\x1f\x7f-\x9f\xad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
@@ -170,58 +116,6 @@ export const readable = (raw: string) =>
     .replace(/[^\n]*\r(?=[^\n])/g, "")
     .replace(HIDDEN, "");
 
-const WHY: Record<string, string> = {
-  killed: "Reach was stopped on the computer. Allow this phone again there.",
-  revoked: "The computer took this back. Allow this phone again there.",
-  expired: "The time is over. Allow this phone again on the computer.",
-  "no-lease":
-    "The computer no longer allows this. Allow this phone again there.",
-  "not-yours":
-    "The computer doesn’t list this phone as yours. Mark it as your own there.",
-  "too-many-requests":
-    "That was too much at once. Allow this phone again on the computer.",
-  "too-many-cards": "Too many commands wait for an answer. Answer those first.",
-  "too-many-running": "Four commands run already. Stop one first.",
-  "program-not-found":
-    "The computer has no such program in its usual places. Type its full path.",
-  "outside-folders":
-    "That is not in the folder this phone may use. Choose one inside it.",
-  text: "That has characters nobody can see. Type it again by hand.",
-  "bad-pattern": "The computer can’t look for those words. Try simpler ones.",
-  "program-changed":
-    "The program changed since you saw it. Review the command again.",
-  "card-expired": "That took more than five minutes. Review the command again.",
-  "card-used":
-    "That command was answered already. Review it again to run it once more.",
-  "card-changed": "The command changed on the way. Review it again.",
-  "unknown-card":
-    "The computer no longer waits for that. Review the command again.",
-  "unknown-key":
-    "The computer doesn’t know this phone’s key. Set up approving again.",
-  "bad-signature":
-    "The computer could not check this approval. Set up approving again.",
-  "copied-passkey":
-    "This passkey may have been copied. Set up approving again with a new one.",
-  "no-screen": "That computer can’t show windows. Update Bloop there.",
-  "screen-not-allowed":
-    "The computer doesn’t let Bloop see its windows. Allow Bloop there, in its settings under Screen Recording.",
-  "could-not-start": "The computer could not start it. Check the command.",
-  person: "Somebody is using that computer right now. Try again in a moment.",
-  changed:
-    "That window changed, so nothing was done. The agent has to look again.",
-  private:
-    "That window shows something private now, so nothing was done there.",
-  gone: "That window is closed. Choose another one.",
-  "not-usable-now":
-    "That can’t be used right now, so nothing was done. The agent has to look again.",
-  paused: "The agent is stopped, so nothing was done. Let it go on first.",
-  behind:
-    "Another window is in front of that one. Move it away on the computer, then try again.",
-  "hands-not-allowed":
-    "The computer doesn’t let Bloop use its windows. Allow Bloop there, in its settings under Accessibility.",
-  audit: "The computer can’t keep its record. Open Reach there.",
-  busy: "The computer is busy with other requests. Try again in a moment.",
-};
 /** The same reasons, where an agent asked and not the person: a yes counts
     once, so only the agent can ask again. */
 const AGENT: Record<string, string> = {
@@ -250,19 +144,6 @@ const AGENT: Record<string, string> = {
     "Another window is in front of that one, so nothing was done. Move it away on the computer, then let the agent ask again.",
   failed: "The computer could not do that. Let the agent ask again.",
 };
-export const sentence = (why: string) =>
-  WHY[why] ?? "The computer refused this. Open Reach there, then try again.";
-export const AWAY =
-  "The computer can’t be reached. Open Bloop on it, then try again.";
-export const OFF =
-  "Reach is off on that computer. Turn it on there, under Reach.";
-
-export type Waiting = {
-  card: Card;
-  rules: Rules;
-  /** When it stops being good, by this phone's own clock. */
-  ends: number;
-};
 /** What an agent waits for. */
 export type Asked = { ends: number; nonce: string } & (
   | { kind: "run"; card: Card }
@@ -285,130 +166,16 @@ export type Shown = {
   /** The lease under which the computer refused to show more. */
   refused?: string;
 };
-export class Pulse {
-  way: "asking" | "here" | "away" | "off" | "not-yours" = "asking";
-  allowed?: Allowed;
-  numbers?: Numbers;
-  /** The command that waits for the person. */
-  waiting?: Waiting;
-  /** What the agent there waits for. */
-  asked?: Asked;
-  /** The program whose output is open, and that output. */
-  open?: Shown;
-  /** The one output being followed. */
-  private following?: Shown;
-  private again = 0;
-  private ended = false;
-  private looking = "";
-  private timer = 0;
-  private wait = 1000;
-  constructor(
-    private engine: () => Asker,
-    readonly device: Device,
-    private changed: () => void,
-  ) {
-    document.addEventListener("visibilitychange", this.seen);
-    void this.hello();
-  }
-  end() {
-    this.ended = true;
-    clearTimeout(this.timer);
-    this.leave();
-    document.removeEventListener("visibilitychange", this.seen);
-    this.engine().reach_end(this.device.id);
-  }
-  private seen = () => {
-    clearTimeout(this.timer);
-    if (document.hidden) {
-      this.leave();
-      this.engine().reach_end(this.device.id);
-    } else void this.hello();
-  };
-  private get live() {
-    return !this.ended && !document.hidden;
-  }
-  private stream(ask: object, on: (answer: any) => boolean) {
-    const say = (text: string) => this.live && on(JSON.parse(text));
-    return this.engine()
-      .reach_ask(this.device.route, JSON.stringify(ask), say)
-      .catch(() => "away");
-  }
-  private hearing = false;
-  private async hello() {
-    if (!this.live || this.hearing) return;
-    this.hearing = true;
-    const how = await this.stream({ ask: "hello" }, (a) => {
-      if (a.say !== "allowed") {
-        this.way = a.why === "not-yours" ? "not-yours" : "away";
-        return false;
-      }
-      this.way = "here";
-      this.wait = 1000;
-      this.allowed = a;
-      this.hearAgent();
-      const look = this.lease("look");
-      if (!look) this.numbers = undefined;
-      else if (this.looking !== look.id) void this.look(look.id);
-      if (!this.lease("run")) this.waiting = undefined;
-      const { open } = this;
-      const now = this.allowed!.runs.find((r) => r.id === open?.run.id);
-      // What was followed to its end is no longer news.
-      if (open && now && !open.whole) open.run = now;
-      if (this.lease("run")) void this.pull();
-      else {
-        this.leave();
-        if (open && !open.whole) open.over ??= sentence("no-lease");
-      }
-      this.changed();
-      return true;
-    });
-    this.hearing = false;
-    if (this.ended) return;
-    // Nothing old is shown as if it were now.
-    this.numbers = undefined;
-    if (this.way !== "not-yours") this.way = how === "off" ? "off" : "away";
-    this.allowed = undefined;
-    this.asked = undefined;
-    this.changed();
-    if (document.hidden) return;
-    this.timer = window.setTimeout(() => void this.hello(), this.wait);
-    this.wait = Math.min(this.wait * 2, 15_000);
-  }
-  private async look(lease: string) {
-    this.looking = lease;
-    await this.stream({ ask: "look", lease }, (a) => {
-      if (a.say !== "pulse" || this.looking !== lease) return false;
-      this.numbers = a;
-      this.changed();
-      return true;
-    });
-    if (this.looking === lease) this.looking = "";
-  }
-  lease = (may: Lease["may"]) =>
-    this.allowed?.leases.find((l) => l.may === may);
-
-  /** One question with one answer. Rejects with a sentence for the person. */
-  private async ask(
-    ask: object,
-    words: Record<string, string> = {},
-  ): Promise<any> {
-    let answer: any;
-    const how = await this.stream(ask, (a) => {
-      answer = a;
-      return false;
-    });
-    if (!answer) throw new Error(how === "off" ? OFF : AWAY);
-    if (answer.say === "no")
-      throw new Error(words[answer.why] ?? sentence(answer.why));
-    return answer;
-  }
-  private runLease() {
-    const l = this.lease("run");
-    if (!l) throw new Error(sentence("no-lease"));
-    return l;
-  }
-  /** Offers the key this phone has, or a new one, for approving here. */
-  async setUp(fresh = false) {
+/** The phone's side of the line: its engine, and its key. */
+const lineTo = (engine: () => Asker, device: Device): Line => ({
+  ask: (ask, on) =>
+    engine().reach_ask(device.route, JSON.stringify(ask), (text) =>
+      on(JSON.parse(text)),
+    ),
+  end: () => engine().reach_end(device.id),
+  see: (lease, window, page) =>
+    engine().glass(device.route, lease, window, page),
+  async key(fresh) {
     const kept = reachChoice();
     const usable = !fresh && kept.key?.origin === location.origin;
     const key = usable ? kept.key! : await makeKey();
@@ -416,66 +183,58 @@ export class Pulse {
       throw new Error(
         "This browser won’t remember that. Open Bloop from your Home Screen.",
       );
-    await this.ask({ ask: "offer", key });
-  }
-  /** Asks the computer for the exact thing to approve. Nothing runs. */
-  async review(words: string[], rules: Rules) {
-    const lease = this.runLease();
-    const made = await this.ask({
-      ask: "propose",
-      lease: lease.id,
-      words,
-      folder: lease.folders[0],
-    });
-    const card = readCard(made.card);
-    const me = this.engine().code().split("@")[0];
-    // It must be about this computer, this phone and what was typed.
+    return key;
+  },
+  async sign(x) {
+    const card = readOpenCard(x) ?? readCard(x);
+    // It must be about this computer and this phone.
     if (
       !card ||
-      card.host !== this.device.id ||
-      card.peer !== me ||
-      card.lease !== lease.id ||
-      JSON.stringify(card.args) !== JSON.stringify(words.slice(1))
+      card.host !== device.id ||
+      card.peer !== engine().code().split("@")[0]
     )
       throw new Error(sentence("card-changed"));
-    const lasts = Math.min(Math.max(card.expires_at - card.made_at, 0), 300);
-    this.waiting = { card, rules, ends: Date.now() + lasts * 1000 };
-    this.changed();
-  }
-  async approve() {
-    const { card, rules } = this.waiting!;
     const key = reachChoice().key;
     if (!key) throw new Error(sentence("unknown-key"));
-    const approval = await approve(card, key);
-    this.waiting = undefined;
-    this.changed();
-    const { run } = await this.ask({
-      ask: "run",
-      lease: card.lease,
-      card,
-      approval,
-      rules,
-    });
-    this.follow({
-      id: run,
-      words: [card.program, ...card.args],
-      folder: card.cwd,
-      began: Date.now(),
-      state: "running",
-      code: null,
-    });
+    return approve(card, key);
+  },
+  never: wayOf(location) ? undefined : INSECURE,
+});
+
+export class Pulse extends Far<Allowed> {
+  /** What the agent there waits for. */
+  asked?: Asked;
+  /** The program whose output is open, and that output. */
+  open?: Shown;
+  /** The one output being followed. */
+  private following?: Shown;
+  private again = 0;
+  constructor(
+    private engine: () => Asker,
+    device: Device,
+    changed: () => void,
+  ) {
+    super(lineTo(engine, device), device, changed);
   }
-  async decline() {
-    const card = this.waiting?.card;
-    this.waiting = undefined;
-    this.changed();
-    // If this gets lost, the card still runs out by itself, unsigned.
-    if (card)
-      await this.ask({
-        ask: "decline",
-        lease: card.lease,
-        nonce: card.nonce,
-      }).catch(() => {});
+  protected heard() {
+    this.hearAgent();
+    const { open } = this;
+    const now = this.allowed!.runs.find((r) => r.id === open?.run.id);
+    // What was followed to its end is no longer news.
+    if (open && now && !open.whole) open.run = now;
+    if (this.lease("run")) void this.pull();
+    else {
+      this.leave();
+      if (open && !open.whole) open.over ??= sentence("no-lease");
+    }
+  }
+  protected lost() {
+    this.asked = undefined;
+  }
+  private runLease() {
+    const l = this.lease("run");
+    if (!l) throw new Error(sentence("no-lease"));
+    return l;
   }
   /** Keeps what the agent waits for, with the time it has by this phone's own
       clock from when it came. */
@@ -518,32 +277,11 @@ export class Pulse {
     this.ask({ ask: "agent-pause", lease: this.runLease().id, on });
   /** Hands the agent one picture of a window, with a question about it. */
   showAgent = (window: number, text: string) => {
-    const l = this.lease("glass");
+    const l = this.lease("all") ?? this.lease("glass");
     if (!l) throw new Error(sentence("no-lease"));
     return this.ask({ ask: "agent-show", lease: l.id, window, text });
   };
-  /** The windows that may be seen. */
-  windows = async (): Promise<Window[]> => {
-    const l = this.lease("glass");
-    if (!l) throw new Error(sentence("no-lease"));
-    return (await this.ask({ ask: "windows", lease: l.id })).windows;
-  };
-  see = async (window: number, page: (m: Uint8Array<ArrayBuffer>) => void) => {
-    const l = this.lease("glass");
-    if (!l) throw new Error("no-lease");
-    return this.engine().glass(this.device.route, l.id, window, page);
-  };
   stop = (run: string) => this.ask({ ask: "stop", run });
-  watchFile = (path: string) => {
-    const l = this.runLease();
-    const full = /^([/\\]|[A-Za-z]:)/.test(path);
-    const slash = l.folders[0].includes("\\") ? "\\" : "/";
-    return this.ask({
-      ask: "watch",
-      lease: l.id,
-      path: full ? path : `${l.folders[0]}${slash}${path}`,
-    });
-  };
   /** Shows what a program wrote, from the start that is still there. */
   follow(run: Run) {
     this.leave();
@@ -556,7 +294,7 @@ export class Pulse {
     this.open = undefined;
     this.changed();
   }
-  private leave() {
+  protected leave() {
     clearTimeout(this.again);
     if (!this.following) return;
     this.following = undefined;

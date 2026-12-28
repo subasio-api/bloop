@@ -5,7 +5,8 @@ import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { clock } from "../ui/format";
 import { spelled } from "./approve";
-import type { Agent, Asked, Pulse, Window } from "./pulse";
+import type { Window } from "../ui/far";
+import type { Agent, Asked, Pulse } from "./pulse";
 
 type Act = (name: string, f: () => Promise<unknown>) => Promise<boolean>;
 /** One thing at a time, and why it failed. */

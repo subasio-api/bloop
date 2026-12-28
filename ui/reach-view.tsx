@@ -8,7 +8,7 @@ import type { PeopleView } from "./people-view";
 
 export type Lease = {
   id: string;
-  may: "look" | "run" | "glass";
+  may: "all" | "look" | "run" | "glass";
   until: number;
   folders: string[];
 };
@@ -23,6 +23,8 @@ export type Run = {
 export type Allowed = {
   key: string;
   leases: Lease[];
+  /** Its person unlocked it there just now. */
+  open?: boolean;
   offer: { kind: string; id: string; origin: string } | null;
   approves: string | null;
   runs: Run[];
@@ -50,47 +52,34 @@ export type Agent = {
 };
 export type Reach = {
   devices: Allowed[];
+  /** A command or a task goes on, also after the device that began it locked. */
+  works?: boolean;
   agent?: Agent | null;
   /** The keys that stop everything; missing when another app has them. */
   shortcut: string | null;
   damaged: boolean;
 };
 
-/** The phones a person can let look after this computer: their own, saved. */
+/** Whether a device is one the person can let in: their own, with no doubt. */
 export const reachable = (
   people: PeopleView["people"] | undefined,
-  phones: Set<string>,
   id: string,
 ) =>
   !!people?.some(
     (p) =>
-      p.tier === "own" &&
-      p.devices.some(
-        (d) =>
-          d.key === id && !d.replaces && (d.kind === "phone" || phones.has(id)),
-      ),
+      p.tier === "own" && p.devices.some((d) => d.key === id && !d.replaces),
+  );
+/** Something can happen here right now, and not only after an unlock there. */
+export const liveOnes = (reach: Reach | undefined) =>
+  (reach?.devices ?? []).filter(
+    (d) => d.open || reach!.works || d.leases.some((l) => l.may !== "all"),
   );
 
-const LONG: Record<Lease["may"], [minutes: number, words: string][]> = {
-  look: [
-    [60, "1 hour"],
-    [240, "4 hours"],
-    [720, "12 hours"],
-  ],
-  run: [
-    [15, "15 minutes"],
-    [30, "30 minutes"],
-    [60, "1 hour"],
-  ],
-  glass: [[20, "20 minutes"]],
-};
-/** What the core is asked to allow. */
-export const allowing = (
-  id: string,
-  may: Lease["may"],
-  minutes: number,
-  folder?: string,
-) => JSON.stringify({ id, may, minutes, ...(folder ? { folder } : {}) });
+const LONG: [minutes: number, words: string][] = [
+  [15, "15 minutes"],
+  [30, "30 minutes"],
+  [60, "1 hour"],
+];
 
 /** The words of a command, with what could be misread put in quotes. */
 export const command = (words: string[]) =>
@@ -135,80 +124,75 @@ export function ReachLive({
   answer: (id: string, key: string, yes: boolean) => unknown;
   agent: (what: AgentDoes) => unknown;
 }) {
-  if (!reach?.devices.length) return null;
-  const busy =
-    reach.devices.flatMap(running).length + (reach.agent?.runs?.length ?? 0);
-  const may = (what: Lease["may"]) =>
-    reach.devices.some((d) => d.leases.some((l) => l.may === what));
+  if (!reach) return null;
+  const live = liveOnes(reach);
+  const busy = live.flatMap(running).length + (reach.agent?.runs?.length ?? 0);
   const helper = reach.agent;
-  const can = [
-    may("glass") && "see and use windows here",
-    may("run") && "ask to run commands here",
-  ].filter((x) => x !== false);
+  const using = live.filter((d) => d.open);
   return (
     <>
-      <aside role="status" className="reach-live" aria-label="Reach is live">
-        <i aria-hidden="true" />
-        <div>
-          <strong>Reach is live</strong>
-          <small>
-            {list(reach.devices.map((d) => name(d.key)))} can{" "}
-            {can.join(" and ") || "see how this computer is doing"}
-            {busy ? ` · ${busy} command${busy === 1 ? "" : "s"} running` : ""}
-          </small>
-          {reach.devices.map(
-            (d) =>
-              d.sees && (
-                <small key={d.key}>
-                  {name(d.key)} sees your {d.sees} window now
-                </small>
-              ),
-          )}
-          {helper && helper.state !== "away" && (
+      {live.length > 0 && (
+        <aside role="status" className="reach-live" aria-label="Reach is live">
+          <i aria-hidden="true" />
+          <div>
+            <strong>Reach is live</strong>
             <small>
-              {helper.name || "An agent"}{" "}
-              {helper.state === "paused"
-                ? helper.runs?.length
-                  ? "is being stopped"
-                  : "waits until you let it go on"
-                : helper.state === "waiting"
-                  ? `waits for a yes on ${name(helper.phone)}`
-                  : "is working here"}
+              {using.length
+                ? `${list(using.map((d) => name(d.key)))} can use this computer now`
+                : live.some((d) => d.leases.some((l) => l.may !== "all"))
+                  ? `${list(live.map((d) => name(d.key)))} can approve what an agent does here`
+                  : "Something that was started still runs here"}
+              {busy ? ` · ${busy} command${busy === 1 ? "" : "s"} running` : ""}
             </small>
+            {live.map(
+              (d) =>
+                d.sees && (
+                  <small key={d.key}>
+                    {name(d.key)} sees your {d.sees} window now
+                  </small>
+                ),
+            )}
+            {helper && helper.state !== "away" && (
+              <small>
+                {helper.name || "An agent"}{" "}
+                {helper.state === "paused"
+                  ? helper.runs?.length
+                    ? "is being stopped"
+                    : "waits until you let it go on"
+                  : helper.state === "waiting"
+                    ? `waits for a yes on ${name(helper.phone)}`
+                    : "is working here"}
+              </small>
+            )}
+          </div>
+          {helper && helper.state !== "away" && (
+            <button
+              onClick={() =>
+                agent(helper.state === "paused" ? "resume" : "pause")
+              }
+            >
+              {helper.state === "paused" ? "Let it go on" : "Take over"}
+            </button>
           )}
-        </div>
-        {helper && helper.state !== "away" && (
-          <button
-            onClick={() =>
-              agent(helper.state === "paused" ? "resume" : "pause")
-            }
-          >
-            {helper.state === "paused" ? "Let it go on" : "Take over"}
+          {manage && (
+            <button className="plain" onClick={() => manage(live[0].key)}>
+              Details
+            </button>
+          )}
+          <button className="danger" onClick={stop}>
+            Stop now
           </button>
-        )}
-        {manage && (
-          <button
-            className="plain"
-            onClick={() => manage(reach.devices[0].key)}
-          >
-            Details
-          </button>
-        )}
-        <button className="danger" onClick={stop}>
-          Stop now
-        </button>
-      </aside>
+        </aside>
+      )}
       {reach.devices.map(
         (d) =>
           d.offer && (
             <aside role="alert" key={d.offer.id}>
               <div>
-                <strong>Let {name(d.key)} approve commands?</strong>
+                <strong>Is this {name(d.key)}?</strong>
                 <small>
-                  {d.offer.kind === "passkey"
-                    ? "It will ask for your face, fingerprint or passcode each time."
-                    : "It made a key for this that stays in its browser."}{" "}
-                  Allow this only if you have it in your hand.
+                  It wants to say yes for you here. Allow this only if you have
+                  it in front of you and just asked for it there.
                 </small>
               </div>
               <span className="actions">
@@ -226,63 +210,6 @@ export function ReachLive({
           ),
       )}
     </>
-  );
-}
-
-function Permission({
-  may,
-  title,
-  children,
-  lease,
-  allow,
-}: {
-  may: Lease["may"];
-  title: string;
-  children: ReactNode;
-  lease: Lease | undefined;
-  allow: (minutes: number) => unknown;
-}) {
-  const [minutes, choose] = useState(LONG[may][0][0]);
-  return (
-    <section className="reach-part">
-      <h3>{title}</h3>
-      <small>{children}</small>
-      {lease ? (
-        <p>
-          <strong>Allowed until {clock(lease.until)}</strong>
-          {may === "glass" && (
-            <small>Later while it is used, and never past four hours</small>
-          )}
-          {lease.folders[0] && (
-            <small className="clip">In {lease.folders[0]}</small>
-          )}
-        </p>
-      ) : (
-        <div className="line">
-          {LONG[may].length > 1 && (
-            <select
-              aria-label={`${title}: how long`}
-              value={minutes}
-              onChange={(e) => choose(Number(e.target.value))}
-            >
-              {LONG[may].map(([m, words]) => (
-                <option key={m} value={m}>
-                  {words}
-                </option>
-              ))}
-            </select>
-          )}
-          <button className="primary" onClick={() => allow(minutes)}>
-            {may === "run" && <Folder />}
-            {may === "run"
-              ? "Choose a folder and allow"
-              : may === "glass"
-                ? "Allow for 20 minutes"
-                : "Allow"}
-          </button>
-        </div>
-      )}
-    </section>
   );
 }
 
@@ -326,8 +253,7 @@ function AgentPart({
 }) {
   const [copied, setCopied] = useState("");
   return (
-    <section className="reach-part" aria-label="Let an agent help">
-      <h3>Let an agent help</h3>
+    <section aria-label="Let an agent help">
       <small>
         An agent that you already use on this computer, such as Claude Code, can
         read your windows without asking, but never a browser, a password
@@ -407,12 +333,76 @@ function AgentPart({
   );
 }
 
+/** The other way to have an AI work here: one the person already uses, which asks
+    their phone for a yes to each step. */
+function OtherAgent({
+  lease,
+  approves,
+  name,
+  allow,
+  end,
+  children,
+}: {
+  lease: Lease | undefined;
+  approves: boolean;
+  name: string;
+  allow: (minutes: number) => unknown;
+  /** Takes it back, where nothing else would go with it. */
+  end?: () => unknown;
+  children: ReactNode;
+}) {
+  const [minutes, choose] = useState(LONG[0][0]);
+  return (
+    <details className="reach-part">
+      <summary>Use Claude Code or another agent instead</summary>
+      {lease ? (
+        <p>
+          <strong>Allowed until {clock(lease.until)}</strong>
+          {lease.folders[0] && (
+            <small className="clip">In {lease.folders[0]}</small>
+          )}
+          {end && <button onClick={end}>Take it back</button>}
+        </p>
+      ) : (
+        <>
+          <p>
+            Choose the folder it works in. {name} then approves each command,
+            click and text of it.
+          </p>
+          <div className="line">
+            <select
+              aria-label="How long"
+              value={minutes}
+              onChange={(e) => choose(Number(e.target.value))}
+            >
+              {LONG.map(([m, words]) => (
+                <option key={m} value={m}>
+                  {words}
+                </option>
+              ))}
+            </select>
+            <button onClick={() => allow(minutes)}>
+              <Folder /> Choose a folder
+            </button>
+          </div>
+        </>
+      )}
+      {lease && !approves && (
+        <small role="status">Open Reach on {name} to set up approving.</small>
+      )}
+      {children}
+    </details>
+  );
+}
+
 /** What one device may do here, and the way to change it. */
 export function ReachDevice({
   reach,
   id,
   name,
+  phone,
   allow,
+  allowAgent,
   end,
   stopRun,
   newRecord,
@@ -422,7 +412,9 @@ export function ReachDevice({
   reach: Reach;
   id: string;
   name: string;
-  allow: (may: Lease["may"], minutes: number) => unknown;
+  phone: boolean;
+  allow: () => unknown;
+  allowAgent: (minutes: number) => unknown;
   end: () => unknown;
   stopRun: (run: string) => unknown;
   newRecord: () => unknown;
@@ -430,15 +422,17 @@ export function ReachDevice({
   copy: (text: string) => Promise<unknown>;
 }) {
   const device = reach.devices.find((d) => d.key === id);
-  const lease = (may: Lease["may"]) =>
-    device?.leases.find((l) => l.may === may);
-  const now = device ? running(device) : [];
+  const all = device?.leases.find((l) => l.may === "all");
+  const run = device?.leases.find((l) => l.may === "run");
+  const approves = !!device?.approves;
   return (
     <div className="reach">
       <p>
-        {device
-          ? `${name} is allowed what you chose here, and nothing else. It ends by itself.`
-          : `${name} is allowed nothing. What you allow here ends by itself.`}
+        {all
+          ? `${name} may use this computer until you turn it off.`
+          : run
+            ? `${name} may only say yes to what an agent does here.`
+            : `${name} is allowed nothing here.`}
       </p>
       {reach.damaged && (
         <aside role="alert">
@@ -449,51 +443,25 @@ export function ReachDevice({
           <button onClick={newRecord}>Start a new record</button>
         </aside>
       )}
-      <Permission
-        may="look"
-        title="See how this computer is doing"
-        lease={lease("look")}
-        allow={(m) => allow("look", m)}
-      >
-        How busy it is, its memory and disk, and the names of programs. Never
-        what is on the screen.
-      </Permission>
-      <Permission
-        may="run"
-        title="Run commands you approve"
-        lease={lease("run")}
-        allow={(m) => allow("run", m)}
-      >
-        They start in one folder, but can reach whatever you can. You approve
-        each one on {name}, so approve only what you know.
-      </Permission>
-      <Permission
-        may="glass"
-        title="See and use a window"
-        lease={lease("glass")}
-        allow={(m) => allow("glass", m)}
-      >
-        One window at a time, never a browser, a password manager or a file with
-        secrets. It ends 20 minutes after it was last used. Move your mouse and
-        you are in charge again at once.
-      </Permission>
-      {lease("run") && !device?.offer && (
-        <small role="status">
-          {device?.approves
-            ? `You approve on ${name}.`
-            : `Open Reach on ${name} to set up approving.`}
-        </small>
+      <small>
+        Allowed, it can run commands, use windows, open apps and give the AI
+        here a task, as you. First you unlock it there with{" "}
+        {phone
+          ? "your face, fingerprint or passcode"
+          : "your fingerprint or password"}
+        , and it locks again after 15 minutes without use. Windows of browsers
+        and password managers are never shown.
+      </small>
+      {all ? (
+        <button className="wide" onClick={end}>
+          Turn off for {name}
+        </button>
+      ) : (
+        <button className="primary wide" onClick={allow}>
+          Allow {name}
+        </button>
       )}
-      {lease("run") && device?.approves && (
-        <AgentPart
-          agent={reach.agent?.phone === id ? reach.agent : undefined}
-          name={name}
-          does={agent}
-          stopRun={stopRun}
-          copy={copy}
-        />
-      )}
-      {now.map((r) => (
+      {(device ? running(device) : []).map((r) => (
         <RunLine
           key={r.id}
           words={command(r.words)}
@@ -501,15 +469,29 @@ export function ReachDevice({
           stop={() => stopRun(r.id)}
         />
       ))}
-      {device && (
-        <button className="wide" onClick={end}>
-          End for {name}
-        </button>
+      {phone && (
+        <OtherAgent
+          lease={run}
+          approves={approves}
+          name={name}
+          allow={allowAgent}
+          end={all ? undefined : end}
+        >
+          {run && approves && (
+            <AgentPart
+              agent={reach.agent?.phone === id ? reach.agent : undefined}
+              name={name}
+              does={agent}
+              stopRun={stopRun}
+              copy={copy}
+            />
+          )}
+        </OtherAgent>
       )}
       <small>
         {reach.shortcut
-          ? `To stop everything at once, press ${reach.shortcut}, or choose Stop Reach now from the Bloop icon beside the clock.`
-          : "To stop everything at once, choose Stop Reach now from the Bloop icon beside the clock. Another app uses the shortcut for it."}
+          ? `To stop everything and take back all permissions, press ${reach.shortcut}, or choose Stop Reach now from the Bloop icon beside the clock.`
+          : "To stop everything and take back all permissions, choose Stop Reach now from the Bloop icon beside the clock. Another app uses the shortcut for it."}
       </small>
     </div>
   );

@@ -147,7 +147,7 @@ export function PeerList({ app }: { app: Model }) {
               );
               // A person's own phone, while Reach is on.
               const reach =
-                !!snap?.reach && reachable(snap.people?.people, phoneIds, p.id);
+                !!snap?.reach && reachable(snap.people?.people, p.id);
               const person =
                 snap?.messages && personToMessage(snap.people?.people, p.id);
               const calls =

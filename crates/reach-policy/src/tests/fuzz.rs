@@ -209,7 +209,7 @@ fn hostile_requests_never_run_anything_that_is_not_listed(cases: u32) {
                     prop_assert_eq!(jobs.len(), 1);
                     let job = &jobs[0];
                     prop_assert_eq!(&job.program.path, &w.program("tool"), "started code");
-                    prop_assert_eq!(&job.sandbox, &Some(vec![w.work.clone()]));
+                    prop_assert_eq!(&job.bounds, &Bounds::Reads(vec![w.work.clone()]));
                     prop_assert!(
                         listed(&w, &job.program.path, &job.args, &job.cwd),
                         "{job:?}"
@@ -301,6 +301,11 @@ fn change_approval(approval: &mut Approval, what: u8, at: Index, bit: u8) {
         }
     };
     match approval {
+        Approval::Computer { id, signature } => match what {
+            0 => flip(id),
+            3 => signature.truncate(at.index(signature.len())),
+            _ => flip(signature),
+        },
         Approval::Passkey {
             id,
             client_data,

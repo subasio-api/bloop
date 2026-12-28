@@ -1,6 +1,6 @@
 import { cmd } from "./api";
 import type { Model } from "./model";
-import { allowing, ReachDevice, ReachLive } from "./reach-view";
+import { ReachDevice, ReachLive } from "./reach-view";
 
 /** The sign, on the main window and above every dialog. */
 export function ReachSign({ app }: { app: Model }) {
@@ -20,24 +20,27 @@ export function ReachSign({ app }: { app: Model }) {
 }
 
 export function ReachDialog({ app }: { app: Model }) {
-  const { modal, snap, act, report, reachFor: id, deviceName } = app;
+  const { modal, snap, act, report, reachFor: id, deviceName, phoneIds } = app;
   if (modal !== "Reach" || !snap?.reach || !id) return null;
   return (
     <ReachDevice
       reach={snap.reach}
       id={id}
       name={deviceName(id)}
-      allow={async (may, minutes) => {
+      phone={phoneIds.has(id)}
+      allow={() => act("reach-allow", JSON.stringify({ id, may: "all" }))}
+      allowAgent={async (minutes) => {
         let folder: string | undefined;
-        if (may === "run") {
-          try {
-            folder = (await cmd<string[]>("pick", "folders"))[0];
-          } catch (e) {
-            report(e);
-          }
-          if (!folder) return;
+        try {
+          folder = (await cmd<string[]>("pick", "folders"))[0];
+        } catch (e) {
+          report(e);
         }
-        await act("reach-allow", allowing(id, may, minutes, folder));
+        if (!folder) return;
+        await act(
+          "reach-allow",
+          JSON.stringify({ id, may: "run", minutes, folder }),
+        );
       }}
       end={() => act("reach-end", id)}
       stopRun={(run) => act("reach-run-stop", run)}

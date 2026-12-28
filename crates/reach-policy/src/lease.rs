@@ -13,6 +13,8 @@ pub enum Scope {
     Level1SandboxedOperator,
     Level2SignedActionCards,
     Level3TimeBoxedGlass,
+    /// The person's own hands from afar: see [`crate::operate`].
+    Level4Operator,
 }
 
 impl Scope {
@@ -24,6 +26,8 @@ impl Scope {
             Scope::Level1SandboxedOperator => 4 * 60 * 60,
             Scope::Level2SignedActionCards => 60 * 60,
             Scope::Level3TimeBoxedGlass => 20 * 60,
+            // Until it is taken back. It is locked nearly all of that time.
+            Scope::Level4Operator => 100 * 365 * 24 * 60 * 60,
         })
     }
 }
@@ -95,7 +99,7 @@ impl Terms {
             Scope::Level0Observe => !programs,
             Scope::Level1SandboxedOperator => folders && programs,
             Scope::Level2SignedActionCards => folders && !programs,
-            Scope::Level3TimeBoxedGlass => !folders && !programs,
+            Scope::Level3TimeBoxedGlass | Scope::Level4Operator => !folders && !programs,
         };
         let fits = fits && (!grant.touches || grant.scope == Scope::Level2SignedActionCards);
         let lasts = grant.lasts.as_secs() > 0 && grant.lasts <= grant.scope.longest();

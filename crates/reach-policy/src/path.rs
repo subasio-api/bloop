@@ -52,13 +52,60 @@ pub(crate) fn text_of(path: &Path) -> String {
 pub(crate) struct Folders(pub Vec<PathBuf>);
 
 /// Folders with keys and passwords, below the person's home.
-const SECRET: [&str; 6] = [
+pub(crate) const SECRET: [&str; 6] = [
     ".ssh",
     ".gnupg",
     ".aws",
     ".config/gh",
     "Library/Keychains",
     "Library/Application Support/Bloop",
+];
+/// More of the person's home that a model may not read: what other programs keep
+/// to be let in somewhere, and what people write to each other.
+pub(crate) const PRIVATE: &[&str] = &[
+    ".azure",
+    ".config/gcloud",
+    ".config/op",
+    ".docker",
+    ".kube",
+    ".netrc",
+    ".git-credentials",
+    ".npmrc",
+    ".pypirc",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
+    ".password-store",
+    ".zsh_history",
+    ".zsh_sessions",
+    ".bash_history",
+    ".python_history",
+    ".psql_history",
+    ".claude",
+    ".claude.json",
+    ".codex",
+    ".mozilla",
+    ".config/google-chrome",
+    "Library/Accounts",
+    "Library/Application Support/1Password",
+    "Library/Application Support/AddressBook",
+    "Library/Application Support/Arc",
+    "Library/Application Support/BraveSoftware",
+    "Library/Application Support/Chromium",
+    "Library/Application Support/com.apple.TCC",
+    "Library/Application Support/Firefox",
+    "Library/Application Support/Google",
+    "Library/Application Support/Microsoft Edge",
+    "Library/Application Support/Vivaldi",
+    "Library/Calendars",
+    "Library/Containers",
+    "Library/Cookies",
+    "Library/Group Containers",
+    "Library/HTTPStorages",
+    "Library/IdentityServices",
+    "Library/Mail",
+    "Library/Messages",
+    "Library/Safari",
+    "Library/WebKit",
 ];
 
 impl Folders {

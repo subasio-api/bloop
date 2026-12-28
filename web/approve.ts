@@ -41,6 +41,18 @@ export type TouchCard = {
     text: string;
   };
 };
+/** That it is the person, for a while or for one terminal: `OpenCard` in
+    crates/reach-policy. */
+export type OpenCard = {
+  host: string;
+  peer: string;
+  lease: string;
+  nonce: string;
+  made_at: number;
+  expires_at: number;
+  opens: "session" | "terminal";
+};
+type AnyCard = Card | TouchCard | OpenCard;
 export type Way = "passkey" | "web-crypto";
 /** What the computer is told, and the phone keeps. The secret half is not here. */
 export type Key = { kind: Way; id: string; point: string; origin: string };
@@ -121,6 +133,20 @@ export function readCard(x: unknown): Card | undefined {
   return good ? c : undefined;
 }
 
+/** The same for one that opens something. */
+export function readOpenCard(x: unknown): OpenCard | undefined {
+  const c = x as OpenCard;
+  if (!c || typeof c !== "object") return undefined;
+  const ids = ["host", "nonce", "lease", "peer"] as const;
+  const good =
+    Object.keys(c).sort().join() ===
+      [...ids, "made_at", "expires_at", "opens"].sort().join() &&
+    ids.every((k) => typeof c[k] === "string") &&
+    [c.made_at, c.expires_at].every((n) => Number.isSafeInteger(n) && n >= 0) &&
+    ["session", "terminal"].includes(c.opens);
+  return good ? c : undefined;
+}
+
 /** The same for a touch. */
 export function readTouchCard(x: unknown): TouchCard | undefined {
   const c = x as TouchCard;
@@ -149,11 +175,15 @@ export function readTouchCard(x: unknown): TouchCard | undefined {
 }
 
 /** The bytes that stand for this card, as `signing_bytes` in crates/reach-policy
-    makes them. The two kinds begin differently, so one is never the other. */
-export function signingBytes(c: Card | TouchCard): Uint8Array<ArrayBuffer> {
+    makes them. The kinds begin differently, so one is never the other. */
+export function signingBytes(c: AnyCard): Uint8Array<ArrayBuffer> {
   const parts: Uint8Array[] = [
     new TextEncoder().encode(
-      "touch" in c ? "bloop/reach/touch/1\n" : "bloop/reach/card/1\n",
+      "touch" in c
+        ? "bloop/reach/touch/1\n"
+        : "opens" in c
+          ? "bloop/reach/open/1\n"
+          : "bloop/reach/card/1\n",
     ),
   ];
   const number = (n: number, size: 4 | 8) => {
@@ -174,6 +204,10 @@ export function signingBytes(c: Card | TouchCard): Uint8Array<ArrayBuffer> {
   );
   number(c.made_at, 8);
   number(c.expires_at, 8);
+  if ("opens" in c) {
+    text(c.opens);
+    return join(parts);
+  }
   if ("touch" in c) {
     const t = c.touch;
     number(t.window, 4);
@@ -200,7 +234,7 @@ function join(parts: Uint8Array[]) {
   return out;
 }
 /** What a WebCrypto key signs: the page as well as the card. */
-export function webCryptoBytes(c: Card | TouchCard, origin: string) {
+export function webCryptoBytes(c: AnyCard, origin: string) {
   const page = new TextEncoder().encode(origin);
   const size = new Uint8Array(4);
   new DataView(size.buffer).setUint32(0, page.length);
@@ -309,10 +343,7 @@ const stopped = (e: unknown) =>
 
 /** Signs exactly this card. A passkey asks the person, so call it from their
     tap. Rejects with a sentence for them. */
-export async function approve(
-  card: Card | TouchCard,
-  key: Key,
-): Promise<object> {
+export async function approve(card: AnyCard, key: Key): Promise<object> {
   if (wayOf(location) !== key.kind || location.origin !== key.origin)
     throw new Error(INSECURE);
   if (key.kind === "web-crypto") {

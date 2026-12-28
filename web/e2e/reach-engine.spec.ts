@@ -71,8 +71,7 @@ type Rig = {
   record(): { event: { what: string } }[];
   /** What the person at the computer does. */
   does(
-    what:
-      "look" | "run" | "yes" | "agent" | "stop" | "glass" | `draw ${number}`,
+    what: "all" | "run" | "yes" | "agent" | "stop" | "glass" | `draw ${number}`,
   ): Promise<void>;
   /** An agent at the computer, started as `bloop --pilot` is. */
   agent(): Agent;
@@ -201,89 +200,129 @@ async function rig(address: string, check: (r: Rig) => Promise<void>) {
 }
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
-async function propose(page: Page, line: string) {
-  await page.getByLabel("Command", { exact: true }).fill(line);
-  await button(page, "Review").click();
-  await expect(
-    page.getByRole("group", { name: "Approve this command" }),
-  ).toBeVisible();
+/** Allowed here, set up and unlocked, with the folder of the check. The first key
+    after the click counts at once. */
+async function opened(r: Rig) {
+  const { page } = r;
+  await r.does("all");
+  await button(page, "Set up").click();
+  await button(page, "Unlock Studio").click();
+  await command(page, `cd '${r.work}'`);
+  await expect(page.getByRole("button", { name: /^Folder: / })).toContainText(
+    "work",
+  );
 }
+async function command(page: Page, line: string) {
+  await page.getByRole("tab", { name: "Command" }).click();
+  await page.getByLabel("Command", { exact: true }).last().fill(line);
+  await button(page, "Run").click();
+}
+/** The newest command and what it wrote. */
+const block = (page: Page) =>
+  page.getByRole("article", { name: "Command" }).last();
 const events = (r: Rig) => r.record().map((e) => e.event.what);
 
-test("a passkey approves exactly one command, which runs, and Stop ends everything", async () => {
+test("a passkey opens it, commands show as they run, and Stop ends everything", async () => {
   await rig("https://subasio-api.github.io", async (r) => {
     const { page } = r;
     await expect(page.getByText("Nothing is allowed yet")).toBeVisible();
-    await r.does("look");
+    await r.does("all");
+    // Allowed is not open: the person has to say on the phone that it is them.
+    await expect(page.getByText("Studio is locked")).toBeVisible();
+    await expect(page.getByLabel("How it is doing")).toHaveCount(0);
+    await opened(r);
     await expect(page.getByLabel("How it is doing")).toContainText("Memory");
-    // Looking is all there is: no way to ask for a command.
-    await expect(page.getByLabel("Commands", { exact: true })).toHaveCount(0);
+    // The button to send stands beside what is typed, whichever styles come last: the
+    // published page has them in another order than this one.
+    await page.evaluate(async () => {
+      for (const l of [...document.querySelectorAll("link[rel=stylesheet]")]) {
+        const css = await (await fetch((l as HTMLLinkElement).href)).text();
+        if (!css.includes(".pulse form")) continue;
+        const last = l.cloneNode() as HTMLLinkElement;
+        const loaded = new Promise((ok) => (last.onload = ok));
+        document.head.append(last);
+        await loaded;
+      }
+    });
+    const box = await page.locator(".rm-ask textarea").boundingBox();
+    const send = await page.locator(".rm-send").boundingBox();
+    expect(send!.x).toBeGreaterThanOrEqual(box!.x + box!.width);
+    expect(send!.y).toBeLessThan(box!.y + box!.height);
 
-    await r.does("run");
-    await button(page, "Set up approving").click();
-    await expect(page.getByText("Now choose Allow on Studio.")).toBeVisible();
-    await expect(page.getByLabel("Command", { exact: true })).toHaveCount(0);
-    await r.does("yes");
-
-    await propose(
+    await command(
       page,
-      `sh -c 'echo "in $PWD"; echo "ünder $1"; touch made' x '$(id)'`,
+      `echo "in $PWD"; printf '\\033[31mred\\033[0m\\n'; touch made`,
     );
-    const card = page.getByRole("group", { name: "Approve this command" });
-    await expect(card).toContainText('"$(id)"');
-    await expect(card).toContainText("\\u{fc}nder");
-    await expect(card).toContainText(`"${r.work}"`);
-    expect(existsSync(join(r.work, "made"))).toBe(false);
+    await expect(block(page)).toContainText(`in ${r.work}`);
+    await expect(block(page)).toContainText("red");
+    await expect(block(page).getByText("red", { exact: true })).toHaveCSS(
+      "color",
+      "rgb(255, 143, 125)",
+    );
+    await expect(block(page)).toContainText("Done");
+    expect(existsSync(join(r.work, "made"))).toBe(true);
+    await command(page, "exit 3");
+    await expect(block(page)).toContainText("Failed with 3");
+
+    // What deletes waits for one more yes, to exactly that.
+    await command(page, "rm made");
+    const sure = page.getByRole("group", { name: "Say yes or no" });
+    await expect(sure).toContainText("rm made");
+    await expect(sure).toContainText("This deletes or empties something");
+    await button(page, "Don’t run").click();
+    expect(existsSync(join(r.work, "made"))).toBe(true);
+    await command(page, "rm made");
+    await button(page, "Run it").click();
+    await expect(block(page)).toContainText("Done");
+    await expect.poll(() => existsSync(join(r.work, "made"))).toBe(false);
+
+    // A question of a program can be answered.
+    await command(page, "printf 'Name? '; read n; echo hello $n");
+    await expect(block(page)).toContainText("Name?");
+    await page.getByLabel("Answer this command").fill("Ada");
+    await button(page, "Send").click();
+    await expect(block(page)).toContainText("hello Ada");
     if (process.env.BLOOP_SHOTS)
       await page.screenshot({
-        path: `${process.env.BLOOP_SHOTS}/phone-card.png`,
+        path: `${process.env.BLOOP_SHOTS}/phone-room.png`,
       });
-    await button(page, "Approve").click();
-    const output = page.getByLabel("What it wrote");
-    await expect(output).toContainText(`in ${r.work}`);
-    await expect(output).toContainText("ünder $(id)");
-    await expect(page.getByRole("status")).toHaveText("Done");
-    expect(existsSync(join(r.work, "made"))).toBe(true);
-    await button(page, "Back to the computer").click();
-    await expect(page.getByLabel("What happened")).toContainText("is done");
 
-    // No is no: nothing starts.
-    await propose(page, "touch refused");
-    await button(page, "Don’t run").click();
-    await expect(page.getByLabel("Command", { exact: true })).toBeVisible();
-    await expect.poll(() => events(r)).toContain("declined");
-    expect(existsSync(join(r.work, "refused"))).toBe(false);
+    // A terminal of its own, after a yes of its own.
+    await button(page, "Terminal").click();
+    await expect(
+      page.getByRole("group", { name: "Say yes or no" }),
+    ).toContainText("runs at once");
+    await button(page, "Open it").click();
+    const screen = page.locator(".xterm-rows");
+    await expect(screen).toContainText(/\S/, { timeout: 15_000 });
+    await page.waitForTimeout(1500);
+    await page.locator(".rm-term").click();
+    await page.keyboard.type("echo $((40+2))x");
+    await page.keyboard.press("Enter");
+    await expect(screen).toContainText("42x");
+    await expect(screen).toHaveCSS("color", "rgb(242, 244, 248)");
+    if (process.env.BLOOP_SHOTS)
+      await page.screenshot({
+        path: `${process.env.BLOOP_SHOTS}/phone-terminal.png`,
+      });
+    await button(page, "Back").last().click();
 
     // The computer's stop reaches what runs and what is shown, at once.
-    await propose(page, "sleep 1000");
-    await button(page, "Approve").click();
-    await expect(page.getByRole("status")).toHaveText("Running");
-    await expect
-      .poll(() => events(r).filter((e) => e === "running").length)
-      .toBe(2);
+    await command(page, "sleep 1000");
+    await expect(block(page)).toContainText("Running");
     await r.does("stop");
-    await expect
-      .poll(() => events(r).at(-1), { timeout: 5000 })
-      .toBe("finished");
-    expect(events(r)).toContain("killed");
-    await button(page, "Back to the computer").click();
     await expect(page.getByText("Nothing is allowed yet")).toBeVisible();
     await expect(page.getByLabel("How it is doing")).toHaveCount(0);
+    expect(events(r)).toContain("killed");
     const approved = r.record().filter((e) => e.event.what === "approved");
-    expect(approved.map((e: any) => e.event.kind)).toEqual([
-      "passkey",
-      "passkey",
-    ]);
+    expect(approved.every((e: any) => e.event.kind === "passkey")).toBe(true);
   });
 });
 
-test("on a page from home a key the browser keeps approves instead", async () => {
+test("on a page from home a key the browser keeps opens it instead", async () => {
   await rig("https://192.168.1.20:8443", async (r) => {
     const { page } = r;
-    await r.does("run");
-    await button(page, "Set up approving").click();
-    await expect(page.getByText("Now choose Allow on Studio.")).toBeVisible();
-    await r.does("yes");
+    await opened(r);
     // Neither this page nor anything else in the browser can read it.
     const kept = await page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((ok) => {
@@ -301,12 +340,8 @@ test("on a page from home a key the browser keeps approves instead", async () =>
       return [key.type, key.extractable, out];
     });
     expect(kept).toEqual(["private", false, "kept"]);
-    await propose(page, "echo hello");
-    await button(page, "Approve").click();
-    await expect(page.getByLabel("What it wrote")).toContainText("hello");
-    expect(r.record().find((e) => e.event.what === "approved")).toMatchObject({
-      event: { kind: "web-crypto" },
-    });
+    await command(page, "echo hello");
+    await expect(block(page)).toContainText("hello");
   });
 });
 
@@ -314,8 +349,8 @@ test("a window is seen point for point, used, and gone with Stop", async () => {
   await rig("https://subasio-api.github.io", async (r) => {
     const { page } = r;
     await r.does("draw 5");
-    await r.does("glass");
-    await button(page, "Show its windows").click();
+    await opened(r);
+    await button(page, "Windows").click();
     await page.getByRole("button", { name: /main\.rs/ }).click();
     const seen = () =>
       page.evaluate(() => {
@@ -353,11 +388,8 @@ test("an agent looks by itself, and presses once the phone signed for it", async
   await rig("https://subasio-api.github.io", async (r) => {
     const { page } = r;
     await r.does("draw 5");
+    await opened(r);
     await r.does("run");
-    await button(page, "Set up approving").click();
-    await expect(page.getByText("Now choose Allow on Studio.")).toBeVisible();
-    await r.does("yes");
-    await r.does("glass");
     await r.does("agent");
     const panel = page.getByRole("region", { name: "The agent" });
     await expect(panel).toContainText("None is here yet");
@@ -449,7 +481,7 @@ test("an agent looks by itself, and presses once the phone signed for it", async
   });
 });
 
-test("a command goes on while the phone is away, and its output is picked up", async () => {
+test("a command goes on while the phone is away, and is picked up", async () => {
   await rig("https://subasio-api.github.io", async (r) => {
     const { page } = r;
     const hide = (hidden: boolean) =>
@@ -461,32 +493,32 @@ test("a command goes on while the phone is away, and its output is picked up", a
         document.dispatchEvent(new Event("visibilitychange"));
       }, hidden);
     const go = (name: string) => writeFileSync(join(r.work, name), "");
-    await r.does("run");
-    await button(page, "Set up approving").click();
-    await expect(page.getByText("Now choose Allow on Studio.")).toBeVisible();
-    await r.does("yes");
+    await opened(r);
     const until = (name: string) =>
       `while [ ! -e ${name} ]; do sleep 0.05; done`;
-    await propose(
+    await command(
       page,
-      `sh -c 'echo ünö; ${until("a")}; echo two; ${until("b")}; echo three'`,
+      `echo ünö; ${until("a")}; echo two; ${until("b")}; echo three`,
     );
-    await button(page, "Approve").click();
-    const output = page.getByLabel("What it wrote");
-    await expect(output).toHaveText("ünö");
+    // Nobody can tell beforehand what a loop does.
+    await button(page, "Run it").click();
+    const output = block(page).getByLabel("What it wrote");
+    await expect(output).toContainText("ünö");
     // Away while it writes, and back while it still runs.
     await hide(true);
     go("a");
     await page.waitForTimeout(2500);
     await hide(false);
-    await expect(output).toHaveText("ünö two", { timeout: 15_000 });
-    await expect(page.getByRole("status")).toHaveText("Running");
+    await expect(output).toContainText("two", { timeout: 15_000 });
+    await expect(block(page)).toContainText("Running");
     // Away while it ends.
     await hide(true);
     go("b");
-    await expect.poll(() => events(r).at(-1)).toBe("finished");
+    await page.waitForTimeout(1000);
     await hide(false);
-    await expect(output).toHaveText("ünö two three", { timeout: 15_000 });
-    await expect(page.getByRole("status")).toHaveText("Done");
+    await expect(output).toContainText("three", { timeout: 15_000 });
+    await expect(block(page)).toContainText("Done");
+    // Everything is there once.
+    await expect(output).toHaveText(/^ünö\s*two\s*three\s*$/);
   });
 });

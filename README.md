@@ -41,7 +41,8 @@ The phone app at <https://subasio-api.github.io/bloop/> has all of this. A compu
 | 0.7.0 | `feat/0.7.0-message` | **Message**: encrypted messages between your own devices and trusted friends, with replies, files and search; voice notes recorded on a phone |
 | 0.8.0 | `feat/0.8.0-reach` | **Reach**: your own phone sees how a computer is doing and runs commands you approve there |
 | 0.9.0 | `feat/0.9.0-interact` | **Interact**: calls, and showing one window. Reach can also use one window |
-| 1.0.0 | `feat/1.0.0-pilot` | **Reach Pilot**: an agent you already use reads windows that are not private; you approve each click, text and command on your phone. Bloop has no model, prompt or key of its own. Also a Docker folder for your own relay (`deploy/self-hosted-relay/`) |
+| 1.0.0 | `feat/1.0.0-pilot` | **Reach Pilot**: an agent you already use reads windows that are not private; you approve each click, text and command on your phone. In 1.0.0 Bloop has no model of its own. Also a Docker folder for your own relay (`deploy/self-hosted-relay/`) |
+| 1.1.0, not released | `feat/1.1.0-reach` | **Reach rebuilt**: tell a computer what to do from your phone, another computer or right there. Type a command, open a terminal, or ask a free model that runs on that computer (optional, through Ollama) |
 
 These have automated checks only. They have **not been tried** on an iPhone or Android phone, between two real computers, on Windows hardware, or with a real passkey, microphone, window, agent or notification service. The relay container has never been built. [SPEC.md](SPEC.md) says how each part behaves.
 

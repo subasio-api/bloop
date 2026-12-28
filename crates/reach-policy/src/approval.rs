@@ -33,6 +33,10 @@ impl Origin {
         }
         Ok(Origin(origin.into()))
     }
+    /// What stands here for a key that no page made.
+    pub fn computer() -> Origin {
+        Origin("bloop".into())
+    }
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -76,7 +80,9 @@ impl PublicKey {
                 // Passkeys sign in DER, WebCrypto as two plain numbers.
                 let form = match kind {
                     KeyKind::Passkey => &ring_signature::ECDSA_P256_SHA256_ASN1,
-                    KeyKind::WebCrypto => &ring_signature::ECDSA_P256_SHA256_FIXED,
+                    KeyKind::WebCrypto | KeyKind::Computer => {
+                        &ring_signature::ECDSA_P256_SHA256_FIXED
+                    }
                 };
                 ring_signature::UnparsedPublicKey::new(form, point)
                     .verify(message, signature)
@@ -100,6 +106,9 @@ pub enum KeyKind {
     /// read and which page it is: this computer cannot check either, only that
     /// the key it was given at the start signed.
     WebCrypto,
+    /// A key that Bloop on another computer keeps and uses only after the system
+    /// there asked who is there. That it asked is what that computer says.
+    Computer,
 }
 
 /// A key whose signature counts as a person's approval.
@@ -142,6 +151,13 @@ pub enum Approval {
         #[serde(with = "base64url")]
         signature: Vec<u8>,
     },
+    /// A signature over [`Approval::computer_bytes`].
+    Computer {
+        #[serde(with = "base64url")]
+        id: Vec<u8>,
+        #[serde(with = "base64url")]
+        signature: Vec<u8>,
+    },
 }
 
 /// What the browser says about a passkey's signature.
@@ -176,6 +192,12 @@ impl Approval {
         out.extend(card.bytes_to_sign());
         out
     }
+    /// What another computer signs: a first line, then the card's signing bytes.
+    pub fn computer_bytes(card: &impl Signable) -> Vec<u8> {
+        let mut out = b"bloop/reach/computer/1\n".to_vec();
+        out.extend(card.bytes_to_sign());
+        out
+    }
 }
 
 impl Approver {
@@ -201,12 +223,16 @@ pub(crate) fn verify<'a>(
     let (kind, id) = match approval {
         Approval::Passkey { id, .. } => (KeyKind::Passkey, id),
         Approval::WebCrypto { id, .. } => (KeyKind::WebCrypto, id),
+        Approval::Computer { id, .. } => (KeyKind::Computer, id),
     };
     let approver = (approvers.iter_mut())
         .find(|a| a.key.kind == kind && a.key.id == *id)
         .ok_or(Denied::UnknownKey)?;
     let key = &approver.key;
     match approval {
+        Approval::Computer { signature, .. } => {
+            (key.key).verify(kind, &Approval::computer_bytes(card), signature)?;
+        }
         Approval::WebCrypto {
             origin, signature, ..
         } => {

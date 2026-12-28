@@ -1,7 +1,7 @@
 // The places of the window beside Send: Messages, Calls and Reach. Each says
 // what it is for and what the other device has to do, has its switch, and
 // lists who it works with, so that turning one on leads somewhere.
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   ArrowUpFromLine,
   MessageCircle,
@@ -10,10 +10,10 @@ import {
   Smartphone,
   type LucideIcon,
 } from "lucide-react";
-import { clock } from "./format";
 import { moduleChange, OFF, WORDS, type ModuleName } from "./module-switches";
 import { callable } from "./call-view";
-import { reachable } from "./reach-view";
+import { ReachRoom } from "./reach-room";
+import { liveOnes, reachable } from "./reach-view";
 import type { Model } from "./model";
 import type { Person } from "./people-view";
 
@@ -37,8 +37,8 @@ const STEPS: Record<ModuleName, string[]> = {
   ],
   reach: [
     "Turn Reach on here.",
-    "Choose your phone here, what it may do, and for how long.",
-    "On the phone, open Bloop, go to Reach, turn it on and open this computer.",
+    "Choose Allow beside your phone or your other computer.",
+    "There, open Bloop, go to Reach, turn it on and open this computer. Unlock it, then type a command or say what you want done.",
   ],
 };
 
@@ -66,7 +66,7 @@ export function Places({ app }: { app: Model }) {
       {(["send", ...all] as Place[]).map((p) => {
         const Icon = ICONS[p];
         const name = p === "send" ? "Send" : WORDS[p][0];
-        const live = p === "reach" && !!snap?.reach?.devices.length;
+        const live = p === "reach" && liveOnes(snap?.reach).length > 0;
         const count = p === "message" ? unread : 0;
         return (
           <button
@@ -101,6 +101,7 @@ function Steps({ of }: { of: ModuleName }) {
 /** One of them: how it works while it is off, who it works with while on. */
 export function Feature({ app, of }: { app: Model; of: ModuleName }) {
   const { act } = app;
+  const [inside, setInside] = useState<string>();
   const [title, detail] = WORDS[of];
   const Icon = ICONS[of];
   if (!isOn(app, of))
@@ -124,6 +125,15 @@ export function Feature({ app, of }: { app: Model; of: ModuleName }) {
         )}
       </section>
     );
+  if (inside !== undefined && of === "reach")
+    return (
+      <ReachRoom
+        key={inside}
+        id={inside}
+        name={inside ? app.deviceName(inside) : "This computer"}
+        back={() => setInside(undefined)}
+      />
+    );
   return (
     <section className="feature" aria-label={title}>
       <div className="line heading">
@@ -137,7 +147,7 @@ export function Feature({ app, of }: { app: Model; of: ModuleName }) {
       ) : of === "interact" ? (
         <Calls app={app} />
       ) : (
-        <Reaches app={app} />
+        <Reaches app={app} open={setInside} />
       )}
       <details>
         <summary>How it works</summary>
@@ -320,53 +330,111 @@ function Calls({ app }: { app: Model }) {
   );
 }
 
-function Reaches({ app }: { app: Model }) {
-  const { snap, phoneIds, openReach, openConnectPhone, deviceName } = app;
+function Reaches({
+  app,
+  open,
+}: {
+  app: Model;
+  /** Opens the conversation with a computer, this one if the id is empty. */
+  open: (id: string) => void;
+}) {
+  const { snap, act, phoneIds, openReach, deviceName, presenceLabel } = app;
   const all = snap?.people?.people;
-  const phones = (all ?? [])
+  const devices = (all ?? [])
     .flatMap((p) => p.devices)
-    .filter((d) => !d.replaces && (d.kind === "phone" || phoneIds.has(d.key)));
-  if (!phones.length)
-    return (
-      <Nobody
-        action={<button onClick={openConnectPhone}>Connect a phone</button>}
-      >
-        Reach works from your own phone, and none is connected yet.
-      </Nobody>
-    );
+    .filter((d) => !d.replaces)
+    .map((d) => ({ ...d, phone: d.kind === "phone" || phoneIds.has(d.key) }));
   return (
-    <ul className="rows">
-      {phones.map((d) => {
-        const mine = reachable(all, phoneIds, d.key);
-        const now = snap?.reach?.devices.find((x) => x.key === d.key);
-        const until = Math.max(0, ...(now?.leases ?? []).map((l) => l.until));
-        return (
-          <Row
-            key={d.key}
-            icon={Smartphone}
-            name={deviceName(d.key)}
-            action={
-              mine ? (
-                <button
-                  className={until ? "" : "primary"}
-                  aria-label={`Reach for ${deviceName(d.key)}`}
-                  onClick={() => openReach(d.key)}
-                >
-                  {until ? "Change" : "Choose what it may do"}
-                </button>
-              ) : (
-                manage(app)
-              )
-            }
-          >
-            {!mine
-              ? "Only your own phone may do this. Mark it as yours under Manage."
-              : until
-                ? `Allowed until ${clock(until)}`
-                : "Nothing is allowed right now"}
-          </Row>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="rows">
+        <Row
+          icon={Monitor}
+          name="This computer"
+          action={
+            <button
+              className="primary"
+              aria-label="Open this computer"
+              onClick={() => open("")}
+            >
+              Open
+            </button>
+          }
+        >
+          Run commands, open a terminal, or tell the AI what to do
+        </Row>
+        {devices.map((d) => {
+          const name = deviceName(d.key);
+          const mine = reachable(all, d.key);
+          const now = snap?.reach?.devices.find((x) => x.key === d.key);
+          const may = now?.leases.some((l) => l.may === "all");
+          return (
+            <Row
+              key={d.key}
+              icon={d.phone ? Smartphone : Monitor}
+              name={name}
+              action={
+                !mine ? (
+                  manage(app)
+                ) : (
+                  <>
+                    {!d.phone && (
+                      <button
+                        aria-label={`Open ${name}`}
+                        onClick={() => open(d.key)}
+                      >
+                        Open
+                      </button>
+                    )}
+                    <button
+                      aria-label={`Reach for ${name}`}
+                      onClick={() => openReach(d.key)}
+                    >
+                      Details
+                    </button>
+                    {!may && (
+                      <button
+                        className={d.phone ? "primary" : ""}
+                        aria-label={`Allow ${name}`}
+                        onClick={() =>
+                          act(
+                            "reach-allow",
+                            JSON.stringify({ id: d.key, may: "all" }),
+                          )
+                        }
+                      >
+                        Allow
+                      </button>
+                    )}
+                  </>
+                )
+              }
+            >
+              {!mine
+                ? "Only your own devices may do this. Mark it as yours under Manage."
+                : now?.open
+                  ? "Uses this computer now"
+                  : may
+                    ? "May use this computer until you turn it off"
+                    : d.phone
+                      ? "May not use this computer yet"
+                      : `${presenceLabel(d.key)} · May not use this computer`}
+            </Row>
+          );
+        })}
+      </ul>
+      {!devices.length && (
+        <Nobody
+          action={
+            <button onClick={app.openConnectPhone}>Connect a phone</button>
+          }
+        >
+          Connect your phone or another computer to use this one from there.
+        </Nobody>
+      )}
+      <small>
+        Allow lets a device run commands, use windows, open apps and give tasks
+        here, after you unlock it there with your face, fingerprint or password.
+      </small>
+    </>
   );
 }

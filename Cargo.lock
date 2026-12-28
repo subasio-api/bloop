@@ -625,8 +625,11 @@ dependencies = [
  "anyhow",
  "arboard",
  "base64 0.22.1",
+ "block2",
  "image",
  "minisign-verify",
+ "objc2",
+ "objc2-foundation",
  "qrcode",
  "rfd",
  "screen",
@@ -645,6 +648,8 @@ dependencies = [
  "tokio",
  "transfer-core",
  "web-bridge",
+ "windows",
+ "windows-future",
 ]
 
 [[package]]

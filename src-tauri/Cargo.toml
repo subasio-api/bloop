@@ -27,6 +27,15 @@ qrcode="0.14"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater="2"
 tauri-plugin-global-shortcut="2"
+# Asking the system whether the person is there. All were part of the build already,
+# through Tauri.
+[target.'cfg(target_os = "macos")'.dependencies]
+block2="0.6"
+objc2="0.6"
+objc2-foundation= {version="0.3",default-features=false,features= ["std", "NSError", "NSString"] }
+[target.'cfg(windows)'.dependencies]
+windows= {version="0.62",features= ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
+windows-future="0.3"
 [build-dependencies]
 tauri-build= { version = "2", features = [] }
 

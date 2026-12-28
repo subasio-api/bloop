@@ -22,6 +22,7 @@
 //! | [`Level1SandboxedOperator`] | run listed programs with listed arguments, reading listed folders, in the system's sandbox. They change nothing. Anything that can start other code needs a signed card |
 //! | [`Level2SignedActionCards`] | propose one exact action in a listed folder, and run it once a person signed it. If the lease says so, also one exact touch of a window |
 //! | [`Level3TimeBoxedGlass`] | get permits for mouse and keyboard, for at most 20 minutes |
+//! | [`Level4Operator`] | run the person's own lines, once they said that it is them. What usually destroys something needs a signed card. A model's work runs in the system's sandbox, which lets it change one folder |
 //!
 //! # What does not compile
 //!
@@ -101,11 +102,15 @@
 mod approval;
 pub mod audit;
 mod card;
+#[cfg(windows)]
+mod conpty;
 mod denied;
 mod disks;
 mod id;
 mod lease;
+mod operate;
 mod path;
+mod risk;
 mod run;
 mod session;
 #[cfg(test)]
@@ -118,11 +123,13 @@ pub use card::{Action, ActionCard, Signable};
 pub use denied::Denied;
 pub use id::{Id, LeaseId, Nonce, PeerKey};
 pub use lease::{Arg, Folder, Grant, ProgramRule, Scope};
-pub use run::{Ended, Finish, Listener, RunOutput};
+pub use operate::{Bound, OpenCard, Opens, Task, line_program};
+pub use risk::{Risk, Shell, only_reads, risk};
+pub use run::{Ended, Finish, Keys, Listener, RunOutput};
 pub use session::{
     Gate, Given, InputPermit, KillSwitch, Level, Level0Observe, Level1SandboxedOperator,
-    Level2SignedActionCards, Level3TimeBoxedGlass, Outcome, Owner, Policy, Session, Stop,
-    WatchedFile,
+    Level2SignedActionCards, Level3TimeBoxedGlass, Level4Operator, Outcome, Owner, Policy, Session,
+    Stop, WatchedFile,
 };
 pub use text::hidden;
 pub use touch::{Act, MOST_TYPED, TouchCard, TouchPermit, Touching};

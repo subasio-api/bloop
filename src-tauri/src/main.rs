@@ -16,9 +16,11 @@ use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use transfer_core::*;
 mod commands;
+mod far;
 mod interact;
 mod live;
 mod ops;
+mod person;
 mod reach;
 mod settings;
 mod snapshot;
@@ -453,11 +455,9 @@ fn stay_awake(app: AppHandle) {
         let mut awake: Option<std::process::Child> = None;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
-            let moving = app
-                .state::<Desktop>()
-                .node
-                .try_read()
-                .is_ok_and(|n| n.as_ref().is_some_and(|n| n.moving()));
+            let d = app.state::<Desktop>();
+            let moving = (d.node.try_read()).is_ok_and(|n| n.as_ref().is_some_and(|n| n.moving()))
+                || d.reach.reach().is_some_and(|r| r.works());
             // Lets a trusted friend's request be held once nobody is here,
             // instead of waiting out the timer. Only the duration is read.
             if let Some(idle) = idle_for()
@@ -591,6 +591,7 @@ fn main() {
     // Before anything reads the relay list: the engine, the watcher, Settings.
     use_personal_relay(&prefs.relay);
     tauri::Builder::default()
+        .manage(far::Open::default())
         .manage(Desktop {
             mutations: Default::default(),
             update: Default::default(),
@@ -757,7 +758,17 @@ fn main() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![commands::command, interact::look])
+        .invoke_handler(tauri::generate_handler![
+            commands::command,
+            interact::look,
+            far::reach_ask,
+            far::reach_leave,
+            far::reach_end,
+            far::reach_key,
+            far::reach_sign,
+            far::reach_glass,
+            far::reach_touch
+        ])
         .build(tauri::generate_context!())
         .expect("Could not launch Bloop")
         .run(|app, event| {

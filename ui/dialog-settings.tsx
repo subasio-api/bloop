@@ -105,7 +105,8 @@ export function SettingsDialog({ app }: { app: Model }) {
             setWait={(secs) => act("hold-after", String(secs))}
             setTotal={(action) => act("people", JSON.stringify(action))}
             access={relayAllowlist(
-              snap ? { id: snap.id, name: snap.name } : undefined,
+              // The whole key, which is the first part of the device code.
+              snap && { id: snap.key.split("@")[0], name: snap.name },
               snap?.peers,
               snap?.people?.people.flatMap((p) => p.outdated_keys ?? []),
             )}

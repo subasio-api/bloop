@@ -975,15 +975,6 @@ legend {
 .pulse h1:focus-visible {
   outline: none;
 }
-.pulse .meter {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 12px;
-}
-.pulse .meter progress {
-  grid-column: 1 / -1;
-  width: 100%;
-}
 .pulse .plain {
   list-style: none;
   padding: 0;
@@ -1141,4 +1132,15 @@ legend {
 .chosen li button {
   flex: 1;
   min-width: 0;
+}
+
+/* The conversation with a computer fills the page; only what happened scrolls. */
+.pulse:has(> .rm:not(.rm-model)) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100dvh;
+}
+.pulse > .rm:not(.rm-model) {
+  flex: 1;
 }

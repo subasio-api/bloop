@@ -61,6 +61,9 @@ pub(crate) fn follow(app: &AppHandle, d: &Desktop, n: &Arc<Node>) {
     }
     let reach = d.reach.or_begin(|| begin(app, n));
     n.set_reach(reach);
+    // What was allowed until the person says otherwise. Reads the disk.
+    let n = n.clone();
+    tauri::async_runtime::spawn_blocking(move || n.restore_reach());
 }
 fn begin(app: &AppHandle, n: &Node) -> (Arc<Reach>, On) {
     let reach = Reach::new(&n.endpoint.id(), home(), windows_known().then_some(windows));
@@ -140,7 +143,9 @@ async fn watch(app: AppHandle, reach: Arc<Reach>) {
         let Ok(now) = tokio::task::spawn_blocking(move || look.overview()).await else {
             return;
         };
-        sign(&app, (!now.devices.is_empty()).then(|| live(&app, &now)));
+        let live = live(&app, &now);
+        let on = live.is_some();
+        sign(&app, live);
         let offers: Vec<String> = (now.devices.iter())
             .filter_map(|x| Some(x.offer.as_ref()?.id.clone()))
             .collect();
@@ -151,28 +156,30 @@ async fn watch(app: AppHandle, reach: Arc<Reach>) {
             if new && !looking {
                 let who = who(&app, &Weak::new(), &x.key);
                 let _ = (app.notification().builder())
-                    .title(format!("{who} wants to approve commands"))
+                    .title(format!("{who} wants to say yes for you here"))
                     .body("Open Bloop to allow it.")
                     .show();
             }
         }
         asked = offers;
         let _ = app.emit_to("main", "reach", ());
-        if changed.changed().await.is_err() {
+        // It locks itself after a while, which nobody tells.
+        let next = std::time::Duration::from_secs(if on { 30 } else { 24 * 3600 });
+        if let Ok(Err(_)) = tokio::time::timeout(next, changed.changed()).await {
             return;
         }
         // Many at once are one look.
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
 }
-fn live(app: &AppHandle, now: &Overview) -> String {
-    let names: Vec<String> = (now.devices.iter())
+fn live(app: &AppHandle, now: &Overview) -> Option<String> {
+    let names: Vec<String> = (now.live())
         .map(|x| who(app, &Weak::new(), &x.key))
         .collect();
-    format!("Reach is live: {}", names.join(", "))
+    (!names.is_empty()).then(|| format!("Reach is live: {}", names.join(", ")))
 }
-/// The sign beside the clock that something is allowed. It stays as long as
-/// anything is, also while the window is closed.
+/// The sign beside the clock that a device can do something here now. It stays as
+/// long as one can, also while the window is closed.
 fn sign(app: &AppHandle, live: Option<String>) {
     let Some(tray) = app.try_state::<Tray>() else {
         return;
@@ -217,7 +224,7 @@ pub(crate) fn view(d: &Desktop) -> Option<Value> {
 #[derive(Deserialize)]
 struct Ask {
     id: String,
-    /// `look`, `run` or `glass`, with a folder for `run`.
+    /// `all`, or for an agent `run` with a folder.
     #[serde(default)]
     may: String,
     #[serde(default)]
@@ -294,9 +301,8 @@ pub(crate) async fn run(d: &Desktop, n: &Arc<Node>, op: Op, value: String) -> Re
                 "Reach is only for your own devices. Mark this one as yours first."
             );
             let may = match (ask.may.as_str(), ask.folder) {
-                ("look", None) => May::Look,
+                ("all", None) => May::All,
                 ("run", Some(folder)) => May::Run(folder),
-                ("glass", None) => May::Glass,
                 _ => anyhow::bail!("Choose what to allow"),
             };
             let folder = matches!(may, May::Run(_));

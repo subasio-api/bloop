@@ -1,13 +1,14 @@
 //! A small world to attack: folders, made-up programs, a person with keys, and
 //! a runner that only writes down what it was told to run.
 mod fuzz;
+mod operate;
 mod rules;
 #[cfg(unix)]
 mod system;
 mod touch;
 
 use crate::approval::{Approval, ApproverKey, KeyKind, Origin, PublicKey};
-use crate::run::{Ended, Finish, Job, Listener, RunOutput, Runner};
+use crate::run::{Bounds, Ended, Finish, Job, Keys, Listener, RunOutput, Runner};
 use crate::session::Clock;
 use crate::*;
 use ring::signature::{self as rs, KeyPair as _};
@@ -69,6 +70,7 @@ impl Runner for Recorder {
         &self,
         job: &Job,
         _: &dyn Fn() -> bool,
+        _: &Keys,
         to: &Arc<dyn Listener>,
     ) -> std::io::Result<Finish> {
         self.jobs.lock().unwrap().push(job.clone());
@@ -208,7 +210,7 @@ impl World {
             peer: PEER,
             scope,
             folders: match scope {
-                Scope::Level3TimeBoxedGlass => vec![],
+                Scope::Level3TimeBoxedGlass | Scope::Level4Operator => vec![],
                 _ => vec![Folder::Any(self.work.clone())],
             },
             programs: match level1 {
@@ -225,7 +227,10 @@ impl World {
                 false => vec![],
             },
             touches: false,
-            lasts: Duration::from_secs(20 * 60),
+            lasts: match scope {
+                Scope::Level4Operator => scope.longest(),
+                _ => Duration::from_secs(20 * 60),
+            },
         }
     }
     fn open<L: Level>(&self) -> Session<L> {
@@ -297,7 +302,7 @@ impl Signer {
         let random = ring::rand::SystemRandom::new();
         let form = match kind {
             KeyKind::Passkey => &rs::ECDSA_P256_SHA256_ASN1_SIGNING,
-            KeyKind::WebCrypto => &rs::ECDSA_P256_SHA256_FIXED_SIGNING,
+            KeyKind::WebCrypto | KeyKind::Computer => &rs::ECDSA_P256_SHA256_FIXED_SIGNING,
         };
         let secret = if p256 {
             let made = rs::EcdsaKeyPair::generate_pkcs8(form, &random).unwrap();
@@ -319,6 +324,7 @@ impl Signer {
             Signer::new(KeyKind::Passkey, false, "passkey ed25519"),
             Signer::new(KeyKind::WebCrypto, true, "browser p256"),
             Signer::new(KeyKind::WebCrypto, false, "browser ed25519"),
+            Signer::new(KeyKind::Computer, false, "computer"),
         ]
     }
     fn public(&self) -> ApproverKey {
@@ -329,7 +335,10 @@ impl Signer {
                 Secret::P256(k) => PublicKey::P256(k.public_key().as_ref().try_into().unwrap()),
                 Secret::Ed25519(k) => PublicKey::Ed25519(k.verifying_key().to_bytes()),
             },
-            origin: Origin::parse(PAGE).unwrap(),
+            origin: match self.kind {
+                KeyKind::Computer => Origin::computer(),
+                _ => Origin::parse(PAGE).unwrap(),
+            },
         }
     }
     fn raw(&self, message: &[u8]) -> Vec<u8> {
@@ -349,6 +358,10 @@ impl Signer {
     }
     fn say(&self, card: &impl Signable, say: Say) -> Approval {
         let id = self.id.clone();
+        if self.kind == KeyKind::Computer {
+            let signature = self.raw(&Approval::computer_bytes(card));
+            return Approval::Computer { id, signature };
+        }
         if self.kind == KeyKind::WebCrypto {
             let signature = self.raw(&Approval::web_crypto_bytes(card, &say.origin));
             let origin = say.origin;

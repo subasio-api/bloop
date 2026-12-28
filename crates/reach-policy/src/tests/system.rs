@@ -89,7 +89,8 @@ fn a_program_that_runs_or_writes_without_end_is_cut() {
         program: Program::read(Path::new(program)).unwrap(),
         args: args.iter().map(|a| a.to_string()).collect(),
         cwd: w.work.clone(),
-        sandbox: None,
+        bounds: Bounds::None,
+        typed: false,
     };
     let limit = Duration::from_millis(300);
     let ran = run_for(
@@ -186,7 +187,8 @@ mod sandbox {
             program: Program::read(Path::new(program)).unwrap(),
             args: args.iter().map(|a| a.to_string()).collect(),
             cwd: w.work.clone(),
-            sandbox: Some(vec![w.work.clone()]),
+            bounds: Bounds::Reads(vec![w.work.clone()]),
+            typed: false,
         };
         run_for(&job, &|| false, Duration::from_secs(20)).unwrap()
     }

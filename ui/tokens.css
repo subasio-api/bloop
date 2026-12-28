@@ -1363,3 +1363,36 @@ aside.call[role="alert"] {
   padding-bottom: 12px;
   border-bottom: 1px solid var(--line);
 }
+
+/* Bloop Reach: the conversation takes the height the window has. */
+.reach-room .rm:not(.rm-model) {
+  height: calc(100vh - 210px);
+  min-height: 420px;
+}
+.reach-room .heading {
+  gap: 8px;
+}
+.fingers {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+.window-page .typed {
+  display: flex;
+  gap: 8px;
+}
+.window-page .typed input {
+  flex: 1;
+}
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+details.reach-part > summary {
+  cursor: pointer;
+  min-height: 24px;
+}
+details.reach-part {
+  margin-top: 8px;
+}

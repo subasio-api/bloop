@@ -87,14 +87,13 @@ fn main() -> anyhow::Result<()> {
                     inlet.received(STANDARD.decode(rest)?);
                     continue;
                 }
-                "glass" => tokio::task::spawn_blocking(move || {
-                    reach.allow(&phone, May::Glass, Duration::from_secs(1200))
+                "all" => tokio::task::spawn_blocking(move || {
+                    reach.allow(&phone, May::All, Duration::ZERO)
                 }),
                 "draw" => {
                     made.draw(rest.parse()?);
                     tokio::task::spawn_blocking(|| Ok(()))
                 }
-                "look" => tokio::task::spawn_blocking(move || reach.allow(&phone, May::Look, hour)),
                 "run" => {
                     tokio::task::spawn_blocking(move || reach.allow(&phone, May::Run(work), hour))
                 }

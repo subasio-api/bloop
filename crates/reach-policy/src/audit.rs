@@ -5,7 +5,7 @@
 //! repeated or moved line is found by [`verify`]. Lines missing from the end are
 //! found only by comparing with a [`Head`] noted earlier, and nothing here stops
 //! somebody who can write this person's files from making a whole new log.
-use crate::{Act, Action, Denied, Ended, Id, KeyKind, LeaseId, Nonce, PeerKey, Scope};
+use crate::{Act, Action, Denied, Ended, Id, KeyKind, LeaseId, Nonce, Opens, PeerKey, Scope};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{File, OpenOptions},
@@ -76,6 +76,28 @@ pub enum Event {
         name: String,
         act: Act,
         typed: usize,
+    },
+    /// The person was asked to say that it is them.
+    OpenCardMade {
+        lease: LeaseId,
+        nonce: Nonce,
+        expires_at: u64,
+        opens: Opens,
+    },
+    /// Open from now on, until nobody uses it for a while. `here` by the person at
+    /// this computer.
+    Unlocked {
+        lease: LeaseId,
+        here: bool,
+    },
+    Locked {
+        lease: LeaseId,
+    },
+    /// About to do something that is no program: `write`, `open` and the like.
+    Doing {
+        lease: LeaseId,
+        act: String,
+        about: String,
     },
     Approved {
         lease: LeaseId,

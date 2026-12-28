@@ -150,7 +150,7 @@ test("only a whole card is one, and neither kind passes for the other", () => {
 
 test("without an agent there is nothing of it", async ({ page }) => {
   await launch(page, allowed(undefined));
-  await expect(page.getByRole("region", { name: "Commands" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   await now(page, allowed(agent({ name: "", state: "away" })));
   await expect(panel(page)).toContainText("None is here yet");

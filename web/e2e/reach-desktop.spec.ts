@@ -6,6 +6,7 @@ import { command, connecting, reachable } from "../../ui/reach-view.tsx";
 const DESKTOP = process.env.BLOOP_TEST_DESKTOP ?? "http://localhost:4174/";
 const PHONE = "cd".repeat(32);
 const FRIEND = "ab".repeat(32);
+const MAC = "ef".repeat(32);
 
 const person = (id: string, name: string, tier: string, kind: string) => ({
   id: name,
@@ -61,15 +62,16 @@ const start = {
     hold_total: 0,
     people: [
       person(PHONE, "My phone", "own", "phone"),
+      person(MAC, "Laptop", "own", "computer"),
       person(FRIEND, "Maya’s phone", "trusted", "phone"),
     ],
   },
   prefs: {
     light: true,
     offline: false,
-    trusted: [PHONE],
+    trusted: [PHONE, MAC],
     login: false,
-    saved: { [PHONE]: "My phone", [FRIEND]: "Maya’s phone" },
+    saved: { [PHONE]: "My phone", [MAC]: "Laptop", [FRIEND]: "Maya’s phone" },
     phones: [PHONE, FRIEND],
     modules: {} as Record<string, boolean>,
   },
@@ -81,6 +83,14 @@ async function launch(page: Page) {
   await page.addInitScript((snapshot: any) => {
     const w = window as any;
     w.__calls = [];
+    w.__ends = {};
+    // As the core sends to a page: numbered, one after another.
+    const sent = new Map<number, number>();
+    w.__say = (on: { id: number }, message: unknown) => {
+      const index = sent.get(on.id) ?? 0;
+      sent.set(on.id, index + 1);
+      w.__told[on.id]({ message, index });
+    };
     w.__snapshot = snapshot;
     w.isTauri = true;
     w.__TAURI_INTERNALS__ = {
@@ -88,8 +98,25 @@ async function launch(page: Page) {
         currentWindow: { label: "main" },
         currentWebview: { label: "main", windowLabel: "main" },
       },
-      transformCallback: () => 1,
+      transformCallback: (f: unknown) => {
+        w.__told ??= [];
+        w.__told.push(f);
+        return w.__told.length - 1;
+      },
       invoke: async (cmd: string, args: any = {}) => {
+        if (cmd.startsWith("reach_")) {
+          w.__calls.push({ op: cmd, value: JSON.stringify(args) });
+          // What goes on stays open until the page wants no more.
+          const over = new Promise<void>((ok) => {
+            if (cmd === "reach_ask") w.__ends[args.stream] = ok;
+          });
+          const answer = w.__answers?.[args.ask?.ask];
+          if (answer) w.__say(args.on, answer);
+          if (["hello", "events", "look"].includes(args.ask?.ask)) await over;
+          if (cmd === "reach_leave") w.__ends[args.stream]?.();
+          if (cmd === "reach_sign") return w.__signs();
+          return cmd === "reach_ask" ? "done" : cmd === "reach_key" ? {} : null;
+        }
         if (cmd !== "command") {
           if (args.event) w.__calls.push({ op: "listen", value: args.event });
           return 1;
@@ -116,7 +143,7 @@ async function launch(page: Page) {
             until,
             folders: folder ? [folder] : [],
           };
-          const d = s.reach.devices[0];
+          const d = s.reach.devices.find((d: any) => d.key === id);
           if (d) d.leases.push(lease);
           else
             s.reach.devices.push({
@@ -147,6 +174,8 @@ async function launch(page: Page) {
           else s.reach.agent.state = what === "pause" ? "paused" : "working";
         }
         if (op === "reach-stop") s.reach.devices = [];
+        if (op === "reach-end")
+          s.reach.devices = s.reach.devices.filter((d: any) => d.key !== value);
         return null;
       },
     };
@@ -175,8 +204,8 @@ test("Reach is off, and then nothing of it is on the main window", async ({
     [{ name: "reach", on: true }],
   );
   await page.getByRole("button", { name: "Close" }).click();
-  // On, and still nothing is allowed: a way in for the own phone alone.
-  await expect(page.getByRole("button", { name: /^Reach for/ })).toHaveCount(1);
+  // On, and still nothing is allowed: a way in for the own devices alone.
+  await expect(page.getByRole("button", { name: /^Reach for/ })).toHaveCount(2);
   await expect(page.getByText("Reach is live")).toHaveCount(0);
 });
 
@@ -191,16 +220,17 @@ test("allowing, approving and stopping, with the sign on every screen", async ({
   const dialog = page.getByRole("dialog", { name: "Reach for My phone" });
   await expect(dialog).toContainText("My phone is allowed nothing");
   await expect(dialog).toContainText("⌃⌥⌘K");
-  await dialog.getByRole("button", { name: "Allow", exact: true }).click();
-  await expect(dialog).toContainText("Allowed until");
-  await dialog
-    .getByRole("button", { name: "Choose a folder and allow" })
-    .click();
+  await dialog.getByRole("button", { name: "Allow My phone" }).click();
+  await expect(dialog).toContainText("until you turn it off");
+  // Allowed, but locked on the phone: nothing can happen here yet.
+  await expect(page.getByText("Reach is live")).toHaveCount(0);
+  await dialog.getByText("Use Claude Code or another agent").click();
+  await dialog.getByRole("button", { name: "Choose a folder" }).click();
   await expect(dialog).toContainText("In /work/site");
   expect(
     (await calls(page, "reach-allow")).map((c) => JSON.parse(c.value)),
   ).toEqual([
-    { id: PHONE, may: "look", minutes: 60 },
+    { id: PHONE, may: "all" },
     { id: PHONE, may: "run", minutes: 15, folder: "/work/site" },
   ]);
   // The sign is above the dialog too, with the way to end it all.
@@ -225,7 +255,7 @@ test("allowing, approving and stopping, with the sign on every screen", async ({
     ];
   });
   const question = dialog.getByRole("alert");
-  await expect(question).toContainText("Let My phone approve commands?");
+  await expect(question).toContainText("Is this My phone?");
   await expect(dialog).toContainText('git log "a b"');
   await expect(dialog).toContainText("1 command running");
   if (process.env.BLOOP_SHOTS)
@@ -244,7 +274,11 @@ test("allowing, approving and stopping, with the sign on every screen", async ({
   await dialog.getByRole("button", { name: "Close" }).click();
 
   const sign = page.getByRole("status", { name: "Reach is live" });
-  await expect(sign).toContainText("My phone can ask to run commands here");
+  await expect(sign).toContainText("My phone can approve what an agent does");
+  await page.evaluate(() => {
+    (window as any).__snapshot.reach.devices[0].open = true;
+  });
+  await expect(sign).toContainText("My phone can use this computer now");
   if (process.env.BLOOP_SHOTS)
     await page.screenshot({
       path: `${process.env.BLOOP_SHOTS}/reach-main.png`,
@@ -264,9 +298,8 @@ test("an agent can be let in once the phone approves, and stopped at once", asyn
   await page.getByRole("button", { name: "Reach for My phone" }).click();
   const dialog = page.getByRole("dialog", { name: "Reach for My phone" });
   const part = dialog.getByRole("region", { name: "Let an agent help" });
-  await dialog
-    .getByRole("button", { name: "Choose a folder and allow" })
-    .click();
+  await dialog.getByText("Use Claude Code or another agent").click();
+  await dialog.getByRole("button", { name: "Choose a folder" }).click();
   await expect(dialog).toContainText("In /work/site");
   // Nobody could say yes for it yet.
   await expect(part).toHaveCount(0);
@@ -345,6 +378,168 @@ test("what an agent has to start is quoted for each of them", () => {
   expect(all.Codex).toBe(`codex mcp add bloop -- "${program}" --pilot`);
 });
 
+const now = {
+  folder: "/Users/ada/site",
+  home: "/Users/ada",
+  system: "macos",
+  shell: "zsh",
+  task: null,
+  model: {
+    state: "ready",
+    name: "qwen3.5:4b",
+    there: [{ name: "qwen3.5:4b", size: 3.3e9, license: "Apache 2.0" }],
+    offers: [],
+    got: [0, 0],
+    free: 1e11,
+    trouble: "",
+    boxed: true,
+  },
+};
+const block = (id: string, order: number, more: object) => ({
+  id,
+  order,
+  kind: "run",
+  state: "ended",
+  text: "",
+  began: 1000,
+  until: 2500,
+  ...more,
+});
+const events = {
+  say: "events",
+  book: "b",
+  now,
+  events: [
+    block("t", 1, {
+      kind: "asked",
+      text: "Which files are the largest here?",
+      more: "normal",
+    }),
+    block("a", 2, { of: "t", text: "du -sh * | sort -h", code: 0 }),
+    block("s", 3, { kind: "says", of: "t" }),
+  ]
+    .map((block) => ({ event: "block", block }) as object)
+    .concat([
+      { event: "out", id: "a", at: 0, text: "4.0K a.txt\n1.2G movie.mov\n" },
+      { event: "out", id: "s", at: 0, text: "The largest is `movie.mov`." },
+    ])
+    .map((e, i) => ({ seq: i + 1, ...e })),
+};
+const place = async (page: Page, answers: object) => {
+  await launch(page);
+  await page.evaluate((a) => ((window as any).__answers = a), answers);
+  await page
+    .getByRole("navigation")
+    .getByRole("button", { name: "Reach" })
+    .click();
+  await page.getByRole("button", { name: "Turn on Reach" }).click();
+};
+
+test("this computer is told what to do right here, without a lock", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 760 });
+  await place(page, {
+    events,
+    say: { say: "started", run: "x" },
+    command: { say: "asks", line: "rm movie.mov", why: "deletes" },
+  });
+  if (process.env.BLOOP_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BLOOP_SHOTS}/reach-place.png`,
+    });
+  await page.getByRole("button", { name: "Open this computer" }).click();
+  const room = page.getByRole("region", { name: "Reach This computer" });
+  await expect(room).toContainText("movie.mov");
+  await expect(room.getByText(/locked/)).toHaveCount(0);
+  await room.getByLabel("What should be done?").fill("Open Calculator");
+  await room.getByRole("button", { name: "Ask", exact: true }).click();
+  const last = JSON.parse((await calls(page, "reach_ask")).at(-1)!.value);
+  expect(last).toMatchObject({
+    id: "",
+    ask: { ask: "say", text: "Open Calculator", mode: "normal", net: false },
+  });
+  if (process.env.BLOOP_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BLOOP_SHOTS}/reach-room.png`,
+    });
+  // A question shows its buttons without scrolling, also in the smallest window.
+  await page.setViewportSize({ width: 900, height: 600 });
+  await room.getByRole("tab", { name: "Command" }).click();
+  for (const above of [0, 60, 120, 180, 240, 300]) {
+    await page.evaluate((above) => {
+      const banner =
+        document.querySelector("#above") ?? document.createElement("div");
+      banner.id = "above";
+      (banner as HTMLElement).style.height = `${above}px`;
+      document.querySelector("main")!.prepend(banner);
+      scrollTo(0, 0);
+    }, above);
+    await room
+      .getByLabel("Command", { exact: true })
+      .last()
+      .fill("rm movie.mov");
+    await room.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(
+      room.getByRole("button", { name: "Run it" }),
+      `${above} above`,
+    ).toBeInViewport({ ratio: 1 });
+    await room.getByRole("button", { name: "Don’t run" }).click();
+  }
+  await room.getByRole("button", { name: "Back" }).click();
+  await expect(
+    page.getByRole("button", { name: "Open this computer" }),
+  ).toBeVisible();
+});
+
+test("another computer opens once the person said here that it is them", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 760 });
+  const lease = { id: "l1", may: "all", until: 0, folders: [] };
+  const card = { host: MAC, peer: "k", opens: "session", nonce: "n" };
+  await place(page, {
+    hello: {
+      say: "allowed",
+      leases: [lease],
+      approves: "yes",
+      runs: [],
+      notices: [],
+    },
+    events: { say: "no", why: "locked" },
+    "unlock-card": { say: "card", card },
+    unlock: { say: "done" },
+  });
+  await page.getByRole("button", { name: "Open Laptop" }).click();
+  await expect(page.getByText("Laptop is locked")).toBeVisible();
+  if (process.env.BLOOP_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BLOOP_SHOTS}/reach-locked.png`,
+    });
+  // Not them: nothing is sent, and it says why.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__signs = () => Promise.reject("That was not confirmed. Try again.");
+  });
+  const unlock = page.getByRole("button", { name: "Unlock Laptop" });
+  await unlock.click();
+  await expect(page.getByRole("alert")).toContainText("not confirmed");
+  const asked = async () =>
+    (await calls(page, "reach_ask")).map((c) => JSON.parse(c.value).ask.ask);
+  expect(await asked()).not.toContain("unlock");
+  await page.evaluate((events) => {
+    const w = window as any;
+    w.__signs = () => ({ signed: true });
+    w.__answers.events = events;
+  }, events);
+  await unlock.click();
+  await expect(
+    page.getByRole("region", { name: "Reach Laptop" }),
+  ).toContainText("movie.mov");
+  const signed = (await calls(page, "reach_sign")).at(-1)!;
+  expect(JSON.parse(signed.value)).toEqual({ id: MAC, card });
+});
+
 test("turning Reach off closes its place and takes it all away", async ({
   page,
 }) => {
@@ -369,12 +564,13 @@ test("a command is shown so that its words cannot be confused", () => {
   expect(command(["/bin/echo", ""])).toBe('echo ""');
 });
 
-test("only a person's own phone with nothing in doubt can be let in", () => {
+test("only a person's own device with nothing in doubt can be let in", () => {
   const people = start.people.people as any;
-  expect(reachable(people, new Set(), PHONE)).toBe(true);
-  expect(reachable(people, new Set([FRIEND]), FRIEND)).toBe(false);
+  expect(reachable(people, PHONE)).toBe(true);
+  expect(reachable(people, MAC)).toBe(true);
+  expect(reachable(people, FRIEND)).toBe(false);
   const doubt = structuredClone(people);
   doubt[0].devices[0].replaces = "x";
-  expect(reachable(doubt, new Set(), PHONE)).toBe(false);
-  expect(reachable(undefined, new Set([PHONE]), PHONE)).toBe(false);
+  expect(reachable(doubt, PHONE)).toBe(false);
+  expect(reachable(undefined, PHONE)).toBe(false);
 });

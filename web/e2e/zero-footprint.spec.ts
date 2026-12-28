@@ -155,7 +155,7 @@ test("with every module off the window is exactly the recorded one, and asks wha
   for (const [name, words] of [
     ["Messages", /^small  ?Write to your own devices/],
     ["Calls", /^small  ?Call your own computers/],
-    ["Reach", /^small  ?Check on this computer/],
+    ["Reach", /^small  ?Tell this computer what to do/],
   ] as const) {
     const from = seen.settings.findIndex(
       (l) => l.trim().startsWith("label") && l.endsWith(` ${name}`),

@@ -147,12 +147,12 @@ const FEATURES: Record<
   reach: {
     name: "Reach",
     icon: Monitor,
-    what: "Look after your computer from here: see how it is doing, use one of its windows, and approve commands.",
+    what: "Tell your computer what to do from here: run commands, open apps, use its windows, or ask a free AI that runs on it.",
     short: "Use and check your computer from here",
     steps: [
       "Turn Reach on here.",
       "On the computer, open Bloop, go to Reach and turn it on.",
-      "There, choose this phone, what it may do and for how long. Then open the computer here.",
+      "There, choose Allow beside this phone. Then open the computer here and unlock it.",
     ],
   },
 };
@@ -373,7 +373,7 @@ export function ReachPage({
     <Page bloop={bloop} of="reach">
       {!computers.length ? (
         <NoComputer
-          what="Reach looks after a computer, and none is connected yet."
+          what="Reach works on a computer, and none is connected yet."
           connect={connect}
         />
       ) : (
@@ -396,8 +396,8 @@ export function ReachPage({
         </section>
       )}
       <small>
-        Nothing is open by itself: on the computer you choose what this phone
-        may do, and for how long.
+        Nothing is open by itself: you allow this phone once on the computer,
+        and unlock it here each time.
       </small>
     </Page>
   );

@@ -175,10 +175,10 @@ test("each place explains itself, turns on there, and lists who it is for", asyn
     });
     await expect(here.locator(".rows")).toContainText("My iPhone");
   }
-  // Only a phone reaches this computer, and nothing is allowed by itself.
+  // This computer, and what is the person's own. Nothing is allowed by itself.
   const reach = page.getByRole("region", { name: "Reach" });
-  await expect(reach.locator(".rows > li")).toHaveCount(1);
-  await expect(reach).toContainText("Nothing is allowed right now");
+  await expect(reach.locator(".rows > li")).toHaveCount(3);
+  await expect(reach).toContainText("May not use this computer yet");
   await reach.getByRole("button", { name: "Reach for My iPhone" }).click();
   await expect(
     page.getByRole("dialog", { name: "Reach for My iPhone" }),

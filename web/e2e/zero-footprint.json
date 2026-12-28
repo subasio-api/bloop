@@ -243,7 +243,7 @@
   "     code data-version=\"true\" 0.0.0",
   "    div class=\"line about\"",
   "     span  This computer’s safety ID",
-  "     code  AAAA  BBB B"
+  "     code  AAAA BBBB"
  ],
  "devices": [
   "div id=\"root\"",

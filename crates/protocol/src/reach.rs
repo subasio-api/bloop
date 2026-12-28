@@ -101,6 +101,126 @@ pub enum Ask {
         #[serde(default)]
         text: String,
     },
+
+    // From here on, since 1.1.0: one conversation with the computer, under a
+    // lease called `all`. Everything but `unlock-card`, `unlock`, `events`,
+    // `halt` and `lock` is answered with `locked` until the person signed.
+    /// Make the card that opens this lease, or with `terminal` one terminal.
+    UnlockCard {
+        lease: String,
+        #[serde(default)]
+        terminal: bool,
+    },
+    Unlock {
+        lease: String,
+        card: Value,
+        approval: Value,
+    },
+    Lock {
+        lease: String,
+    },
+    /// The person did something on the page, so it stays open.
+    Here {
+        lease: String,
+    },
+    /// What happened after the number `after`, and what happens. `book` is the one
+    /// those numbers are from: with another everything is told again.
+    Events {
+        lease: String,
+        #[serde(default)]
+        book: String,
+        #[serde(default)]
+        after: u64,
+    },
+    /// Run this line as the person typed it. The answer is `started`, or `asks` when
+    /// it needs a yes of its own. `sure` counts only at the computer itself.
+    Command {
+        lease: String,
+        line: String,
+        #[serde(default)]
+        sure: bool,
+    },
+    CommandSigned {
+        lease: String,
+        card: Value,
+        approval: Value,
+    },
+    /// Open the person's shell. At the computer itself nothing is signed.
+    Terminal {
+        lease: String,
+        rows: u16,
+        columns: u16,
+        #[serde(default)]
+        card: Value,
+        #[serde(default)]
+        approval: Value,
+    },
+    /// Keys for a program that runs.
+    Type {
+        lease: String,
+        block: String,
+        text: String,
+    },
+    Resize {
+        lease: String,
+        block: String,
+        rows: u16,
+        columns: u16,
+    },
+    /// End a program or a task.
+    Halt {
+        lease: String,
+        block: String,
+    },
+    /// Where the next line runs.
+    Folder {
+        lease: String,
+        path: String,
+    },
+    /// Forget what was said and written, but not what still runs.
+    Clear {
+        lease: String,
+    },
+    /// Tell the model of the computer what to do. `mode` is `plan`, `normal` or
+    /// `autonomous`.
+    Say {
+        lease: String,
+        text: String,
+        mode: String,
+        /// Its programs may use the internet for this task.
+        #[serde(default)]
+        net: bool,
+    },
+    /// Make the card for what a block of the kind `asks` wants.
+    Review {
+        lease: String,
+        block: String,
+    },
+    /// Yes to it. At the computer itself nothing is signed.
+    Agree {
+        lease: String,
+        block: String,
+        #[serde(default)]
+        card: Value,
+        #[serde(default)]
+        approval: Value,
+    },
+    Refuse {
+        lease: String,
+        block: String,
+    },
+    /// Put back what a task changed. `block` is what the person asked for.
+    Undo {
+        lease: String,
+        block: String,
+    },
+    /// The model itself. `act` is `get`, `cancel`, `use`, `remove` or `off`.
+    Model {
+        lease: String,
+        act: String,
+        #[serde(default)]
+        name: String,
+    },
 }
 
 /// A key that signs approvals, as the page made it.
@@ -165,6 +285,24 @@ pub enum Answer {
     Windows {
         windows: Vec<Window>,
     },
+    /// This line needs a yes of its own. `why` is `deletes`, `admin`, `installs`,
+    /// `power`, `disk`, `system`, `ends` or `unclear`. Without a card the person is
+    /// at the computer, and says it there.
+    Asks {
+        line: String,
+        why: String,
+        #[serde(default)]
+        card: Value,
+    },
+    /// Some of what happened, in order. With another `book` than before, all that
+    /// was told is from another time and does not count any more.
+    Events {
+        book: String,
+        events: Vec<Event>,
+        /// How things stand, if that changed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        now: Option<Now>,
+    },
     /// A reason from the rules, such as `expired`, or `not-yours`, `not-understood`,
     /// `program-not-found`, `bad-pattern`, `busy`.
     No {
@@ -180,8 +318,9 @@ impl Answer {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lease {
     pub id: String,
-    /// `look`, `run` or `glass`. The last ends sooner or later than this says:
-    /// twenty minutes after the last touch.
+    /// `look`, `run`, `glass` or `all`. A `glass` ends sooner or later than this
+    /// says: twenty minutes after the last touch. An `all` lasts until it is taken
+    /// back, and can be used wherever one of the others can while it is open.
     pub may: String,
     /// Milliseconds since 1970, by the clock of the computer.
     pub until: u64,
@@ -260,6 +399,107 @@ pub struct Notice {
     pub run: Option<String>,
     /// The line, or the file. Untrusted, like all output.
     pub text: String,
+}
+/// One entry of what happened. Asked again from its number, nothing is missed.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Event {
+    pub seq: u64,
+    #[serde(flatten)]
+    pub what: What,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "kebab-case")]
+pub enum What {
+    /// A new block, or an old one as it is now.
+    Block { block: Block },
+    /// More that a block wrote. `at` counts its bytes from the very first.
+    Out { id: String, at: u64, text: String },
+}
+/// One thing that was asked, said or done. All of its words are untrusted.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Block {
+    pub id: String,
+    /// Where it stands among the others.
+    pub order: u64,
+    /// `asked` by the person, `says` the model, `run` a line, `terminal`, `did`
+    /// something to a file, `opened` an app or a page, `asks` for a yes, or `note`.
+    pub kind: String,
+    /// The `asked` block it belongs to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub of: Option<String>,
+    /// `running`, `ended`, `stopped` or `failed`. For `asks`: `waiting`, `yes` or
+    /// `no`.
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+    /// The line, the words, or what it was done to.
+    pub text: String,
+    /// More about it: why it asks, what changed in a file, or the mode of a task.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub more: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub folder: String,
+    /// Milliseconds since 1970, by the clock of the computer.
+    pub began: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub until: Option<u64>,
+    /// The start of what it wrote is gone.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    /// What it changed can be put back.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub undo: bool,
+    /// Files a task changed.
+    #[serde(skip_serializing_if = "none")]
+    pub changed: u64,
+}
+fn none(n: &u64) -> bool {
+    *n == 0
+}
+/// How things stand at the computer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Now {
+    pub folder: String,
+    pub home: String,
+    /// `mac`, `windows` or `linux`.
+    pub system: String,
+    /// The shell that reads lines, such as `zsh` or `PowerShell`.
+    pub shell: String,
+    /// The `asked` block the model works on.
+    pub task: Option<String>,
+    pub model: Model,
+}
+/// The model that works at the computer, if the person wants one.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Model {
+    /// `off` until the person turned it on, `missing` without the program that runs
+    /// models, `none` without a model, `getting` one, or `ready`.
+    pub state: String,
+    /// The one in use, or that is being fetched.
+    pub name: String,
+    /// The ones that are there, and could be used.
+    pub there: Vec<ModelFile>,
+    /// The ones that could be fetched, the fitting one first.
+    pub offers: Vec<ModelFile>,
+    /// Bytes fetched, and all.
+    pub got: [u64; 2],
+    /// Bytes free on the disk.
+    pub free: u64,
+    /// Why the last try failed: `no-room`, `no-answer`, or what it said itself.
+    pub trouble: String,
+    /// This system can keep what it runs in one folder.
+    pub boxed: bool,
+}
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelFile {
+    pub name: String,
+    pub size: u64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub license: String,
 }
 /// How a computer is doing. Names of programs only: no arguments, no window
 /// titles, no contents.
@@ -349,6 +589,22 @@ mod tests {
                 },
             ),
             (
+                r#"{"ask":"events","lease":"a","book":"b","after":7}"#,
+                Ask::Events {
+                    lease: "a".into(),
+                    book: "b".into(),
+                    after: 7,
+                },
+            ),
+            (
+                r#"{"ask":"type","lease":"a","block":"b","text":"y\r"}"#,
+                Ask::Type {
+                    lease: "a".into(),
+                    block: "b".into(),
+                    text: "y\r".into(),
+                },
+            ),
+            (
                 r#"{"ask":"propose","lease":"01","words":["git","log"],"folder":"/w"}"#,
                 Ask::Propose {
                     lease: "01".into(),
@@ -362,6 +618,15 @@ mod tests {
         }
         let no = serde_json::to_string(&Answer::no("expired")).unwrap();
         assert_eq!(no, r#"{"say":"no","why":"expired"}"#);
+        let out = What::Out {
+            id: "a".into(),
+            at: 3,
+            text: "hi".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&Event { seq: 9, what: out }).unwrap(),
+            r#"{"seq":9,"event":"out","id":"a","at":3,"text":"hi"}"#
+        );
         let pulse = serde_json::to_value(Answer::Pulse(Pulse::default())).unwrap();
         assert_eq!(pulse["say"], "pulse");
     }

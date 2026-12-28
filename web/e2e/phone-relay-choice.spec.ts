@@ -59,7 +59,12 @@ test("a bad kept value never stops the phone and leaves the build's relays", () 
   expect(applyPersonalRelay(e, "http://relay.example.org")).toBe(false);
   expect(e.told).toEqual(["http://relay.example.org", ""]);
   // Not a string (storage edited by hand): treated as nothing kept.
-  for (const odd of [null, 42, { url: "https://x.example.org" }, ["https://x"]]) {
+  for (const odd of [
+    null,
+    42,
+    { url: "https://x.example.org" },
+    ["https://x"],
+  ]) {
     const s = standIn();
     expect(applyPersonalRelay(s, odd)).toBe(false);
     expect(s.told).toEqual([""]);
@@ -68,7 +73,9 @@ test("a bad kept value never stops the phone and leaves the build's relays", () 
   // An engine built before the choice existed is left alone.
   expect(applyPersonalRelay({}, "https://relay.example.org/")).toBe(false);
   expect(applyPersonalRelay(null, "https://relay.example.org/")).toBe(false);
-  expect(applyPersonalRelay(undefined, "https://relay.example.org/")).toBe(false);
+  expect(applyPersonalRelay(undefined, "https://relay.example.org/")).toBe(
+    false,
+  );
   // An engine that refuses even clearing still does not throw.
   const broken = {
     use_relay() {
@@ -102,14 +109,22 @@ test("the phone checks a typed address with the desktop's rules and words", () =
       desktopToSave(s, "https://relay.example.org"),
     );
   }
-  expect(relayProblem("http://x.org")).toBe("Enter an address starting with https://");
+  expect(relayProblem("http://x.org")).toBe(
+    "Enter an address starting with https://",
+  );
   expect(relayProblem(long)).toBe("That relay address is too long");
-  expect(relayToSave(" https://relay.example.org ", "")).toBe("https://relay.example.org");
+  expect(relayToSave(" https://relay.example.org ", "")).toBe(
+    "https://relay.example.org",
+  );
   // No change, or a problem: nothing to save. Empty clears a kept relay.
-  expect(relayToSave("https://relay.example.org", "https://relay.example.org")).toBeNull();
+  expect(
+    relayToSave("https://relay.example.org", "https://relay.example.org"),
+  ).toBeNull();
   expect(relayToSave("", "https://relay.example.org")).toBe("");
   expect(relayToSave("", "")).toBeNull();
-  expect(storedRelay(" https://relay.example.org ")).toBe("https://relay.example.org");
+  expect(storedRelay(" https://relay.example.org ")).toBe(
+    "https://relay.example.org",
+  );
   // Calm, honest words: no password, no promise of speed.
   expect(PHONE_RELAY_HELP).toContain("no password is stored");
   expect(PHONE_RELAY_HELP).not.toMatch(/fast|!|token/i);
@@ -118,10 +133,17 @@ test("the phone checks a typed address with the desktop's rules and words", () =
 test("the engine's own refusal is asked without changing what the page uses", () => {
   const e = standIn();
   expect(
-    engineRelayProblem(e, "https://public.example.net", "https://relay.example.org"),
+    engineRelayProblem(
+      e,
+      "https://public.example.net",
+      "https://relay.example.org",
+    ),
   ).toMatch(/shared public relay/);
   // Asked, then the kept choice handed back.
-  expect(e.told).toEqual(["https://public.example.net", "https://relay.example.org"]);
+  expect(e.told).toEqual([
+    "https://public.example.net",
+    "https://relay.example.org",
+  ]);
   const ok = standIn();
   expect(engineRelayProblem(ok, "https://mine.example.org", "")).toBe("");
   expect(ok.told).toEqual(["https://mine.example.org", ""]);
@@ -139,8 +161,15 @@ test("the engine's own refusal is asked without changing what the page uses", ()
   expect(engineRelayProblem({}, "https://x.example.org", "")).toBe("");
 });
 
-type Fake = { home(): string; connected(): boolean; close(): Promise<void>; shut: boolean };
-function restartRig(over: Partial<{ fail: boolean; busyAfter: boolean; noReopen: boolean }> = {}) {
+type Fake = {
+  home(): string;
+  connected(): boolean;
+  close(): Promise<void>;
+  shut: boolean;
+};
+function restartRig(
+  over: Partial<{ fail: boolean; busyAfter: boolean; noReopen: boolean }> = {},
+) {
   const make = (home: string): Fake => {
     const e: Fake = {
       shut: false,
@@ -150,7 +179,13 @@ function restartRig(over: Partial<{ fail: boolean; busyAfter: boolean; noReopen:
     };
     return e;
   };
-  const s = { engine: make("public"), busy: false, tries: 0, swaps: 0, made: [] as Fake[] };
+  const s = {
+    engine: make("public"),
+    busy: false,
+    tries: 0,
+    swaps: 0,
+    made: [] as Fake[],
+  };
   const mover = new HomeMover<Fake>({
     engine: () => s.engine,
     busy: () => s.busy,
@@ -232,13 +267,19 @@ const mockOf = (page: Page) =>
   });
 const set = (page: Page, patch: Partial<Mock>) =>
   page.evaluate(
-    (p) => void Object.assign((window as unknown as { __mock: Mock }).__mock, p),
+    (p) =>
+      void Object.assign((window as unknown as { __mock: Mock }).__mock, p),
     patch,
   );
 const push = (page: Page, change: object) =>
-  page.evaluate((c) => (window as unknown as { __mock: Mock }).__mock.push(c), change);
+  page.evaluate(
+    (c) => (window as unknown as { __mock: Mock }).__mock.push(c),
+    change,
+  );
 const kept = (page: Page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("bloop.relay") ?? "null"));
+  page.evaluate(() =>
+    JSON.parse(localStorage.getItem("bloop.relay") ?? "null"),
+  );
 
 async function open(page: Page, relay?: string) {
   await page.addInitScript(
@@ -268,7 +309,8 @@ async function open(page: Page, relay?: string) {
   await page.goto(PAGE);
   await expect(page.getByRole("heading", { name: "Bloop" })).toBeVisible();
   await page.waitForFunction(
-    () => typeof (window as unknown as { __mock: Mock }).__mock.push === "function",
+    () =>
+      typeof (window as unknown as { __mock: Mock }).__mock.push === "function",
   );
   // The new engine settles on the own relay, so nothing else moves it.
   await set(page, { ownBack: true });
@@ -302,7 +344,9 @@ for (const [name, width, height] of [
 
     // Checked as typed, with the desktop's words.
     await field.fill("http://relay.example.org");
-    await expect(box.getByRole("alert")).toHaveText("Enter an address starting with https://");
+    await expect(box.getByRole("alert")).toHaveText(
+      "Enter an address starting with https://",
+    );
     await expect(field).toHaveAttribute("aria-invalid", "true");
     await expect(save).toBeDisabled();
 
@@ -310,36 +354,46 @@ for (const [name, width, height] of [
     await expect(box.getByRole("alert")).toHaveCount(0);
     await expect(save).toBeEnabled();
     await save.click();
-    await expect(box.locator("[data-relay-result]")).toHaveText(RELAY_SAVED.set);
-    await expect(box.locator("[data-relay-result]")).toHaveAttribute("role", "status");
+    await expect(box.locator("[data-relay-result]")).toHaveText(
+      RELAY_SAVED.set,
+    );
+    await expect(box.locator("[data-relay-result]")).toHaveAttribute(
+      "role",
+      "status",
+    );
     expect(await kept(page)).toBe("https://relay.example.org");
     // A second engine started on the kept relay, and the first was closed.
-    await expect.poll(async () => (await mockOf(page)).relays).toEqual([
-      "",
-      "https://relay.example.org",
-    ]);
+    await expect
+      .poll(async () => (await mockOf(page)).relays)
+      .toEqual(["", "https://relay.example.org"]);
     await expect.poll(async () => (await mockOf(page)).closed).toBe(1);
     expect((await mockOf(page)).opens).toEqual([false]);
-    await expect(box.locator("summary")).toHaveText("Your relay · relay.example.org");
+    await expect(box.locator("summary")).toHaveText(
+      "Your relay · relay.example.org",
+    );
     await expect(field).toHaveValue("https://relay.example.org");
     await expect(save).toBeDisabled();
 
     // Clear goes back to the relays the build lists.
     await box.getByRole("button", { name: "Clear" }).click();
-    await expect(box.locator("[data-relay-result]")).toHaveText(RELAY_SAVED.cleared);
+    await expect(box.locator("[data-relay-result]")).toHaveText(
+      RELAY_SAVED.cleared,
+    );
     expect(await kept(page)).toBe("");
-    await expect.poll(async () => (await mockOf(page)).relays).toEqual([
-      "",
-      "https://relay.example.org",
-      "",
-    ]);
+    await expect
+      .poll(async () => (await mockOf(page)).relays)
+      .toEqual(["", "https://relay.example.org", ""]);
     await expect.poll(async () => (await mockOf(page)).closed).toBe(2);
     await expect(box.locator("summary")).toHaveText("Your relay");
     await expect(field).toHaveValue("");
 
     // Paired computers stay; the page fits.
     await expect(page.getByText("MacBook").first()).toBeAttached();
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem("bloop.devices")!).length)).toBe(1);
+    expect(
+      await page.evaluate(
+        () => JSON.parse(localStorage.getItem("bloop.devices")!).length,
+      ),
+    ).toBe(1);
     expect(await noOverflow(page)).toBe(false);
     expect(errors).toEqual([]);
   });
@@ -357,7 +411,9 @@ test("a relay change is refused while a request waits, and when the engine refus
     files: [{ name: "slides.pdf", size: 9 }],
     total: 9,
   });
-  await expect(page.locator("section.panel", { hasText: "slides.pdf" })).toBeVisible();
+  await expect(
+    page.locator("section.panel", { hasText: "slides.pdf" }),
+  ).toBeVisible();
   await page.locator('[data-tab="settings"]').click();
   const box = page.locator("[data-relay-settings]");
   await box.locator("summary").click();
@@ -369,11 +425,14 @@ test("a relay change is refused while a request waits, and when the engine refus
   expect(await kept(page)).toBeNull();
   expect((await mockOf(page)).relays).toEqual([""]);
   expect((await mockOf(page)).agains).toBe(0);
-  await expect(page.locator("section.panel", { hasText: "slides.pdf" })).toBeVisible();
+  await expect(
+    page.locator("section.panel", { hasText: "slides.pdf" }),
+  ).toBeVisible();
 
   await push(page, { id: "in-1", state: "Declined" });
   // The engine knows the shared public relays; the page does not.
-  const reason = "That is a shared public relay; Bloop already uses those as the fallback";
+  const reason =
+    "That is a shared public relay; Bloop already uses those as the fallback";
   await set(page, { refuseRelay: reason });
   await box.getByRole("button", { name: "Save relay" }).click();
   await expect(box.getByRole("alert")).toHaveText(reason);
@@ -390,14 +449,20 @@ test("a relay change is refused while a request waits, and when the engine refus
   expect(errors).toEqual([]);
 });
 
-test("a relay kept from before is used from the first start and shown", async ({ page }) => {
+test("a relay kept from before is used from the first start and shown", async ({
+  page,
+}) => {
   const errors = await open(page, "https://home.example.org");
   expect((await mockOf(page)).relays[0]).toBe("https://home.example.org");
   await page.locator('[data-tab="settings"]').click();
   const box = page.locator("[data-relay-settings]");
-  await expect(box.locator("summary")).toHaveText("Your relay · home.example.org");
+  await expect(box.locator("summary")).toHaveText(
+    "Your relay · home.example.org",
+  );
   await box.locator("summary").click();
-  await expect(box.getByLabel("Relay address")).toHaveValue("https://home.example.org");
+  await expect(box.getByLabel("Relay address")).toHaveValue(
+    "https://home.example.org",
+  );
   await expect(box.getByRole("button", { name: "Clear" })).toBeVisible();
   expect(errors).toEqual([]);
 });

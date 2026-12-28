@@ -15,7 +15,7 @@ export const WORDS: Record<ModuleName, [title: string, detail: string]> = {
   ],
   reach: [
     "Reach",
-    "Check on this computer from your own phone, use its windows, and run commands you approve there. Nothing is allowed until you allow it, and all of it ends by itself.",
+    "Tell this computer what to do, from here, your phone or your other computer: run commands, open apps, use its windows, or ask a free AI that runs on it. Nothing is allowed until you allow it.",
   ],
 };
 /** Said only where it is off. */

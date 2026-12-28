@@ -42,8 +42,9 @@ impl Engine {
             }
             Err(_) => return Ok("away".into()),
         };
-        // `hello`, `look` and `follow` go on for as long as they like.
-        let ongoing = ["hello", "look", "follow"].contains(&ask["ask"].as_str().unwrap_or(""));
+        // `hello`, `look`, `follow` and `events` go on for as long as they like.
+        let ongoing =
+            ["hello", "look", "follow", "events"].contains(&ask["ask"].as_str().unwrap_or(""));
         let asked = async {
             let (mut s, mut r) = c.open_bi().await?;
             say(&mut s, &ask).await?;

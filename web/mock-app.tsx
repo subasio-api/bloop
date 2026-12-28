@@ -29,7 +29,12 @@ type Mock = {
   /** Writes pieces of these sizes into the receive store for file `file` of a
       transfer, as the engine does. Answers how it ended: "closed", or the
       refusal as "name: message", the way the engine would see it. */
-  fill(id: string, file: number, name: string, pieces: number[]): Promise<string>;
+  fill(
+    id: string,
+    file: number,
+    name: string,
+    pieces: number[],
+  ): Promise<string>;
   /** Lowers the memory cap of the receive store, so a check need not move
       hundreds of megabytes to reach it. */
   limit(bytes: number): void;
@@ -239,8 +244,7 @@ const startMock = async (
     JSON.parse(localStorage.getItem("bloop.devices")!).find(
       (d: { route: string }) => d.route === route,
     ).id as string;
-  const note = (what: string) =>
-    mock.asked.push(what);
+  const note = (what: string) => mock.asked.push(what);
   // Fixed when it starts, as a real engine's home is.
   const home = ownDropped
     ? "fallback"
@@ -296,9 +300,15 @@ const startMock = async (
       if (!answer) return mock.reach.how;
       if (asked.ask !== "follow") {
         if (!on(JSON.stringify(answer))) return "done";
-        listening.set(asked.ask, on);
-        await new Promise<void>((ok) => hangUp.push(ok));
-        return "away";
+        // As the real engine does: it ends once the page wants no more.
+        return new Promise<string>((ok) => {
+          hangUp.push(() => ok("away"));
+          listening.set(asked.ask, (text) => {
+            const more = on(text);
+            if (!more) ok("done");
+            return more;
+          });
+        });
       }
       // As the real engine does: a new one takes the place of the last.
       leave();
@@ -324,7 +334,9 @@ const startMock = async (
     // No relay: the channel code treats a refusal as the computer being away.
     details: () => Promise.reject(new Error("offline")),
     reach: () =>
-      mock.there ? Promise.resolve("Relay") : Promise.reject(new Error("offline")),
+      mock.there
+        ? Promise.resolve("Relay")
+        : Promise.reject(new Error("offline")),
     // What the real engine does with the page's store, without sealing.
     hand_over: async (route: string) => {
       if (!mock.there) return "away";
@@ -340,7 +352,12 @@ const startMock = async (
         if (!next) return "done";
         const item = JSON.parse(next.item);
         mock.taken.push({ item, bytes: next.bytes?.length ?? 0 });
-        await tell({ do: "mark", id: item.id, state: "delivered", why: "away" });
+        await tell({
+          do: "mark",
+          id: item.id,
+          state: "delivered",
+          why: "away",
+        });
       }
     },
     wake_me: async (
@@ -358,9 +375,7 @@ const startMock = async (
     accept: (id: string, only?: Uint32Array) =>
       note(
         `accept:${id}:${
-          only
-            ? `${only.constructor.name}[${[...only].join(",")}]`
-            : "all"
+          only ? `${only.constructor.name}[${[...only].join(",")}]` : "all"
         }`,
       ),
     decline: (id: string) => note(`decline:${id}`),

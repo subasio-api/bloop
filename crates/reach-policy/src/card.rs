@@ -1,5 +1,5 @@
 //! One exact action, for a person to approve.
-use crate::{Denied, Id, LeaseId, Nonce, PeerKey, TouchCard, text};
+use crate::{Denied, Id, LeaseId, Nonce, OpenCard, PeerKey, TouchCard, text};
 use serde::{Deserialize, Serialize};
 
 /// What a device asks for: a program and its arguments, one by one. There is
@@ -97,7 +97,8 @@ impl ActionCard {
     }
 }
 
-/// What a person can sign: a command or a touch, and nothing from outside.
+/// What a person can sign: a command, a touch or an opening, and nothing from
+/// outside.
 pub trait Signable: sealed::Sealed {
     #[doc(hidden)]
     fn bytes_to_sign(&self) -> Vec<u8>;
@@ -106,6 +107,7 @@ mod sealed {
     pub trait Sealed {}
     impl Sealed for super::ActionCard {}
     impl Sealed for crate::TouchCard {}
+    impl Sealed for crate::OpenCard {}
 }
 impl Signable for ActionCard {
     fn bytes_to_sign(&self) -> Vec<u8> {
@@ -118,6 +120,12 @@ impl Signable for ActionCard {
 pub(crate) enum Card {
     Action(ActionCard),
     Touch(TouchCard),
+    Open(OpenCard),
+}
+impl From<&OpenCard> for Card {
+    fn from(c: &OpenCard) -> Card {
+        Card::Open(c.clone())
+    }
 }
 impl From<&ActionCard> for Card {
     fn from(c: &ActionCard) -> Card {
@@ -134,12 +142,14 @@ impl Card {
         match self {
             Card::Action(c) => c.nonce,
             Card::Touch(c) => c.nonce,
+            Card::Open(c) => c.nonce,
         }
     }
     pub fn expires_at(&self) -> u64 {
         match self {
             Card::Action(c) => c.expires_at,
             Card::Touch(c) => c.expires_at,
+            Card::Open(c) => c.expires_at,
         }
     }
 }

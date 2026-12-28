@@ -2,7 +2,7 @@
 // stand-in engine: off shows, asks and keeps nothing, a call is made and ended
 // here, and what a finger does becomes one plain touch.
 import { expect, test, type Page } from "@playwright/test";
-import { Fingers } from "../windows.tsx";
+import { Fingers } from "../../ui/window-page.tsx";
 
 const ORIGIN = process.env.BLOOP_TEST_ORIGIN ?? "http://localhost:4173/";
 const ID = "ab".repeat(32);
@@ -171,25 +171,47 @@ test("why a call did not work, and calling again", async ({ page }) => {
 
 const allowed = {
   say: "allowed",
-  leases: [
-    { id: LEASE, may: "glass", until: Date.now() + 1200_000, folders: [] },
-  ],
-  approves: "no",
+  leases: [{ id: LEASE, may: "all", until: 0, folders: [] }],
+  approves: "yes",
   runs: [],
   notices: [],
+};
+/** The conversation is open, and nothing happened yet. */
+const events = {
+  say: "events",
+  book: "b",
+  events: [],
+  now: {
+    folder: "/Users/ada",
+    home: "/Users/ada",
+    system: "macos",
+    shell: "zsh",
+    task: null,
+    model: {
+      state: "off",
+      name: "",
+      there: [],
+      offers: [],
+      got: [0, 0],
+      free: 1e11,
+      trouble: "",
+      boxed: true,
+    },
+  },
 };
 async function reach(page: Page) {
   await launch(page, { "bloop.reach": '{"on":true}' });
   await page.evaluate(
-    (allowed) =>
+    ([allowed, events]) =>
       Object.assign((window as any).__mock.reach.answers, {
         hello: allowed,
+        events,
         windows: {
           say: "windows",
           windows: [{ id: 7, app: "Editor", title: "main.rs" }],
         },
       }),
-    allowed,
+    [allowed, events] as const,
   );
   await page.locator('[data-tab="reach"]').click();
   await page.getByRole("button", { name: "Reach Studio" }).click();
@@ -202,8 +224,10 @@ test("a window is used with taps, drags and keys", async ({ page }) => {
     page.evaluate(() =>
       (window as any).__mock.reach.asks.map((a: any) => a.ask),
     );
-  expect(await asks()).toEqual(["hello"]);
-  await page.getByRole("button", { name: "Show its windows" }).click();
+  const windows = page.getByRole("button", { name: "Windows", exact: true });
+  await expect(windows).toBeVisible();
+  expect(await asks()).not.toContain("windows");
+  await windows.click();
   await page.getByRole("button", { name: /main\.rs/ }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__mock.asked))
@@ -249,12 +273,13 @@ test("a window is used with taps, drags and keys", async ({ page }) => {
 
 test("without the permission there is no way to a window", async ({ page }) => {
   await reach(page);
-  await expect(page.getByText("Use a window")).toBeVisible();
+  const windows = page.getByRole("button", { name: "Windows", exact: true });
+  await expect(windows).toBeVisible();
   await page.evaluate(
     (a) => (window as any).__mock.reach.say("hello", { ...a, leases: [] }),
     allowed,
   );
-  await expect(page.getByText("Use a window")).toHaveCount(0);
+  await expect(windows).toHaveCount(0);
   await expect(page.locator("main")).toContainText("Nothing is allowed yet.");
 });
 

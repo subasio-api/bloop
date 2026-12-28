@@ -21,6 +21,9 @@ Operate mode. The user specified a quiet native utility with a device toolbar, f
 ## Finding things (after the 1.0.0 pilot, 27 December 2026)
 - The owner turned everything on and could not find or understand any of it. So each feature has a place: Send, Messages, Calls, Reach. On the desktop they are a row under the header; on the phone they are tabs at the bottom, with Settings last. This replaces "no tabs" and "nothing on any screen but its switch".
 - A place is there while its feature is off. It then says what the feature is for, the steps on both devices, and has the one button that turns it on. On, it lists who it works with, one main action each. Somebody not allowed yet gets Allow right there, never a dead end. "How it works" stays below.
+- **Reach is a conversation** (1.1.0). What was asked, each command with what it wrote, and what came of it stand one under the other, like in a chat; one field at the bottom, with Ask and Command. It is the same on the phone and the desktop, from the same code. What waits for a yes takes the place of the field and shows exactly what would run. The computer's state is one line that opens.
+- Allow is one button with no length of time to choose. "Reach is live" is only shown when something can really happen, so it keeps its meaning.
+- The model is explained before it is downloaded: what it does, its size, the space left, its license. Everything but Ask works without it, and the page says so.
 - People see Messages, Calls and Reach. Bloop Message, Interact and Reach are names for the documents and the code.
 - A device card on the desktop carries every action it has: Message, Call, Reach. On the phone the dots beside a device open its page with the same actions, its safety code, Rename and Disconnect.
 - Settings, on both: Features first, then the rest in groups, and About with the version and this device's safety ID last.

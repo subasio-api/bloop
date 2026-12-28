@@ -84,8 +84,11 @@ export const size = (n: number) => {
     (n / 1000 ** i).toFixed(i ? 1 : 0) + " " + ["B", "KB", "MB", "GB", "TB"][i]
   );
 };
+/** The four groups a person compares. This computer's own ID comes in groups
+ *  already, other ones as keys; both read alike. */
 export const safety = (id: string) =>
   id
+    .replace(/\s/g, "")
     .slice(0, 16)
     .toUpperCase()
     .match(/.{1,4}/g)

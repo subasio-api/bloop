@@ -9,7 +9,7 @@ import {
   wayOf,
   type Card,
 } from "../approve.ts";
-import { looksLikeShell, readable, wordsOf } from "../pulse.ts";
+import { readable } from "../pulse.ts";
 
 const ORIGIN = process.env.BLOOP_TEST_ORIGIN ?? "http://localhost:4173/";
 const ID = "ab".repeat(32);
@@ -37,17 +37,6 @@ const allowed = (more: object = {}) => ({
   notices: [],
   ...more,
 });
-const numbers = {
-  say: "pulse",
-  at: 1,
-  cpu: 23.4,
-  cores: 8,
-  memory: [8e9, 16e9],
-  disk: [100e9, 500e9],
-  up: 93_600,
-  busy: [{ name: "rustc", cpu: 180, memory: 2e9 }],
-  windows: ["Finder", "Safari"],
-};
 const card = (more: Partial<Card> = {}): Card => ({
   host: ID,
   peer: ME,
@@ -146,95 +135,8 @@ test("says why nothing is there, in one sentence each", async ({ page }) => {
   await answers(page, { hello: allowed({ leases: [], approves: "no" }) });
   await reach(page);
   await expect(page.getByRole("status")).toContainText(
-    "choose Reach beside this phone",
+    "choose Allow beside this phone",
   );
-});
-
-test("shows how the computer is doing, and stops asking when left", async ({
-  page,
-}) => {
-  await launch(page);
-  await answers(page, { hello: allowed(), look: numbers });
-  await reach(page);
-  const doing = page.getByLabel("How it is doing");
-  await expect(doing).toContainText("23%");
-  await expect(doing).toContainText("On for 1 d 2 h");
-  await doing.getByText("Programs with a window").click();
-  await expect(doing).toContainText("Safari");
-  await expect(page.getByText(/Allowed until/)).toBeVisible();
-  if (process.env.BLOOP_SHOTS)
-    await page.screenshot({
-      path: `${process.env.BLOOP_SHOTS}/phone-pulse.png`,
-      fullPage: true,
-    });
-  const ends = () => page.evaluate(() => (window as any).__mock.reach.ends);
-  expect(await ends()).toBe(0);
-  await page.getByRole("button", { name: "Back" }).click();
-  expect(await ends()).toBe(1);
-  const before = (await asks(page)).length;
-  await page.waitForTimeout(1500);
-  expect((await asks(page)).length).toBe(before);
-});
-
-test("without https there is no way to approve, and none is offered", async ({
-  page,
-}) => {
-  expect(new URL(ORIGIN).protocol).toBe("http:");
-  await launch(page);
-  await answers(page, { hello: allowed({ approves: "no" }) });
-  await reach(page);
-  await expect(page.getByRole("alert")).toContainText("needs the secure page");
-  await expect(
-    page.getByRole("button", { name: "Set up approving" }),
-  ).toHaveCount(0);
-  // Not even with a key from somewhere else, for a card that is waiting.
-  await page.evaluate((origin) => {
-    localStorage.setItem(
-      "bloop.reach",
-      JSON.stringify({
-        on: true,
-        key: { kind: "web-crypto", id: "a", point: "b", origin },
-      }),
-    );
-  }, new URL(ORIGIN).origin);
-  await answers(page, { propose: { say: "card", card: card() } });
-  await say(page, "hello", allowed());
-  await page.getByLabel("Command", { exact: true }).fill("git status");
-  await page.getByRole("button", { name: "Review" }).click();
-  await page.getByRole("button", { name: "Approve" }).click();
-  await expect(page.getByRole("alert")).toContainText("needs the secure page");
-  expect((await asks(page)).map((a) => a.ask)).not.toContain("run");
-});
-
-test("a card for anything but what was typed is not shown", async ({
-  page,
-}) => {
-  await launch(page);
-  await answers(page, { hello: allowed(), look: numbers });
-  await reach(page);
-  const review = async (made: unknown) => {
-    await answers(page, { propose: { say: "card", card: made } as object });
-    await page.getByLabel("Command", { exact: true }).fill("git status");
-    await page.getByRole("button", { name: "Review" }).click();
-  };
-  for (const other of [
-    card({ args: ["push"] }),
-    card({ host: "cd".repeat(32) }),
-    card({ peer: "cd".repeat(32) }),
-    card({ lease: "ee".repeat(16) }),
-    { ...card(), note: "Safe!" },
-  ]) {
-    await review(other);
-    await expect(page.getByRole("alert")).toContainText("changed on the way");
-    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
-  }
-  await review(card());
-  await expect(page.getByRole("timer")).toContainText(
-    /^Good for (5:00|4:5\d)$/,
-  );
-  // Taken back on the computer: the question goes with it.
-  await say(page, "hello", allowed({ leases: [] }));
-  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
 });
 
 test("output is only text, whatever a program writes", async ({ page }) => {
@@ -462,25 +364,6 @@ test("where a page may approve, and how", () => {
     "https://[::1]/",
   ])
     expect(way(no), no).toBeUndefined();
-});
-
-test("words are cut as typed and mean nothing more", () => {
-  expect(wordsOf("git  commit -m 'a \"b\" c'")).toEqual([
-    "git",
-    "commit",
-    "-m",
-    'a "b" c',
-  ]);
-  expect(wordsOf('x "a\\"b" c\\ d ""')).toEqual(["x", 'a"b', "c d", ""]);
-  expect(wordsOf("C:\\Tools\\run.exe /q")).toEqual([
-    "C:\\Tools\\run.exe",
-    "/q",
-  ]);
-  expect(wordsOf("echo 'open")).toBeUndefined();
-  expect(wordsOf("   ")).toEqual([]);
-  expect(looksLikeShell(["ls", "|", "wc"])).toBe(true);
-  expect(looksLikeShell(["rm", "*.log"])).toBe(true);
-  expect(looksLikeShell(["git", "log", "--stat"])).toBe(false);
 });
 
 test("nothing hides in what is shown", () => {

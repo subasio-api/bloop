@@ -457,6 +457,8 @@ pub struct Node {
     calls: Option<call::Calls>,
     /// What the person allows their own devices, once the app has set it.
     reach: watch::Sender<Option<Arc<reach::Reach>>>,
+    /// The computers this one looks after now.
+    reaching: reach::Lines,
 }
 /// An endpoint waiting on the relays of `home`, with its direct channel to
 /// phones. A fresh channel each time, so a closed endpoint keeps nothing.
@@ -723,6 +725,7 @@ impl Node {
             messages,
             calls,
             reach: watch::channel(None).0,
+            reaching: Default::default(),
         });
         if node.messages.is_some() {
             tokio::spawn(node.clone().send_messages());

@@ -42,6 +42,10 @@ pub enum Denied {
     BadGrant,
     /// The program could not be started.
     CouldNotStart,
+    /// The person has to say first that it is them.
+    Locked,
+    /// The line needs a yes of its own.
+    AsksFirst,
 }
 
 impl std::fmt::Display for Denied {
@@ -75,6 +79,8 @@ impl std::fmt::Display for Denied {
             Denied::CopiedPasskey => "the passkey may have been copied",
             Denied::BadGrant => "this cannot be allowed",
             Denied::CouldNotStart => "the program could not be started",
+            Denied::Locked => "it is locked",
+            Denied::AsksFirst => "it needs a yes first",
         })
     }
 }

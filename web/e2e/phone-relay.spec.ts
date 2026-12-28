@@ -30,7 +30,13 @@ test("a transfer on the personal relay is named, not called slow", () => {
     "Sending · 30 s left",
   );
   expect(
-    status({ ...r, state: "Receiving", sending: false, direct: false, personal: true }),
+    status({
+      ...r,
+      state: "Receiving",
+      sending: false,
+      direct: false,
+      personal: true,
+    }),
   ).toBe("Receiving · personal relay");
 });
 
@@ -41,7 +47,9 @@ test("history keeps which relay carried a transfer", () => {
   expect(routeOf(true, true)).toBe("Direct");
   expect(routeOf(undefined, true)).toBeUndefined();
 
-  const words = (["Direct", "Personal relay", "Relay"] as Route[]).map(routeWords);
+  const words = (["Direct", "Personal relay", "Relay"] as Route[]).map(
+    routeWords,
+  );
   expect(words).toEqual([
     "Direct connection",
     "Through your personal relay",
@@ -53,7 +61,10 @@ test("history keeps which relay carried a transfer", () => {
   const entry = describe(t, mac, ["a.jpg"], 1, { route: "Personal relay" })!;
   expect(entry.route).toBe("Personal relay");
   // Survives a reload; a route this version does not know is dropped.
-  const [kept, odd] = load([entry, { ...entry, id: "t2", route: "Carrier pigeon" }]);
+  const [kept, odd] = load([
+    entry,
+    { ...entry, id: "t2", route: "Carrier pigeon" },
+  ]);
   expect(kept.route).toBe("Personal relay");
   expect(odd.id).toBe("t2");
   expect(odd.route).toBeUndefined();
@@ -78,6 +89,8 @@ test("the phone screen names the personal relay and keeps it out of the slow wor
     return readFileSync(file!, "utf8");
   };
   const main = read("main.tsx");
-  expect(read("sections.tsx")).toContain('"Personal relay": "Ready · through your personal relay"');
+  expect(read("sections.tsx")).toContain(
+    '"Personal relay": "Ready · through your personal relay"',
+  );
   expect(main).toContain("routeOf(t.direct, t.personal)");
 });

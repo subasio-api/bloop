@@ -5,7 +5,7 @@ use crate::card::{Action, ActionCard, Card, Signable};
 use crate::id::base64url;
 use crate::lease::Terms;
 use crate::path::{Program, text_of};
-use crate::run::{Finish, Job, Listener, Runner, System};
+use crate::run::{Bounds, Finish, Job, Keys, Listener, Runner, System};
 use crate::{Approval, ApproverKey, Denied, Grant, KeyKind, LeaseId, Nonce, PeerKey};
 use crate::{RunOutput, Scope, TouchCard, TouchPermit, Touching, text};
 use std::{
@@ -55,20 +55,22 @@ struct Waiting {
     steady_end: Duration,
 }
 
-struct Lease {
-    terms: Arc<Terms>,
+pub(crate) struct Lease {
+    pub(crate) terms: Arc<Terms>,
     expires_at: u64,
     steady_end: Duration,
     /// For Level 3: how long it lasts without a touch, and the ends that no
     /// touch moves.
     idle: Option<Idle>,
     ended: Option<Denied>,
-    asked: u32,
+    pub(crate) asked: u32,
     refused: u32,
     running: u32,
     input_began: bool,
     waiting: HashMap<Nonce, Waiting>,
     used: Vec<Nonce>,
+    /// For Level 4: the person said that it is them, and since then.
+    pub(crate) open: Option<crate::operate::Open>,
 }
 
 struct Idle {
@@ -78,30 +80,30 @@ struct Idle {
 }
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     leases: HashMap<LeaseId, Lease>,
     approvers: Vec<Approver>,
     /// Refusals that belong to no lease.
     strangers: u32,
 }
 
-struct Shared {
-    host: PeerKey,
-    private: PathBuf,
+pub(crate) struct Shared {
+    pub(crate) host: PeerKey,
+    pub(crate) private: PathBuf,
     killed: AtomicBool,
-    clock: Box<dyn Clock>,
-    runner: Box<dyn Runner>,
+    pub(crate) clock: Box<dyn Clock>,
+    pub(crate) runner: Box<dyn Runner>,
     /// Taken before `log` when both are needed.
     state: Mutex<State>,
     log: Mutex<Log>,
 }
 
 impl Shared {
-    fn state(&self) -> Result<MutexGuard<'_, State>, Denied> {
+    pub(crate) fn state(&self) -> Result<MutexGuard<'_, State>, Denied> {
         // After a panic nobody knows what is still true.
         self.state.lock().map_err(|_| Denied::Broken)
     }
-    fn write(&self, event: Event, surely: bool) -> Result<(), Denied> {
+    pub(crate) fn write(&self, event: Event, surely: bool) -> Result<(), Denied> {
         let mut log = self.log.lock().map_err(|_| Denied::Audit)?;
         log.add(self.clock.wall(), event, surely)
     }
@@ -111,7 +113,11 @@ impl Shared {
             false => Ok(()),
         }
     }
-    fn lease<'a>(&self, state: &'a mut State, id: &LeaseId) -> Result<&'a mut Lease, Denied> {
+    pub(crate) fn lease<'a>(
+        &self,
+        state: &'a mut State,
+        id: &LeaseId,
+    ) -> Result<&'a mut Lease, Denied> {
         self.alive()?;
         let lease = state.leases.get_mut(id).ok_or(Denied::NoLease)?;
         if let Some(why) = lease.ended {
@@ -233,7 +239,7 @@ pub struct Given {
 
 /// The person at this computer. Only code that acts on their own click may
 /// have this; nothing that reads from another device.
-pub struct Owner(Arc<Shared>);
+pub struct Owner(pub(crate) Arc<Shared>);
 
 impl Owner {
     /// Allows one device something, from now on.
@@ -292,6 +298,7 @@ impl Owner {
                 input_began: false,
                 waiting: HashMap::new(),
                 used: Vec::new(),
+                open: None,
             },
         );
         Ok(id)
@@ -387,7 +394,7 @@ impl KillSwitch {
 mod sealed {
     pub trait Sealed {}
 }
-/// A level, as a type. There are four, and no other crate can add one.
+/// A level, as a type. There are five, and no other crate can add one.
 pub trait Level: sealed::Sealed {
     const SCOPE: Scope;
 }
@@ -406,7 +413,9 @@ levels! {
     /// Exact actions, each signed by a person.
     Level2SignedActionCards,
     /// Mouse and keyboard, for a short time.
-    Level3TimeBoxedGlass
+    Level3TimeBoxedGlass,
+    /// The person's own lines, and what a model does for them.
+    Level4Operator
 }
 
 /// What code that talks to other devices gets.
@@ -453,9 +462,9 @@ impl Gate {
 /// What one device may do now, at level `L`. The lease is looked at again for
 /// every request, so an old session is worth nothing once the lease has ended.
 pub struct Session<L: Level> {
-    shared: Arc<Shared>,
-    lease: LeaseId,
-    terms: Arc<Terms>,
+    pub(crate) shared: Arc<Shared>,
+    pub(crate) lease: LeaseId,
+    pub(crate) terms: Arc<Terms>,
     level: PhantomData<L>,
 }
 
@@ -525,7 +534,7 @@ impl<L: Level> Session<L> {
     }
 
     /// Counts a request. A device that asks without end loses its lease.
-    fn asked(&self) -> Result<(), Denied> {
+    pub(crate) fn asked(&self) -> Result<(), Denied> {
         let mut state = self.shared.state()?;
         let lease = self.shared.lease(&mut state, &self.lease)?;
         lease.asked += 1;
@@ -539,7 +548,7 @@ impl<L: Level> Session<L> {
         Err(why)
     }
     /// Writes down a refusal and passes it on.
-    fn answer<T>(
+    pub(crate) fn answer<T>(
         &self,
         action: Option<&Action>,
         nonce: Option<Nonce>,
@@ -552,7 +561,7 @@ impl<L: Level> Session<L> {
         Err(why)
     }
 
-    fn make_card(&self, job: Job) -> Result<ActionCard, Denied> {
+    pub(crate) fn make_card(&self, job: Job) -> Result<ActionCard, Denied> {
         self.wait_for(|nonce, made_at, expires_at| {
             let card = ActionCard {
                 host: self.shared.host,
@@ -577,7 +586,10 @@ impl<L: Level> Session<L> {
     }
     /// Makes a card with a nonce, a beginning and an end, writes it down and
     /// waits for it from now on.
-    fn wait_for<C>(&self, make: impl FnOnce(Nonce, u64, u64) -> (C, Event)) -> Result<C, Denied>
+    pub(crate) fn wait_for<C>(
+        &self,
+        make: impl FnOnce(Nonce, u64, u64) -> (C, Event),
+    ) -> Result<C, Denied>
     where
         for<'a> &'a C: Into<Card>,
     {
@@ -604,7 +616,7 @@ impl<L: Level> Session<L> {
     /// Uses up a card, if it is ours, unchanged, in time and signed by one of
     /// the person's keys. From then on it can never be used again, whatever
     /// happens next.
-    fn redeem<C: Signable>(&self, card: &C, approval: &Approval) -> Result<(), Denied>
+    pub(crate) fn redeem<C: Signable>(&self, card: &C, approval: &Approval) -> Result<(), Denied>
     where
         for<'a> &'a C: Into<Card>,
     {
@@ -641,7 +653,7 @@ impl<L: Level> Session<L> {
     }
 
     /// Uses up a card without doing what it says.
-    fn refuse_card(&self, nonce: Nonce) -> Result<(), Denied> {
+    pub(crate) fn refuse_card(&self, nonce: Nonce) -> Result<(), Denied> {
         self.asked()?;
         let mut state = self.shared.state()?;
         let lease = self.shared.lease(&mut state, &self.lease)?;
@@ -671,7 +683,8 @@ impl<L: Level> Session<L> {
             program,
             args: card.args.clone(),
             cwd,
-            sandbox: None,
+            bounds: Bounds::None,
+            typed: false,
         })
     }
 
@@ -681,7 +694,11 @@ impl<L: Level> Session<L> {
         {
             let mut state = shared.state()?;
             let lease = shared.lease(&mut state, &self.lease)?;
-            if lease.running >= MOST_RUNNING {
+            let most = match lease.terms.scope {
+                Scope::Level4Operator => 2 * MOST_RUNNING,
+                _ => MOST_RUNNING,
+            };
+            if lease.running >= most {
                 return Err(Denied::TooManyRunning);
             }
             let event = Event::Running {
@@ -691,7 +708,7 @@ impl<L: Level> Session<L> {
                     args: job.args.clone(),
                     cwd: text_of(&job.cwd),
                 },
-                sandboxed: job.sandbox.is_some(),
+                sandboxed: job.bounds != Bounds::None,
                 nonce,
             };
             shared.write(event, true)?;
@@ -724,6 +741,38 @@ impl<L: Level> Session<L> {
     }
 }
 
+impl<L: Level + Send + Sync + 'static> Session<L> {
+    /// Starts a job on a thread of its own.
+    pub(crate) fn go(
+        self: &Arc<Self>,
+        job: Job,
+        nonce: Option<Nonce>,
+        keys: Keys,
+        to: Arc<dyn Listener>,
+    ) -> Result<Stop, Denied> {
+        let running = self.begin(&job, nonce)?;
+        let (session, stop) = (self.clone(), Stop::default());
+        let asked = stop.clone();
+        let work = move || {
+            let end = || asked.0.load(Ordering::SeqCst) || session.check().is_err();
+            let ran = match session.check() {
+                Err(why) => Err(why),
+                Ok(()) => (session.shared.runner)
+                    .run_live(&job, &end, &keys, &to)
+                    .map_err(|_| Denied::CouldNotStart),
+            };
+            drop(running);
+            // It ran, whether or not that can still be written down.
+            let _ = session.finish(ran);
+            // Whoever hears of the end finds nothing of it left here.
+            drop(session);
+            to.ended(ran);
+        };
+        (std::thread::Builder::new().spawn(work)).map_err(|_| Denied::CouldNotStart)?;
+        Ok(stop)
+    }
+}
+
 /// Counts a running program down again, also after a panic.
 struct Running(Arc<Shared>, LeaseId);
 impl Drop for Running {
@@ -751,7 +800,7 @@ impl WatchedFile {
 /// Ends one live program. It ends as well when its lease does, or by the kill
 /// switch; dropping this does nothing.
 #[derive(Clone, Debug, Default)]
-pub struct Stop(Arc<AtomicBool>);
+pub struct Stop(pub(crate) Arc<AtomicBool>);
 impl Stop {
     pub fn stop(&self) {
         self.0.store(true, Ordering::SeqCst);
@@ -764,9 +813,9 @@ impl Session<Level1SandboxedOperator> {
     pub fn run(&self, action: &Action) -> Result<Outcome, Denied> {
         let outcome = self.asked().and_then(|()| {
             let job = self.plan(action)?;
-            match job.sandbox {
-                Some(_) => self.carry_out(&job, None).map(Outcome::Ran),
-                None => self.make_card(job).map(Outcome::NeedsApproval),
+            match job.bounds {
+                Bounds::None => self.make_card(job).map(Outcome::NeedsApproval),
+                _ => self.carry_out(&job, None).map(Outcome::Ran),
             }
         });
         self.answer(Some(action), None, outcome)
@@ -803,7 +852,11 @@ impl Session<Level1SandboxedOperator> {
             program: rule.program.clone(),
             args,
             cwd,
-            sandbox: boxed.then(|| folders.0.clone()),
+            bounds: match boxed {
+                true => Bounds::Reads(folders.0.clone()),
+                false => Bounds::None,
+            },
+            typed: false,
         })
     }
 }
@@ -817,7 +870,8 @@ impl Session<Level2SignedActionCards> {
                 program: Program::read(Path::new(&action.program))?,
                 args: action.args.clone(),
                 cwd: self.terms.folders.find_folder(&action.cwd)?,
-                sandbox: None,
+                bounds: Bounds::None,
+                typed: false,
             })
         });
         self.answer(Some(action), None, card)
@@ -896,28 +950,9 @@ impl Session<Level2SignedActionCards> {
         to: Arc<dyn Listener>,
     ) -> Result<Stop, Denied> {
         let nonce = Some(card.nonce);
-        let started = self.signed(card, approval).and_then(|job| {
-            let running = self.begin(&job, nonce)?;
-            let (session, stop) = (self.clone(), Stop::default());
-            let asked = stop.clone();
-            let work = move || {
-                let end = || asked.0.load(Ordering::SeqCst) || session.check().is_err();
-                let ran = match session.check() {
-                    Err(why) => Err(why),
-                    Ok(()) => (session.shared.runner)
-                        .run_live(&job, &end, &to)
-                        .map_err(|_| Denied::CouldNotStart),
-                };
-                drop(running);
-                // It ran, whether or not that can still be written down.
-                let _ = session.finish(ran);
-                // Whoever hears of the end finds nothing of it left here.
-                drop(session);
-                to.ended(ran);
-            };
-            (std::thread::Builder::new().spawn(work)).map_err(|_| Denied::CouldNotStart)?;
-            Ok(stop)
-        });
+        let started = self
+            .signed(card, approval)
+            .and_then(|job| self.go(job, nonce, Keys::default(), to));
         self.answer(None, nonce, started)
     }
 }

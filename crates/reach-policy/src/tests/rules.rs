@@ -231,7 +231,7 @@ fn level_1_runs_what_is_listed_with_real_paths_and_in_the_sandbox() {
         assert!(matches!(ran, Outcome::Ran(_)));
         let job = w.ran().pop().unwrap();
         assert_eq!(job.args, ["-l".to_string(), text(w.work.join("a.txt"))]);
-        assert_eq!(job.sandbox, Some(vec![w.work.clone()]));
+        assert_eq!(job.bounds, Bounds::Reads(vec![w.work.clone()]));
     }
     s.run(&w.ask("tool", &["off"])).unwrap();
     s.run(&w.ask("tool", &["-l"])).unwrap();
@@ -375,7 +375,9 @@ fn text_that_a_person_cannot_see_is_refused_everywhere() {
 fn insecure_pages_wrong_pages_and_absent_people_do_not_approve() {
     let w = World::new();
     let s = w.open::<Two>();
-    let people = Signer::all();
+    let mut people = Signer::all();
+    // A computer signs on no page.
+    people.retain(|p| p.kind != KeyKind::Computer);
     for person in &people {
         w.owner.add_approver(person.public()).unwrap();
     }

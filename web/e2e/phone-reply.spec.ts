@@ -132,7 +132,9 @@ const refuse = (page: Page, why: string) =>
     why,
   );
 const stored = (page: Page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("bloop.history") ?? "[]"));
+  page.evaluate(() =>
+    JSON.parse(localStorage.getItem("bloop.history") ?? "[]"),
+  );
 const noSideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 
@@ -160,7 +162,9 @@ for (const [label, width, height] of [
 
     // Nothing to send says so, and nothing reaches the engine.
     await send.click();
-    await expect(page.locator("[data-reply]").getByRole("alert")).toHaveText("Write something first.");
+    await expect(page.locator("[data-reply]").getByRole("alert")).toHaveText(
+      "Write something first.",
+    );
     expect(await replies(page)).toEqual([]);
 
     await field.fill("  Got it, thanks ");
@@ -177,7 +181,9 @@ for (const [label, width, height] of [
     await refuse(page, "Not delivered. Try again.");
     await field.fill("Missing slide 4");
     await send.click();
-    await expect(page.locator("[data-reply]").getByRole("alert")).toHaveText("Not delivered. Try again.");
+    await expect(page.locator("[data-reply]").getByRole("alert")).toHaveText(
+      "Not delivered. Try again.",
+    );
     await expect(field).toHaveValue("Missing slide 4");
     expect(await replies(page)).toHaveLength(1);
     await refuse(page, "");
@@ -185,7 +191,9 @@ for (const [label, width, height] of [
     // The request is answered as before.
     await page.getByRole("button", { name: "Accept" }).click();
     await push(page, { id: "in-1", state: "Complete", done: 3, total: 3 });
-    await page.getByRole("button", { name: "Remove r.txt from the list" }).click();
+    await page
+      .getByRole("button", { name: "Remove r.txt from the list" })
+      .click();
     await page.getByRole("button", { name: "Confirm remove r.txt" }).click();
 
     // The recent entry names the transfer; reply text is never stored.
@@ -201,9 +209,9 @@ for (const [label, width, height] of [
     // What was replied on the request is still shown during this visit.
     const thread = entry.getByRole("list", { name: "Replies with MacBook" });
     await expect(thread).toContainText("Got it, thanks");
-    await entry.getByRole("textbox", { name: "Reply to MacBook" }).fill(
-      "<b>Sent</b> the rest",
-    );
+    await entry
+      .getByRole("textbox", { name: "Reply to MacBook" })
+      .fill("<b>Sent</b> the rest");
     await entry.getByRole("button", { name: "Reply", exact: true }).click();
     await expect(thread.getByRole("listitem")).toHaveCount(2);
     await expect(thread).toContainText("<b>Sent</b> the rest");
@@ -241,7 +249,9 @@ test("after a reload the entry and its Reply field remain, reply text does not",
   const recent = page.getByRole("region", { name: "Recent" });
   let entry = recent.locator('[data-detail="kept"]');
   await entry.getByText("Details").click();
-  await entry.getByRole("textbox", { name: "Reply to MacBook" }).fill("Got it, thanks");
+  await entry
+    .getByRole("textbox", { name: "Reply to MacBook" })
+    .fill("Got it, thanks");
   await entry.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(
     entry.getByRole("list", { name: "Replies with MacBook" }),
@@ -251,19 +261,24 @@ test("after a reload the entry and its Reply field remain, reply text does not",
   await expect(page.getByRole("heading", { name: "Bloop" })).toBeVisible();
   await page.waitForFunction(
     () =>
-      typeof (window as unknown as { __mock: Mock }).__mock?.push === "function",
+      typeof (window as unknown as { __mock: Mock }).__mock?.push ===
+      "function",
   );
   // The entry is still listed, with the transfer id, and can be replied to again.
   const saved = await stored(page);
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ id: "kept", re: ID, device: MAC.id });
-  expect(JSON.stringify({ ...(await page.evaluate(() => ({ ...localStorage }))) })).not.toContain(
-    "Got it",
-  );
+  expect(
+    JSON.stringify({ ...(await page.evaluate(() => ({ ...localStorage }))) }),
+  ).not.toContain("Got it");
   entry = recent.locator('[data-detail="kept"]');
   await entry.getByText("Details").click();
-  await expect(entry.getByRole("textbox", { name: "Reply to MacBook" })).toBeVisible();
-  await expect(entry.getByRole("list", { name: "Replies with MacBook" })).toHaveCount(0);
+  await expect(
+    entry.getByRole("textbox", { name: "Reply to MacBook" }),
+  ).toBeVisible();
+  await expect(
+    entry.getByRole("list", { name: "Replies with MacBook" }),
+  ).toHaveCount(0);
   expect(await noSideways(page)).toBe(false);
   expect(errors).toEqual([]);
 });

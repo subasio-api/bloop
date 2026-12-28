@@ -15,28 +15,35 @@
 //! `pilot` carries what an agent at this computer asks for: it holds a lease like
 //! any device, and what it wants to do waits for the person's signature.
 mod board;
+mod far;
 mod glass;
+mod mind;
 pub mod pilot;
 mod place;
 mod pulse;
 mod rules;
 #[cfg(test)]
 mod tests;
+mod timeline;
+mod work;
 
 use super::*;
 use board::{Board, Run};
+pub use far::How;
+pub(crate) use far::Lines;
 pub use place::Place;
 use protocol::reach::{self as wire, Answer, Ask, Key, Rules};
 use reach_policy::{
     self as policy, Action as Command, Approval, ApproverKey, Denied, Folder, Gate, Given, Grant,
     KeyKind, KillSwitch, LeaseId, Level, Level0Observe, Level2SignedActionCards,
-    Level3TimeBoxedGlass, Nonce, Origin, Owner, PeerKey, Policy, Scope, Session, WatchedFile,
+    Level3TimeBoxedGlass, Level4Operator, Nonce, Origin, Owner, PeerKey, Policy, Scope, Session,
+    WatchedFile,
 };
 use std::{
     collections::HashMap,
     sync::{
         Weak,
-        atomic::{AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
     },
     time::SystemTime,
 };
@@ -62,6 +69,8 @@ const CONNECTIONS: usize = 8;
 const AT_ONCE: usize = 16;
 const LOOKS: usize = 4;
 const FILES: usize = 8;
+/// What the window here had stays this long after it was closed.
+const HERE_LASTS: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 60 });
 /// A file that keeps changing is told of this often.
 const FILE_AGAIN: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 10 });
 
@@ -90,6 +99,9 @@ pub enum May {
     /// See one window at a time and use it, until twenty minutes after the last
     /// touch.
     Glass,
+    /// Everything the person could do here themself, until they take it back. It is
+    /// locked until they sign on that device that it is them.
+    All,
 }
 
 /// What this computer's own window shows. `None` of it while Reach is off.
@@ -97,6 +109,8 @@ pub enum May {
 pub struct Overview {
     /// Only devices that are allowed something.
     pub devices: Vec<Allowed>,
+    /// A command or a task goes on, also after the device that began it locked.
+    pub works: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<Helper>,
 }
@@ -104,6 +118,8 @@ pub struct Overview {
 pub struct Allowed {
     pub key: String,
     pub leases: Vec<wire::Lease>,
+    /// It has everything, and the person there said just now that it is them.
+    pub open: bool,
     /// A key it wants to approve with, until the person here says yes or no.
     pub offer: Option<Key>,
     /// The page its approvals come from.
@@ -111,6 +127,15 @@ pub struct Allowed {
     pub runs: Vec<wire::Run>,
     /// The program whose window it sees right now.
     pub sees: Option<String>,
+}
+impl Overview {
+    /// The devices for which something can happen here right now, and not only
+    /// after an unlock there.
+    pub fn live(&self) -> impl Iterator<Item = &Allowed> {
+        self.devices
+            .iter()
+            .filter(|d| d.open || self.works || d.leases.iter().any(|l| l.may != "all"))
+    }
 }
 /// The agent the person let work here.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -154,6 +179,14 @@ struct Desk {
     looks: HashMap<LeaseId, Arc<Session<Level0Observe>>>,
     runs: HashMap<LeaseId, Watcher>,
     glasses: HashMap<LeaseId, Arc<Session<Level3TimeBoxedGlass>>>,
+    all: HashMap<LeaseId, work::Operator>,
+    work: Arc<work::Work>,
+    /// While a Level 4 lease is open, one lease of a lower level may stand beside it,
+    /// so that windows and the state of this computer are judged as ever.
+    beside: Vec<(LeaseId, Scope, LeaseId)>,
+    /// Devices whose first key counts by itself, since the person allowed them just
+    /// now.
+    fresh: HashMap<PeerKey, Instant>,
     /// Who sees a window now, and of which program.
     sees: Option<(PeerKey, String)>,
     offers: Vec<Offer>,
@@ -181,10 +214,70 @@ impl Kept for Level3TimeBoxedGlass {
         &mut desk.glasses
     }
 }
+impl Kept for Level4Operator {
+    fn of(desk: &mut Desk) -> &mut HashMap<LeaseId, Arc<Session<Self>>> {
+        &mut desk.all
+    }
+}
 impl Desk {
-    /// The policy judges the first time and refuses what is not `peer`'s.
+    fn has(&self, peer: PeerKey, scope: Scope) -> bool {
+        (self.gate.leases_of(peer).iter()).any(|g| g.scope == scope)
+    }
+    /// The policy judges the first time and refuses what is not `peer`'s. An open
+    /// lease of Level 4 stands for looking, and for windows.
     fn session<L: Kept>(&mut self, peer: PeerKey, lease: &str) -> Result<Arc<Session<L>>, Denied> {
-        let id = LeaseId::parse(lease).ok_or(Denied::NoLease)?;
+        let mut id = LeaseId::parse(lease).ok_or(Denied::NoLease)?;
+        if [Scope::Level0Observe, Scope::Level3TimeBoxedGlass].contains(&L::SCOPE)
+            && (self.gate.leases_of(peer).iter())
+                .any(|g| g.id == id && g.scope == Scope::Level4Operator)
+        {
+            self.kept::<Level4Operator>(peer, id)?.is_open()?;
+            id = self.stand_beside(peer, id, L::SCOPE)?;
+        }
+        self.kept(peer, id)
+    }
+    fn stand_beside(
+        &mut self,
+        peer: PeerKey,
+        id: LeaseId,
+        scope: Scope,
+    ) -> Result<LeaseId, Denied> {
+        let given = self.owner.leases();
+        let holds = |b: &(LeaseId, Scope, LeaseId)| given.iter().any(|g| g.id == b.2);
+        self.beside.retain(holds);
+        if let Some(b) = self.beside.iter().find(|b| (b.0, b.1) == (id, scope)) {
+            return Ok(b.2);
+        }
+        let new = self.owner.grant(&Grant {
+            peer,
+            scope,
+            folders: vec![],
+            programs: vec![],
+            touches: false,
+            lasts: scope.longest(),
+        })?;
+        self.beside.push((id, scope, new));
+        Ok(new)
+    }
+    /// What the device was really given, without what only stands beside it.
+    fn given(&self, of: Option<PeerKey>) -> Vec<Given> {
+        let mut all = self.owner.leases();
+        all.retain(|g| of.is_none_or(|p| g.peer == p) && self.beside.iter().all(|b| b.2 != g.id));
+        all
+    }
+    /// The key the person said yes to counts, in the place of the one before.
+    fn accept(&mut self, peer: PeerKey, id: &str) -> Result<(), Denied> {
+        for old in self.offers.iter().filter(|o| o.peer == peer && o.taken) {
+            (self.owner).remove_approver(old.checked.kind, &old.checked.id)?;
+        }
+        self.offers.retain(|o| o.peer != peer || o.key.id == id);
+        let offer = self.offers.iter_mut().find(|o| o.peer == peer);
+        let offer = offer.ok_or(Denied::Broken)?;
+        self.owner.add_approver(offer.checked.clone())?;
+        offer.taken = true;
+        Ok(())
+    }
+    fn kept<L: Kept>(&mut self, peer: PeerKey, id: LeaseId) -> Result<Arc<Session<L>>, Denied> {
         if let Some(s) = L::of(self).get(&id).filter(|s| s.peer() == peer) {
             s.check()?;
             return Ok(s.clone());
@@ -205,17 +298,24 @@ impl Desk {
                 self.pilot = None;
             }
         }
+        // What stands beside a lease goes when that is locked.
+        for b in std::mem::take(&mut self.beside) {
+            match self.all.get(&b.0).is_some_and(|s| s.is_open().is_ok()) {
+                true => self.beside.push(b),
+                false => drop(self.owner.revoke(b.2)),
+            }
+        }
         let given = self.owner.leases();
         let holds = |id: &LeaseId| given.iter().any(|g| g.id == *id);
         self.looks.retain(|id, _| holds(id));
         self.runs.retain(|id, _| holds(id));
         self.glasses.retain(|id, _| holds(id));
+        self.all.retain(|id, _| holds(id));
         self.files.retain(|f| holds(&f.lease));
         self.board.forget(|run| !holds(&run.lease));
         let owner = &self.owner;
         self.offers.retain(|o| {
-            let runs = |g: &Given| g.peer == o.peer && g.scope == Scope::Level2SignedActionCards;
-            let keep = given.iter().any(runs);
+            let keep = given.iter().any(|g| g.peer == o.peer && signs(g));
             if !keep && o.taken {
                 let _ = owner.remove_approver(o.checked.kind, &o.checked.id);
             }
@@ -243,6 +343,11 @@ impl Desk {
     }
 }
 
+/// Whether the lease is for something the person signs.
+fn signs(g: &Given) -> bool {
+    [Scope::Level2SignedActionCards, Scope::Level4Operator].contains(&g.scope)
+}
+
 /// This computer's side of Reach, in the hands of the person at it. Drop it,
 /// or [`Reach::stop`] it, and nothing of it is left.
 pub struct Reach {
@@ -254,6 +359,10 @@ pub struct Reach {
     kill: Mutex<Option<KillSwitch>>,
     /// How often it was stopped.
     stops: AtomicU64,
+    /// What was saved was read.
+    restored: AtomicBool,
+    /// When the window here last wanted something.
+    here_at: Mutex<Option<Instant>>,
     changed: watch::Sender<u64>,
     looks: Semaphore,
     connections: Semaphore,
@@ -279,6 +388,8 @@ impl Reach {
             desk: Mutex::default(),
             kill: Mutex::default(),
             stops: AtomicU64::new(0),
+            restored: AtomicBool::new(false),
+            here_at: Mutex::default(),
             changed: watch::channel(0).0,
             looks: Semaphore::new(LOOKS),
             connections: Semaphore::new(CONNECTIONS),
@@ -325,14 +436,26 @@ impl Reach {
     /// before is replaced. It may take a moment, so not on a thread that
     /// answers others.
     pub fn allow(self: &Arc<Self>, device: &str, may: May, lasts: Duration) -> Result<()> {
+        self.allow_since(device, may, lasts, self.stops.load(SeqCst))
+    }
+    /// `stops`: how often it was stopped when the person said this.
+    fn allow_since(
+        self: &Arc<Self>,
+        device: &str,
+        may: May,
+        lasts: Duration,
+        stops: u64,
+    ) -> Result<()> {
         let peer = peer_key(device)?;
+        let all = may == May::All;
         let (scope, folders) = match may {
             May::Look => (Scope::Level0Observe, vec![]),
             May::Run(at) => (Scope::Level2SignedActionCards, vec![Folder::Any(at)]),
             May::Glass => (Scope::Level3TimeBoxedGlass, vec![]),
+            May::All => (Scope::Level4Operator, vec![]),
         };
+        let lasts = if all { scope.longest() } else { lasts };
         // What the person clicked before a stop does not outlast it.
-        let stops = self.stops.load(SeqCst);
         let stopped = || self.stops.load(SeqCst) != stops;
         let mut desk = self.desk.lock().map_err(|_| Denied::Broken)?;
         if stopped() {
@@ -340,7 +463,7 @@ impl Reach {
         }
         // Used by itself, or everything ended just now.
         if (self.kill.lock().unwrap().as_ref()).is_some_and(KillSwitch::was_used) {
-            *desk = None;
+            self.close(&mut desk);
         }
         let began = desk.is_none();
         let at = match &mut *desk {
@@ -363,9 +486,22 @@ impl Reach {
             touches: false,
             lasts,
         };
-        let given = at.owner.grant(&grant);
+        let mut given = at.owner.grant(&grant);
+        // What cannot be saved would be gone after a restart without a word.
+        if all
+            && !self.is_here(peer)
+            && let Ok(new) = given
+        {
+            match self.remember(device, None) {
+                Ok(()) => drop(at.fresh.insert(peer, Instant::now())),
+                Err(why) => {
+                    let _ = at.owner.revoke(new);
+                    given = Err(why);
+                }
+            }
+        }
         if let Ok(new) = &given {
-            let old = at.gate.leases_of(peer);
+            let old = at.given(Some(peer));
             for g in old.iter().filter(|g| g.scope == scope && g.id != *new) {
                 let _ = at.owner.revoke(g.id);
             }
@@ -398,6 +534,7 @@ impl Reach {
             }
         };
         *self.kill.lock().unwrap() = Some(kill);
+        let work = work::Work::new(&folder);
         Ok(Desk {
             owner,
             gate,
@@ -405,6 +542,10 @@ impl Reach {
             looks: HashMap::new(),
             runs: HashMap::new(),
             glasses: HashMap::new(),
+            all: HashMap::new(),
+            work,
+            beside: vec![],
+            fresh: HashMap::new(),
             sees: None,
             offers: vec![],
             files: vec![],
@@ -413,21 +554,29 @@ impl Reach {
         })
     }
     fn close(&self, desk: &mut Option<Desk>) {
-        *desk = None;
+        if let Some(desk) = desk.take() {
+            desk.work.mind.get_no_more();
+            desk.work.line.close();
+        }
         *self.kill.lock().unwrap() = None;
     }
     /// Takes back everything one device was allowed. What it runs ends.
     pub fn end(&self, device: &str) -> Result<()> {
         let peer = peer_key(device)?;
-        let ended = self.desk(|d| {
-            let ended = d.owner.revoke_device(peer);
-            d.tidy();
-            ended
-        });
+        let ended = {
+            let mut desk = self.desk.lock().map_err(|_| Denied::Broken)?;
+            self.forget(Some(device));
+            desk.as_mut().map(|d| {
+                let ended = d.owner.revoke_device(peer);
+                d.fresh.remove(&peer);
+                d.tidy();
+                ended
+            })
+        };
         self.change();
         match ended {
-            Err(Denied::NoLease) => Ok(()),
-            ended => Ok(ended?),
+            None | Some(Err(Denied::NoLease)) => Ok(()),
+            Some(ended) => Ok(ended?),
         }
     }
     /// The same for every device that `own` does not know as the person's.
@@ -436,7 +585,7 @@ impl Reach {
             // The agent is no device. It ends with its phone.
             let agent = d.pilot.as_ref().map(|seat| seat.pilot.peer);
             let mut given = d.owner.leases();
-            given.retain(|g| Some(g.peer) != agent);
+            given.retain(|g| Some(g.peer) != agent && !self.is_here(g.peer));
             Ok(given)
         });
         for g in given.unwrap_or_default() {
@@ -446,13 +595,21 @@ impl Reach {
             }
         }
     }
-    /// Everything ends now: all that was allowed, and all that runs. It asks
-    /// nobody, and refusing begins before anything here can wait.
+    /// Everything ends now: all that was allowed, also what was saved, and all that
+    /// runs. It asks nobody, and refusing begins before anything here can wait.
     pub fn stop(&self) {
+        self.end_all(true);
+    }
+    /// `forget`: the person wants it. Otherwise only Bloop ends, and what they
+    /// allowed until they say otherwise is there again when it begins.
+    fn end_all(&self, forget: bool) {
         self.refuse();
         let mut desk = self.desk.lock().unwrap_or_else(|e| e.into_inner());
         // Whatever was being allowed at that moment.
         self.refuse();
+        if forget {
+            self.forget(None);
+        }
         self.close(&mut desk);
         drop(desk);
         self.change();
@@ -469,10 +626,10 @@ impl Reach {
     /// is about to end. Whether they all ended in time.
     pub fn stop_and_wait(&self, most: Duration) -> bool {
         self.refuse();
-        let board = self.desk(|d| Ok(d.board.clone()));
-        self.stop();
+        let busy = self.desk(|d| Ok((d.board.clone(), d.work.clone())));
+        self.end_all(false);
         let until = Instant::now() + most;
-        while board.as_ref().is_ok_and(|b| b.running() > 0) {
+        while (busy.as_ref()).is_ok_and(|(b, w)| b.running() + w.running() > 0) {
             if Instant::now() > until {
                 return false;
             }
@@ -493,14 +650,11 @@ impl Reach {
                 return Ok(());
             }
             // One key for each device: the new one stands for the old.
-            for old in d.offers.iter().filter(|o| o.peer == peer && o.taken) {
-                (d.owner).remove_approver(old.checked.kind, &old.checked.id)?;
+            d.accept(peer, id)?;
+            if d.has(peer, Scope::Level4Operator) {
+                let key = d.offers.iter().find(|o| o.peer == peer).map(|o| &o.key);
+                self.remember(device, key)?;
             }
-            d.offers.retain(|o| o.peer != peer || o.key.id == id);
-            let offer = d.offers.iter_mut().find(|o| o.peer == peer);
-            let offer = offer.ok_or(Denied::Broken)?;
-            d.owner.add_approver(offer.checked.clone())?;
-            offer.taken = true;
             Ok(())
         });
         self.change();
@@ -605,7 +759,10 @@ impl Reach {
         let view = self.desk(|d| {
             let mut devices: Vec<Allowed> = vec![];
             let mut agent = None;
-            for g in d.owner.leases() {
+            for g in d.given(None) {
+                if self.is_here(g.peer) {
+                    continue;
+                }
                 if let Some(seat) = d.pilot.as_ref().filter(|s| s.pilot.peer == g.peer) {
                     agent = Some(seat.pilot.helper(g.expires_at));
                     continue;
@@ -619,6 +776,7 @@ impl Reach {
                 devices.push(Allowed {
                     key,
                     leases: vec![lease(&g)],
+                    open: (d.all.values()).any(|s| s.peer() == g.peer && s.is_open().is_ok()),
                     offer: of(false).map(|o| o.key.clone()),
                     approves: of(true).map(|o| o.key.origin.clone()),
                     runs: d.board.runs_of(g.peer),
@@ -626,7 +784,12 @@ impl Reach {
                         .and_then(|(p, app)| (*p == g.peer).then(|| app.clone())),
                 });
             }
-            Ok(Overview { devices, agent })
+            let works = d.works();
+            Ok(Overview {
+                devices,
+                works,
+                agent,
+            })
         });
         view.unwrap_or_default()
     }
@@ -640,7 +803,7 @@ impl Reach {
                 mut all => all.next().map(|_| "waiting"),
             };
             Ok(Answer::Allowed {
-                leases: d.gate.leases_of(peer).iter().map(lease).collect(),
+                leases: d.given(Some(peer)).iter().map(lease).collect(),
                 approves: approves.unwrap_or("no").into(),
                 runs: d.board.runs_of(peer),
                 notices: d.board.notices_of(peer),
@@ -657,9 +820,13 @@ impl Reach {
             agent: None,
         })
     }
-    fn answer(&self, peer: PeerKey, ask: Ask) -> Answer {
+    fn answer(self: &Arc<Self>, peer: PeerKey, ask: Ask) -> Answer {
         let answer = match ask {
-            Ask::Hello | Ask::Look { .. } | Ask::Follow { .. } | Ask::Glass { .. } => {
+            Ask::Hello
+            | Ask::Look { .. }
+            | Ask::Follow { .. }
+            | Ask::Glass { .. }
+            | Ask::Events { .. } => {
                 return Answer::no("broken");
             }
             Ask::Windows { lease } => self.windows_for(peer, &lease),
@@ -698,6 +865,7 @@ impl Reach {
                 text,
             } => self.show_agent(peer, &lease, window, &text),
             Ask::Stop { run } => self.stop_run_of(peer, &run),
+            ask => self.operate(peer, ask),
         };
         answer.unwrap_or_else(why)
     }
@@ -753,11 +921,27 @@ impl Reach {
     fn offer(&self, peer: PeerKey, key: Key) -> Result<Answer, Denied> {
         let checked = check_key(&key)?;
         let said = self.desk(|d| {
-            let runs = |g: &Given| g.scope == Scope::Level2SignedActionCards;
-            if !d.gate.leases_of(peer).iter().any(runs) {
+            if !d.gate.leases_of(peer).iter().any(signs) {
                 return Err(Denied::NoLease);
             }
             if d.offers.iter().any(|o| o.peer == peer && o.key == key) {
+                return Ok(Answer::Done);
+            }
+            // The person here said yes to this device just now, and it had no key yet.
+            let fresh = d.fresh.remove(&peer);
+            if fresh.is_some_and(|at| at.elapsed() < work::FRESH)
+                && !d.offers.iter().any(|o| o.peer == peer && o.taken)
+            {
+                let id = key.id.clone();
+                self.remember(&peer.0.to_string(), Some(&key))?;
+                d.offers.retain(|o| o.peer != peer);
+                d.offers.push(Offer {
+                    peer,
+                    key,
+                    checked,
+                    taken: false,
+                });
+                d.accept(peer, &id)?;
                 return Ok(Answer::Done);
             }
             // The last one asked for is the one the person here is asked about.
@@ -831,9 +1015,17 @@ impl Reach {
         }
     }
 }
+impl Reach {
+    /// Only the window here had something, and it is closed and nothing runs for it.
+    fn only_here(&self, d: &Desk) -> bool {
+        let quiet = (self.here_at.lock().unwrap()).is_none_or(|at| at.elapsed() > HERE_LASTS);
+        let busy = d.work.running() > 0 || d.work.mind.is_getting();
+        quiet && !busy && d.owner.leases().iter().all(|g| self.is_here(g.peer))
+    }
+}
 impl Drop for Reach {
     fn drop(&mut self) {
-        self.stop();
+        self.end_all(false);
     }
 }
 
@@ -850,16 +1042,20 @@ async fn keep(reach: Weak<Reach>, desk: Weak<()>) {
             let mut desk = reach.desk.lock().ok()?;
             let at = desk.as_mut()?;
             at.watch(Instant::now());
-            let more = at.tidy();
-            let now: Vec<LeaseId> = at.owner.leases().iter().map(|g| g.id).collect();
+            let more = at.tidy() && !reach.only_here(at);
+            let open = |id: &LeaseId| at.all.get(id).is_some_and(|s| s.is_open().is_ok());
+            let now = at.owner.leases().into_iter().map(|g| (g.id, open(&g.id)));
+            let now: Vec<(LeaseId, bool)> = now.collect();
+            let work = at.work.clone();
             // Its programs are given the time to end before it goes.
-            if !more && at.board.running() == 0 {
+            if !more && at.board.running() + at.work.running() == 0 {
                 reach.close(&mut desk);
                 drop(desk);
                 reach.change();
                 return None;
             }
             drop(desk);
+            work.line.save_sometimes();
             Some((now, reach))
         });
         let Ok(Some((now, reach))) = looked.await else {
@@ -877,6 +1073,7 @@ fn lease(g: &Given) -> wire::Lease {
         may: match g.scope {
             Scope::Level2SignedActionCards => "run",
             Scope::Level3TimeBoxedGlass => "glass",
+            Scope::Level4Operator => "all",
             _ => "look",
         }
         .into(),
@@ -896,6 +1093,15 @@ fn check_key(key: &Key) -> Result<ApproverKey, Denied> {
     let kind = match key.kind.as_str() {
         "passkey" => KeyKind::Passkey,
         "web-crypto" => KeyKind::WebCrypto,
+        "computer" => {
+            let point = bytes(&key.point)?.try_into();
+            return Ok(ApproverKey {
+                id: bytes(&key.id)?,
+                kind: KeyKind::Computer,
+                key: policy::PublicKey::Ed25519(point.map_err(|_| Denied::BadGrant)?),
+                origin: Origin::computer(),
+            });
+        }
         _ => return Err(Denied::BadGrant),
     };
     let origin = Origin::parse(&key.origin)?;
@@ -951,6 +1157,14 @@ impl Node {
     pub fn set_reach(&self, reach: Arc<Reach>) {
         self.reach.send_replace(Some(reach));
         self.reach_only_own();
+    }
+    /// Gives the person's devices back what was allowed until they say otherwise.
+    /// Waits for the disk.
+    pub fn restore_reach(&self) {
+        let reach = self.reach.borrow().clone();
+        if let Some(reach) = reach {
+            reach.restore(|device| self.own_device(device));
+        }
     }
     /// Takes back what a device was allowed that is not the person's any more.
     pub fn reach_only_own(&self) {
@@ -1015,6 +1229,10 @@ impl Node {
                 Some(Ask::Look { lease }) => self.look(reach, device, peer, &lease, &mut s).await?,
                 Some(Ask::Follow { run, from }) => {
                     self.follow(reach, device, peer, &run, from, &mut s).await?
+                }
+                Some(Ask::Events { lease, book, after }) => {
+                    let own = || self.own_device(device);
+                    reach.tell(peer, &lease, book, after, own, &mut s).await?
                 }
                 Some(Ask::Glass { lease, window }) => {
                     return self

@@ -87,3 +87,31 @@ is open. Use a test build with its own data, and a phone added to the Home Scree
 
 ## Mac signing
 - [ ] `docs/mac-signing.md`, the permission across two updates.
+
+# 1.1.0 device tests: Reach
+
+Not run yet. The automated checks use a stand-in passkey, and one Mac. Every line here
+needs the real thing. Use a test build with its own data.
+
+## iPhone to Mac
+- [ ] Mac: Reach, Allow beside the iPhone. iPhone: Reach, open the Mac, Set up. Face ID asks once.
+- [ ] Unlock with Face ID. `echo hello` runs at once. `rm` of a test file asks for Face ID again.
+- [ ] Terminal: Face ID, then type `top`, leave with q. Turn the phone: it fits again.
+- [ ] Start `sleep 60; echo done`, lock the phone, come back: the rest is there once.
+- [ ] Windows: open one and tap in it.
+- [ ] Leave it for 15 minutes: it is locked. Restart Bloop on the Mac: still allowed, and locked.
+- [ ] Stop with the shortcut: the phone says that nothing is allowed.
+
+## The model, on the Mac
+- [ ] Ask without a model: size, free space and license are shown before anything is downloaded.
+- [ ] "Open Calculator", "Which files here are the largest?", "Rename all .jpeg to .jpg". Undo the last one.
+- [ ] On its own: something that needs a yes is listed at the end and was not done.
+
+## iPhone to Windows
+- [ ] The same as above with PowerShell. The terminal is the real one, with colors.
+- [ ] The model asks before every command that changes something.
+
+## Computer to computer
+- [ ] Mac to Windows: Allow on the PC, open it on the Mac, Touch ID or password.
+- [ ] Windows to Mac: Windows Hello.
+- [ ] A computer with 1.0.3: the page says to update it.

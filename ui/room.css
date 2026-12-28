@@ -1,0 +1,518 @@
+/* The conversation with a computer, on the phone and on the desktop. Colors come
+   from whoever shows it. */
+.rm {
+  --ansi-black: #6b7583;
+  --ansi-red: #ff8f7d;
+  --ansi-green: #64cf9e;
+  --ansi-yellow: #e5c07b;
+  --ansi-blue: #78acff;
+  --ansi-magenta: #d8a0f0;
+  --ansi-cyan: #6fd3dd;
+  --ansi-white: #d4d9e1;
+  --rm-out: #0b0d10;
+  --rm-ink: #e6e9ef;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  min-width: 0;
+}
+.rm pre,
+.rm code,
+.rm .code {
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 13px;
+}
+.rm button {
+  min-height: 40px;
+}
+.rm button svg,
+.rm-did svg,
+.rm-asks svg,
+.rm-line > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.rm small {
+  color: var(--muted);
+}
+.rm .grow {
+  flex: 1;
+  min-width: 0;
+}
+.rm .clip {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rm .bad {
+  color: var(--bad);
+}
+.rm button.plain {
+  background: none;
+  border-color: transparent;
+  color: var(--muted);
+  padding: 0 8px;
+}
+.rm-list {
+  flex: 1;
+  min-height: 160px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.rm-list > * {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.rm-note {
+  margin: 0;
+  color: var(--muted);
+}
+.rm-run {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--panel);
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.rm-run > * {
+  min-width: 0;
+}
+.rm-run header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  border: 0;
+  padding: 0;
+}
+.rm-run header code {
+  flex: 1 1 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-weight: 600;
+}
+.rm-run header small {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.rm-run header small svg {
+  width: 14px;
+  height: 14px;
+  color: var(--ok);
+}
+.rm-run.bad header small,
+.rm-run.bad header small svg {
+  color: var(--bad);
+}
+.rm-run.bad {
+  color: inherit;
+}
+.rm-run pre,
+.rm-says pre,
+.rm-did pre,
+.rm-yes pre {
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 50vh;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--rm-out);
+  color: var(--rm-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rm-under {
+  display: flex;
+  gap: 16px;
+}
+.rm .rm-under button.plain {
+  min-height: 32px;
+  padding: 0;
+  font-size: 13px;
+}
+.rm-spin {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--focus);
+  animation: rm-beat 1.2s ease-in-out infinite;
+}
+@keyframes rm-beat {
+  50% {
+    opacity: 0.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rm-spin {
+    animation: none;
+  }
+}
+.rm-type {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.rm-type input {
+  flex: 1;
+  min-width: 0;
+}
+.rm-asked {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+.rm-asked p {
+  margin: 0;
+  justify-self: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rm-asked small {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+}
+.rm-says {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rm-line,
+.rm-did,
+.rm-did summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-width: 0;
+}
+.rm-line small {
+  display: block;
+}
+details.rm-did {
+  display: block;
+}
+.rm-did {
+  color: var(--muted);
+}
+.rm-did summary {
+  cursor: pointer;
+  min-height: 32px;
+}
+.rm-did .add {
+  color: var(--ansi-green);
+}
+.rm-did .del {
+  color: var(--ansi-red);
+}
+.rm-asks {
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.rm-asks > * {
+  min-width: 0;
+}
+.rm-asks strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rm-asks p {
+  margin: 0;
+}
+.rm-asks code {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.rm-asks.yes,
+.rm-asks.no {
+  border-color: var(--line);
+  color: var(--muted);
+}
+.rm-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.rm-pair button {
+  justify-content: center;
+}
+.rm-yes,
+.rm-model {
+  flex: none;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.rm-yes > *,
+.rm-model > * {
+  min-width: 0;
+  margin: 0;
+}
+.rm-yes h2,
+.rm-model h2 {
+  font-size: 17px;
+}
+.rm-yes h2:focus-visible {
+  outline: none;
+}
+.rm-model button {
+  justify-content: center;
+}
+.rm-model progress {
+  width: 100%;
+}
+.rm-there {
+  display: grid;
+  gap: 8px;
+}
+.rm-say {
+  flex: none;
+  display: grid;
+  gap: 8px;
+}
+.rm-say > * {
+  min-width: 0;
+  margin: 0;
+}
+.rm-say > form.rm-ask {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.rm-say textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 48px;
+  max-height: 160px;
+  padding: 12px;
+  resize: none;
+  field-sizing: content;
+}
+.rm-send {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  justify-content: center;
+}
+.rm-tabs,
+.rm-how {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.rm-tabs [role="tablist"] {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.rm-tabs [role="tab"] {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+}
+.rm-tabs [role="tab"][aria-selected="true"] {
+  background: var(--panel);
+  color: var(--ink);
+  font-weight: 600;
+}
+.rm-how > button.plain {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.rm-how > button.plain:first-child {
+  flex: 0 1 auto;
+  max-width: calc(100% - 80px);
+  padding-left: 0;
+}
+.rm-how select {
+  width: auto;
+}
+.rm-net {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+}
+.rm-net input {
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+}
+.rm-full {
+  flex: 1;
+}
+.rm-term {
+  flex: 1;
+  min-height: 240px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #0b0d10;
+  overflow: hidden;
+}
+.rm-keys {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+.rm-keys button {
+  flex: none;
+}
+.rm-tabs button,
+.rm-how button,
+.rm-how select {
+  font-size: 14px;
+}
+@media (max-width: 420px) {
+  .rm-tabs {
+    gap: 6px;
+  }
+  .rm-tabs button {
+    padding: 0 8px;
+    gap: 5px;
+  }
+  .rm-tabs .grow {
+    flex: 1 1 0;
+  }
+  .rm-tabs svg {
+    display: none;
+  }
+}
+
+/* One line about how the computer is doing. */
+.rm-doing {
+  flex: none;
+  color: var(--muted);
+  font-size: 13px;
+}
+.rm-doing summary {
+  cursor: pointer;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.rm-doing[open] {
+  display: grid;
+  gap: 10px;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+.rm-doing ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rm-doing li {
+  display: flex;
+  gap: 12px;
+}
+.rm-meter {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+}
+.rm-meter progress {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+.rm-model h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.rm button.rm-window {
+  display: flex;
+  justify-content: flex-start;
+  gap: 12px;
+  text-align: left;
+  min-width: 0;
+}
+.window-page {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.window-page > * {
+  min-width: 0;
+}
+/* A finger must not make the page larger by touching a small field. */
+@media (pointer: coarse) {
+  .rm input[type="text"],
+  .rm textarea,
+  .rm select {
+    font-size: 16px;
+  }
+}
+
+/* The two apps each have rules of their own for these; here both look the same. */
+.rm label {
+  width: auto;
+  min-height: 0;
+  border: 0;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.rm label.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.rm select {
+  min-height: 40px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+.rm-ask textarea {
+  margin: 0;
+}
+.rm-model > * {
+  min-width: 0;
+}

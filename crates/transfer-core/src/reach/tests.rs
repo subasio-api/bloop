@@ -1,5 +1,7 @@
 //! One device asking another, over a real connection.
+mod far;
 mod seen;
+mod work;
 
 use super::*;
 use crate::people::{Kind, Tier};
