@@ -18,7 +18,7 @@ jobs:
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
-    timeout-minutes: 55
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -55,16 +55,28 @@ jobs:
         with:
           components: rustfmt,clippy
       - uses: swatinem/rust-cache@v2
+      # Whatever compiles runs in the same shell as in verify.yml. In Git's bash,
+      # Perl has too few modules to build OpenSSL.
       - run: npm run build
+        shell: pwsh
       - run: cargo fmt --all --check
+        shell: pwsh
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        shell: pwsh
       # Calls are judged by the millisecond, so nothing else runs beside them.
       - run: cargo test --workspace --locked --no-fail-fast -- --skip call::tests
+        shell: pwsh
       - run: cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests
+        shell: pwsh
       - name: Build Windows installers
+        run: npm run tauri build -- --bundles msi,nsis
+        shell: pwsh
+      - name: Build the signature check
+        run: cargo build --locked -p bloop-desktop --example verify_update
+        shell: pwsh
+      - name: Collect Windows installers
         run: |
           set -eu
-          npm run tauri build -- --bundles msi,nsis
           cp target/release/bundle/nsis/*-setup.exe target/release/bundle/msi/*.msi dist-release/
       - name: Sign Windows installers
         env:
@@ -76,7 +88,7 @@ jobs:
             node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "${GITHUB_REF_NAME#v}" "$file"
           done
       - name: Verify signed versions against embedded key
-        run: cargo run --locked -p bloop-desktop --example verify_update -- dist-release/Bloop.app.tar.gz dist-release/*.exe dist-release/*.msi
+        run: ./target/debug/examples/verify_update.exe dist-release/Bloop.app.tar.gz dist-release/*.exe dist-release/*.msi
       - name: Generate feed and publish verified draft
         env:
           GH_TOKEN: ${{ github.token }}
