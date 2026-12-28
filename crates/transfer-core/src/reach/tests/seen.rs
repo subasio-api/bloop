@@ -225,8 +225,11 @@ async fn it_ends_when_nobody_touches_it() {
     sleep(Duration::from_secs(1)).await;
     assert!(seen.world.open.load(SeqCst) > 0, "touching keeps it");
     w.over("expired").await;
-    // Said before anything about another one being shown.
-    assert_eq!(seen.ask_for(CODE).await.0, no("expired"));
+    // Said before anything about another one being shown. Within a second what
+    // ended is cleared away, and then there is no such permission any more.
+    let again = seen.ask_for(CODE).await.0;
+    let refused = [no("expired"), no("no-lease")];
+    assert!(refused.contains(&again), "{again:?}");
     seen.world.closed().await;
 }
 
