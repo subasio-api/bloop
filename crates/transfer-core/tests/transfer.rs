@@ -588,6 +588,58 @@ async fn interrupted_holds_carry_on() -> anyhow::Result<()> {
     .await??;
     Ok(())
 }
+/// A slow computer still has the end of a file to read when the connection
+/// goes. It then has all of it but cannot say so, and keeps it for when the
+/// sender dials again, instead of having it all sent a second time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hold_read_to_its_end_after_the_link_went_is_kept() -> anyhow::Result<()> {
+    timeout(Duration::from_secs(60), async {
+        let d = tempfile::tempdir()?;
+        let dir = d.path();
+        let out = dir.join("out");
+        let (a, _) = Node::bind(dir.join("tx"), out.clone(), true).await?;
+        let (b, mut events) = Node::bind(dir.join("rx"), out.clone(), true).await?;
+        trust_to_hold(&b, &a, None);
+        a.known.lock().unwrap().push(b.endpoint.id().to_string());
+        b.set_idle(Duration::from_secs(61));
+        let vault = dir.join("rx/Held.noindex");
+        // So even that all of it fits into what waits to be read.
+        let bytes = vec![7; 24 * CHUNK + 17];
+        let src = dir.join("even.bin");
+        fs::write(&src, &bytes)?;
+        let sender = a.push(local(&b), prepare(vec![src])?)?;
+        let id = until(&mut events, |p| p.state == "Holding").await.id;
+        let job = b.jobs.lock().unwrap()[&id].clone();
+        job.action.send_replace(Action::Pause);
+        while sender.snapshot().done < bytes.len() as u64 {
+            sleep(Duration::from_millis(2)).await
+        }
+        sleep(Duration::from_millis(100)).await;
+        assert!(job.snapshot().done < bytes.len() as u64, "still reading");
+        // It reads on, and the connection goes right after.
+        job.action.send_replace(Action::Run);
+        sleep(Duration::from_millis(5)).await;
+        sender.action.send_replace(Action::Pause);
+        sender.disconnect();
+        reaches(&b, &id, "Reconnecting").await;
+        assert_eq!(job.snapshot().done, bytes.len() as u64, "all was read");
+        assert_eq!(fs::read_dir(&vault)?.count(), 2, "what arrived is kept");
+        sender.action.send_replace(Action::Run);
+        let end = until(&mut events, |p| p.id == id && ended(&p.state)).await;
+        assert_eq!(end.state, "Held");
+        assert_eq!(end.resumed, bytes.len() as u64, "nothing is sent twice");
+        sender.wait().await?;
+        let held = b.held();
+        assert_eq!(held.len(), 1);
+        b.unpack_held(&held[0].id, &[0].into())?;
+        assert_eq!(fs::read(out.join("even.bin"))?, bytes);
+        a.endpoint.close().await;
+        b.endpoint.close().await;
+        Ok::<_, anyhow::Error>(())
+    })
+    .await??;
+    Ok(())
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn restore_and_revoke() -> anyhow::Result<()> {
     timeout(Duration::from_secs(50), async {

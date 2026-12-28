@@ -1071,6 +1071,13 @@ impl Node {
             anyhow::Ok(())
         }
         .await;
+        // What waited to be read is still read after the connection went. The
+        // sender cannot hear then that all of it is here, so it stays open
+        // for when the sender dials again.
+        let filled = filled.and_then(|()| match c.close_reason() {
+            Some(gone) => Err(gone.into()),
+            None => Ok(()),
+        });
         let sealed: Result<hold::Held> = match filled {
             Ok(()) => match Arc::try_unwrap(bundle) {
                 Ok(b) => tokio::task::spawn_blocking(move || b.seal())
