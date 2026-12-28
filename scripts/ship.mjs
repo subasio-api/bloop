@@ -70,6 +70,8 @@ run(
 run("cargo", "test", "--workspace", "--locked");
 // The same certificate every time, or macOS takes the update for another app.
 const signer = get("sh", "scripts/mac-signing.sh", "identity");
+// Cargo does not notice new flags for C, and would keep what it built before.
+run("cargo", "clean", "--release", "-p", "opusic-sys");
 execFileSync("npm", ["run", "tauri", "build", "--", "--bundles", "app,dmg"], {
   stdio: "inherit",
   env: { ...cleanBuildEnv(), APPLE_SIGNING_IDENTITY: signer },
