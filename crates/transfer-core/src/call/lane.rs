@@ -5,8 +5,9 @@
 //! other. Instead every connection's congestion controller is put behind the
 //! [`Lane`]: no call, and it decides alone, as ever; a call, and it may not
 //! have more under way than the lane allows. The lane allows little at first,
-//! more as long as the voice's round trip stays as short as it was then, and
-//! less again as soon as it grows.
+//! more as long as the voice's round trip stays as short as it was then. When
+//! that grows the line is full: it allows what the line holds and a little less,
+//! waits for the queue to empty, and comes back to that point slowly.
 use super::*;
 use noq_proto::{
     RttEstimator,
@@ -25,10 +26,13 @@ const SPEAKS: u64 = 8 << 10;
 /// More than any connection uses.
 const MOST: u64 = 1 << 30;
 /// A round trip longer by this is a queue.
-const QUEUE: f64 = 0.030;
+const QUEUE: f64 = 0.025;
 /// How long only the least is allowed: queues empty, and what the way takes
 /// without them is seen.
 const QUIET: u32 = 10;
+/// Ticks that a queue has to empty before anything else is decided. What is
+/// seen of it comes a round trip late, and is evened out by QUIC.
+const EMPTIES: u32 = 10;
 
 /// See the top of this file.
 #[derive(Debug, Default)]
@@ -43,6 +47,13 @@ struct Feel {
     /// The round trip of late, and at its best, in seconds.
     now: f64,
     best: f64,
+    /// As `now`, but of the last moments. A queue is judged by this one: once
+    /// `now` shows it, it has grown much longer.
+    soon: f64,
+    /// What was allowed when the line was last full.
+    full: u64,
+    /// Nothing is decided before this tick.
+    rests: u32,
 }
 impl Lane {
     /// Somebody talks from now on.
@@ -63,19 +74,28 @@ impl Lane {
             1 => trip,
             _ => f.now * 0.8 + trip * 0.2,
         };
+        f.soon = match f.ticks {
+            1 => trip,
+            _ => f.soon * 0.3 + trip * 0.7,
+        };
         if f.ticks <= QUIET {
             f.best = f.now;
             return;
         }
         // The way itself may have become longer, so the best is slowly forgotten.
         f.best = (f.best + 0.000_05).min(f.now);
-        let queue = f.now - f.best;
-        let next = if queue > QUEUE {
-            most * 3 / 4
-        } else if queue < QUEUE / 2. {
-            most + most / 8
+        if f.ticks < f.rests {
+            return;
+        }
+        let next = if f.soon - f.best > QUEUE {
+            f.full = most;
+            f.rests = f.ticks + EMPTIES;
+            (most as f64 * f.best / f.soon * 0.8) as u64
+        } else if most < f.full * 2 {
+            // Slowly to where it was full the last time, and past it.
+            most + most / 32
         } else {
-            most
+            most + most / 8
         };
         if most > 0 {
             self.most.store(next.clamp(LEAST, MOST), Ordering::Relaxed);
@@ -234,5 +254,54 @@ mod tests {
         assert!(lane.window(MOST) < much / 100, "{}", lane.window(MOST));
         lane.end();
         assert_eq!(lane.window(MOST), MOST);
+    }
+
+    /// A line of 10 Mbit/s that a file fills for a minute, seen as the voice
+    /// sees it: a round trip late, evened out by QUIC, and uneven by up to
+    /// `jitter`. The voice's longest wait once it has settled, in ms beyond an
+    /// empty line, and how full the line was. Both in seconds.
+    fn filled(empty: f64, jitter: f64) -> (f64, f64) {
+        const SPEED: f64 = 1_250_000.;
+        let lane = Lane::default();
+        lane.begin();
+        let holds = SPEED * empty;
+        let (mut late, mut seen) = (empty, empty);
+        let (mut worst, mut used) = (0f64, 0.);
+        let mut dice = 0x9E37_79B9_7F4A_7C15u64;
+        for tick in 0..600 {
+            let most = lane.window(MOST) as f64;
+            seen = seen * 0.5 + late * 0.5;
+            late = empty + (most - holds).max(0.) / SPEED;
+            dice ^= dice << 13;
+            dice ^= dice >> 7;
+            dice ^= dice << 17;
+            let uneven = (dice >> 20) % 1000;
+            lane.feel(Duration::from_secs_f64(
+                seen + jitter * uneven as f64 / 1000.,
+            ));
+            if tick >= 100 {
+                let now = lane.feel.lock().unwrap().now;
+                worst = worst.max(now - empty - jitter / 2.);
+                used += (most / holds).min(1.) / 500.;
+            }
+        }
+        (worst * 1000., used)
+    }
+    #[test]
+    fn a_file_fills_the_line_and_the_voice_hardly_waits() {
+        for empty in [0.020, 0.045, 0.100] {
+            let (wait, used) = filled(empty, 0.);
+            assert!(wait < 35., "{wait:.0} ms more on a line of {empty} s");
+            assert!(used > 0.9, "only {used:.2} of a line of {empty} s");
+        }
+    }
+    /// Wi-Fi is uneven without any queue. A file does not stop for that.
+    #[test]
+    fn an_uneven_line_is_not_taken_for_a_full_one() {
+        for empty in [0.020, 0.045, 0.100] {
+            let (wait, used) = filled(empty, 0.030);
+            assert!(wait < 40., "{wait:.0} ms more on a line of {empty} s");
+            assert!(used > 0.7, "only {used:.2} of a line of {empty} s");
+        }
     }
 }
