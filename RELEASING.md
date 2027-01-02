@@ -24,7 +24,7 @@ Windows and the phone app can be released from any computer that may push. A Mac
 
 1. Commit everything on `codex/desktop-preview`, set the version with `scripts/version.mjs`, and write `without the Mac` into the message of the last commit.
 2. Push the branch and wait for Verify Bloop to pass.
-3. Tag that commit `vX.Y.Z` and push the tag. Release Bloop makes the draft, builds, tests, signs, checks and publishes it. Publish phone app runs for the same tag.
+3. Tag that commit `vX.Y.Z` and push the tag. Release Bloop makes the draft, builds for Windows and Linux, tries the Linux app on a screen that is not there, tests, signs, checks and publishes it. Publish phone app runs for the same tag.
 
 ## Mac signing certificate
 

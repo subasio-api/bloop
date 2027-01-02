@@ -1,6 +1,6 @@
 # Bloop
 
-Transfer files and folders between macOS and Windows with a Tauri desktop app or the standalone Rust CLI. Phones use the Bloop web app, or temporary browser access on the local network. No account or cloud storage is required.
+Transfer files and folders between macOS, Windows and Linux with a Tauri desktop app or the standalone Rust CLI. Phones use the Bloop web app, or temporary browser access on the local network. No account or cloud storage is required.
 
 ## Install and update
 
@@ -8,6 +8,7 @@ Transfer files and folders between macOS and Windows with a Tauri desktop app or
 
 - **Mac with Apple silicon** — Choose the aarch64 DMG and drag Bloop into Applications. A release can come out for Windows first; its page then names the newest one for a Mac.
 - **Windows x64** — Choose the setup EXE for a standard installation or the MSI for managed installation.
+- **Linux x64, new in 1.2.0** — Choose the AppImage, which updates itself, or the deb. Made on Ubuntu 24.04, so it needs a system about that new. Checked automatically only: it was never used on a real Linux computer. Windows and screens can't be shown or used from it, and it doesn't keep the computer awake during a transfer.
 
 Quit Bloop from the tray before manually replacing an older version. Versions through 0.3.0 need one manual upgrade. Starting with 0.4.0, Bloop checks for updates at launch and every six hours outside offline-only mode. From 1.0.0 every update is required: once it is downloaded and verified, Bloop shows a full-screen update screen and starts no new transfers or pairing until you install it. Running transfers finish first. Closing the window keeps Bloop running.
 
@@ -73,10 +74,11 @@ npm run test:e2e
 ```sh
 npm run tauri build -- --bundles dmg       # macOS
 npm run tauri build -- --bundles nsis,msi  # Windows
+npm run tauri build -- --bundles deb,appimage  # Linux, after scripts/linux-needs.sh
 cargo build --release -p transfer-cli     # either OS
 ```
 
-Installers land under `target/release/bundle/{dmg,nsis,msi}`. Give a friend the matching OS and CPU build of `target/release/bloop` or `bloop.exe`. These local builds do not require updater keys. Distribution signing and notarization are separate release steps.
+Installers land under `target/release/bundle/{dmg,nsis,msi,appimage,deb}`. Give a friend the matching OS and CPU build of `target/release/bloop` or `bloop.exe`. These local builds do not require updater keys. Distribution signing and notarization are separate release steps.
 
 ```sh
 bloop send ./movie.mov ./photos

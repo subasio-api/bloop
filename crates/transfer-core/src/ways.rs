@@ -117,16 +117,22 @@ impl Looks {
 
 /// Stays with a transfer: looks for a better way, and keeps what is shown about it true.
 /// Ends with it.
-pub(crate) struct Along(tokio::task::JoinHandle<()>);
+pub(crate) struct Along(tokio::task::JoinHandle<()>, Connection, Arc<Job>);
 impl Drop for Along {
     fn drop(&mut self) {
         self.0.abort();
+        // The rest may have taken less time than there is between two looks.
+        if self.1.paths().iter().any(|p| p.is_selected()) {
+            let mut info = self.2.info.lock().unwrap();
+            (info.route, info.rtt) = presence::connection_path(&self.1);
+        }
     }
 }
 impl Along {
     pub fn new(endpoint: &Endpoint, c: &Connection, j: &Arc<Job>) -> Self {
+        let (kept, shown) = (c.clone(), j.clone());
         let (mut looks, c, j) = (Looks::new(endpoint), c.clone(), j.clone());
-        Self(tokio::spawn(async move {
+        let looks = tokio::spawn(async move {
             let mut look = tokio::time::interval(Duration::from_millis(250));
             look.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             let mut told = (Instant::now(), j.info.lock().unwrap().done);
@@ -145,7 +151,8 @@ impl Along {
                     told = (Instant::now(), done);
                 }
             }
-        }))
+        });
+        Self(looks, kept, shown)
     }
 }
 /// For the notes of a test build: what held a transfer back.
@@ -189,6 +196,16 @@ fn it_guesses_its_own_other_doors_and_nobody_elses() {
 #[cfg(test)]
 #[tokio::test(flavor = "multi_thread")]
 async fn a_transfer_moves_to_a_better_way_while_it_runs() {
+    moves_over(30_000_000, 4.).await;
+}
+/// Also if the rest takes no time at all there, which is less than between two looks.
+#[cfg(test)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_that_ends_at_once_on_the_better_way_says_so() {
+    moves_over(1_500_000, 0.6).await;
+}
+#[cfg(test)]
+async fn moves_over(size: usize, speed: f64) {
     use lab::{GATES, Net, join};
     let d = tempfile::tempdir().unwrap();
     let flow = || lab::Flow {
@@ -208,7 +225,7 @@ async fn a_transfer_moves_to_a_better_way_while_it_runs() {
     let net = Net {
         rtt: 40,
         loss: 0.,
-        speed: 4.,
+        speed,
         queue: 100,
         jitter: 0,
     };
@@ -220,7 +237,7 @@ async fn a_transfer_moves_to_a_better_way_while_it_runs() {
     let mut to = EndpointAddr::new(ib);
     to.addrs.extend(a.direct.route(ib));
     let file = d.path().join("big.bin");
-    let mut what = vec![0; 30_000_000];
+    let mut what = vec![0; size];
     blake3::Hasher::new().finalize_xof().fill(&mut what);
     fs::write(&file, &what).unwrap();
     let sends = a.push(to, prepare(vec![file]).unwrap()).unwrap();
@@ -256,8 +273,9 @@ async fn a_transfer_moves_to_a_better_way_while_it_runs() {
     until(&sends, &slow, 20).await;
     GATES.open(port(&a));
     GATES.open(port(&b));
-    // All of it would take a minute the slow way.
-    until(&sends, &|p| p.route == presence::LAN, 15).await;
-    until(&gets, &|p| p.state == "Complete", 20).await;
-    assert_eq!(gets.snapshot().route, presence::LAN);
+    // All of it would take a minute the slow way, or 20 seconds.
+    for j in [&sends, &gets] {
+        until(j, &|p| p.state == "Complete", 35).await;
+        assert_eq!(j.snapshot().route, presence::LAN);
+    }
 }

@@ -41,8 +41,12 @@ fn alone(app: &AppHandle) -> bool {
         .map_or(true, |n| n.as_ref().is_some_and(|n| n.home_move_blocked()))
         || d.reach.reach().is_some_and(|r| r.works() || r.shows())
         || app.state::<glass::Seeing>().any();
-    // Windows would ask for an administrator here.
-    ready && !busy && !live::seen(app) && !matches!(bundle_type(), Some(BundleType::Msi))
+    // These would ask for an administrator.
+    let asks = matches!(
+        bundle_type(),
+        Some(BundleType::Msi | BundleType::Deb | BundleType::Rpm)
+    );
+    ready && !busy && !asks && !live::seen(app)
 }
 fn install_unseen(app: &AppHandle) -> Result<()> {
     let quiet = home().join(QUIET);

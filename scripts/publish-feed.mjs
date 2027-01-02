@@ -25,11 +25,15 @@ const nsis = asset(`Bloop_${version}_x64-setup.exe`);
 // Only the Mac that holds Bloop's certificate can build for Macs. Without its archive this
 // release is for Windows and phones, and a Mac keeps what it has.
 const mac = "Bloop.app.tar.gz";
+const appImage = asset(`Bloop_${version}_amd64.AppImage`);
 const platforms = {
   ...(existsSync(dir + mac) && { "darwin-aarch64": asset(mac) }),
   "windows-x86_64": nsis,
   "windows-x86_64-nsis": nsis,
   "windows-x86_64-msi": asset(`Bloop_${version}_x64_en-US.msi`),
+  "linux-x86_64": appImage,
+  "linux-x86_64-appimage": appImage,
+  "linux-x86_64-deb": asset(`Bloop_${version}_amd64.deb`),
 };
 writeFileSync(
   dir + "latest.json",

@@ -1,11 +1,12 @@
 [
   "Much faster on real networks: busy Wi-Fi, phone networks and lines that lose packets no longer slow a transfer down the way they did. Both devices need this version.",
-  "Send with Bloop is in the menu of your files: in Explorer, in Finder and in the file managers of GNOME and KDE. Choose as many as you like.",
+  "Send with Bloop is in the menu of your files: in Explorer on Windows, in the file managers of GNOME and KDE on Linux, and in Finder with the next version for the Mac. Choose as many as you like.",
   "In the background Bloop is one small program now, without a hidden window, and it starts with your computer so that files can arrive. Settings can turn that off.",
   "Messages: write to your own devices and to people you trust, alone or in groups, with reactions, edits, search, voice notes and files. It is off until you turn it on.",
   "Calls: call people you trust, or talk in the voice room of a group, and show one window to everybody there. Password managers are never shown. It is off until you turn it on.",
   "Glass: use another Windows computer of your own as if you sat in front of it, with sound, copy and paste.",
   "Reach: tell your own computers what to do and approve what matters. It is off until you turn it on, and one shortcut stops it all.",
+  "Bloop is there for Linux too.",
   "Updates install themselves while nobody has Bloop open and nothing is moving.",
   "Canceling on the receiving device now always shows Canceled on the sender."
 ]

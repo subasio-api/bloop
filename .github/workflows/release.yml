@@ -19,7 +19,39 @@ concurrency:
   group: bloop-release
   cancel-in-progress: false
 jobs:
+  linux:
+    if: >-
+      startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'workflow_dispatch' ||
+      contains(github.event.head_commit.message, 'without the Mac'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh scripts/linux-needs.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - uses: dtolnay/rust-toolchain@stable
+      - run: node scripts/say-why.mjs "npm run tauri build -- --bundles deb,appimage"
+      # Only what starts, shows its window and takes a file is published.
+      - run: node scripts/say-why.mjs "xvfb-run -a dbus-run-session -- bash scripts/linux-try.sh"
+      - run: |
+          mkdir out
+          cp target/release/bundle/appimage/*.AppImage target/release/bundle/deb/*.deb out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: out
+          if-no-files-found: error
+          retention-days: 7
   release:
+    needs: linux
     if: >-
       startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'workflow_dispatch' ||
       contains(github.event.head_commit.message, 'without the Mac'))
@@ -101,19 +133,23 @@ jobs:
         run: |
           set -eu
           cp target/release/bundle/nsis/*-setup.exe target/release/bundle/msi/*.msi dist-release/
-      - name: Sign Windows installers
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist-release
+      - name: Sign Windows and Linux packages
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
           set -eu
-          for file in dist-release/*.exe dist-release/*.msi; do
+          for file in dist-release/*.exe dist-release/*.msi dist-release/*.AppImage dist-release/*.deb; do
             node node_modules/@tauri-apps/cli/tauri.js signer sign --app-version "${GITHUB_REF_NAME#v}" "$file"
           done
       - name: Verify signed versions against embedded key
         run: |
           shopt -s nullglob
-          ./target/debug/examples/verify_update.exe dist-release/*.tar.gz dist-release/*.exe dist-release/*.msi
+          ./target/debug/examples/verify_update.exe dist-release/*.tar.gz dist-release/*.exe dist-release/*.msi dist-release/*.AppImage dist-release/*.deb
       - name: Generate feed and publish verified draft
         env:
           GH_TOKEN: ${{ github.token }}

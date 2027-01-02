@@ -5,7 +5,9 @@ use crate::*;
 use std::{collections::HashMap, sync::Arc};
 use tauri::ipc::Channel;
 use tokio::sync::oneshot;
-use transfer_core::reach::whole::{self, Mode, Stage};
+#[cfg(windows)]
+use transfer_core::reach::whole;
+use transfer_core::reach::whole::{Mode, Stage};
 
 /// Whether this computer can show another one's screen.
 pub(crate) const SEES: bool = cfg!(windows);

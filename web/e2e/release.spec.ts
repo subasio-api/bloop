@@ -65,3 +65,18 @@ test("the app's release notes describe this release", () => {
   expect(notes.join(" ")).toMatch(/Reach: .* off until you turn it on/);
   expect(notes.join(" ")).toMatch(/Calls: .* off until you turn it on/);
 });
+
+test("the update feed names a package for every system the release is for", () => {
+  const release = read(".github/workflows/release.yml");
+  const feed = read("scripts/publish-feed.mjs");
+  for (const [name, kind] of [
+    ["windows-x86_64-nsis", ".exe"],
+    ["windows-x86_64-msi", ".msi"],
+    ["linux-x86_64-appimage", ".AppImage"],
+    ["linux-x86_64-deb", ".deb"],
+  ]) {
+    expect(feed).toContain(`"${name}"`);
+    // Signed, and the signature checked, before it is published.
+    expect(release.split(`dist-release/*${kind}`).length, kind).toBeGreaterThan(2);
+  }
+});

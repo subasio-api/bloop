@@ -10,6 +10,7 @@ export function releaseNotes(version, mac) {
 
 ${forMac}
 - **Windows x64** — Download Bloop_${version}_x64-setup.exe. An MSI is also available for managed installs.
+- **Linux x64** — Download Bloop_${version}_amd64.AppImage, allow it to run as a program and open it; it updates itself. Or install the .deb. Made on Ubuntu 24.04, so it needs a system about that new. New in this version and only checked automatically. Windows and screens can’t be shown or used from it yet.
 
 Quit any older copy from the tray before replacing it. Versions through 0.3.0 need a manual install. Starting with 0.4.0, Bloop checks for signed updates in normal mode and installs a ready update. The installers have no Apple notarization or Windows publisher certificate. Check SHA256SUMS.txt before opening. The .sig files and latest.json are for the updater.
 
