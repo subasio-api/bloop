@@ -761,7 +761,10 @@ async fn the_phone_that_said_yes_sees_what_runs_and_can_stop_it() {
     let runs = r.seen(|a| a.runs.len() == 2).await.runs;
     let words = |r: &wire::AgentRun| (r.program.clone(), r.state.clone());
     assert_eq!(words(&runs[0]), ("sleep".into(), "running".into()));
-    assert_eq!(words(&runs[1]), ("sh".into(), "running".into()));
+    // The program that really runs. On many Linux systems sh is only a link to it.
+    let sh = std::fs::canonicalize("/bin/sh").unwrap();
+    let sh = sh.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(words(&runs[1]), (sh, "running".into()));
     assert_eq!(r.t.reach.overview().agent.unwrap().runs, runs);
 
     let stop = |n: usize| Ask::Stop {

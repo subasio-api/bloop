@@ -336,7 +336,7 @@ test("nothing but the app is published", () => {
   expect(names.filter((n) => n.endsWith(".html"))).toEqual(["index.html"]);
   for (const n of names)
     expect(n).toMatch(
-      /^(index\.html|sw\.js|manifest\.webmanifest|icon-(180|192|512)\.png|icon-maskable\.svg|assets\/(index-[\w-]+\.(js|css)|store\.worker-[\w-]+\.js|phone_bg-[\w-]+\.wasm))$/,
+      /^(index\.html|sw\.js|manifest\.webmanifest|icon-(180|192|512)\.png|icon-maskable\.svg|assets\/((index|terminal)-[\w-]+\.(js|css)|store\.worker-[\w-]+\.js|phone_bg-[\w-]+\.wasm))$/,
     );
   const text = [...published()]
     .filter(([n]) => /\.(html|js|css|webmanifest)$/.test(n))

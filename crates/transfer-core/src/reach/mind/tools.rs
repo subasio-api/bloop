@@ -907,6 +907,7 @@ fn opens(line: &str, windows: bool) -> Option<String> {
     }
 }
 /// The same name, else one that begins with it, else the shortest that has it.
+#[cfg(any(target_os = "macos", windows, test))]
 fn best(want: &str, mut all: Vec<(String, String)>) -> Option<(String, String)> {
     all.sort_by_key(|(name, _)| name.len());
     let small = |n: &str| n.to_lowercase();

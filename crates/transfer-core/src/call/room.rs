@@ -352,13 +352,14 @@ impl Node {
         };
         room.open.store(true, Ordering::Relaxed);
         calls.change();
-        let quick = Quick::new();
-        tokio::select! {
-            () = left(&mut end) => {}
-            () = self.keep_room(calls, &room) => {}
+        {
+            let _quick = Quick::new();
+            tokio::select! {
+                () = left(&mut end) => {}
+                () = self.keep_room(calls, &room) => {}
+            }
         }
         // The microphone and the window close first. Then the others hear of it.
-        drop(quick);
         room.stage.close();
         room.table.end();
         room.end.send_replace(true);

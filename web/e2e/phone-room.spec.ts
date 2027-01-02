@@ -422,3 +422,21 @@ test("no letter hides in a command that waits for a yes", () => {
   );
   expect(exact("echo ünö 日本\n\tx")).toBe("echo ünö 日本\n\tx");
 });
+
+test("a terminal whose file is gone says so, and the page stays", async ({
+  page,
+}) => {
+  await launch(page, {
+    events: events([
+      shown(block("t", 1, { kind: "terminal", state: "running", until: 0 })),
+    ]),
+  });
+  // A newer version was published while this page was open, so its own file is gone.
+  await page.route("**/assets/terminal-*.js", (r) => r.fulfill({ status: 404 }));
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText(
+    "Close Bloop and open it again",
+  );
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await expect(page.getByRole("log")).toBeVisible();
+});

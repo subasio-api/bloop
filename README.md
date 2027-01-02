@@ -43,10 +43,9 @@ The phone app at <https://subasio-api.github.io/bloop/> has all of this. A compu
 | 0.9.0 | `feat/0.9.0-interact` | **Interact**: calls, and showing one window. Reach can also use one window |
 | 1.0.0 | `feat/1.0.0-pilot` | **Reach Pilot**: an agent you already use reads windows that are not private; you approve each click, text and command on your phone. In 1.0.0 Bloop has no model of its own. Also a Docker folder for your own relay (`deploy/self-hosted-relay/`) |
 | 1.1.0, released with 1.2.0 | `feat/1.1.0-reach` | **Reach rebuilt**: tell a computer what to do from your phone, another computer or right there. Type a command, open a terminal, or ask a free model that runs on that computer (optional, through Ollama) |
-
 | 1.2.0 | `feat/1.2.0-talk-glass` | **Talk and Glass**: chat with groups and voice rooms, showing a window to everybody in a room, using another Windows computer of your own, much faster transfers on uneven networks, **Send with Bloop** in the menu of files |
 
-These have automated checks only. They have **not been tried** on an iPhone or Android phone, between two real computers, on Windows hardware, or with a real passkey, microphone, window, agent or notification service. The relay container has never been built. [SPEC.md](SPEC.md) says how each part behaves.
+These have automated checks only. Parts of them were tried on one Windows PC by itself. They have **not been tried** in this version between two real computers, on an iPhone or Android phone, or with a real passkey, microphone, window, agent or notification service. The relay container has never been built. [SPEC.md](SPEC.md) says how each part behaves.
 
 ## Develop
 

@@ -37,7 +37,22 @@ import {
 } from "./room";
 import "./room.css";
 
-const TerminalView = lazy(() => import("./terminal"));
+// A newer version may have been published while this page was open. Then the file this
+// one would load now is gone, and only a fresh start helps.
+const GONE = "This couldn’t be loaded. Close Bloop and open it again.";
+const terminalFile = () =>
+  import("./terminal").catch(() => {
+    throw new Error(GONE);
+  });
+const TerminalView = lazy(() =>
+  import("./terminal").catch(() => ({
+    default: () => (
+      <p className="bad" role="alert">
+        {GONE}
+      </p>
+    ),
+  })),
+);
 
 const MODES: [Mode, string, string][] = [
   ["plan", "Plan", "Looks and tells you what it would do. Changes nothing."],
@@ -882,7 +897,7 @@ export function RoomView({
                 wants.current = true;
                 void act("terminal", async () => {
                   const l = list.current!;
-                  const { fits } = await import("./terminal");
+                  const { fits } = await terminalFile();
                   const { rows, columns } = fits(l.clientWidth, l.clientHeight);
                   await room.terminal(rows, columns);
                 });
