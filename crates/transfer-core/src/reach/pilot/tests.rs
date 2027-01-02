@@ -1014,6 +1014,8 @@ async fn a_failed_start_that_meets_a_take_over_ends_the_card_once() {
             assert_eq!(told.count(), 1);
         }
         pilot.pause(false);
+        // A phone listens once. This asks anew each time, and only so many at once are heard.
+        tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(r.done().1, 0);
 }

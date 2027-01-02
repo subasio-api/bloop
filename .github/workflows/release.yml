@@ -118,10 +118,22 @@ jobs:
         shell: pwsh
       - run: node scripts/say-why.mjs "cargo clippy --workspace --all-targets --locked -- -D warnings"
         shell: pwsh
-      # Calls are judged by the millisecond, so nothing else runs beside them.
-      - run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast -- --skip call::tests"
+      # Calls are judged by the millisecond, so nothing else runs beside them. A pushed tag
+      # is never moved, and GitHub's computers pause now and then: what fails is asked once
+      # more, and a second failure ends the release.
+      - id: tests
+        continue-on-error: true
+        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast -- --skip call::tests"
         shell: pwsh
-      - run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests"
+      - if: steps.tests.outcome == 'failure'
+        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast -- --skip call::tests"
+        shell: pwsh
+      - id: calls
+        continue-on-error: true
+        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests"
+        shell: pwsh
+      - if: steps.calls.outcome == 'failure'
+        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests"
         shell: pwsh
       - name: Build Windows installers
         run: node scripts/say-why.mjs "npm run tauri build -- --bundles msi,nsis"

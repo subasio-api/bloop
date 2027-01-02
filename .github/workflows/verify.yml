@@ -40,9 +40,11 @@ jobs:
       - if: (success() || failure()) && runner.os != 'macOS'
         run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests"
       # GitHub's Mac is a small virtual one that wakes late. There everything runs alone, and
-      # the two calls on a bad line, which need a real computer, are left out.
+      # what needs a real computer is left out: two calls on a bad line, who speaks judged
+      # by the millisecond, and pictures per second over a lane (Macs don't show their
+      # whole screen yet).
       - if: (success() || failure()) && runner.os == 'macOS'
-        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast -- --test-threads=1 --skip a_bad_network_neither_ends_nor_breaks_a_call --skip eight_people_talk_on_a_bad_network"
+        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast -- --test-threads=1 --skip a_bad_network_neither_ends_nor_breaks_a_call --skip eight_people_talk_on_a_bad_network --skip table::tests --skip a_lane_of_the_one_that --skip whoever_reaches_nothing_opens --skip two_that_reach_nothing_meet"
       - if: success() || failure()
         run: node scripts/say-why.mjs "cargo build --release --locked -p transfer-cli"
       - if: (success() || failure()) && runner.os == 'macOS'

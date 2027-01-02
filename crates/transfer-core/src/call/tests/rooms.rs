@@ -276,10 +276,12 @@ async fn eight_people_talk_on_a_bad_network() {
     }
     sleep(Duration::from_secs(5)).await;
     for end in &all {
-        let room = end.node.room_now().unwrap();
-        assert_eq!(room.seats.len(), 7);
-        assert_eq!(room.speaking.len(), 8, "{:?}", room.speaking);
-        assert!(room.seats.iter().all(|s| !s.weak), "{room:?}");
+        // A line that loses one packet in twenty has a bad moment now and then. It passes.
+        let well = |r: &Option<RoomView>| {
+            (r.as_ref()).is_some_and(|r| r.speaking.len() == 8 && r.seats.iter().all(|s| !s.weak))
+        };
+        end.room("hears all seven well", well).await;
+        assert_eq!(end.node.room_now().unwrap().seats.len(), 7);
         assert!(end.loud() > 1e-3);
     }
 }

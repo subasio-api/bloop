@@ -113,6 +113,28 @@ fn own_network_open(node: &Node) -> bool {
     };
     heard().unwrap_or(false)
 }
+/// Whether the system lets a program call to all computers around and hear it itself, which
+/// is how they find each other. Asked without anything of Bloop: GitHub's Macs forbid it.
+fn calls_to_all_are_heard() -> bool {
+    use std::net::{Ipv4Addr, UdpSocket};
+    let heard = || -> std::io::Result<bool> {
+        let all = Ipv4Addr::new(224, 0, 0, 251);
+        let here = UdpSocket::bind("0.0.0.0:0")?;
+        here.join_multicast_v4(&all, &Ipv4Addr::UNSPECIFIED)?;
+        here.set_read_timeout(Some(Duration::from_millis(300)))?;
+        let port = here.local_addr()?.port();
+        let from = UdpSocket::bind("0.0.0.0:0")?;
+        from.set_multicast_loop_v4(true)?;
+        for _ in 0..3 {
+            from.send_to(b"bloop", (all, port))?;
+            if here.recv(&mut [0; 8]).is_ok() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    heard().unwrap_or(false)
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn approval_and_push() -> anyhow::Result<()> {
     timeout(Duration::from_secs(30), async {
@@ -734,8 +756,8 @@ async fn queued_delivery_after_both_restart() -> anyhow::Result<()> {
             .push(mac.endpoint.id().to_string());
         // The queue knows only who the other device is; local discovery says
         // where. With this program shut off from the network, say it here.
-        if !own_network_open(&pc) {
-            eprintln!("A firewall blocks this program: the address is given over loopback");
+        if !own_network_open(&pc) || !calls_to_all_are_heard() {
+            eprintln!("This system keeps programs from finding each other: the address is given");
             mac.endpoint
                 .address_lookup()?
                 .add(iroh::address_lookup::memory::MemoryLookup::from_endpoint_info([local(&pc)]));

@@ -228,15 +228,19 @@ impl Node {
 
 pub(super) fn connection_path(c: &Connection) -> (String, u64) {
     if let Some(path) = c.paths().iter().find(|x| x.is_selected()) {
-        let route = match path.remote_addr() {
-            TransportAddr::Ip(a) => ip_route(a.ip()),
-            TransportAddr::Custom(_) => DIRECT,
-            TransportAddr::Relay(r) => relay_route(r),
-            _ => "Connected",
-        };
+        let route = address_route(path.remote_addr());
         (route.into(), path.rtt().as_millis() as u64)
     } else {
         ("Connected".into(), 0)
+    }
+}
+/// What a way over this address is called.
+pub(super) fn address_route(to: &TransportAddr) -> &'static str {
+    match to {
+        TransportAddr::Ip(a) => ip_route(a.ip()),
+        TransportAddr::Custom(_) => DIRECT,
+        TransportAddr::Relay(r) => relay_route(r),
+        _ => "Connected",
     }
 }
 

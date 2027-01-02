@@ -2,6 +2,7 @@
 //! public relay lets only some hundred kbit/s through. A connection that had to begin on
 //! one goes on looking, and moves over by itself while it is used.
 use super::*;
+use iroh::endpoint::{PathEvent, PathEventStream};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
 /// How often a direct way is looked for again. One try takes about 4 seconds, and iroh
@@ -117,20 +118,35 @@ impl Looks {
 
 /// Stays with a transfer: looks for a better way, and keeps what is shown about it true.
 /// Ends with it.
-pub(crate) struct Along(tokio::task::JoinHandle<()>, Connection, Arc<Job>);
+pub(crate) struct Along {
+    looks: tokio::task::JoinHandle<()>,
+    /// Every change of the way. They can be read after the connection is gone as well.
+    changes: PathEventStream,
+    job: Arc<Job>,
+}
 impl Drop for Along {
     fn drop(&mut self) {
-        self.0.abort();
+        use futures_lite::{StreamExt as _, future};
+        self.looks.abort();
         // The rest may have taken less time than there is between two looks.
-        if self.1.paths().iter().any(|p| p.is_selected()) {
-            let mut info = self.2.info.lock().unwrap();
-            (info.route, info.rtt) = presence::connection_path(&self.1);
+        let mut next = || {
+            let next = tokio::task::unconstrained(self.changes.next());
+            future::block_on(future::poll_once(next)).flatten()
+        };
+        let mut last = None;
+        while let Some(event) = next() {
+            if let PathEvent::Selected { remote_addr, .. } = event {
+                last = Some(remote_addr);
+            }
+        }
+        if let Some(to) = last {
+            self.job.info.lock().unwrap().route = presence::address_route(&to).into();
         }
     }
 }
 impl Along {
     pub fn new(endpoint: &Endpoint, c: &Connection, j: &Arc<Job>) -> Self {
-        let (kept, shown) = (c.clone(), j.clone());
+        let (changes, job) = (c.path_events(), j.clone());
         let (mut looks, c, j) = (Looks::new(endpoint), c.clone(), j.clone());
         let looks = tokio::spawn(async move {
             let mut look = tokio::time::interval(Duration::from_millis(250));
@@ -140,6 +156,10 @@ impl Along {
                 look.tick().await;
                 looks.again(&c).await;
                 let (route, rtt) = presence::connection_path(&c);
+                // What it was is still true once it is over.
+                if c.close_reason().is_some() {
+                    return;
+                }
                 let (done, sending) = {
                     let mut info = j.info.lock().unwrap();
                     (info.route, info.rtt) = (route.clone(), rtt);
@@ -152,7 +172,11 @@ impl Along {
                 }
             }
         });
-        Self(looks, kept, shown)
+        Self {
+            looks,
+            changes,
+            job,
+        }
     }
 }
 /// For the notes of a test build: what held a transfer back.
