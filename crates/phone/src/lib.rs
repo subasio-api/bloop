@@ -73,6 +73,9 @@ async fn open_endpoint(secret: &[u8; 32], home: Home, mail: bool) -> Result<(End
                 .stream_receive_window((8u32 << 20).into())
                 .receive_window((16u32 << 20).into())
                 .send_window(ON_THE_WAY)
+                .congestion_controller_factory(Arc::new(protocol::steady::SteadyConfig))
+                .packet_threshold(protocol::steady::OVERTAKES)
+                .time_threshold(protocol::steady::LATE)
                 .build(),
         )
         .bind()

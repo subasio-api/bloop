@@ -8,12 +8,16 @@
 use super::{key, step};
 use anyhow::{Context, Result, ensure};
 use protocol::{
-    msg::{Content, Files, MessageId, Push, Voice},
+    group::GroupId,
+    msg::{self, Change, Content, Files, MessageId, Push, Voice},
     ratchet::{Keys, Line, Sealed},
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::Serialize;
 use std::{path::Path, time::Duration};
+
+mod group;
+pub use group::{Chat, Fellow, Group, Joined, Which};
 
 pub const FILE: &str = "messages.db";
 /// How long a message waits for a device before it is given up, visibly.
@@ -23,6 +27,13 @@ pub const WAITING: usize = 500;
 /// The lines kept with one device. Both sides may start one at once, and a
 /// late message can still arrive on an earlier one.
 const LINES: usize = 5;
+
+/// The kind of a message that was deleted. Its place stays, so that a repeat is
+/// known and an answer to it does not hang in the air.
+pub const GONE: u8 = 255;
+/// The kind of a line this device wrote into its own copy of a group's talk, such
+/// as that somebody was added. Never sent, and never taken from anyone.
+pub const NEWS: u8 = 254;
 
 /// Where a message of mine is, for one device it is meant for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -44,6 +55,10 @@ pub enum State {
     Noted = 5,
     /// Its person has read it, and chose to say so.
     Read = 6,
+    /// The device cannot do this, such as deleting something.
+    Unable = 7,
+    /// Not in the group, there or here.
+    Out = 8,
 }
 /// Why a message still waits, when it is not just that the device is away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -63,10 +78,12 @@ pub enum Why {
 }
 fn state(n: u8) -> State {
     use State::*;
-    [Waiting, Delivered, Expired, Noting, Unsure, Noted, Read]
-        .into_iter()
-        .find(|s| *s as u8 == n)
-        .unwrap_or(Unsure)
+    [
+        Waiting, Delivered, Expired, Noting, Unsure, Noted, Read, Unable, Out,
+    ]
+    .into_iter()
+    .find(|s| *s as u8 == n)
+    .unwrap_or(Unsure)
 }
 fn why(n: u8) -> Why {
     [Why::Refused, Why::TooLong, Why::TooOld, Why::Off]
@@ -110,6 +127,19 @@ pub struct Message {
     pub at: u64,
     /// For a message of mine: how it stands with each device.
     pub to: Vec<Delivery>,
+    pub edited: bool,
+    /// Its author deleted it.
+    pub gone: bool,
+    pub reactions: Vec<Reaction>,
+    /// For one of mine that was edited or deleted: how the last such change
+    /// stands with each device that has it.
+    pub follows: Vec<Delivery>,
+}
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Reaction {
+    pub emoji: String,
+    /// As in [`Message::author`], the first one first.
+    pub by: Vec<String>,
 }
 /// What is here of a voice note. Its sound is asked for apart, see
 /// [`Store::voice`].
@@ -129,7 +159,10 @@ pub struct Next {
     pub kind: u8,
     pub text: String,
     pub expires: u64,
-    /// `None` until there is a line to that device.
+    /// Written in a group, so it goes nowhere else and never as a note.
+    pub grouped: bool,
+    /// `None` until there is a line to that device, and for a change until it is
+    /// known what the device understands.
     pub sealed: Option<Sealed>,
 }
 #[derive(Debug, PartialEq, Eq)]
@@ -138,6 +171,9 @@ pub enum Taken {
     /// It was here already.
     Again,
     Unreadable,
+    /// It could be read, and is not kept: its author is not in that group, or
+    /// this device is not.
+    Out,
 }
 
 /// What became of a sealed message this computer was asked to hold.
@@ -159,11 +195,6 @@ pub struct Parcel {
 }
 
 pub struct Store(Connection);
-
-/// The messages with a person, whose devices are the JSON list `?1`.
-const WITH: &str = "(m.author IN(SELECT value FROM json_each(?1)) OR (m.author='' AND EXISTS(
-  SELECT 1 FROM deliveries d WHERE d.message=m.seq AND d.device IN
-  (SELECT value FROM json_each(?1)))))";
 
 // `read` is 0 for a message nobody has looked at, 1 for one that was read, and
 // 2 for one that was read and whose author is still to be told.
@@ -202,6 +233,8 @@ PRAGMA user_version=1;";
 
 // The pieces of voice notes, and the phones that asked to be rung. `rung` is
 // when a phone was last rung since it was there, and `newest` what waited then.
+// `edits` has what became of a message since it was written, also when that is
+// heard before the message itself: its new text, or none when it was deleted.
 const LATER: &str = "
 CREATE TABLE IF NOT EXISTS voice(
   author TEXT NOT NULL, id BLOB NOT NULL, note BLOB NOT NULL, part INTEGER NOT NULL,
@@ -210,7 +243,19 @@ CREATE TABLE IF NOT EXISTS voice(
 CREATE TABLE IF NOT EXISTS rings(
   device TEXT PRIMARY KEY, push BLOB NOT NULL, rung INTEGER NOT NULL DEFAULT 0,
   newest INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
-CREATE TABLE IF NOT EXISTS switches(name TEXT PRIMARY KEY) WITHOUT ROWID;";
+CREATE TABLE IF NOT EXISTS switches(name TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS able(device TEXT PRIMARY KEY, what INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS reactions(
+  message INTEGER NOT NULL REFERENCES messages(seq), by TEXT NOT NULL, emoji TEXT NOT NULL,
+  n INTEGER NOT NULL, PRIMARY KEY(message,by,emoji)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS edits(
+  author TEXT NOT NULL, id BLOB NOT NULL, text TEXT, PRIMARY KEY(author,id)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS about ON messages(re) WHERE kind=3;
+CREATE TRIGGER IF NOT EXISTS words_new AFTER UPDATE OF text,name ON messages BEGIN
+  INSERT INTO words(words,rowid,text,name) VALUES('delete',old.seq,old.text,old.name);
+  INSERT INTO words(rowid,text,name) VALUES(new.seq,new.text,new.name); END;";
+/// The most different signs one device puts on one message.
+const SIGNS: i64 = 12;
 /// The switch for [`Store::rings`].
 const RINGS: &str = "rings";
 /// A phone that was rung and did not come is rung again for something new only
@@ -252,6 +297,19 @@ impl Store {
                 )?;
             }
             t.execute_batch(LATER)?;
+            t.execute_batch(group::TABLES)?;
+            let grouped: bool = t.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages') WHERE name='grp')",
+                [],
+                |r| r.get(0),
+            )?;
+            if !grouped {
+                t.execute("ALTER TABLE messages ADD COLUMN grp BLOB", [])?;
+            }
+            t.execute(
+                "CREATE INDEX IF NOT EXISTS grouped ON messages(grp,seq) WHERE grp IS NOT NULL",
+                [],
+            )?;
             // Bloop stopped while handing over a note: nobody knows.
             t.execute("UPDATE deliveries SET state=4 WHERE state=3", [])?;
             Ok(())
@@ -271,61 +329,163 @@ impl Store {
     pub fn write(&mut self, devices: &[String], content: &Content, now: u64) -> Result<i64> {
         ensure!(!devices.is_empty(), "Choose who to write to.");
         self.change(|t| {
-            for device in devices {
-                let waiting: i64 = t.query_row(
-                    "SELECT count(*) FROM deliveries WHERE device=? AND state=0",
-                    [device],
-                    |r| r.get(0),
-                )?;
+            if let Some(id) = content.group {
+                ensure!(group::is_here(t, id)?, "You are no longer in this group.");
+            }
+            send_to(t, devices, content, now)
+        })
+    }
+    /// Change the message at `seq`, here and wherever it is or may be. Gives the
+    /// devices that are to hear of it.
+    pub fn alter(
+        &mut self,
+        seq: i64,
+        id: MessageId,
+        change: Change,
+        now: u64,
+    ) -> Result<Vec<String>> {
+        self.change(|t| {
+            let (author, target, kind, grp): (String, MessageId, u8, Option<GroupId>) = t
+                .query_row(
+                    "SELECT author,id,kind,grp FROM messages WHERE seq=?
+                     AND kind NOT IN(3,4,254)",
+                    [seq],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?
+                .context("That message is gone.")?;
+            ensure!(kind != GONE, "That message was deleted.");
+            let react = matches!(change, Change::React { .. });
+            ensure!(react || author.is_empty(), "Only its author can do that.");
+            if let Change::Edit { .. } = change {
                 ensure!(
-                    waiting < WAITING as i64,
-                    "Too many messages are already waiting for this person."
+                    [Content::TEXT, Content::FILES].contains(&kind),
+                    "That can’t be edited."
                 );
             }
-            let seq = insert(t, "", content, now)?;
-            let expires = now.saturating_add(EXPIRY.as_millis() as u64);
-            for device in devices {
+            // Where it never was there is nothing to change. One that waits
+            // unsealed simply goes out as it is now, or not at all.
+            let mut devices: Vec<String> = if author.is_empty() {
+                let mut q = t.prepare(
+                    "SELECT device FROM deliveries WHERE message=?1
+                     AND (state IN(1,6) OR (state=0 AND (?2 OR sealed IS NOT NULL)))",
+                )?;
+                q.query_map(params![seq, react], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?
+            } else if let Some(id) = grp {
+                group::others(t, id)?
+            } else {
+                vec![author.clone()]
+            };
+            if let Some(id) = grp {
+                ensure!(group::is_here(t, id)?, "You are no longer in this group.");
+                // Nothing said there reaches somebody who left.
+                let others = group::others(t, id)?;
+                devices.retain(|d| others.contains(d));
+            }
+            if change == Change::Delete {
                 t.execute(
-                    "INSERT INTO deliveries(message,device,expires) VALUES(?,?,?)",
-                    params![seq, device, expires as i64],
+                    "UPDATE deliveries SET state=2 WHERE message=? AND state=0 AND sealed IS NULL",
+                    [seq],
                 )?;
             }
-            Ok(seq)
+            apply(t, "", &author, target, &change)?;
+            if !devices.is_empty() {
+                let content = Content {
+                    kind: Content::CHANGE,
+                    id,
+                    at: now,
+                    re: Some(target),
+                    change: Some(change),
+                    group: grp,
+                    ..Default::default()
+                };
+                send_to(t, &devices, &content, now)?;
+            }
+            Ok(devices)
+        })
+    }
+    /// Whether something waits for `device` that it is not known to understand.
+    pub fn puzzles(&self, device: &str) -> Result<bool> {
+        Ok((self.0).query_row(
+            "SELECT EXISTS(SELECT 1 FROM deliveries d JOIN messages m ON m.seq=d.message
+             WHERE d.device=?1 AND d.state=0 AND d.sealed IS NULL
+             AND (m.kind=3 OR m.grp IS NOT NULL) AND NOT EXISTS(SELECT 1 FROM able
+             WHERE device=?1 AND what&(CASE WHEN m.grp IS NULL THEN ?2 ELSE ?3 END)))",
+            params![device, msg::CHANGES, msg::GROUPS],
+            |r| r.get(0),
+        )?)
+    }
+    /// What `device` says it understands. What waits for it from a group is given
+    /// up when it knows none.
+    pub fn able(&mut self, device: &str, what: u32) -> Result<()> {
+        self.change(|t| {
+            if what & msg::GROUPS == 0 {
+                t.execute(
+                    "UPDATE deliveries SET state=7 WHERE state=0 AND device=? AND sealed IS NULL
+                     AND message IN(SELECT seq FROM messages WHERE grp IS NOT NULL)",
+                    [device],
+                )?;
+            }
+            t.execute(
+                "INSERT OR REPLACE INTO able VALUES(?,?)",
+                params![device, what],
+            )?;
+            Ok(())
         })
     }
     /// The devices something waits for.
-    pub fn waiting(&self) -> Result<Vec<String>> {
+    pub fn waiting(&self, now: u64) -> Result<Vec<String>> {
         let mut q = (self.0).prepare(
             "SELECT device FROM deliveries WHERE state=0
              UNION SELECT device FROM held WHERE sealed IS NOT NULL
-             UNION SELECT author FROM messages WHERE read=2",
+             UNION SELECT author FROM messages WHERE read=2
+             UNION SELECT device FROM told t JOIN groups g ON g.id=t.grp
+             WHERE mine=1 AND t.turn<g.turn AND at>?",
         )?;
-        let all = q.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        let since = now.saturating_sub(EXPIRY.as_millis() as u64) as i64;
+        let all = q
+            .query_map([since], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         Ok(all)
     }
     /// The oldest message waiting for `device` after the one at `after`. With
     /// `seal`, it is sealed here, once, if there is a line to that device. Ask
     /// for that only when it is about to be sent: sealed means it may have
     /// been.
-    pub fn next(&mut self, device: &str, after: i64, seal: bool) -> Result<Option<Next>> {
+    pub fn next(
+        &mut self,
+        device: &str,
+        after: i64,
+        seal: bool,
+        which: Which,
+    ) -> Result<Option<Next>> {
         self.change(|t| {
             let found = t
                 .query_row(
+                    &format!(
                     "SELECT m.seq,m.id,m.text,m.kind,m.re,m.written,d.first,d.line,d.sealed,d.expires,
-                            m.files
+                            m.files,m.grp
                      FROM deliveries d JOIN messages m ON m.seq=d.message
-                     WHERE d.device=? AND d.state=0 AND d.message>? ORDER BY d.message LIMIT 1",
-                    params![device, after],
+                     WHERE d.device=?1 AND d.state=0 AND d.message>?2 AND {}
+                     AND (m.grp IS NULL OR EXISTS(SELECT 1 FROM told t
+                     WHERE t.grp=m.grp AND t.device=?1 AND t.turn>0))
+                     ORDER BY d.message LIMIT 1", which.sql()),
+                    params![device, after, which.key()],
                     |r| {
+                        let kind = r.get(3)?;
                         let content = Content {
                             id: r.get(1)?,
                             text: r.get(2)?,
-                            kind: r.get(3)?,
+                            kind,
                             re: r.get(4)?,
                             at: r.get::<_, i64>(5)? as u64,
-                            files: files(r.get(10)?),
+                            files: files(kind, r.get(10)?),
                             // Only phones record voice notes.
                             voice: None,
+                            change: change(kind, r.get(10)?),
+                            left: left(kind, r.get(10)?),
+                            group: r.get(11)?,
                         };
                         let sealed = match r.get::<_, Option<Vec<u8>>>(8)? {
                             Some(bytes) => Some(Sealed {
@@ -340,10 +500,54 @@ impl Store {
                     },
                 )
                 .optional()?;
-            let Some((seq, content, expires, mut sealed)) = found else {
+            let Some((seq, mut content, expires, mut sealed)) = found else {
                 return Ok(None);
             };
+            let mut known = true;
+            if (content.change.is_some() || content.group.is_some())
+                && seal
+                && sealed.is_none()
+            {
+                let able: Option<u32> = t
+                    .query_row("SELECT what FROM able WHERE device=?", [device], |r| {
+                        r.get(0)
+                    })
+                    .optional()?;
+                let (needs, plain) = match (&content.group, &content.change) {
+                    // What was said in a group is for nowhere else.
+                    (None, Some(change)) => (msg::CHANGES, change.plain()),
+                    _ => (msg::GROUPS, None),
+                };
+                match (able, plain) {
+                    (None, _) => known = false,
+                    (Some(what), _) if what & needs != 0 => {}
+                    (_, Some(text)) => {
+                        content = Content {
+                            kind: Content::TEXT,
+                            text,
+                            change: None,
+                            ..content
+                        }
+                    }
+                    (_, None) => {
+                        t.execute(
+                            "UPDATE deliveries SET state=7 WHERE message=? AND device=?",
+                            params![seq, device],
+                        )?;
+                        return Ok(Some(Next {
+                            seq,
+                            id: content.id,
+                            kind: GONE,
+                            text: content.text,
+                            expires,
+                            grouped: content.group.is_some(),
+                            sealed,
+                        }));
+                    }
+                }
+            }
             if seal
+                && known
                 && sealed.is_none()
                 && let Some(mut line) = newest(t, device)?
             {
@@ -364,6 +568,7 @@ impl Store {
                 kind: content.kind,
                 text: content.text,
                 expires,
+                grouped: content.group.is_some(),
                 sealed,
             }))
         })
@@ -447,19 +652,23 @@ impl Store {
 
     /// Everything from `devices` up to `seq` was looked at. With `tell`, their
     /// authors are to hear of it. Whether anything was new.
-    pub fn read(&mut self, devices: &[String], seq: i64, tell: bool) -> Result<bool> {
+    pub fn read(&mut self, chat: &Chat, seq: i64, tell: bool) -> Result<bool> {
         self.change(|t| {
             Ok(t.execute(
-                "UPDATE messages SET read=?1 WHERE read=0 AND seq<=?2 AND author<>'' AND author IN
-                 (SELECT value FROM json_each(?3))",
-                params![1 + u8::from(tell), seq, serde_json::to_string(devices)?],
+                &format!(
+                    "UPDATE messages AS m SET read=?3 WHERE read=0 AND seq<=?2 AND author<>''
+                     AND {}",
+                    chat.with()
+                ),
+                params![chat.key()?, seq, 1 + u8::from(tell)],
             )? > 0)
         })
     }
     /// How many messages of each device nobody has looked at.
     pub fn unread(&self) -> Result<Vec<(String, u64)>> {
         let mut q = (self.0).prepare(
-            "SELECT author,count(*) FROM messages WHERE read=0 AND author<>'' GROUP BY author",
+            "SELECT author,count(*) FROM messages WHERE read=0 AND author<>'' AND grp IS NULL
+             GROUP BY author",
         )?;
         let all = q
             .query_map([], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u64)))?
@@ -519,7 +728,8 @@ impl Store {
             Ok(())
         })
     }
-    /// Hold what `author` sealed for `device` until `expires`.
+    /// Hold what `author` sealed for `device` until `expires`. For a `fellow`,
+    /// somebody of a group, also without holding for the person's own.
     pub fn hold_for(
         &mut self,
         author: &str,
@@ -527,9 +737,10 @@ impl Store {
         id: MessageId,
         sealed: &Sealed,
         expires: u64,
+        fellow: bool,
     ) -> Result<Held> {
         self.change(|t| {
-            if !t.query_row("SELECT mirror FROM own", [], |r| r.get::<_, bool>(0))? {
+            if !fellow && !t.query_row("SELECT mirror FROM own", [], |r| r.get::<_, bool>(0))? {
                 return Ok(Held::No);
             }
             let known: Option<Option<String>> = t
@@ -629,13 +840,16 @@ impl Store {
     }
     /// Open and keep a message from `device`. When this returns, it is on disk.
     /// One that was `carried` by another computer proves its author only by the
-    /// line, so it never opens a new one.
+    /// line, so it never opens a new one. With `strict` only what was written in
+    /// a group is taken.
+    #[allow(clippy::too_many_arguments)]
     pub fn take(
         &mut self,
         device: &str,
         id: MessageId,
         sealed: &Sealed,
         carried: bool,
+        strict: bool,
         now: u64,
     ) -> Result<Taken> {
         self.change(|t| {
@@ -676,48 +890,93 @@ impl Store {
                 return Ok(Taken::Unreadable);
             };
             let content = Content::decode(&text).filter(|c| c.id == id);
-            let Some(content) = content else {
+            let Some(mut content) = content else {
                 // Rolled back: the line stays as it was.
                 anyhow::bail!("Not a message");
             };
             keep_line(t, device, &line)?;
-            match &content.voice {
-                Some(piece) => keep_piece(t, device, &content, piece, now)?,
-                None => drop(insert(t, device, &content, now)?),
+            let belongs = match content.group {
+                Some(id) => group::writes_in(t, id, device)?,
+                None => !strict,
+            };
+            if !belongs {
+                return Ok(Taken::Out);
+            }
+            if content.kind >= NEWS {
+                // Only this device writes those. It is something else, then.
+                content.kind = NEWS - 1;
+            }
+            if let (Some(turn), Some(id)) = (content.left, content.group) {
+                insert(t, device, &content, now)?;
+                group::gone(t, id, device, turn)?;
+                return Ok(Taken::New);
+            }
+            match (&content.voice, &content.change, content.re) {
+                (Some(piece), ..) => keep_piece(t, device, &content, piece, now)?,
+                (_, Some(change), Some(re)) => {
+                    insert(t, device, &content, now)?;
+                    if let (Some(id), Change::React { .. }) = (content.group, change) {
+                        // In a group it can be anybody's.
+                        let author: Option<String> = t
+                            .query_row(
+                                "SELECT author FROM messages WHERE id=? AND grp=? AND kind<>3",
+                                params![re, id],
+                                |r| r.get(0),
+                            )
+                            .optional()?;
+                        if let Some(author) = author {
+                            apply(t, device, &author, re, change)?;
+                        }
+                        return Ok(Taken::New);
+                    }
+                    // It may be about one of mine that this device has, or about
+                    // one of its own, and only the latter is its to change.
+                    let mine = matches!(change, Change::React { .. })
+                        && t.query_row(
+                            "SELECT EXISTS(SELECT 1 FROM messages m JOIN deliveries d
+                             ON d.message=m.seq AND d.device=? WHERE m.author='' AND m.id=?)",
+                            params![device, re],
+                            |r| r.get(0),
+                        )?;
+                    let author = if mine { "" } else { device };
+                    apply(t, device, author, re, change)?;
+                }
+                _ => drop(insert(t, device, &content, now)?),
             }
             Ok(Taken::New)
         })
     }
 
-    /// The newest `limit` messages with any of `devices` before `before`,
-    /// oldest first.
-    pub fn thread(&self, devices: &[String], before: i64, limit: usize) -> Result<Vec<Message>> {
+    /// The newest `limit` messages of `chat` before `before`, oldest first.
+    pub fn thread(&self, chat: &Chat, before: i64, limit: usize) -> Result<Vec<Message>> {
         self.list(
             &format!(
                 "SELECT m.seq,m.id,m.author,m.kind,m.text,m.re,m.at,m.files FROM messages m
-                 WHERE m.seq<?2 AND {WITH} ORDER BY m.seq DESC LIMIT ?3"
+                 WHERE m.seq<?2 AND m.kind<>3 AND {} ORDER BY m.seq DESC LIMIT ?3",
+                chat.with()
             ),
-            params![serde_json::to_string(devices)?, before, limit as i64],
+            params![chat.key()?, before, limit as i64],
         )
     }
     /// Where a page of `thread` ends that shows up to `after` messages newer
     /// than the one at `seq`.
-    pub fn page_with(&self, devices: &[String], seq: i64, after: usize) -> Result<i64> {
+    pub fn page_with(&self, chat: &Chat, seq: i64, after: usize) -> Result<i64> {
         let end = (self.0)
             .query_row(
                 &format!(
-                    "SELECT m.seq FROM messages m WHERE m.seq>?2 AND {WITH}
-                     ORDER BY m.seq LIMIT 1 OFFSET ?3"
+                    "SELECT m.seq FROM messages m WHERE m.seq>?2 AND m.kind<>3 AND {}
+                     ORDER BY m.seq LIMIT 1 OFFSET ?3",
+                    chat.with()
                 ),
-                params![serde_json::to_string(devices)?, seq, after as i64],
+                params![chat.key()?, seq, after as i64],
                 |r| r.get(0),
             )
             .optional()?;
         Ok(end.unwrap_or(i64::MAX))
     }
-    /// The newest messages with any of `devices` that contain every word typed,
+    /// The newest messages of `chat` that contain every word typed,
     /// or its beginning, in their text or in the name of the files they bring.
-    pub fn search(&self, devices: &[String], typed: &str, limit: usize) -> Result<Vec<Message>> {
+    pub fn search(&self, chat: &Chat, typed: &str, limit: usize) -> Result<Vec<Message>> {
         // Each word is quoted, so nothing typed is taken for a command.
         let words: Vec<String> = typed
             .split_whitespace()
@@ -729,32 +988,34 @@ impl Store {
         self.list(
             &format!(
                 "SELECT m.seq,m.id,m.author,m.kind,m.text,m.re,m.at,m.files FROM words
-                 JOIN messages m ON m.seq=words.rowid WHERE words MATCH ?2 AND {WITH}
-                 ORDER BY m.seq DESC LIMIT ?3"
+                 JOIN messages m ON m.seq=words.rowid WHERE words MATCH ?2 AND m.kind<>254
+                 AND {} ORDER BY m.seq DESC LIMIT ?3",
+                chat.with()
             ),
-            params![
-                serde_json::to_string(devices)?,
-                words.join(" "),
-                limit as i64
-            ],
+            params![chat.key()?, words.join(" "), limit as i64],
         )
     }
     fn list(&self, sql: &str, with: impl rusqlite::Params) -> Result<Vec<Message>> {
         let mut q = self.0.prepare(sql)?;
         let mut all = q
             .query_map(with, |r| {
+                let kind = r.get(3)?;
                 Ok(Message {
                     seq: r.get(0)?,
                     id: r.get(1)?,
                     author: r.get(2)?,
-                    kind: r.get(3)?,
+                    kind,
                     text: r.get(4)?,
                     re: r.get(5)?,
                     quote: None,
-                    files: files(r.get(7)?),
+                    files: files(kind, r.get(7)?),
                     voice: None,
                     at: r.get::<_, i64>(6)? as u64,
                     to: vec![],
+                    edited: false,
+                    gone: kind == GONE,
+                    reactions: vec![],
+                    follows: vec![],
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -763,8 +1024,9 @@ impl Store {
             m.voice = Some(self.spoken(&m.author, m.id)?);
         }
         let mut q = (self.0).prepare(
-            "SELECT author,CASE WHEN kind=2 THEN 'Voice note' WHEN text='' THEN name
-             ELSE substr(text,1,140) END FROM messages WHERE id=? LIMIT 1",
+            "SELECT author,CASE WHEN kind=255 THEN 'Deleted message'
+             WHEN kind=2 THEN 'Voice note' WHEN text='' THEN name
+             ELSE substr(text,1,140) END FROM messages WHERE id=? AND kind<>3 LIMIT 1",
         )?;
         for m in &mut all {
             let Some(re) = m.re else { continue };
@@ -780,19 +1042,66 @@ impl Store {
         let mut q = (self.0).prepare(
             "SELECT device,state,why,expires FROM deliveries WHERE message=? ORDER BY device",
         )?;
-        for m in all.iter_mut().filter(|m| m.author.is_empty()) {
-            m.to = q
-                .query_map([m.seq], |r| {
-                    Ok(Delivery {
-                        device: r.get(0)?,
-                        state: state(r.get(1)?),
-                        why: why(r.get(2)?),
-                        expires: r.get::<_, i64>(3)? as u64,
-                    })
-                })?
-                .collect::<Result<_, _>>()?;
+        let mut to = |seq: i64| -> Result<Vec<Delivery>> {
+            Ok(q.query_map([seq], |r| {
+                Ok(Delivery {
+                    device: r.get(0)?,
+                    state: state(r.get(1)?),
+                    why: why(r.get(2)?),
+                    expires: r.get::<_, i64>(3)? as u64,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+        };
+        for m in &mut all {
+            m.edited = !m.gone
+                && self.0.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM edits WHERE author=? AND id=?)",
+                    params![m.author, m.id],
+                    |r| r.get(0),
+                )?;
+            m.reactions = self.reactions(m.seq)?;
+            if m.author.is_empty() {
+                m.to = to(m.seq)?;
+                if (m.edited || m.gone)
+                    && let Some(seq) = self.last_change(m.id)?
+                {
+                    m.follows = to(seq)?;
+                }
+            }
         }
         Ok(all)
+    }
+    fn reactions(&self, seq: i64) -> Result<Vec<Reaction>> {
+        let mut q =
+            (self.0).prepare("SELECT emoji,by FROM reactions WHERE message=? ORDER BY n,by")?;
+        let mut out: Vec<Reaction> = vec![];
+        let mut rows = q.query([seq])?;
+        while let Some(r) = rows.next()? {
+            let (emoji, by): (String, String) = (r.get(0)?, r.get(1)?);
+            match out.iter_mut().find(|x| x.emoji == emoji) {
+                Some(x) => x.by.push(by),
+                None => out.push(Reaction {
+                    emoji,
+                    by: vec![by],
+                }),
+            }
+        }
+        Ok(out)
+    }
+    /// The last edit of a message of mine, or that it was deleted.
+    fn last_change(&self, id: MessageId) -> Result<Option<i64>> {
+        let mut q = (self.0).prepare(
+            "SELECT seq,files FROM messages WHERE re=? AND kind=3 AND author='' ORDER BY seq DESC",
+        )?;
+        let mut rows = q.query([id])?;
+        while let Some(r) = rows.next()? {
+            let change = change(Content::CHANGE, r.get(1)?);
+            if !matches!(change, None | Some(Change::React { .. })) {
+                return Ok(Some(r.get(0)?));
+            }
+        }
+        Ok(None)
     }
     /// What is here of a voice note, without a gap.
     fn spoken(&self, author: &str, note: MessageId) -> Result<Spoken> {
@@ -870,7 +1179,9 @@ impl Store {
     pub fn ring(&mut self, device: &str, now: u64) -> Result<Option<Push>> {
         self.change(|t| {
             let newest: Option<i64> = t.query_row(
-                "SELECT max(message) FROM deliveries WHERE device=? AND state=0",
+                // Nobody is rung for a reaction.
+                "SELECT max(d.message) FROM deliveries d JOIN messages m ON m.seq=d.message
+                 WHERE d.device=? AND d.state=0 AND m.kind<>3",
                 [device],
                 |r| r.get(0),
             )?;
@@ -906,21 +1217,162 @@ impl Store {
     /// The words of a message of `author`, for a notice. `None` for files,
     /// which have their own, for the later pieces of a voice note, and for what
     /// this version cannot show.
-    pub fn words_of(&self, author: &str, id: MessageId) -> Result<Option<String>> {
+    ///
+    /// With the name of the group it was written in, or nothing. A group that
+    /// is muted gives no notice, unless this person is named in it.
+    pub fn words_of(&self, author: &str, id: MessageId) -> Result<Option<(String, String)>> {
+        let list = |g: &GroupId| -> Result<String> { Ok(self.roster(*g)?.name) };
+        let Some((words, group, muted)) = self.words(author, id)? else {
+            return Ok(None);
+        };
+        let name = group.as_ref().map(list).transpose()?;
+        let named = match &group {
+            Some(id) if muted => self.names_me(*id, &words)?,
+            _ => false,
+        };
+        Ok((!muted || named).then(|| (words, name.unwrap_or_default())))
+    }
+    /// Whether this one says that its author left.
+    pub fn is_leaving(&self, author: &str, id: MessageId) -> Result<bool> {
+        Ok((self.0).query_row(
+            "SELECT EXISTS(SELECT 1 FROM messages WHERE author=? AND id=? AND kind=4)",
+            params![author, id],
+            |r| r.get(0),
+        )?)
+    }
+    #[allow(clippy::type_complexity)]
+    fn words(
+        &self,
+        author: &str,
+        id: MessageId,
+    ) -> Result<Option<(String, Option<GroupId>, bool)>> {
         Ok((self.0)
             .query_row(
-                "SELECT CASE kind WHEN 2 THEN 'Voice note' ELSE text END
+                "SELECT CASE kind WHEN 2 THEN 'Voice note' ELSE text END,grp,
+                 coalesce((SELECT muted FROM groups g WHERE g.id=grp),0)
                  FROM messages WHERE author=? AND id=? AND kind IN(0,2)",
                 params![author, id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?)
     }
 }
 
-/// Saved as they were received, already checked.
-fn files(saved: Option<Vec<u8>>) -> Option<Files> {
-    postcard::from_bytes(&saved?).ok()
+/// Saved as they were received, already checked. One column has what a message
+/// brings beside its text, whichever kind it is.
+fn files(kind: u8, saved: Option<Vec<u8>>) -> Option<Files> {
+    postcard::from_bytes(&saved.filter(|_| kind == Content::FILES)?).ok()
+}
+fn change(kind: u8, saved: Option<Vec<u8>>) -> Option<Change> {
+    postcard::from_bytes(&saved.filter(|_| kind == Content::CHANGE)?).ok()
+}
+fn left(kind: u8, saved: Option<Vec<u8>>) -> Option<u32> {
+    postcard::from_bytes(&saved.filter(|_| kind == Content::LEFT)?).ok()
+}
+fn send_to(t: &Transaction, devices: &[String], content: &Content, now: u64) -> Result<i64> {
+    for device in devices {
+        let waiting: i64 = t.query_row(
+            "SELECT count(*) FROM deliveries WHERE device=? AND state=0",
+            [device],
+            |r| r.get(0),
+        )?;
+        ensure!(
+            waiting < WAITING as i64,
+            "Too many messages are already waiting for this person."
+        );
+    }
+    let seq = insert(t, "", content, now)?;
+    let expires = now.saturating_add(EXPIRY.as_millis() as u64);
+    for device in devices {
+        t.execute(
+            "INSERT INTO deliveries(message,device,expires) VALUES(?,?,?)",
+            params![seq, device, expires as i64],
+        )?;
+    }
+    Ok(seq)
+}
+/// What `by` does to the message `id` of `author`. For edits and deletions the
+/// two must be the same, which the callers see to.
+fn apply(t: &Transaction, by: &str, author: &str, id: MessageId, change: &Change) -> Result<()> {
+    match change {
+        Change::React { emoji, on } => {
+            let seq: Option<i64> = t
+                .query_row(
+                    "SELECT seq FROM messages WHERE author=? AND id=? AND kind NOT IN(3,255)",
+                    params![author, id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(seq) = seq else { return Ok(()) };
+            if *on {
+                t.execute(
+                    "INSERT OR IGNORE INTO reactions SELECT ?1,?2,?3,
+                     (SELECT coalesce(max(n),0)+1 FROM reactions WHERE message=?1)
+                     WHERE (SELECT count(*) FROM reactions WHERE message=?1 AND by=?2)<?4",
+                    params![seq, by, emoji, SIGNS],
+                )?;
+            } else {
+                t.execute(
+                    "DELETE FROM reactions WHERE message=? AND by=? AND emoji=?",
+                    params![seq, by, emoji],
+                )?;
+            }
+        }
+        // One that was deleted stays that.
+        Change::Edit { text } => {
+            t.execute(
+                "INSERT INTO edits VALUES(?,?,?) ON CONFLICT DO UPDATE SET text=excluded.text
+                 WHERE text IS NOT NULL",
+                params![author, id, text],
+            )?;
+            settle(t, author, id)?;
+        }
+        Change::Delete => {
+            t.execute(
+                "INSERT OR REPLACE INTO edits VALUES(?,?,NULL)",
+                params![author, id],
+            )?;
+            settle(t, author, id)?;
+        }
+    }
+    Ok(())
+}
+/// Bring a message to what was heard about it, if it is here and anything was.
+fn settle(t: &Transaction, author: &str, id: MessageId) -> Result<()> {
+    let now: Option<Option<String>> = t
+        .query_row(
+            "SELECT text FROM edits WHERE author=? AND id=?",
+            params![author, id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match now {
+        None => {}
+        Some(Some(text)) => {
+            t.execute(
+                "UPDATE messages SET text=? WHERE author=? AND id=? AND kind IN(0,1)",
+                params![text, author, id],
+            )?;
+        }
+        Some(None) => {
+            t.execute(
+                "DELETE FROM reactions WHERE message IN
+                 (SELECT seq FROM messages WHERE author=? AND id=?)",
+                params![author, id],
+            )?;
+            t.execute(
+                "UPDATE messages SET kind=255,text='',name='',files=NULL,re=NULL,
+                 read=max(read,1) WHERE author=? AND id=? AND kind<>3",
+                params![author, id],
+            )?;
+            // The pieces stay as names, so that a repeat of one is known.
+            t.execute(
+                "UPDATE voice SET sound=x'' WHERE author=? AND note=?",
+                params![author, id],
+            )?;
+        }
+    }
+    Ok(())
 }
 fn own(t: &Transaction) -> Result<Keys> {
     let saved: Vec<u8> = t.query_row("SELECT keys FROM own", [], |r| r.get(0))?;
@@ -928,8 +1380,8 @@ fn own(t: &Transaction) -> Result<Keys> {
 }
 fn insert(t: &Transaction, author: &str, c: &Content, now: u64) -> Result<i64> {
     t.execute(
-        "INSERT INTO messages(author,id,kind,text,re,at,written,name,files)
-         VALUES(?,?,?,?,?,?,?,?,?)",
+        "INSERT INTO messages(author,id,kind,text,re,at,written,name,files,read,grp)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)",
         params![
             author,
             c.id,
@@ -939,10 +1391,22 @@ fn insert(t: &Transaction, author: &str, c: &Content, now: u64) -> Result<i64> {
             now as i64,
             c.at as i64,
             c.files.as_ref().map_or("", |f| &f.name),
-            c.files.as_ref().map(postcard::to_stdvec).transpose()?
+            match (&c.files, &c.change, &c.left) {
+                (Some(files), ..) => Some(postcard::to_stdvec(files)?),
+                (_, Some(change), _) => Some(postcard::to_stdvec(change)?),
+                (.., Some(turn)) => Some(postcard::to_stdvec(turn)?),
+                _ => None,
+            },
+            // Nobody has to look at those by themselves.
+            [Content::CHANGE, Content::LEFT, NEWS].contains(&c.kind),
+            c.group
         ],
     )?;
-    Ok(t.last_insert_rowid())
+    let seq = t.last_insert_rowid();
+    if c.kind != Content::CHANGE {
+        settle(t, author, c.id)?;
+    }
+    Ok(seq)
 }
 /// Keep a piece of a voice note. The first to arrive lists the note.
 fn keep_piece(t: &Transaction, author: &str, c: &Content, v: &Voice, now: u64) -> Result<()> {
@@ -956,7 +1420,10 @@ fn keep_piece(t: &Transaction, author: &str, c: &Content, v: &Voice, now: u64) -
         params![author, v.note],
         |r| r.get(0),
     )?;
-    if !listed {
+    if listed {
+        // Of a deleted note nothing more is kept.
+        settle(t, author, v.note)?;
+    } else {
         let note = Content {
             id: v.note,
             text: String::new(),
@@ -1006,6 +1473,7 @@ mod tests {
             text: text.into(),
             files: None,
             voice: None,
+            ..Default::default()
         }
     }
     fn piece(n: u8, part: u16, last: bool, bytes: &[u8]) -> Content {
@@ -1020,6 +1488,9 @@ mod tests {
             }),
             ..content(n + part as u8, "")
         }
+    }
+    fn chat(of: &str) -> Chat {
+        Chat::Person(names(of))
     }
     fn names(d: &str) -> Vec<String> {
         vec![d.into()]
@@ -1044,7 +1515,7 @@ mod tests {
         let (dir, mut a, _b) = pair();
         a.write(&names("b"), &content(1, "zebra crossing"), 1)
             .unwrap();
-        a.next("b", 0, true).unwrap();
+        a.next("b", 0, true, Which::All).unwrap();
         let mut seen = 0;
         for f in std::fs::read_dir(dir.path().join("a")).unwrap() {
             let f = f.unwrap();
@@ -1083,41 +1554,211 @@ mod tests {
         assert_eq!(std::fs::read(&db).unwrap(), before);
         std::fs::write(&key, saved).unwrap();
         let a = Store::open(&at).unwrap();
-        assert_eq!(a.thread(&names("b"), i64::MAX, 9).unwrap()[0].text, "kept");
+        assert_eq!(a.thread(&chat("b"), i64::MAX, 9).unwrap()[0].text, "kept");
     }
 
     #[test]
     fn a_message_is_sealed_once_and_kept_once() {
         let (_dir, mut a, mut b) = pair();
         a.write(&names("b"), &content(1, "hi"), 1).unwrap();
-        let first = a.next("b", 0, true).unwrap().unwrap();
+        let first = a.next("b", 0, true, Which::All).unwrap().unwrap();
         let sealed = first.sealed.unwrap();
         // Another try sends the very same bytes.
         assert_eq!(
-            a.next("b", 0, true).unwrap().unwrap().sealed.unwrap(),
+            a.next("b", 0, true, Which::All)
+                .unwrap()
+                .unwrap()
+                .sealed
+                .unwrap(),
             sealed
         );
         assert_eq!(
-            b.take("a", first.id, &sealed, false, 2).unwrap(),
+            b.take("a", first.id, &sealed, false, false, 2).unwrap(),
             Taken::New
         );
         assert_eq!(
-            b.take("a", first.id, &sealed, false, 3).unwrap(),
+            b.take("a", first.id, &sealed, false, false, 3).unwrap(),
             Taken::Again
         );
         // Under another id it is not kept, and not opened a second time.
         assert_eq!(
-            b.take("a", [9; 16], &sealed, false, 3).unwrap(),
+            b.take("a", [9; 16], &sealed, false, false, 3).unwrap(),
             Taken::Unreadable
         );
-        assert_eq!(b.thread(&names("a"), i64::MAX, 9).unwrap().len(), 1);
+        assert_eq!(b.thread(&chat("a"), i64::MAX, 9).unwrap().len(), 1);
         a.mark(first.seq, "b", State::Delivered, Why::Away).unwrap();
-        assert!(a.next("b", 0, true).unwrap().is_none() && a.waiting().unwrap().is_empty());
+        assert!(
+            a.next("b", 0, true, Which::All).unwrap().is_none() && a.waiting(9).unwrap().is_empty()
+        );
         // Nothing takes back that it arrived.
         a.mark(first.seq, "b", State::Unsure, Why::Away).unwrap();
         assert_eq!(a.expire(u64::MAX >> 1).unwrap(), 0);
-        let mine = &a.thread(&names("b"), i64::MAX, 9).unwrap()[0];
+        let mine = &a.thread(&chat("b"), i64::MAX, 9).unwrap()[0];
         assert_eq!(mine.to[0].state, State::Delivered);
+    }
+
+    /// Everything that waits in `from` for `to` arrives there.
+    fn bring(from: &mut Store, to: &mut Store, names: (&str, &str)) -> Vec<u8> {
+        let mut kinds = vec![];
+        while let Some(next) = from.next(names.1, 0, true, Which::All).unwrap() {
+            kinds.push(next.kind);
+            let Some(sealed) = next.sealed else { continue };
+            let got = to.take(names.0, next.id, &sealed, false, false, 2).unwrap();
+            assert_eq!(got, Taken::New);
+            from.mark(next.seq, names.1, State::Delivered, Why::Away)
+                .unwrap();
+        }
+        kinds
+    }
+    fn react(emoji: &str, on: bool) -> Change {
+        Change::React {
+            emoji: emoji.into(),
+            on,
+        }
+    }
+    fn edit(text: &str) -> Change {
+        Change::Edit { text: text.into() }
+    }
+    #[test]
+    fn reactions_edits_and_deletions_are_the_same_at_both_ends() {
+        let (_dir, mut a, mut b) = pair();
+        for s in [&mut a, &mut b] {
+            s.able("a", msg::CHANGES).unwrap();
+            s.able("b", msg::CHANGES).unwrap();
+        }
+        let seq = a.write(&names("b"), &content(1, "helo zebra"), 1).unwrap();
+        bring(&mut a, &mut b, ("a", "b"));
+        let one = |s: &Store, with: &str| {
+            let all = s.thread(&chat(with), i64::MAX, 9).unwrap();
+            assert_eq!(all.len(), 1, "a change is no message");
+            all[0].clone()
+        };
+        // Both react, and one takes it back.
+        let there = one(&b, "a").seq;
+        assert_eq!(
+            b.alter(there, [50; 16], react("👍", true), 2).unwrap(),
+            ["a"]
+        );
+        b.alter(there, [51; 16], react("🎉", true), 2).unwrap();
+        b.alter(there, [52; 16], react("👍", false), 2).unwrap();
+        bring(&mut b, &mut a, ("b", "a"));
+        a.alter(seq, [53; 16], react("🎉", true), 2).unwrap();
+        a.alter(seq, [54; 16], edit("hello lion"), 2).unwrap();
+        bring(&mut a, &mut b, ("a", "b"));
+        let (here, there) = (one(&a, "b"), one(&b, "a"));
+        for (m, by) in [(&here, ["b", ""]), (&there, ["", "a"])] {
+            assert_eq!(
+                (m.text.as_str(), m.edited, m.gone),
+                ("hello lion", true, false)
+            );
+            assert_eq!(m.reactions.len(), 1);
+            assert_eq!(m.reactions[0].by, by);
+        }
+        assert_eq!(here.follows[0].state, State::Delivered);
+        // Search knows the new words and not the old ones.
+        for (s, with) in [(&a, "b"), (&b, "a")] {
+            assert_eq!(s.search(&chat(with), "lion", 9).unwrap().len(), 1);
+            assert!(s.search(&chat(with), "zebra", 9).unwrap().is_empty());
+        }
+        assert_eq!(b.unread().unwrap(), [("a".to_owned(), 1)]);
+        // Nobody changes what another one wrote.
+        assert!(b.alter(there.seq, [55; 16], edit("no"), 3).is_err());
+        assert!(b.alter(there.seq, [55; 16], Change::Delete, 3).is_err());
+        a.alter(seq, [56; 16], Change::Delete, 3).unwrap();
+        bring(&mut a, &mut b, ("a", "b"));
+        for m in [one(&a, "b"), one(&b, "a")] {
+            assert!(m.gone && m.text.is_empty() && m.reactions.is_empty() && !m.edited);
+        }
+        assert!(b.unread().unwrap().is_empty());
+        assert!(b.search(&chat("a"), "lion", 9).unwrap().is_empty());
+        // Gone stays gone.
+        assert!(a.alter(seq, [57; 16], edit("back"), 4).is_err());
+    }
+    /// The other one says it wants to change a message that is not its own.
+    #[test]
+    fn a_device_changes_only_its_own_messages() {
+        let (_dir, mut a, mut b) = pair();
+        a.able("b", msg::CHANGES).unwrap();
+        b.write(&names("a"), &content(1, "mine"), 1).unwrap();
+        for (n, change) in [(2, Change::Delete), (3, edit("yours"))] {
+            let forged = Content {
+                kind: Content::CHANGE,
+                re: Some([1; 16]),
+                change: Some(change),
+                ..content(n, "")
+            };
+            a.write(&names("b"), &forged, 1).unwrap();
+        }
+        bring(&mut a, &mut b, ("a", "b"));
+        let all = b.thread(&chat("a"), i64::MAX, 9).unwrap();
+        assert_eq!((all[0].text.as_str(), all[0].edited), ("mine", false));
+    }
+    #[test]
+    fn a_deletion_that_comes_first_still_counts() {
+        let (_dir, mut a, mut b) = pair();
+        a.able("b", msg::CHANGES).unwrap();
+        let seq = a.write(&names("b"), &content(1, "secret"), 1).unwrap();
+        let late = a.next("b", 0, true, Which::All).unwrap().unwrap();
+        a.alter(seq, [2; 16], Change::Delete, 1).unwrap();
+        let first = a.next("b", seq, true, Which::All).unwrap().unwrap();
+        for n in [first, late] {
+            let got = b
+                .take("a", n.id, &n.sealed.unwrap(), false, false, 2)
+                .unwrap();
+            assert_eq!(got, Taken::New);
+        }
+        let all = b.thread(&chat("a"), i64::MAX, 9).unwrap();
+        assert!(all.len() == 1 && all[0].gone && all[0].text.is_empty());
+    }
+    #[test]
+    fn an_older_bloop_gets_words_and_nothing_it_cannot_read() {
+        let (_dir, mut a, mut b) = pair();
+        let seq = a.write(&names("b"), &content(1, "helo"), 1).unwrap();
+        bring(&mut a, &mut b, ("a", "b"));
+        a.alter(seq, [2; 16], edit("hello"), 2).unwrap();
+        // Not sealed before it is known what the device understands.
+        assert!(a.puzzles("b").unwrap());
+        assert!(
+            a.next("b", 0, true, Which::All)
+                .unwrap()
+                .unwrap()
+                .sealed
+                .is_none()
+        );
+        a.able("b", 0).unwrap();
+        a.alter(seq, [3; 16], react("👍", true), 2).unwrap();
+        a.alter(seq, [4; 16], react("👍", false), 2).unwrap();
+        a.alter(seq, [5; 16], Change::Delete, 2).unwrap();
+        assert_eq!(bring(&mut a, &mut b, ("a", "b")), [0, 0, GONE, GONE]);
+        let got = b.thread(&chat("a"), i64::MAX, 9).unwrap();
+        let said: Vec<_> = got.iter().map(|m| (m.text.as_str(), m.re)).collect();
+        let one = Some([1; 16]);
+        assert_eq!(
+            said,
+            [("helo", None), ("Edited: hello", one), ("Reacted 👍", one)]
+        );
+        let mine = &a.thread(&chat("b"), i64::MAX, 9).unwrap()[0];
+        assert!(mine.gone && mine.follows[0].state == State::Unable);
+    }
+    /// What did not go out yet goes out as it is now, or not at all.
+    #[test]
+    fn what_still_waits_is_changed_before_it_goes() {
+        let (_dir, mut a, mut b) = pair();
+        let first = a.write(&names("b"), &content(1, "helo"), 1).unwrap();
+        let second = a.write(&names("b"), &content(2, "oops"), 1).unwrap();
+        assert!(
+            a.alter(first, [3; 16], edit("hello"), 2)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            a.alter(second, [4; 16], Change::Delete, 2)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(bring(&mut a, &mut b, ("a", "b")), [0]);
+        let got = b.thread(&chat("a"), i64::MAX, 9).unwrap();
+        assert_eq!((got.len(), got[0].text.as_str()), (1, "hello"));
     }
 
     /// Bloop was killed while a note was on its way. It may have arrived.
@@ -1128,9 +1769,9 @@ mod tests {
         a.mark(seq, "b", State::Noting, Why::Away).unwrap();
         drop(a);
         let mut a = Store::open(&dir.path().join("a")).unwrap();
-        let state = |a: &Store| a.thread(&names("b"), i64::MAX, 9).unwrap()[0].to[0].state;
+        let state = |a: &Store| a.thread(&chat("b"), i64::MAX, 9).unwrap()[0].to[0].state;
         assert_eq!(state(&a), State::Unsure);
-        assert!(a.waiting().unwrap().is_empty());
+        assert!(a.waiting(9).unwrap().is_empty());
         // The answer may still reach the copy that asked.
         a.mark(seq, "b", State::Noted, Why::Away).unwrap();
         assert_eq!(state(&a), State::Noted);
@@ -1140,11 +1781,14 @@ mod tests {
     fn a_lying_id_changes_nothing() {
         let (_dir, mut a, mut b) = pair();
         a.write(&names("b"), &content(1, "hi"), 1).unwrap();
-        let next = a.next("b", 0, true).unwrap().unwrap();
+        let next = a.next("b", 0, true, Which::All).unwrap().unwrap();
         let sealed = next.sealed.unwrap();
-        assert!(b.take("a", [9; 16], &sealed, false, 2).is_err());
-        assert!(b.thread(&names("a"), i64::MAX, 9).unwrap().is_empty());
-        assert_eq!(b.take("a", next.id, &sealed, false, 2).unwrap(), Taken::New);
+        assert!(b.take("a", [9; 16], &sealed, false, false, 2).is_err());
+        assert!(b.thread(&chat("a"), i64::MAX, 9).unwrap().is_empty());
+        assert_eq!(
+            b.take("a", next.id, &sealed, false, false, 2).unwrap(),
+            Taken::New
+        );
     }
 
     #[test]
@@ -1159,9 +1803,9 @@ mod tests {
                     _ => (&mut b, &mut a, "b", "a"),
                 };
                 x.write(&names(to), &content(n, "hi"), 1).unwrap();
-                let next = x.next(to, 0, true).unwrap().unwrap();
+                let next = x.next(to, 0, true, Which::All).unwrap().unwrap();
                 let got = y
-                    .take(from, next.id, &next.sealed.unwrap(), false, 2)
+                    .take(from, next.id, &next.sealed.unwrap(), false, false, 2)
                     .unwrap();
                 assert_eq!(got, Taken::New, "{n} {from}");
                 x.mark(next.seq, to, State::Delivered, Why::Away).unwrap();
@@ -1172,19 +1816,31 @@ mod tests {
         std::fs::write(other.path().join("identity"), "c").unwrap();
         let mut b = Store::open(other.path()).unwrap();
         a.write(&names("b"), &content(50, "again"), 1).unwrap();
-        let next = a.next("b", 0, true).unwrap().unwrap();
+        let next = a.next("b", 0, true, Which::All).unwrap().unwrap();
         let got = b
-            .take("a", next.id, &next.sealed.unwrap(), false, 2)
+            .take("a", next.id, &next.sealed.unwrap(), false, false, 2)
             .unwrap();
         assert_eq!(got, Taken::Unreadable);
-        let line = a.next("b", 0, true).unwrap().unwrap().sealed.unwrap().line;
+        let line = a
+            .next("b", 0, true, Which::All)
+            .unwrap()
+            .unwrap()
+            .sealed
+            .unwrap()
+            .line;
         a.unseal("b", &line).unwrap();
-        assert!(a.next("b", 0, false).unwrap().unwrap().sealed.is_none());
+        assert!(
+            a.next("b", 0, false, Which::All)
+                .unwrap()
+                .unwrap()
+                .sealed
+                .is_none()
+        );
         let (identity, one) = b.give_keys().unwrap();
         a.start("b", identity, one).unwrap();
-        let next = a.next("b", 0, true).unwrap().unwrap();
+        let next = a.next("b", 0, true, Which::All).unwrap().unwrap();
         assert_eq!(
-            b.take("a", next.id, &next.sealed.unwrap(), false, 2)
+            b.take("a", next.id, &next.sealed.unwrap(), false, false, 2)
                 .unwrap(),
             Taken::New
         );
@@ -1200,16 +1856,13 @@ mod tests {
         }
         assert!(a.write(&names("b"), &content(9, "x"), 1).is_err());
         // The refused one left nothing behind.
-        assert_eq!(
-            a.thread(&names("b"), i64::MAX, 9999).unwrap().len(),
-            WAITING
-        );
+        assert_eq!(a.thread(&chat("b"), i64::MAX, 9999).unwrap().len(), WAITING);
         let day = EXPIRY.as_millis() as u64;
         assert_eq!(a.expire(day).unwrap(), 0);
         assert_eq!(a.expire(day + 1).unwrap(), WAITING);
-        let last = a.thread(&names("b"), i64::MAX, 1).unwrap();
+        let last = a.thread(&chat("b"), i64::MAX, 1).unwrap();
         assert_eq!(last[0].to[0].state, State::Expired);
-        assert!(a.waiting().unwrap().is_empty());
+        assert!(a.waiting(9).unwrap().is_empty());
     }
 
     /// Its answer was on the way when the time ran out.
@@ -1217,9 +1870,9 @@ mod tests {
     fn a_message_that_did_arrive_never_stays_expired() {
         let (_dir, mut a, _b) = pair();
         let seq = a.write(&names("b"), &content(1, "hi"), 1).unwrap();
-        a.next("b", 0, true).unwrap();
+        a.next("b", 0, true, Which::All).unwrap();
         assert_eq!(a.expire(u64::MAX >> 1).unwrap(), 1);
-        let state = |a: &Store| a.thread(&names("b"), i64::MAX, 9).unwrap()[0].to[0].state;
+        let state = |a: &Store| a.thread(&chat("b"), i64::MAX, 9).unwrap()[0].to[0].state;
         // Only an arrival changes it: it does not start waiting again.
         a.mark(seq, "b", State::Waiting, Why::Refused).unwrap();
         assert_eq!(state(&a), State::Expired);
@@ -1235,7 +1888,7 @@ mod tests {
         let (_dir, mut a, mut m) = pair();
         a.write(&names("b"), &content(1, "zebra crossing"), 1)
             .unwrap();
-        let next = a.next("b", 0, true).unwrap().unwrap();
+        let next = a.next("b", 0, true, Which::All).unwrap().unwrap();
         let (id, sealed) = (next.id, next.sealed.unwrap());
         let (to, from) = ([1; 32], [2; 32]);
         for ask in [
@@ -1259,29 +1912,34 @@ mod tests {
             assert!(!bytes.windows(5).any(|w| w == b"zebra" || w == b"cross"));
         }
         m.set_mirror(true).unwrap();
-        m.hold_for("a", "c", id, &sealed, 9).unwrap();
-        assert!(m.search(&names("c"), "zebra", 9).unwrap().is_empty());
+        m.hold_for("a", "c", id, &sealed, 9, false).unwrap();
+        assert!(m.search(&chat("c"), "zebra", 9).unwrap().is_empty());
     }
 
     #[test]
     fn holding_is_off_until_asked_for_bounded_and_ends() {
         let (_dir, mut a, mut m) = pair();
         a.write(&names("b"), &content(1, "hi"), 1).unwrap();
-        let sealed = a.next("b", 0, true).unwrap().unwrap().sealed.unwrap();
+        let sealed = a
+            .next("b", 0, true, Which::All)
+            .unwrap()
+            .unwrap()
+            .sealed
+            .unwrap();
         let hold = |m: &mut Store, n: u64| {
             let mut id = [0; 16];
             id[..8].copy_from_slice(&n.to_le_bytes());
-            m.hold_for("a", "c", id, &sealed, 100).unwrap()
+            m.hold_for("a", "c", id, &sealed, 100, false).unwrap()
         };
         assert_eq!(hold(&mut m, 0), Held::No);
         m.set_mirror(true).unwrap();
         assert_eq!(hold(&mut m, 0), Held::New);
         assert_eq!(hold(&mut m, 0), Held::Already);
-        assert_eq!(m.waiting().unwrap(), ["c"]);
+        assert_eq!(m.waiting(9).unwrap(), ["c"]);
         let seq = m.parcel("c").unwrap().unwrap().seq;
         m.drop_parcel(seq, true).unwrap();
         assert_eq!(hold(&mut m, 0), Held::Delivered);
-        assert!(m.parcel("c").unwrap().is_none() && m.waiting().unwrap().is_empty());
+        assert!(m.parcel("c").unwrap().is_none() && m.waiting(9).unwrap().is_empty());
         for n in 1..=WAITING as u64 {
             assert_eq!(hold(&mut m, n), Held::New);
         }
@@ -1303,14 +1961,20 @@ mod tests {
         for n in [1, 2] {
             a.write(&names("b"), &content(n, "hi"), 1).unwrap();
         }
-        let first = a.next("b", 0, true).unwrap().unwrap();
-        let second = a.next("b", first.seq, true).unwrap().unwrap();
+        let first = a.next("b", 0, true, Which::All).unwrap().unwrap();
+        let second = a.next("b", first.seq, true, Which::All).unwrap().unwrap();
         let (one, two) = (first.sealed.unwrap(), second.sealed.unwrap());
         assert!(one.first && two.first);
-        let got = b.take("a", first.id, &one, true, 2).unwrap();
+        let got = b.take("a", first.id, &one, true, false, 2).unwrap();
         assert_eq!(got, Taken::Unreadable);
-        assert_eq!(b.take("a", first.id, &one, false, 2).unwrap(), Taken::New);
-        assert_eq!(b.take("a", second.id, &two, true, 2).unwrap(), Taken::New);
+        assert_eq!(
+            b.take("a", first.id, &one, false, false, 2).unwrap(),
+            Taken::New
+        );
+        assert_eq!(
+            b.take("a", second.id, &two, true, false, 2).unwrap(),
+            Taken::New
+        );
     }
 
     #[test]
@@ -1322,8 +1986,8 @@ mod tests {
         }
         // With `b`: 2, 4, 6 and 8.
         let page = |seq, after| {
-            let end = a.page_with(&names("b"), seq, after).unwrap();
-            let all = a.thread(&names("b"), end, 3).unwrap();
+            let end = a.page_with(&chat("b"), seq, after).unwrap();
+            let all = a.thread(&chat("b"), end, 3).unwrap();
             all.into_iter().map(|m| m.id[0]).collect::<Vec<_>>()
         };
         assert_eq!(page(4, 1), [2, 4, 6]);
@@ -1348,23 +2012,26 @@ mod tests {
             ..content(1, "")
         };
         a.write(&names("b"), &sent, 1).unwrap();
-        let next = a.next("b", 0, true).unwrap().unwrap();
+        let next = a.next("b", 0, true, Which::All).unwrap().unwrap();
         let sealed = next.sealed.unwrap();
-        assert_eq!(b.take("a", next.id, &sealed, false, 2).unwrap(), Taken::New);
+        assert_eq!(
+            b.take("a", next.id, &sealed, false, false, 2).unwrap(),
+            Taken::New
+        );
         assert_eq!(b.words_of("a", next.id).unwrap(), None);
         let answer = Content {
             re: Some(next.id),
             ..content(2, "nice")
         };
         b.write(&names("a"), &answer, 3).unwrap();
-        let all = b.thread(&names("a"), i64::MAX, 9).unwrap();
+        let all = b.thread(&chat("a"), i64::MAX, 9).unwrap();
         assert_eq!(all[0].files, Some(files));
         let quote = all[1].quote.clone().unwrap();
         assert_eq!(
             (quote.author.as_str(), quote.text.as_str()),
             ("a", "Holiday plan.pdf")
         );
-        let found = b.search(&names("a"), "holi", 9).unwrap();
+        let found = b.search(&chat("a"), "holi", 9).unwrap();
         assert_eq!(found.len(), 1);
     }
 
@@ -1381,19 +2048,22 @@ mod tests {
         phone.start("b", identity, one).unwrap();
         let mut take = |b: &mut Store, c: &Content| {
             let sealed = phone.seal("b", &c.encode().unwrap()).unwrap().unwrap();
-            let got = b.take("p", c.id, &sealed, false, 2).unwrap();
-            assert_eq!(b.take("p", c.id, &sealed, false, 2).unwrap(), Taken::Again);
+            let got = b.take("p", c.id, &sealed, false, false, 2).unwrap();
+            assert_eq!(
+                b.take("p", c.id, &sealed, false, false, 2).unwrap(),
+                Taken::Again
+            );
             got
         };
         let spoken = |b: &Store| {
-            let all = b.thread(&names("p"), i64::MAX, 9).unwrap();
+            let all = b.thread(&chat("p"), i64::MAX, 9).unwrap();
             assert_eq!(all.len(), 1);
             let v = all[0].voice.unwrap();
             (v.parts, v.ms, v.whole)
         };
         assert_eq!(take(&mut b, &piece(10, 0, false, &WEBM)), Taken::New);
         assert_eq!(spoken(&b), (1, 1000, false));
-        assert_eq!(b.words_of("p", [10; 16]).unwrap().unwrap(), "Voice note");
+        assert_eq!(b.words_of("p", [10; 16]).unwrap().unwrap().0, "Voice note");
         // One is missing: what comes after it is kept, and not played yet.
         take(&mut b, &piece(10, 2, true, &[3]));
         assert_eq!(spoken(&b), (1, 1000, false));
@@ -1413,7 +2083,7 @@ mod tests {
             ..content(50, "ok")
         };
         b.write(&names("p"), &answer, 3).unwrap();
-        let all = b.thread(&names("p"), i64::MAX, 9).unwrap();
+        let all = b.thread(&chat("p"), i64::MAX, 9).unwrap();
         assert_eq!(all[1].quote.as_ref().unwrap().text, "Voice note");
     }
 
@@ -1439,19 +2109,19 @@ mod tests {
                     let sealed = (phone.seal("pc", &sent.encode().unwrap()))
                         .unwrap()
                         .unwrap();
-                    let got = pc.take("p", sent.id, &sealed, false, 2).unwrap();
+                    let got = pc.take("p", sent.id, &sealed, false, false, 2).unwrap();
                     assert_eq!(got, Taken::New);
                 } else {
                     let sent = content(100 + turn, "from the computer");
                     pc.write(&names("p"), &sent, 2).unwrap();
-                    let next = pc.next("p", 0, true).unwrap().unwrap();
+                    let next = pc.next("p", 0, true, Which::All).unwrap().unwrap();
                     let text = phone.open("pc", &next.sealed.unwrap()).unwrap().unwrap();
                     let got = Content::decode(&text).unwrap();
                     assert_eq!((got.id, got.text), (sent.id, sent.text));
                     pc.mark(next.seq, "p", State::Delivered, Why::Away).unwrap();
                 }
             }
-            assert_eq!(pc.thread(&names("p"), i64::MAX, 9).unwrap().len(), 6);
+            assert_eq!(pc.thread(&chat("p"), i64::MAX, 9).unwrap().len(), 6);
         }
     }
 
@@ -1462,14 +2132,10 @@ mod tests {
             b.change(|t| keep_piece(t, "p", &c, c.voice.as_ref().unwrap(), 1))
         };
         t(&mut b, piece(10, 1, true, &[2])).unwrap();
-        let v = b.thread(&names("p"), i64::MAX, 9).unwrap()[0]
-            .voice
-            .unwrap();
+        let v = b.thread(&chat("p"), i64::MAX, 9).unwrap()[0].voice.unwrap();
         assert_eq!((v.parts, v.whole), (0, false));
         t(&mut b, piece(10, 0, false, &WEBM)).unwrap();
-        let v = b.thread(&names("p"), i64::MAX, 9).unwrap()[0]
-            .voice
-            .unwrap();
+        let v = b.thread(&chat("p"), i64::MAX, 9).unwrap()[0].voice.unwrap();
         assert_eq!((v.parts, v.whole), (2, true));
     }
 
@@ -1513,8 +2179,8 @@ mod tests {
         let (_dir, mut a, mut b) = pair();
         let arrive = |a: &mut Store, b: &mut Store, n: u8| {
             let seq = a.write(&names("b"), &content(n, "hi"), 1).unwrap();
-            let next = a.next("b", seq - 1, true).unwrap().unwrap();
-            b.take("a", next.id, &next.sealed.unwrap(), false, 2)
+            let next = a.next("b", seq - 1, true, Which::All).unwrap().unwrap();
+            b.take("a", next.id, &next.sealed.unwrap(), false, false, 2)
                 .unwrap();
             next.seq
         };
@@ -1522,33 +2188,33 @@ mod tests {
         a.mark(one, "b", State::Delivered, Why::Away).unwrap();
         arrive(&mut a, &mut b, 2);
         assert_eq!(b.unread().unwrap(), [("a".to_owned(), 2)]);
-        assert!(b.waiting().unwrap().is_empty());
+        assert!(b.waiting(9).unwrap().is_empty());
         // Read without telling: nothing goes out, also not later.
-        assert!(b.read(&names("a"), 1, false).unwrap());
-        assert!(!b.read(&names("a"), 1, true).unwrap());
+        assert!(b.read(&chat("a"), 1, false).unwrap());
+        assert!(!b.read(&chat("a"), 1, true).unwrap());
         assert!(b.untold("a", 9).unwrap().is_empty());
-        assert!(b.read(&names("a"), i64::MAX, true).unwrap());
+        assert!(b.read(&chat("a"), i64::MAX, true).unwrap());
         assert!(b.unread().unwrap().is_empty());
-        assert_eq!(b.waiting().unwrap(), ["a"]);
+        assert_eq!(b.waiting(9).unwrap(), ["a"]);
         let told = b.untold("a", 9).unwrap();
         assert_eq!(told, [(2, [2; 16])]);
         b.told("a", 2).unwrap();
-        assert!(b.waiting().unwrap().is_empty());
+        assert!(b.waiting(9).unwrap().is_empty());
         // The second never got its answer, so this is how it is known to have
         // arrived. A stranger's word, or a wrong id, changes nothing.
         assert!(!a.was_read("c", &[[2; 16]]).unwrap());
         assert!(!a.was_read("b", &[[9; 16]]).unwrap());
         assert!(a.was_read("b", &[[2; 16]]).unwrap());
         assert!(!a.was_read("b", &[[2; 16]]).unwrap());
-        let states: Vec<_> = (a.thread(&names("b"), i64::MAX, 9).unwrap().iter())
+        let states: Vec<_> = (a.thread(&chat("b"), i64::MAX, 9).unwrap().iter())
             .map(|m| m.to[0].state)
             .collect();
         assert_eq!(states, [State::Delivered, State::Read]);
-        assert!(a.waiting().unwrap().is_empty());
+        assert!(a.waiting(9).unwrap().is_empty());
         // Nothing takes it back.
         a.mark(2, "b", State::Delivered, Why::Away).unwrap();
         assert_eq!(
-            a.thread(&names("b"), i64::MAX, 1).unwrap()[0].to[0].state,
+            a.thread(&chat("b"), i64::MAX, 1).unwrap()[0].to[0].state,
             State::Read
         );
     }
@@ -1557,15 +2223,15 @@ mod tests {
     fn telling_what_was_read_is_given_up_in_the_end() {
         let (_dir, mut a, mut b) = pair();
         a.write(&names("b"), &content(1, "hi"), 1).unwrap();
-        let next = a.next("b", 0, true).unwrap().unwrap();
-        b.take("a", next.id, &next.sealed.unwrap(), false, 5)
+        let next = a.next("b", 0, true, Which::All).unwrap().unwrap();
+        b.take("a", next.id, &next.sealed.unwrap(), false, false, 5)
             .unwrap();
-        b.read(&names("a"), i64::MAX, true).unwrap();
+        b.read(&chat("a"), i64::MAX, true).unwrap();
         let month = EXPIRY.as_millis() as u64;
         b.expire(month + 4).unwrap();
-        assert_eq!(b.waiting().unwrap(), ["a"]);
+        assert_eq!(b.waiting(9).unwrap(), ["a"]);
         b.expire(month + 5).unwrap();
-        assert!(b.waiting().unwrap().is_empty());
+        assert!(b.waiting(9).unwrap().is_empty());
     }
 
     #[test]
@@ -1578,13 +2244,15 @@ mod tests {
         a.write(&["b".into(), "c".into()], &content(3, "both"), 3)
             .unwrap();
         let texts = |all: Vec<Message>| all.into_iter().map(|m| m.id[0]).collect::<Vec<_>>();
-        assert_eq!(texts(a.thread(&names("b"), i64::MAX, 9).unwrap()), [1, 3]);
-        assert_eq!(texts(a.thread(&names("c"), i64::MAX, 1).unwrap()), [3]);
-        assert_eq!(texts(a.thread(&names("c"), 3, 9).unwrap()), [2]);
-        let both = a.thread(&["b".into(), "c".into()], i64::MAX, 9).unwrap();
+        assert_eq!(texts(a.thread(&chat("b"), i64::MAX, 9).unwrap()), [1, 3]);
+        assert_eq!(texts(a.thread(&chat("c"), i64::MAX, 1).unwrap()), [3]);
+        assert_eq!(texts(a.thread(&chat("c"), 3, 9).unwrap()), [2]);
+        let both = a
+            .thread(&Chat::Person(vec!["b".into(), "c".into()]), i64::MAX, 9)
+            .unwrap();
         assert_eq!(texts(both), [1, 2, 3]);
         let everyone = ["b".to_owned(), "c".to_owned()];
-        let find = |typed: &str| a.search(&everyone, typed, 9);
+        let find = |typed: &str| a.search(&Chat::Person(everyone.to_vec()), typed, 9);
         assert_eq!(texts(find("CAFE").unwrap()), [1, 2]);
         assert_eq!(texts(find("lunch café").unwrap()), [1]);
         // Typed punctuation is never a search command.
@@ -1594,6 +2262,6 @@ mod tests {
         }
         assert!(find("  ").unwrap().is_empty());
         // Only what was said with that person.
-        assert_eq!(texts(a.search(&names("c"), "cafe", 9).unwrap()), [2]);
+        assert_eq!(texts(a.search(&chat("c"), "cafe", 9).unwrap()), [2]);
     }
 }

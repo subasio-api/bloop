@@ -10,7 +10,7 @@
 //! on when the session locks, and ends with the lease.
 use crate::audit::Event;
 use crate::card::{Signable, put};
-use crate::path::{Folders, PRIVATE, Program, SECRET, text_of};
+use crate::path::{Folders, PRIVATE, Program, SECRET, WINDOWS, real, text_of};
 use crate::run::{Bounds, Job, Keys, Listener, Works};
 use crate::session::{Lease, Level4Operator, Session, Stop};
 use crate::{ActionCard, Approval, Denied, LeaseId, Nonce, Owner, PeerKey, Shell, risk, text};
@@ -383,7 +383,7 @@ impl Session<Level4Operator> {
     /// what is in `private`: whoever calls this names Bloop's own files.
     pub fn task(self: &Arc<Self>, private: Vec<PathBuf>) -> Result<Task, Denied> {
         self.answer(None, None, self.used().and_then(|()| self.asked()))?;
-        let real = |p: PathBuf| std::fs::canonicalize(&p).unwrap_or(p);
+        let real = |p: PathBuf| real(&p).unwrap_or(p);
         Ok(Task {
             session: self.clone(),
             more: Arc::new(private.into_iter().map(real).collect()),
@@ -411,11 +411,16 @@ impl Task {
     /// What it cannot read, whoever asks: keys, passwords, letters, and what lets
     /// others in.
     fn private(&self) -> Vec<PathBuf> {
-        let home = std::env::home_dir().and_then(|h| std::fs::canonicalize(h).ok());
-        let mut all = vec![self.session.shared.private.clone()];
-        all.extend(self.more.iter().cloned());
-        if let Some(home) = home {
-            all.extend(SECRET.iter().chain(PRIVATE).map(|s| home.join(s)));
+        // All in the one form that paths are compared in, and where a link leads too.
+        let plain = |p: PathBuf| real(&p).unwrap_or(p);
+        let mut all = vec![plain(self.session.shared.private.clone())];
+        all.extend(self.more.iter().cloned().map(plain));
+        if let Some(home) = std::env::home_dir().map(plain) {
+            for place in SECRET.iter().chain(PRIVATE).chain(WINDOWS) {
+                let place = home.join(place);
+                all.extend(real(&place).ok().filter(|r| *r != place));
+                all.push(place);
+            }
         }
         all
     }
@@ -438,6 +443,28 @@ impl Task {
             || ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].contains(&name.as_str())
             || ends.iter().any(|e| name.ends_with(e))
             || self.private().iter().any(|p| path.starts_with(small(p)))
+    }
+    /// Whether a line only looks. Where no sandbox holds it back, it also names all it
+    /// reads, and nothing of that is private.
+    pub fn looks(&self, line: &str, cwd: &Path) -> bool {
+        if !crate::only_reads(line, Shell::HERE) {
+            return false;
+        }
+        let hidden = |p: &Path| match p.symlink_metadata() {
+            Ok(_) => real(p).map_or(true, |p| self.secret(&p)),
+            Err(_) => self.secret(p),
+        };
+        let place = |named: &str| match named.strip_prefix('~') {
+            Some(rest) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+                std::env::home_dir().map(|h| h.join(rest.trim_start_matches(['/', '\\'])))
+            }
+            _ => Some(cwd.join(named)),
+        };
+        self.boxed()
+            || (!hidden(cwd)
+                && crate::risk::names(line, Shell::HERE).is_some_and(|all| {
+                    (all.iter()).all(|named| place(named).is_some_and(|p| !hidden(&p)))
+                }))
     }
     /// The real place of a file to read, if a model may.
     pub fn readable(&self, path: &Path) -> Result<PathBuf, Denied> {
@@ -501,7 +528,7 @@ impl Task {
         self.check()?;
         check_line(line)?;
         let boxed = self.boxed();
-        if !boxed && !crate::only_reads(line, Shell::HERE) {
+        if !boxed && !self.looks(line, cwd) {
             return Err(Denied::AsksFirst);
         }
         let (program, args) = line_program(line, false).ok_or(Denied::CouldNotStart)?;

@@ -115,3 +115,41 @@ needs the real thing. Use a test build with its own data.
 - [ ] Mac to Windows: Allow on the PC, open it on the Mac, Touch ID or password.
 - [ ] Windows to Mac: Windows Hello.
 - [ ] A computer with 1.0.3: the page says to update it.
+
+## The whole screen, Windows to Windows (1.2.0)
+Run on one PC only so far, with one Bloop as both ends.
+- [ ] PC 1: Reach, Details beside PC 2, read the warning, Allow the whole screen. PC 2: open PC 1, unlock with Windows Hello, Connect. Try Automatic, Game and Sharp.
+- [ ] Sound, copy and paste both ways, a second screen, a dropped file, and a large file sent beside it.
+- [ ] A file of 1 GB on a cable, Wi-Fi, a campus network and a phone hotspot. Write down the MB/s and what the line gives in a speed test.
+- [ ] Move the mouse at PC 1 while PC 2 holds a key: it goes up at once, PC 2 says so, and goes on after 3 seconds.
+- [ ] Ctrl+Alt+Shift+K at PC 1, and at PC 2. Pull the network cable while a key is held.
+- [ ] An administrator prompt and the sign-in screen at PC 1: PC 2 says what it can't do.
+- [ ] Two screens scaled differently at PC 1: the pointer lands where one points.
+- [ ] A game with the mouse locked, for half an hour, with a cable and on Wi-Fi.
+
+# 1.2.0 device tests: chat, groups and voice
+
+Not run yet on two real computers or a real phone. Use headphones for the first call.
+
+## Two computers
+- [ ] Write, react, edit, delete. Close Bloop on one, write, open it: it arrives.
+- [ ] A group of three. Remove one: they get nothing new and are told so.
+- [ ] A computer with 1.0.3: a reaction arrives there as plain words, and a call still works.
+- [ ] Voice room: join on both, leave on one, the other stays. Without headphones: no echo.
+- [ ] Change the microphone and speakers while talking. Pull the headset out and in.
+- [ ] Push to talk while a game is in front, on Windows and on the Mac.
+- [ ] Show a window in a room of three: both others see it, and one who joins later. Somebody else shows one: the first ends.
+- [ ] Two hours in a room: the voice has no growing delay.
+
+- [ ] Talk while the other side sends a file of 1 GB: the voice stays clear. Then the same on weak Wi-Fi.
+- [ ] Turn Calls off in Settings while talking: the call ends on both sides.
+- [ ] A large file on battery: neither computer goes to sleep before it is through. Afterwards both may.
+- [ ] Ask Reach's helper, on Windows, for something that only looks: it runs. Ask for a browser's saved passwords: refused.
+
+## iPhone
+- [ ] Talk, record a voice note, watch a window and show a pairing code without touching the phone for
+      two minutes: the screen stays on. Afterwards it goes dark as usual.
+- [ ] Open a conversation with thousands of messages and type: no letter comes late.
+- [ ] Send 50 photos: the computer gets them all, and the number on the phone is what really arrived.
+- [ ] Read and write in a group. Leave it.
+- [ ] Join the voice room through a computer inside. That computer leaves: the phone says so.

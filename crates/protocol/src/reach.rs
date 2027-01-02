@@ -261,6 +261,10 @@ pub enum Answer {
         /// The agent at the computer that works with this device's yes.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent: Option<Agent>,
+        /// Only for a computer that may use this one, if this one can show all of its
+        /// screen: whether the person here said yes to that, too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        screen: Option<bool>,
     },
     Pulse(Pulse),
     Card {

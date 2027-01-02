@@ -11,6 +11,8 @@ export type CallEnd =
   | "lost"
   | "no-channel"
   | "no-sound"
+  | "moved"
+  | "outside"
   | "no-microphone";
 
 export function whyEnded(
@@ -39,6 +41,10 @@ export function whyEnded(
       return `There is no direct connection to ${name}. Use the same Wi-Fi and try again.`;
     case "no-sound":
       return "Bloop can’t use the speakers. Check the sound settings, then call again.";
+    case "outside":
+      return `Nobody is in the voice room at ${name} right now. Go in on a computer first.`;
+    case "moved":
+      return "You went on at another device of yours.";
     case "no-microphone":
       return "Bloop can’t use the microphone. Allow it in your phone’s settings.";
   }

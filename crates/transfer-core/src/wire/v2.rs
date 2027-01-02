@@ -8,6 +8,7 @@
 //! file agrees; otherwise it starts again at byte 0.
 use super::*;
 use crate::tree::{Tree, piece_digest};
+use told::Arriving;
 
 /// Asked for in place of a file position: several small files at once.
 pub(super) const BUNDLE: u32 = u32::MAX - 1;
@@ -284,11 +285,24 @@ async fn answer_bundle(
         wanted.push(i);
     }
     ensure!(total <= BUNDLE_BYTES, "Invalid bundle");
-    for i in wanted {
+    // Some are read ahead: the line never waits for the disk, and memory stays bounded.
+    let mut wanted = wanted.into_iter();
+    let mut ahead = std::collections::VecDeque::new();
+    loop {
+        while ahead.len() < 8
+            && let Some(i) = wanted.next()
+        {
+            let files = share.clone();
+            ahead.push_back((
+                i,
+                tokio::task::spawn_blocking(move || read_small(&files, i)),
+            ));
+        }
+        let Some((i, read)) = ahead.pop_front() else {
+            break;
+        };
         j.ready().await?;
-        let files = share.clone();
-        let (bytes, problem, hash, n) =
-            tokio::task::spawn_blocking(move || read_small(&files, i)).await??;
+        let (bytes, problem, hash, n) = read.await??;
         s.write_u32(bytes.len() as u32).await?;
         s.write_all(&bytes).await?;
         s.write_u8(problem.as_ref().map_or(OK, |p| p.0)).await?;
@@ -313,10 +327,10 @@ async fn trailer(r: &mut RecvStream) -> Result<(u8, Digest)> {
     Ok((status, hash))
 }
 pub(super) enum Frame {
-    Piece(Digest, Vec<u8>),
+    Piece(Digest, Vec<u8>, Arriving),
     End(u8, Digest),
 }
-pub(super) async fn next_frame(r: &mut RecvStream, n: usize) -> Result<Frame> {
+pub(super) async fn next_frame(j: &Arc<Job>, r: &mut RecvStream, n: usize) -> Result<Frame> {
     let len = r.read_u32().await? as usize;
     if len == 0 {
         let (status, hash) = trailer(r).await?;
@@ -325,13 +339,12 @@ pub(super) async fn next_frame(r: &mut RecvStream, n: usize) -> Result<Frame> {
     ensure!(len <= n, "Invalid frame length");
     let mut digest = [0; 32];
     r.read_exact(&mut digest).await?;
-    let mut bytes = vec![0; len];
-    r.read_exact(&mut bytes).await?;
-    Ok(Frame::Piece(digest, bytes))
+    let (bytes, arriving) = told::piece(j, r, len, n).await?;
+    Ok(Frame::Piece(digest, bytes, arriving))
 }
 /// The end of a file, which must be where the pieces stop.
-pub(super) async fn end_of_file(r: &mut RecvStream) -> Result<Digest> {
-    match next_frame(r, 0).await.context(Net)? {
+pub(super) async fn end_of_file(j: &Arc<Job>, r: &mut RecvStream) -> Result<Digest> {
+    match next_frame(j, r, 0).await.context(Net)? {
         Frame::End(OK, hash) => Ok(hash),
         Frame::End(status, _) => bail!(Stop::Final(why(status).into())),
         Frame::Piece(..) => bail!("More than was offered"),
@@ -478,7 +491,7 @@ pub(super) async fn fetch(
                 j.update(size, true);
                 // The sender's hash of the whole file has the last word.
                 ensure!(
-                    end_of_file(&mut r).await? == hash,
+                    end_of_file(j, &mut r).await? == hash,
                     "Full file verification failed"
                 );
                 j.saved(&w.path, existing);
@@ -506,17 +519,20 @@ pub(super) async fn fetch(
         j.ready().await?;
         let piece = match size {
             0 => None,
-            n => match next_frame(&mut r, n as usize).await.context(Net)? {
-                Frame::Piece(digest, bytes) => Some((digest, bytes)),
+            n => match next_frame(j, &mut r, n as usize).await.context(Net)? {
+                Frame::Piece(digest, bytes, here) => Some((digest, bytes, here)),
                 Frame::End(status, _) => bail!(Stop::Final(why(status).into())),
             },
         };
-        let hash = end_of_file(&mut r).await?;
+        let hash = end_of_file(j, &mut r).await?;
         let _turn = WRITING.acquire().await?;
         let job = j.clone();
         let (path, saved) = tokio::task::spawn_blocking(move || -> Result<_> {
-            let (digest, bytes) = piece.map_or((None, vec![]), |(d, b)| (Some(d), b));
-            let saved = store(&w, &job, part, &target, bytes, digest, hash)?;
+            let (digest, bytes, here) = match piece {
+                Some((d, b, here)) => (Some(d), b, here),
+                None => (None, vec![], Arriving::new(&job)),
+            };
+            let saved = store(&w, here, part, &target, bytes, digest, hash)?;
             Ok((w.path, saved))
         })
         .await??;
@@ -534,7 +550,6 @@ pub(super) async fn fetch(
         size,
         verified,
         meta: w.meta.clone(),
-        job: j.clone(),
         at: Instant::now(),
     };
     let (tx, writing) = write_behind(writer);
@@ -543,9 +558,9 @@ pub(super) async fn fetch(
         while left > 0 {
             j.ready_after(save_now(&tx)).await?;
             let n = left.min(CHUNK as u64) as usize;
-            match next_frame(&mut r, n).await.context(Net)? {
-                Frame::Piece(digest, bytes) => {
-                    if tx.send(Incoming::Piece(digest, bytes, n)).await.is_err() {
+            match next_frame(j, &mut r, n).await.context(Net)? {
+                Frame::Piece(digest, bytes, here) => {
+                    if (tx.send(Incoming::Piece(digest, bytes, n, here)).await).is_err() {
                         return Ok(None);
                     }
                 }
@@ -570,14 +585,14 @@ pub(super) async fn fetch(
         }
         bail!(Stop::Final(why(status).into()));
     }
-    let hash = end_of_file(&mut r).await?;
+    let hash = end_of_file(j, &mut r).await?;
     finish(writer, hash, part, target, w, j).await
 }
 
 /// Check one piece that is a whole file, write it and name it.
 fn store(
     w: &Want,
-    j: &Job,
+    here: Arriving,
     part: PathBuf,
     target: &Path,
     mut bytes: Vec<u8>,
@@ -594,11 +609,11 @@ fn store(
         bytes.len() == n && got == hash && digest.is_none_or(|d| d == got),
         "Invalid chunk"
     );
-    ensure!(!j.canceled(), "Canceled");
+    ensure!(!here.job.canceled(), "Canceled");
     let mut f = open_part(&part, &w.meta)?;
     f.set_len(0)?;
     std::io::Write::write_all(&mut f, &bytes)?;
-    j.update(n as u64, false);
+    here.land(n as u64);
     let saved = name_part(f, part, target, w.traits, true)?;
     let _ = fs::remove_file(&w.meta);
     Ok(saved)
@@ -652,38 +667,54 @@ pub(super) async fn fetch_bundle(
     .context(Net)?;
     // Each file is written and counted as soon as it is here, so a slow link
     // shows progress and a pause loses at most the file that was arriving.
+    // Each waits until it is really on the disk, so several do that together.
+    let mut saving = JoinSet::new();
+    let mut failed = None;
     for (w, target) in new {
-        j.ready().await?;
-        let (bytes, status, hash) = async {
+        if let Err(e) = j.ready().await {
+            failed = Some(e);
+            break;
+        }
+        let arrived = async {
             let len = r.read_u32().await? as usize;
             ensure!(len as u64 <= w.e.size, "Invalid frame length");
-            let mut bytes = vec![0; len];
-            r.read_exact(&mut bytes).await?;
+            let (bytes, here) = told::piece(j, &mut r, len, w.e.size as usize).await?;
             let (status, hash) = trailer(&mut r).await?;
-            anyhow::Ok((bytes, status, hash))
-        }
-        .await
-        .context(Net)?;
-        let _turn = WRITING.acquire().await?;
-        let job = j.clone();
-        let (name, path, saved) = tokio::task::spawn_blocking(move || {
+            anyhow::Ok((bytes, status, hash, here))
+        };
+        let (bytes, status, hash, here) = match arrived.await {
+            Ok(one) => one,
+            Err(e) => {
+                failed = Some(e.context(Net));
+                break;
+            }
+        };
+        let turn = WRITING.acquire().await?;
+        saving.spawn_blocking(move || {
+            let _turn = turn;
             let saved = if status == OK {
-                store(&w, &job, part_of(&target), &target, bytes, None, hash)
+                store(&w, here, part_of(&target), &target, bytes, None, hash)
             } else {
                 Err(Stop::Final(why(status).into()).into())
             };
             (w.e.name.clone(), w.path, saved)
-        })
-        .await?;
+        });
+    }
+    // Nothing may still be written once this has ended.
+    while let Some(saved) = saving.join_next().await {
+        let (name, path, saved) = saved?;
         done.push((name, saved.map(|saved| j.saved(&path, saved))));
     }
-    Ok(done)
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(done),
+    }
 }
 
 /// Take one file into the holding area, checking every piece as it comes.
 pub(super) async fn keep(
     c: Connection,
-    j: Arc<Job>,
+    j: &Arc<Job>,
     b: Arc<hold::Bundle>,
     i: usize,
     size: u64,
@@ -710,8 +741,8 @@ pub(super) async fn keep(
     while at < size {
         j.ready().await?;
         let n = (size - at).min(CHUNK as u64) as usize;
-        let (digest, mut bytes) = match next_frame(&mut r, n).await.context(Net)? {
-            Frame::Piece(digest, bytes) => (digest, bytes),
+        let (digest, mut bytes, here) = match next_frame(j, &mut r, n).await.context(Net)? {
+            Frame::Piece(digest, bytes, here) => (digest, bytes, here),
             Frame::End(status, _) => bail!(Stop::Final(why(status).into())),
         };
         let b = b.clone();
@@ -727,10 +758,10 @@ pub(super) async fn keep(
         })
         .await??;
         tree.push(got);
-        j.update(n as u64, false);
+        here.land(n as u64);
         at += n as u64;
     }
-    let hash = end_of_file(&mut r).await?;
+    let hash = end_of_file(j, &mut r).await?;
     ensure!(tree.finish() == hash, "Full file verification failed");
     b.hashed(i, hash);
     Ok(())

@@ -2,6 +2,7 @@
 // for real in the browser with a stand-in for the core that counts questions;
 // nothing here starts Bloop.
 import { expect, test, type Page } from "@playwright/test";
+import { pace } from "../../ui/format";
 
 const DESKTOP = process.env.BLOOP_TEST_DESKTOP ?? "http://localhost:4174/";
 
@@ -201,4 +202,11 @@ test("every desktop dialog and section opens", async ({ page }) => {
     page.getByRole("button", { name: /Transfer history/ }),
   ).toHaveAttribute("aria-expanded", "true");
   expect(errors).toEqual([]);
+});
+
+test("a slow line shows its real speed", () => {
+  expect(pace(0.046)).toBe("46.0 KB/s");
+  expect(pace(12.34)).toBe("12.3 MB/s");
+  expect(pace(1180)).toBe("1.2 GB/s");
+  expect(pace(0)).toBe("0 B/s");
 });

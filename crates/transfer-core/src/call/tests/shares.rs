@@ -203,7 +203,15 @@ async fn hanging_up_while_agreeing_with_a_phone_opens_no_microphone() {
     });
     let c = c.await.unwrap();
     let (mut s, _r) = c.open_bi().await.unwrap();
-    put(&mut s, &Say::Call { media: Media::Rtc }).await.unwrap();
+    put(
+        &mut s,
+        &Say::Call {
+            media: Media::Rtc,
+            quick: false,
+        },
+    )
+    .await
+    .unwrap();
     b.until(State::Ringing).await;
     b.node.answer_call();
     put(&mut s, &Say::Offer { sdp: "v=0".into() })

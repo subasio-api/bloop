@@ -3,7 +3,7 @@ use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, Weak},
 };
 use tauri::{
@@ -17,8 +17,10 @@ use tauri_plugin_opener::OpenerExt;
 use transfer_core::*;
 mod commands;
 mod far;
+mod glass;
 mod interact;
 mod live;
+mod menu;
 mod ops;
 mod person;
 mod reach;
@@ -40,6 +42,7 @@ struct Desktop {
 
     node: tokio::sync::RwLock<Option<Arc<Node>>>,
     prefs: Mutex<Settings>,
+    talking: interact::Talks,
     bridge: Mutex<Option<web_bridge::Bridge>>,
     args: Mutex<Vec<PathBuf>>,
     /// Selections being read right now.
@@ -51,15 +54,59 @@ struct Desktop {
     warning: Option<String>,
 }
 fn show(app: &AppHandle) {
+    let app = app.clone();
+    // Away from whoever asks: a window cannot be made while another one's message is handled.
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = open_window(&app) {
+            eprintln!("Could not open the window: {e}");
+        }
+    });
+}
+/// Show the window, or make it if nobody needed it so far. Its page takes more memory than
+/// all the rest, so a Bloop that only waits for files goes without.
+fn open_window(app: &AppHandle) -> tauri::Result<()> {
+    static MAKING: Mutex<()> = Mutex::new(());
+    {
+        let _one = MAKING.lock().unwrap_or_else(|e| e.into_inner());
+        if app.get_webview_window("main").is_none() {
+            let windows = &app.config().app.windows;
+            let main = windows.iter().find(|w| w.label == "main");
+            let main = main.ok_or(tauri::Error::WindowNotFound)?;
+            tauri::WebviewWindowBuilder::from_config(app, main)?.build()?;
+        }
+    }
     if let Some(w) = app.get_webview_window("main") {
         #[cfg(target_os = "macos")]
         let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
         #[cfg(windows)]
         let _ = w.set_skip_taskbar(false);
+        rests(&w, false);
         let _ = w.show();
         let _ = w.unminimize();
         let _ = w.set_focus();
+        live::OPENED.notify_one();
     }
+    Ok(())
+}
+/// A page nobody sees gives back the memory it can do without.
+fn rests(window: &tauri::WebviewWindow, hidden: bool) {
+    #[cfg(windows)]
+    let _ = window.with_webview(move |view| {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        use windows_core::Interface;
+        let level = match hidden {
+            true => COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
+            false => COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        };
+        // SAFETY: plain calls on the thread the page belongs to. Older systems lack it.
+        let _ = unsafe {
+            (view.controller().CoreWebView2())
+                .and_then(|page| page.cast::<ICoreWebView2_19>())
+                .and_then(|page| page.SetMemoryUsageTargetLevel(level))
+        };
+    });
+    #[cfg(not(windows))]
+    let _ = (window, hidden);
 }
 async fn start(app: &AppHandle, d: &Desktop) -> Result<()> {
     start_home(app, d, false).await
@@ -200,7 +247,8 @@ fn who(app: &AppHandle, node: &Weak<Node>, id: &str) -> String {
             let node = node.upgrade()?;
             let peers = node.peers.lock().unwrap();
             // Anyone can pick any name, so never show it as if it were saved.
-            peers.get(id).map(|p| format!("“{}” (not saved)", p.name))
+            let name = (node.called(id)).or_else(|| Some(peers.get(id)?.name.clone()))?;
+            Some(format!("“{name}” (not saved)"))
         })
         .unwrap_or_else(|| match id.parse().map(fingerprint) {
             Ok(code) => format!("Unknown device {code}"),
@@ -270,7 +318,11 @@ fn notice(who: &str, p: &Progress) -> Option<(String, String)> {
         }
         message::ARRIVED => {
             body = p.message.chars().take(200).collect();
-            format!("Message from {who}")
+            // From a group, whose name is where a file's is otherwise.
+            match p.file.as_str() {
+                "" => format!("Message from {who}"),
+                group => format!("{who} in {group}"),
+            }
         }
         "Note" if !p.sending => {
             body = p.message.clone();
@@ -448,16 +500,40 @@ fn phone_app_address(raw: Option<&str>) -> Option<String> {
     };
     valid.then(|| format!("https://{}{suffix}/{path}", name.to_ascii_lowercase()))
 }
-/// Keep the computer awake while bytes are moving, and only then.
+/// What the computer has to stay awake for. Somebody who only looks at a screen from afar
+/// touches nothing on either of the two computers, and a screen that went dark shows nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Awake {
+    No,
+    System,
+    Screen,
+}
+impl Awake {
+    fn new(works: bool, seen: bool) -> Self {
+        match (works, seen) {
+            (_, true) => Self::Screen,
+            (true, _) => Self::System,
+            _ => Self::No,
+        }
+    }
+}
+/// Keep the computer awake while bytes are moving, somebody talks or a screen is seen from
+/// afar, and only then.
 fn stay_awake(app: AppHandle) {
     std::thread::spawn(move || {
         #[cfg(target_os = "macos")]
         let mut awake: Option<std::process::Child> = None;
+        #[cfg(target_os = "macos")]
+        let mut before = Awake::No;
         loop {
             std::thread::sleep(std::time::Duration::from_secs(5));
             let d = app.state::<Desktop>();
-            let moving = (d.node.try_read()).is_ok_and(|n| n.as_ref().is_some_and(|n| n.moving()))
-                || d.reach.reach().is_some_and(|r| r.works());
+            let moving = (d.node.try_read())
+                .is_ok_and(|n| n.as_ref().is_some_and(|n| n.moving() || n.in_call()));
+            let reach = d.reach.reach();
+            let seen =
+                app.state::<glass::Seeing>().any() || reach.as_ref().is_some_and(|r| r.shows());
+            let now = Awake::new(moving || reach.is_some_and(|r| r.works()), seen);
             // Lets a trusted friend's request be held once nobody is here,
             // instead of waiting out the timer. Only the duration is read.
             if let Some(idle) = idle_for()
@@ -467,15 +543,24 @@ fn stay_awake(app: AppHandle) {
                 n.set_idle(idle);
             }
             #[cfg(target_os = "macos")]
-            if moving && awake.is_none() {
+            if now != before || now != Awake::No && awake.is_none() {
+                if let Some(mut child) = awake.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+                before = now;
+                let how = match now {
+                    Awake::No => None,
+                    Awake::System => Some("-i"),
+                    Awake::Screen => Some("-di"),
+                };
                 // Ends by itself if Bloop does.
-                awake = std::process::Command::new("/usr/bin/caffeinate")
-                    .args(["-i", "-w", &std::process::id().to_string()])
-                    .spawn()
-                    .ok();
-            } else if !moving && let Some(mut child) = awake.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                awake = how.and_then(|how| {
+                    std::process::Command::new("/usr/bin/caffeinate")
+                        .args([how, "-w", &std::process::id().to_string()])
+                        .spawn()
+                        .ok()
+                });
             }
             #[cfg(windows)]
             {
@@ -485,17 +570,18 @@ fn stay_awake(app: AppHandle) {
                 }
                 const CONTINUOUS: u32 = 0x8000_0000;
                 const SYSTEM_REQUIRED: u32 = 1;
+                const DISPLAY_REQUIRED: u32 = 2;
                 // SAFETY: takes flags only. The state belongs to this thread.
                 unsafe {
-                    SetThreadExecutionState(if moving {
-                        CONTINUOUS | SYSTEM_REQUIRED
-                    } else {
-                        CONTINUOUS
+                    SetThreadExecutionState(match now {
+                        Awake::No => CONTINUOUS,
+                        Awake::System => CONTINUOUS | SYSTEM_REQUIRED,
+                        Awake::Screen => CONTINUOUS | SYSTEM_REQUIRED | DISPLAY_REQUIRED,
                     });
                 }
             }
             #[cfg(not(any(target_os = "macos", windows)))]
-            let _ = moving;
+            let _ = now;
         }
     });
 }
@@ -587,37 +673,36 @@ fn main() {
     {
         std::process::exit(reach::carry());
     }
+    // Nor is it when Explorer wants to hand over files.
+    #[cfg(windows)]
+    if std::env::args_os().nth(1).is_some_and(|a| a == menu::SERVE) {
+        std::process::exit(menu::serve().is_err().into());
+    }
+    let context = tauri::generate_context!();
+    glass::notes(&context.package_info().version.to_string());
     let (prefs, warning) = settings_or_default(&home());
     // Before anything reads the relay list: the engine, the watcher, Settings.
     use_personal_relay(&prefs.relay);
     tauri::Builder::default()
         .manage(far::Open::default())
+        .manage(glass::Seeing::default())
         .manage(Desktop {
             mutations: Default::default(),
             update: Default::default(),
             update_status: Default::default(),
             node: Default::default(),
             prefs: Mutex::new(prefs),
+            talking: interact::Talks::default(),
             bridge: Default::default(),
             preparing: Default::default(),
             pairing: Default::default(),
             reach: Default::default(),
             warning,
-            args: Mutex::new(
-                std::env::args_os()
-                    .skip(1)
-                    .map(PathBuf::from)
-                    .filter(|p| p.exists())
-                    .collect(),
-            ),
+            args: Default::default(),
         })
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
-            app.state::<Desktop>().args.lock().unwrap().extend(
-                args.into_iter()
-                    .skip(1)
-                    .map(|p| PathBuf::from(&cwd).join(p))
-                    .filter(|p| p.exists()),
-            );
+            let files = menu::given(args.into_iter().skip(1).map(Into::into), Path::new(&cwd));
+            app.state::<Desktop>().args.lock().unwrap().extend(files);
             show(app);
         }))
         .plugin(
@@ -630,6 +715,9 @@ fn main() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            // Not before: a second Bloop ends above, and a list of files is for the first one.
+            let files = menu::given(std::env::args_os().skip(1), Path::new(""));
+            app.state::<Desktop>().args.lock().unwrap().extend(files);
             tauri::async_runtime::spawn(live::run(app.handle().clone()));
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
@@ -640,9 +728,33 @@ fn main() {
             if prefs.beam && set_beam(app.handle(), true).is_err() {
                 app.state::<Desktop>().prefs.lock().unwrap().beam = false;
             }
-            let login = app.autolaunch().is_enabled().unwrap_or(false);
-            app.state::<Desktop>().prefs.lock().unwrap().login = login;
-            if !std::env::args().any(|s| s == "--background") {
+            let mut login = app.autolaunch().is_enabled().unwrap_or(false);
+            // Files can only come while Bloop runs, so once it starts with the computer by
+            // itself. After that it is as the person leaves it in Settings.
+            let first = menu::installed() && !prefs.login_decided;
+            if first && !login {
+                login = app.autolaunch().enable().is_ok();
+            }
+            {
+                let d = app.state::<Desktop>();
+                let mut p = d.prefs.lock().unwrap();
+                p.login = login;
+                if first {
+                    p.login_decided = true;
+                    if let Err(e) = p.persist() {
+                        eprintln!("Could not save that Bloop starts with the computer: {e:#}");
+                    }
+                }
+            }
+            // Anew each time: an update can have moved Bloop.
+            let offered = !prefs.no_file_menu;
+            std::thread::spawn(move || {
+                if let Err(e) = menu::offer(offered) {
+                    eprintln!("No entry in the menu of files: {e:#}");
+                }
+            });
+            let unseen = began_unseen();
+            if !unseen && !std::env::args().any(|s| s == "--background") {
                 show(app.handle());
             }
             // The receiver must be listening even when the WebView is hidden
@@ -749,6 +861,9 @@ fn main() {
                 api.prevent_close();
 
                 if w.hide().is_ok() {
+                    if let Some(w) = w.app_handle().get_webview_window(w.label()) {
+                        rests(&w, true);
+                    }
                     #[cfg(target_os = "macos")]
                     let _ = w
                         .app_handle()
@@ -767,13 +882,22 @@ fn main() {
             far::reach_key,
             far::reach_sign,
             far::reach_glass,
-            far::reach_touch
+            far::reach_touch,
+            glass::reach_screen,
+            glass::reach_screen_end
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("Could not launch Bloop")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
                 reach::before_quit(app);
+            }
+            // Without a window Bloop goes on. Only Quit ends it, which gives a code.
+            if let tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } = &event
+            {
+                api.prevent_exit();
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {

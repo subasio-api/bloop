@@ -4,6 +4,7 @@ mod browser;
 pub mod call;
 pub mod direct;
 mod files;
+pub mod group;
 pub mod lines;
 pub mod messages;
 mod more;
@@ -14,6 +15,7 @@ pub mod ratchet;
 pub mod reach;
 mod routes;
 pub mod screen;
+pub mod steady;
 
 pub use browser::*;
 pub use files::*;

@@ -3,7 +3,8 @@
 // is off: no database, no protocol, no timer.
 import type { Engine, Mail } from "./engine/phone.js";
 import { Alerts } from "./alerts";
-import { Messages, type Spoken, type Writing } from "./messages";
+import { Messages, isGroup, type Spoken, type Writing } from "./messages";
+import type { Change } from "../ui/message-rules";
 import { Outbox } from "./outbox";
 import type { Device } from "./line";
 
@@ -35,10 +36,12 @@ export class Talk {
     private rig: Rig,
   ) {
     this.stop = store.watch(rig.changed);
+    store.personal = this.may;
+    // Somebody met in a group is known by the id alone.
     const route = (id: string) =>
-      rig.devices().find((d) => d.id === id)?.route ?? "";
+      rig.devices().find((d) => d.id === id)?.route ?? id;
     this.outbox = new Outbox({
-      waiting: (id) => this.may(id) && store.waiting(id),
+      waiting: (id) => this.reaches(id) && store.waiting(id),
       hand: (id) => rig.engine().hand_over(route(id)),
     });
     this.alerts = new Alerts({
@@ -62,6 +65,14 @@ export class Talk {
   /** Messages may go to and come from this computer. */
   may = (id: string) =>
     this.friends.includes(id) && this.rig.devices().some((d) => d.id === id);
+  /** Something may go there: also to somebody who only shares a group. */
+  private reaches = (id: string) =>
+    this.may(id) || !this.rig.devices().some((d) => d.id === id);
+  /** Take what waits in this talk to whoever it is for. */
+  private kick(id: string) {
+    for (const d of isGroup(id) ? this.store.waitingFor(id) : [id])
+      this.outbox.kick(d);
+  }
   allow(ids: string[]) {
     this.friends = ids;
     this.mail?.friends(ids);
@@ -74,6 +85,7 @@ export class Talk {
   }
   wake() {
     for (const id of this.friends) this.outbox.kick(id);
+    for (const g of this.store.groups()) this.kick(g.key);
   }
   /** This computer is there right now. */
   shown(id: string) {
@@ -83,7 +95,15 @@ export class Talk {
   }
   async write(id: string, w: Writing) {
     await this.store.write(id, w);
-    this.outbox.kick(id);
+    this.kick(id);
+  }
+  async alter(id: string, seq: number, change: Change) {
+    if (await this.store.alter(id, seq, change)) this.kick(id);
+  }
+  /** Leave a group, and tell the others. */
+  async leave(id: string) {
+    await this.store.leave(id);
+    this.kick(id);
   }
   async attach(...a: Parameters<Messages["attach"]>) {
     await this.store.attach(...a);
@@ -94,7 +114,7 @@ export class Talk {
     const kick = <A extends unknown[]>(f: (...a: A) => Promise<void>) => {
       return async (...a: A) => {
         await f(...a);
-        this.outbox.kick(id);
+        this.kick(id);
       };
     };
     let first = true;
@@ -103,7 +123,7 @@ export class Talk {
       add: async (bytes, ms) => {
         await s.add(bytes, ms);
         // One try takes the rest along while it is spoken.
-        if (live && first) this.outbox.kick(id);
+        if (s.live && first) this.outbox.kick(id);
         first = false;
       },
       end: kick(s.end),

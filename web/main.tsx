@@ -16,6 +16,7 @@ import {
   type Device,
   type Opener,
 } from "./bloop";
+import { useAwake, type Screen } from "./awake";
 import { Request } from "./request";
 import {
   admitReadable,
@@ -53,6 +54,7 @@ import { HISTORY_KEY } from "./keys";
 import { smallPicture } from "./picture";
 import { Thread } from "./talk-view";
 import { CallPage } from "./call-page";
+import { inGroup } from "../ui/talks";
 import { apple, Connect } from "./connect";
 import { Offline, RelayNotice } from "./network";
 import {
@@ -97,8 +99,6 @@ type Transfer = Change & {
   /** What a sent transfer was made of, kept in memory so Retry can repeat it. */
   again?: { to: Device; files: File[]; message: string };
 };
-/** Whether the screen is being kept awake: held, or only asked of the person. */
-type Screen = "off" | "on" | "manual";
 
 /** The files of recent sends, for "Send again" during this visit only. They
     are the picker's own references, never copied or stored; the list of
@@ -256,6 +256,8 @@ function App({
   const [reaching, setReaching] = useState<string>();
   /** The computer that is being called. */
   const [calling, setCalling] = useState<string>();
+  /** The group whose voice room that is for, if it is no call. */
+  const [roomOf, setRoomOf] = useState<string>();
   /** Files sent from messages that no computer was offered yet, with what was
       written with them. The message follows once the offer arrived, so it never
       names files the computer knows nothing of. A retry keeps the same list. */
@@ -429,34 +431,60 @@ function App({
       />
     );
   const called = bloop.interact && devices.find((d) => d.id === calling);
+  const theRoom = talk?.store.groups().find((g) => g.key === roomOf);
+  const roomFor = theRoom && {
+    group: theRoom.key,
+    name: theRoom.name,
+    named: inGroup(
+      theRoom,
+      devices.map((d) => ({ name: d.name, devices: [{ key: d.id }] })),
+      undefined,
+    ).named,
+  };
   if (called)
     return (
       <CallPage
         key={called.id}
         bloop={bloop}
         device={called}
-        back={() => setCalling(undefined)}
+        room={roomFor}
+        back={() => {
+          setCalling(undefined);
+          setRoomOf(undefined);
+        }}
         send={(files) => start(called, files, "")}
         above={transfers
           .filter((t) => t.state === "Request")
           .map((t) => request(t))}
       />
     );
-  const partner = talk && devices.find((d) => d.id === talking);
-  if (talk && partner && talk.may(partner.id)) {
+  const group = talk?.store.groups().find((g) => g.key === talking);
+  const partner =
+    group && talk
+      ? { id: group.key, name: group.name, group }
+      : devices.find((d) => d.id === talking);
+  if (talk && partner && (group || talk.may(partner.id))) {
     const { id, name } = partner;
     const all = talk.store.list(id);
     const belongs = (t: Transfer, m: Shown) =>
       t.transfer === m.files?.transfer &&
       t.sending === m.mine &&
-      (t.sending ? t.again?.to.id : t.from) === id;
+      (t.sending ? t.again?.to.id : t.from) === (group ? m.author : id);
     return (
       <Thread
         key={id}
         bloop={bloop}
         talk={talk}
-        device={partner}
+        who={partner}
         back={() => setTalking(undefined)}
+        enter={
+          bloop.interact && group
+            ? (through) => {
+                setRoomOf(group.key);
+                setCalling(through);
+              }
+            : undefined
+        }
         above={transfers
           .filter(
             (t) =>
@@ -472,7 +500,9 @@ function App({
           const f = m.files!;
           const p = past.find(
             (p) =>
-              p.re === f.transfer && p.device === id && p.sending === m.mine,
+              p.re === f.transfer &&
+              p.device === (group ? m.author : id) &&
+              p.sending === m.mine,
           );
           return (
             <>
@@ -513,7 +543,7 @@ function App({
             re,
             picture: smallPicture(files),
           });
-          start(partner, files, text);
+          if ("route" in partner) start(partner, files, text);
         }}
       />
     );
@@ -603,7 +633,7 @@ function App({
         talk
           ? devices.reduce(
               (n, d) => n + (talk.may(d.id) ? talk.store.unread(d.id) : 0),
-              0,
+              talk.store.groups().reduce((n, g) => n + g.unread, 0),
             )
           : 0
       }
@@ -1173,49 +1203,7 @@ export function Shell({ open }: { open?: Opener }) {
 
   // A request nobody has answered yet moves nothing, so it needs no wake lock.
   const busy = transfers.some((t) => !over(t) && t.state !== "Request");
-  const [screen, setScreen] = useState<Screen>("off");
-  useEffect(() => {
-    if (!busy) {
-      setScreen("off");
-      return;
-    }
-    // A locked phone stops web apps, so keep the screen on during a transfer.
-    if (!navigator.wakeLock) {
-      setScreen("manual");
-      return;
-    }
-    let lock: WakeLockSentinel | undefined;
-    let asking = false;
-    let ended = false;
-    setScreen("manual");
-    const hold = async () => {
-      // The browser lets go of the lock when the page is hidden.
-      if (document.hidden || lock || asking || ended) return;
-      asking = true;
-      try {
-        const got = await navigator.wakeLock.request("screen");
-        if (ended) return void got.release();
-        lock = got;
-        got.addEventListener("release", () => {
-          if (lock === got) lock = undefined;
-          if (!ended) setScreen("manual");
-        });
-        setScreen("on");
-      } catch {
-        // Low battery or a policy: the cue asks the person instead.
-        if (!ended) setScreen("manual");
-      } finally {
-        asking = false;
-      }
-    };
-    void hold();
-    document.addEventListener("visibilitychange", hold);
-    return () => {
-      ended = true;
-      document.removeEventListener("visibilitychange", hold);
-      void lock?.release();
-    };
-  }, [busy]);
+  const screen = useAwake(busy);
 
   if (install) return <Install skip={() => setSkipped(true)} />;
   if (problem)

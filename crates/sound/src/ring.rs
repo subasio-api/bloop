@@ -10,6 +10,8 @@ pub struct Ring {
     taken: AtomicUsize,
     /// The most samples the speakers took at once.
     bite: AtomicUsize,
+    /// How often there was nothing left to take in the middle of the sound.
+    torn: AtomicU32,
 }
 impl Ring {
     pub fn new(size: usize) -> Self {
@@ -18,6 +20,7 @@ impl Ring {
             put: AtomicUsize::new(0),
             taken: AtomicUsize::new(0),
             bite: AtomicUsize::new(0),
+            torn: AtomicU32::new(0),
         }
     }
     pub fn len(&self) -> usize {
@@ -49,6 +52,13 @@ impl Ring {
     /// The speakers are about to take this many.
     pub fn wants(&self, n: usize) {
         self.bite.fetch_max(n, Relaxed);
+        // Before the first sound there is none to tear.
+        if self.len() < n && self.put.load(Relaxed) > 0 {
+            self.torn.fetch_add(1, Relaxed);
+        }
+    }
+    pub fn torn(&self) -> u32 {
+        self.torn.load(Relaxed)
     }
     /// Whether the speakers need more soon: one bite and `ahead` samples.
     pub fn short(&self, ahead: usize) -> bool {

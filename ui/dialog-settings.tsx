@@ -1,5 +1,6 @@
 import { Folder } from "lucide-react";
 import { HoldAndRelay, relayAllowlist } from "./settings-panel";
+import { FastLane } from "./fast-lane";
 import { ModuleSwitches } from "./module-switches";
 import { safety } from "./people-view";
 import { cmd } from "./api";
@@ -117,6 +118,13 @@ export function SettingsDialog({ app }: { app: Model }) {
                 .catch((e) => report(e))
             }
           />
+          {snap?.reach && !prefs?.offline && (
+            <FastLane
+              on={!!snap.lane}
+              save={(key) => cmd("lane", key).then(app.refresh)}
+              open={(url) => cmd("open-link", url).catch((e) => report(e))}
+            />
+          )}
           <label>
             Connection
             <button onClick={() => open("Connection")}>
@@ -141,6 +149,14 @@ export function SettingsDialog({ app }: { app: Model }) {
               type="checkbox"
               checked={!!prefs?.login}
               onChange={() => act("login")}
+            />
+          </label>
+          <label>
+            “Send with Bloop” in the menu of files
+            <input
+              type="checkbox"
+              checked={!prefs?.no_file_menu}
+              onChange={() => act("file-menu")}
             />
           </label>
           <form

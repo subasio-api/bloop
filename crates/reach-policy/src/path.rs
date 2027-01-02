@@ -107,6 +107,46 @@ pub(crate) const PRIVATE: &[&str] = &[
     "Library/Safari",
     "Library/WebKit",
 ];
+/// The same on Windows.
+#[cfg(windows)]
+pub(crate) const WINDOWS: &[&str] = &[
+    "NTUSER.DAT",
+    "AppData/Local/1Password",
+    "AppData/Local/BraveSoftware",
+    "AppData/Local/Chromium",
+    "AppData/Local/ConnectedDevicesPlatform",
+    "AppData/Local/Google",
+    "AppData/Local/Microsoft/Credentials",
+    "AppData/Local/Microsoft/Edge",
+    "AppData/Local/Microsoft/Olk",
+    "AppData/Local/Microsoft/Outlook",
+    "AppData/Local/Microsoft/TokenBroker",
+    "AppData/Local/Microsoft/Vault",
+    "AppData/Local/Microsoft/Windows/INetCookies",
+    "AppData/Local/Packages",
+    "AppData/Local/Vivaldi",
+    "AppData/Roaming/1Password",
+    "AppData/Roaming/Bitwarden",
+    "AppData/Roaming/Claude",
+    "AppData/Roaming/GitHub CLI",
+    "AppData/Roaming/KeePass",
+    "AppData/Roaming/Microsoft/Credentials",
+    "AppData/Roaming/Microsoft/Crypto",
+    "AppData/Roaming/Microsoft/Protect",
+    "AppData/Roaming/Microsoft/SystemCertificates",
+    "AppData/Roaming/Microsoft/UserSecrets",
+    "AppData/Roaming/Microsoft/Vault",
+    "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine",
+    "AppData/Roaming/Mozilla",
+    "AppData/Roaming/NuGet",
+    "AppData/Roaming/Opera Software",
+    "AppData/Roaming/Signal",
+    "AppData/Roaming/Telegram Desktop",
+    "AppData/Roaming/Thunderbird",
+    "AppData/Roaming/gcloud",
+];
+#[cfg(not(windows))]
+pub(crate) const WINDOWS: &[&str] = &[];
 
 impl Folders {
     /// Refuses a whole disk or a folder with one in it, the home folder or

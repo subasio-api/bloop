@@ -148,8 +148,9 @@ async function launch(page: Page, on = true) {
           if (op === "call-answer") s.call.now.state = "talking";
           if (op === "call-mute") s.call.now.muted = value === "on";
           if (op === "call-end") s.call.now = null;
-          if (op === "call-share") s.call.now.shares = "Safari";
-          if (op === "call-unshare") s.call.now.shares = null;
+          const shown = s.call?.now ?? s.call?.room;
+          if (op === "call-share") shown.shares = "Safari";
+          if (op === "call-unshare") shown.shares = null;
           if (op === "pick") return ["/a/plan.pdf"];
           if (op === "call-windows") {
             if (w.__blind) throw w.__blind;
@@ -547,4 +548,120 @@ test("everything said about calls and windows is plain", () => {
       heldWords("", "Maya") +
       weakWords("moving", true),
   ).toBe("");
+});
+
+test("an update that has to come first leaves a call its buttons, and waits for it", async ({
+  page,
+}) => {
+  await launch(page);
+  await now(page, talking);
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__snapshot.update = {
+      phase: "ready",
+      version: "9.0.0",
+      required: true,
+      done: 1,
+      total: 1,
+      error: "",
+    };
+    w.__event("call");
+  });
+  const install = page.getByRole("button", { name: "Update and restart" });
+  await expect(install).toBeDisabled();
+  await expect(page.getByText("Hang up to update.")).toBeVisible();
+  const bar = page.getByRole("status", { name: "Call" });
+  await expect(bar).toContainText("Talking with Maya");
+  // What opens a dialog has no place beside it.
+  await expect(bar.getByRole("button", { name: "Show a window" })).toHaveCount(
+    0,
+  );
+  if (process.env.BLOOP_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BLOOP_SHOTS}/update-in-call.png`,
+    });
+  await bar.getByRole("button", { name: "Hang up" }).click();
+  expect(await calls(page, "call-end")).toHaveLength(1);
+  await expect(install).toBeEnabled();
+});
+
+test("a window in a voice room goes to everybody, and theirs comes here", async ({
+  page,
+}) => {
+  await launch(page);
+  const room = (more = {}) =>
+    page.evaluate((more) => {
+      const w = window as any;
+      w.__snapshot.call = {
+        now: null,
+        room: {
+          group: "g:1",
+          open: true,
+          why: null,
+          muted: false,
+          deaf: false,
+          mic: true,
+          speaking: [],
+          seats: [],
+          shares: null,
+          picture: "moving",
+          watches: null,
+          ...more,
+        },
+      };
+      w.__event("call");
+    }, more);
+  await room({ open: false });
+  const bar = page.getByRole("status", { name: "Voice room" });
+  await expect(bar).toContainText("Opening the microphone");
+  const show = bar.getByRole("button", { name: "Show a window" });
+  await expect(show).toHaveCount(0);
+  await room();
+  await show.click();
+  const dialog = page.getByRole("dialog", { name: "Show a window" });
+  await expect(dialog).toContainText("Everybody in the room sees only");
+  await dialog.getByRole("button", { name: /Safari/ }).click();
+  await expect(dialog).toContainText("Everybody in the room will see");
+  await dialog.getByRole("button", { name: "Show it" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect
+    .poll(async () => (await calls(page, "call-share")).length)
+    .toBe(1);
+
+  await room({ shares: "Safari" });
+  await expect(bar).toContainText("Everybody here sees your Safari window");
+  const mine = page.getByRole("region", { name: "What they see" });
+  await expect(mine).toContainText("Everybody sees this");
+  // Files for all of them go into the conversation, not to somebody by chance.
+  await expect(mine.getByRole("button", { name: "Send files" })).toHaveCount(0);
+  await expect.poll(async () => (await calls(page, "look")).length).toBe(1);
+
+  // Somebody else shows one instead: the same page goes on with it.
+  await room({ watches: MAYA });
+  const theirs = page.getByRole("region", { name: "Their window" });
+  await expect(theirs).toContainText("Waiting for the picture");
+  await say(page, text({ say: "open", app: "Editor", title: "main.rs" }));
+  await say(page, exact(4, [200, 30, 40]));
+  await expect(theirs).toContainText("main.rs");
+  expect(await point(page, 0, 0)).toEqual([200, 30, 40, 255]);
+  expect(await calls(page, "look")).toHaveLength(1);
+  expect(await calls(page, "call-blind")).toHaveLength(0);
+  await theirs.getByRole("button", { name: "Send files" }).click();
+  await expect.poll(async () => (await calls(page, "send")).length).toBe(1);
+  expect((await calls(page, "send"))[0].value.startsWith(MAYA)).toBe(true);
+  await say(page, text({ say: "over", why: "gone" }));
+  await expect(page.locator("main").getByRole("alert")).toContainText(
+    "That window was closed",
+  );
+  await page.getByRole("button", { name: "Dismiss" }).click();
+
+  await room({ shares: "Safari" });
+  await bar.getByRole("button", { name: "Stop showing" }).click();
+  await expect
+    .poll(async () => (await calls(page, "call-unshare")).length)
+    .toBe(1);
+  await room();
+  await expect
+    .poll(async () => (await calls(page, "call-blind")).length)
+    .toBe(1);
 });

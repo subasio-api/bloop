@@ -2,12 +2,17 @@
 //! refuses all of it while messages are off, or not allowed for a person.
 use super::transfer::address;
 use crate::*;
-use transfer_core::message::store::Message;
+use transfer_core::message::{
+    group,
+    store::{Message, NEWS},
+};
 
 /// The most messages one answer carries.
-const PAGE: usize = 500;
+const PAGE: usize = 2000;
 /// The most messages a search finds.
 const FOUND: usize = 50;
+/// The most of them with each person when everyone is searched.
+const FOUND_EACH: usize = 8;
 
 fn hex(id: &[u8]) -> String {
     id.iter().map(|b| format!("{b:02x}")).collect()
@@ -29,19 +34,27 @@ fn view(m: &Message, me: &[u8; 32]) -> Value {
         "mine": m.author.is_empty(),
         "author": m.author,
         // Something a later version may send, which this one cannot show.
-        "known": m.kind == 0 || m.files.is_some() || m.voice.is_some(),
-        "text": m.text,
+        // Said by the device itself: who came, who left.
+        "news": m.kind == NEWS || m.kind == 4,
+        "known": m.kind == 0 || m.kind == NEWS || m.kind == 4 || m.files.is_some() || m.voice.is_some() || m.gone,
+        "text": if m.kind == 4 { "left" } else { m.text.as_str() },
         "at": m.at,
         "voice": m.voice,
         "quote": m.quote.as_ref().map(|q| json!({
             "mine": q.author.is_empty(),
+            "author": q.author,
             "text": q.text,
         })),
         "to": m.to,
+        "edited": m.edited,
+        "gone": m.gone,
+        "reactions": m.reactions,
+        "follows": m.follows,
         "files": m.files.as_ref().map(|f| json!({
             "transfer": hex(&f.transfer),
             "to": hex(&f.to),
-            "here": f.to == *me,
+            // In a group they went to one device of everybody.
+            "here": (f.to != [0; 32]).then(|| f.to == *me),
             "name": f.name,
             "count": f.count,
             "total": f.total,
@@ -97,6 +110,8 @@ fn shrink(path: &std::path::Path) -> Result<Vec<u8>> {
 
 #[derive(Deserialize)]
 struct Ask {
+    /// Empty only for a search that goes through everyone.
+    #[serde(default)]
     person: String,
     #[serde(default)]
     text: String,
@@ -119,8 +134,56 @@ struct Ask {
     /// The newest message that was looked at.
     #[serde(default)]
     seq: i64,
+    #[serde(default)]
+    change: Option<Change>,
+}
+/// What is done with a group. `group` is its key.
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+enum With {
+    Make {
+        name: String,
+        people: Vec<String>,
+    },
+    Change {
+        group: String,
+        #[serde(default)]
+        name: Option<String>,
+        #[serde(default)]
+        add: Vec<String>,
+        /// One device of each person to take out.
+        #[serde(default)]
+        without: Vec<String>,
+    },
+    Mute {
+        group: String,
+        on: bool,
+    },
+    Leave {
+        group: String,
+    },
+    Forget {
+        group: String,
+    },
+    /// Look who is there.
+    Look {
+        group: String,
+    },
+}
+/// What is done to the message at `seq`.
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+enum Change {
+    React { emoji: String, on: bool },
+    Edit { text: String },
+    Delete,
 }
 
+/// Nothing said is a question without details.
+fn asked(value: &str) -> Result<Ask> {
+    let value = if value.is_empty() { "{}" } else { value };
+    serde_json::from_str(value).context("Bloop did not understand that.")
+}
 pub(crate) async fn run(
     d: &Desktop,
     n: Arc<Node>,
@@ -137,11 +200,65 @@ pub(crate) async fn run(
         n.set_rings_phones(value == "on").await?;
         return Ok(Value::Null);
     }
-    let ask: Ask = serde_json::from_str(&value).context("Bloop did not understand that.")?;
+    if op == Op::Group {
+        match serde_json::from_str(&value).context("Bloop did not understand that.")? {
+            With::Make { name, people } => {
+                let me = d.prefs.lock().unwrap().display_name();
+                return Ok(json!(n.make_group(&me, &name, &people).await?));
+            }
+            With::Change {
+                group,
+                name,
+                add,
+                without,
+            } => {
+                let name = name.as_deref();
+                n.change_group(&group, name, &add, &without).await?;
+            }
+            With::Mute { group, on } => n.mute_group(&group, on).await?,
+            With::Leave { group } => n.leave_group(&group).await?,
+            With::Forget { group } => n.forget_group(&group).await?,
+            With::Look { group } => n.look_at_group(&group).await?,
+        }
+        return Ok(Value::Null);
+    }
+    let ask = asked(&value)?;
     let person = ask.person.as_str();
+    let me = *n.endpoint.id().as_bytes();
+    let of = |person: &str, m: &Message| {
+        let mut shown = view(m, &me);
+        shown["person"] = json!(person);
+        shown
+    };
+    // Everybody and every group there is something of.
+    let mut everyone: Vec<String> = {
+        let people = d.prefs.lock().unwrap().people();
+        people.people.into_iter().map(|p| p.id).collect()
+    };
+    if matches!(op, Op::MessageLatest | Op::Messages) {
+        everyone.extend(n.groups().await?.iter().map(|g| group::key(&g.id)));
+    }
     match op {
+        Op::MessageLatest => {
+            let mut latest = vec![];
+            for p in everyone {
+                let last = n.message_thread(&p, None, 1).await?;
+                latest.extend(last.iter().map(|m| of(&p, m)));
+            }
+            return Ok(json!(latest));
+        }
         Op::Messages => {
-            let me = *n.endpoint.id().as_bytes();
+            if let (Some(typed), "") = (&ask.find, person) {
+                let mut found = vec![];
+                for p in everyone {
+                    let some = n.search_messages(&p, typed, FOUND_EACH).await?;
+                    found.extend(some.into_iter().map(|m| (p.clone(), m)));
+                }
+                found.sort_by_key(|(_, m)| std::cmp::Reverse(m.at));
+                found.truncate(FOUND);
+                let found: Vec<_> = found.iter().map(|(p, m)| of(p, m)).collect();
+                return Ok(json!({"messages": found, "more": false}));
+            }
             if let Some(typed) = ask.find {
                 let found = n.search_messages(person, &typed, FOUND).await?;
                 let found: Vec<_> = found.iter().rev().map(|m| view(m, &me)).collect();
@@ -166,7 +283,11 @@ pub(crate) async fn run(
                 let id = n.write_message(person, &ask.text, re).await?;
                 return Ok(json!(hex(&id)));
             }
-            let to = address(d, &n, &n.files_device(person)?)?;
+            let to = n.files_devices(person).await?;
+            let to = to
+                .iter()
+                .map(|to| address(d, &n, to))
+                .collect::<Result<_>>()?;
             let share = prepare_shown(&d.preparing, paths).await?;
             let sources = share.sources.clone();
             let preview = tokio::task::spawn_blocking(move || preview(&sources)).await;
@@ -187,7 +308,16 @@ pub(crate) async fn run(
             return Ok(json!({"type": kind, "data": data}));
         }
         Op::MessageRead => n.read_messages(person, ask.seq).await?,
-        Op::MessageTyping => n.typing_to(person)?,
+        Op::MessageAlter => {
+            use transfer_core::message::Change as To;
+            let change = match ask.change.context("Bloop did not understand that.")? {
+                Change::React { emoji, on } => To::React { emoji, on },
+                Change::Edit { text } => To::Edit { text },
+                Change::Delete => To::Delete,
+            };
+            n.alter_message(ask.seq, change).await?;
+        }
+        Op::MessageTyping => n.typing_to(person).await?,
         _ => anyhow::bail!("Unknown action"),
     }
     Ok(Value::Null)
@@ -196,6 +326,13 @@ pub(crate) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_list_is_asked_for_without_a_word() {
+        // As the window does it: cmd("message-latest").
+        assert!(asked("").unwrap().person.is_empty());
+        assert!(asked("nonsense").is_err());
+    }
 
     #[test]
     fn ids_go_to_the_window_and_back() {
@@ -260,6 +397,10 @@ mod tests {
             voice: None,
             at: 5,
             to: vec![],
+            edited: false,
+            gone: false,
+            reactions: vec![],
+            follows: vec![],
         };
         let shown = view(&m, &[2; 32]);
         assert_eq!(

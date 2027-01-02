@@ -6,6 +6,7 @@ import type { UpdateStatus } from "./update-gate";
 import type { Overview } from "./message-rules";
 import type { Reach } from "./reach-view";
 import type { Calls } from "./call-view";
+import type { SoundChoice } from "./sound-settings";
 
 export type Peer = { name: string; id: string };
 export type Presence = {
@@ -75,6 +76,8 @@ export type Snapshot = {
   id: string;
   online: boolean;
   relayStatus: string;
+  /** This computer has a key for the fast lane. */
+  lane?: boolean;
   /** This build's own relays; empty means the public relay only. */
   relays?: string[];
   /** The relay this computer waits on: "own", "fallback", "public", "none". */
@@ -100,9 +103,12 @@ export type Snapshot = {
   /** Bloop Reach, while it is on; missing otherwise. */
   reach?: Reach;
   prefs: {
+    /** How this person talks, once they chose something. */
+    sound?: SoundChoice;
     blocked?: Record<string, string>;
     known_only?: boolean;
     no_history?: boolean;
+    no_file_menu?: boolean;
     groups?: Record<string, string[]>;
     alias?: string;
     last?: string;

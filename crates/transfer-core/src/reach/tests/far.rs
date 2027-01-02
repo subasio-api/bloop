@@ -2,16 +2,19 @@
 use super::*;
 use serde_json::{Value, json};
 
-struct Pair {
-    t: Two,
-    pc: Arc<Node>,
-    to: EndpointAddr,
+pub(super) struct Pair {
+    pub t: Two,
+    pub pc: Arc<Node>,
+    pub to: EndpointAddr,
 }
 impl Pair {
     /// The second computer, allowed everything on the first.
-    async fn new(modules: Modules) -> Pair {
-        let t = Two::new().await;
-        let pc = bind(&t.dir.path().join("pc"), modules).await;
+    pub async fn new(modules: Modules) -> Pair {
+        Pair::behind(false, modules).await
+    }
+    pub async fn behind(wall: bool, modules: Modules) -> Pair {
+        let t = Two::behind(wall).await;
+        let pc = bind_behind(wall, &t.dir.path().join("pc"), modules).await;
         let me = pc.endpoint.id().to_string();
         for (node, other) in [(&t.host, &me), (&pc, &t.host.endpoint.id().to_string())] {
             let mut people = node.people.lock().unwrap();
@@ -29,7 +32,21 @@ impl Pair {
             EndpointAddr::new(t.host.endpoint.id()).with_ip_addr(([127, 0, 0, 1], port).into());
         Pair { t, pc, to }
     }
-    async fn ask(&self, ask: Value) -> Value {
+    /// The person at the second computer says that it is them. The lease that is open
+    /// then.
+    pub async fn unlock(&self) -> String {
+        let hello = self.ask(json!({"ask": "hello"})).await;
+        let lease = hello["leases"][0]["id"].as_str().unwrap().to_owned();
+        let key = self.pc.far_key().unwrap();
+        self.ask(json!({"ask": "offer", "key": key})).await;
+        let made = json!({"ask": "unlock-card", "lease": lease});
+        let card = self.ask(made).await["card"].clone();
+        let approval = self.pc.sign_far(&self.to.id, &card).unwrap();
+        let unlock = json!({"ask": "unlock", "lease": lease, "card": card, "approval": approval});
+        assert_eq!(self.ask(unlock).await["say"], "done");
+        lease
+    }
+    pub async fn ask(&self, ask: Value) -> Value {
         let mut got = Value::Null;
         let how = self.pc.ask_far(&self.to, &ask, |a| {
             got = a;

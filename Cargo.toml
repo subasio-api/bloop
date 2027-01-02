@@ -1,6 +1,11 @@
 [workspace]
 members = ["crates/*", "src-tauri"]
 resolver = "2"
+# The transport library with two limits raised, see vendor/README.md.
+exclude = ["vendor"]
+
+[patch.crates-io]
+noq-proto = { path = "vendor/noq-proto" }
 
 [workspace.dependencies]
 tokio = { version = "1", features = ["full"] }
@@ -12,6 +17,22 @@ web-bridge = {path="crates/web-bridge"}
 
 [profile.dev]
 debug = 0
+
+# Worked out byte by byte, so without this their tests take minutes.
+[profile.dev.package.reed-solomon-simd]
+opt-level = 3
+[profile.dev.package.glass]
+opt-level = 2
+# Voices and pictures are worked on as they come. Without this the tests cannot keep up with
+# them: with twenty calls at once the sound came a second late.
+[profile.dev.package.noq]
+opt-level = 2
+[profile.dev.package.noq-proto]
+opt-level = 2
+[profile.dev.package.voice]
+opt-level = 2
+[profile.dev.package.screen]
+opt-level = 2
 
 [profile.release]
 # A third smaller and a little faster, for a slower release build.

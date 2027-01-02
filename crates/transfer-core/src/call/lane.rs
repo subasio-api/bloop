@@ -8,6 +8,9 @@
 //! more as long as the voice's round trip stays as short as it was then. When
 //! that grows the line is full: it allows what the line holds and a little less,
 //! waits for the queue to empty, and comes back to that point slowly.
+//!
+//! The whole screen of another computer needs the same, and can be open at the same
+//! time. Each has a place of its own, and files get what the strictest of them leaves.
 use super::*;
 use noq_proto::{
     RttEstimator,
@@ -37,9 +40,36 @@ const EMPTIES: u32 = 10;
 /// See the top of this file.
 #[derive(Debug, Default)]
 pub struct Lane {
-    /// Bytes under way for each connection. Zero while nobody talks.
+    voice: Place,
+    screens: [Place; 3],
+}
+/// Somebody files make room for.
+#[derive(Debug, Default)]
+struct Place {
+    taken: AtomicBool,
+    /// Bytes under way for each connection. Zero while nobody is here.
     most: AtomicU64,
     feel: Mutex<Feel>,
+}
+/// A screen that is shown or seen. Files get their room back when this goes.
+pub(crate) struct Screen(Arc<Lane>, usize, Instant);
+impl Screen {
+    /// Said as often as one likes.
+    pub(crate) fn feel(&mut self, trip: Option<Duration>) {
+        if let Some(trip) = trip
+            && self.2.elapsed() >= FEEL
+        {
+            self.2 = Instant::now();
+            self.0.screens[self.1].feel(trip);
+        }
+    }
+}
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let place = &self.0.screens[self.1];
+        place.end();
+        place.taken.store(false, Ordering::Release);
+    }
 }
 #[derive(Debug, Default)]
 struct Feel {
@@ -58,14 +88,55 @@ struct Feel {
 impl Lane {
     /// Somebody talks from now on.
     pub fn begin(&self) {
-        *self.feel.lock().unwrap() = Feel::default();
-        self.most.store(LEAST, Ordering::Relaxed);
+        self.voice.begin();
     }
     pub fn end(&self) {
-        self.most.store(0, Ordering::Relaxed);
+        self.voice.end();
     }
     /// Said ten times a second while somebody talks: the voice's round trip.
     pub fn feel(&self, trip: Duration) {
+        self.voice.feel(trip);
+    }
+    /// A screen is shown or seen from now on. `None` when there are too many already.
+    pub(crate) fn screen(self: &Arc<Self>) -> Option<Screen> {
+        let free = |p: &Place| !p.taken.swap(true, Ordering::Acquire);
+        let at = self.screens.iter().position(free)?;
+        self.screens[at].begin();
+        Some(Screen(self.clone(), at, Instant::now()))
+    }
+    /// The voice's round trip of late, in ms.
+    #[cfg(test)]
+    pub(super) fn trip_ms(&self) -> u32 {
+        (self.voice.feel.lock().unwrap().now * 1000.) as u32
+    }
+    pub(crate) fn window(&self, own: u64) -> u64 {
+        let all = self.screens.iter().chain([&self.voice]);
+        let most = all.map(|p| p.most.load(Ordering::Relaxed));
+        match most.filter(|most| *most > 0).min() {
+            None => own,
+            Some(most) => own.max(SPEAKS).min(most),
+        }
+    }
+    /// The controller for `pace`, behind this lane.
+    pub(crate) fn behind(
+        self: &Arc<Self>,
+        pace: lab::Pace,
+    ) -> Arc<dyn ControllerFactory + Send + Sync> {
+        Arc::new(Factory {
+            lane: self.clone(),
+            pace,
+        })
+    }
+}
+impl Place {
+    fn begin(&self) {
+        *self.feel.lock().unwrap() = Feel::default();
+        self.most.store(LEAST, Ordering::Relaxed);
+    }
+    fn end(&self) {
+        self.most.store(0, Ordering::Relaxed);
+    }
+    fn feel(&self, trip: Duration) {
         let most = self.most.load(Ordering::Relaxed);
         let trip = trip.as_secs_f64();
         let mut f = self.feel.lock().unwrap();
@@ -101,27 +172,6 @@ impl Lane {
             self.most.store(next.clamp(LEAST, MOST), Ordering::Relaxed);
         }
     }
-    /// The voice's round trip of late, in ms.
-    #[cfg(test)]
-    pub(super) fn trip_ms(&self) -> u32 {
-        (self.feel.lock().unwrap().now * 1000.) as u32
-    }
-    fn window(&self, own: u64) -> u64 {
-        match self.most.load(Ordering::Relaxed) {
-            0 => own,
-            most => own.max(SPEAKS).min(most),
-        }
-    }
-    /// The controller for `pace`, behind this lane.
-    pub(crate) fn behind(
-        self: &Arc<Self>,
-        pace: lab::Pace,
-    ) -> Arc<dyn ControllerFactory + Send + Sync> {
-        Arc::new(Factory {
-            lane: self.clone(),
-            pace,
-        })
-    }
 }
 struct Factory {
     lane: Arc<Lane>,
@@ -134,6 +184,7 @@ impl ControllerFactory for Factory {
             own: match self.pace {
                 lab::Pace::Cubic => Arc::new(CubicConfig::default()).build(now, mtu),
                 lab::Pace::Bbr3 => Arc::new(Bbr3Config::default()).build(now, mtu),
+                lab::Pace::Steady => Arc::new(protocol::steady::SteadyConfig).build(now, mtu),
             },
         })
     }
@@ -207,8 +258,11 @@ impl Controller for Behind {
         self.lane.window(self.own.window())
     }
     fn metrics(&self) -> ControllerMetrics {
-        let mut m = self.own.metrics();
-        m.congestion_window = self.window();
+        let (mut m, window) = (self.own.metrics(), self.window());
+        // Held back for a voice, it also leaves more slowly.
+        let share = window as f64 / m.congestion_window.max(1) as f64;
+        m.pacing_rate = m.pacing_rate.map(|r| (r as f64 * share.min(1.)) as u64);
+        m.congestion_window = window;
         m
     }
     fn clone_box(&self) -> Box<dyn Controller> {
@@ -256,6 +310,25 @@ mod tests {
         assert_eq!(lane.window(MOST), MOST);
     }
 
+    #[test]
+    fn a_screen_keeps_its_room_when_a_call_beside_it_ends() {
+        let lane = Arc::new(Lane::default());
+        let screen = lane.screen().unwrap();
+        assert_eq!(lane.window(MOST), LEAST);
+        lane.begin();
+        lane.end();
+        assert_eq!(lane.window(MOST), LEAST, "the screen is still there");
+        lane.begin();
+        drop(screen);
+        assert_eq!(lane.window(MOST), LEAST, "somebody still talks");
+        lane.end();
+        assert_eq!(lane.window(MOST), MOST);
+        let all: Vec<_> = (0..4).map(|_| lane.screen()).collect();
+        assert_eq!(all.iter().flatten().count(), 3);
+        drop(all);
+        assert!(lane.window(MOST) == MOST && lane.screen().is_some());
+    }
+
     /// A line of 10 Mbit/s that a file fills for a minute, seen as the voice
     /// sees it: a round trip late, evened out by QUIC, and uneven by up to
     /// `jitter`. The voice's longest wait once it has settled, in ms beyond an
@@ -280,7 +353,7 @@ mod tests {
                 seen + jitter * uneven as f64 / 1000.,
             ));
             if tick >= 100 {
-                let now = lane.feel.lock().unwrap().now;
+                let now = lane.voice.feel.lock().unwrap().now;
                 worst = worst.max(now - empty - jitter / 2.);
                 used += (most / holds).min(1.) / 500.;
             }

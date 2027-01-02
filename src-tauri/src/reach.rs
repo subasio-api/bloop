@@ -74,6 +74,9 @@ fn begin(app: &AppHandle, n: &Node) -> (Arc<Reach>, On) {
     if let Some(reader) = screen::tree::reader() {
         reach.set_reader(reader);
     }
+    if let Some(stage) = glass::stage() {
+        reach.set_stage(stage);
+    }
     let item = MenuItem::with_id(app, STOP, "Stop Reach now", true, None::<&str>)
         .expect("a menu item can be made");
     if let Some(tray) = app.try_state::<Tray>() {
@@ -104,6 +107,7 @@ pub(crate) fn off(app: &AppHandle, d: &Desktop) {
         return;
     };
     on.watching.abort();
+    app.state::<glass::Seeing>().end_all();
     if on.shortcut {
         let _ = app.global_shortcut().unregister(KEYS.0);
     }
@@ -118,6 +122,7 @@ pub(crate) fn off(app: &AppHandle, d: &Desktop) {
 pub(crate) fn stop_now(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
+        app.state::<glass::Seeing>().end_all();
         if !app.state::<Desktop>().reach.stop() {
             return;
         }
@@ -137,6 +142,7 @@ pub(crate) fn before_quit(app: &AppHandle) {
 async fn watch(app: AppHandle, reach: Arc<Reach>) {
     let mut changed = reach.changed();
     let mut asked: Vec<String> = vec![];
+    let mut used: Option<String> = None;
     loop {
         changed.borrow_and_update();
         let look = reach.clone();
@@ -161,6 +167,22 @@ async fn watch(app: AppHandle, reach: Arc<Reach>) {
                     .show();
             }
         }
+        // Whoever sits here has to know, also when Bloop's window is closed.
+        let uses = (now.devices.iter().find(|x| x.uses)).map(|x| x.key.clone());
+        if let Some(key) = uses.as_ref().filter(|_| uses != used) {
+            let who = who(&app, &Weak::new(), key);
+            let place = &app.state::<Desktop>().reach;
+            // Another program can have the shortcut.
+            let how = match place.view(|on| on.shortcut) {
+                Some((_, true)) => format!("Move the mouse to take over. {} ends it.", KEYS.1),
+                _ => "Move the mouse to take over. Stop Reach now, in Bloop's menu beside the clock, ends it.".into(),
+            };
+            let _ = (app.notification().builder())
+                .title(format!("{who} sees and uses this whole computer now"))
+                .body(how)
+                .show();
+        }
+        used = uses;
         asked = offers;
         let _ = app.emit_to("main", "reach", ());
         // It locks itself after a while, which nobody tells.
@@ -173,6 +195,10 @@ async fn watch(app: AppHandle, reach: Arc<Reach>) {
     }
 }
 fn live(app: &AppHandle, now: &Overview) -> Option<String> {
+    if let Some(x) = now.devices.iter().find(|x| x.uses) {
+        let who = who(app, &Weak::new(), &x.key);
+        return Some(format!("{who} sees and uses this whole computer now"));
+    }
     let names: Vec<String> = (now.live())
         .map(|x| who(app, &Weak::new(), &x.key))
         .collect();
@@ -214,6 +240,7 @@ pub(crate) fn view(d: &Desktop) -> Option<Value> {
     let mut view = json!(now);
     view["shortcut"] = json!(shortcut.then_some(KEYS.1));
     view["damaged"] = json!(damaged);
+    view["sees"] = json!(glass::SEES);
     if view["agent"].is_object() {
         // What an agent has to start. Shown to copy.
         view["agent"]["program"] = json!(std::env::current_exe().ok());
@@ -285,6 +312,25 @@ pub(crate) async fn run(d: &Desktop, n: &Arc<Node>, op: Op, value: String) -> Re
             let _ = reach.stop_run(&value);
         }
         Op::ReachEnd => tokio::task::spawn_blocking(move || reach.end(&value)).await??,
+        Op::ReachScreen => {
+            let ask: Ask = serde_json::from_str(&value)?;
+            let computer = {
+                let people = n.people.lock().unwrap();
+                let kind = people.device(&ask.id).map(|(_, x)| x.kind);
+                people.own(&ask.id) && kind == Some(transfer_core::people::Kind::Computer)
+            };
+            anyhow::ensure!(
+                computer || !ask.yes,
+                "The whole screen is only for your own computers."
+            );
+            let done = tokio::task::spawn_blocking(move || reach.allow_screen(&ask.id, ask.yes));
+            done.await?.map_err(|e| {
+                eprintln!("The whole screen was not allowed: {e:#}");
+                anyhow::anyhow!(
+                    "That could not be saved. Allow this computer again, then try once more."
+                )
+            })?;
+        }
         Op::ReachAgent => agent(n, reach, serde_json::from_str(&value)?).await?,
         Op::ReachAnswer => {
             let ask: Ask = serde_json::from_str(&value)?;

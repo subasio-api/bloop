@@ -20,6 +20,13 @@ pub const BUSY: u32 = 12;
 /// whose [`More`] said `held_ok`, which read it as a notice, not a file.
 /// v0.4.2 senders never get it.
 pub const HELD: u32 = u32::MAX;
+/// Asked for in place of a file position: the receiver says on this stream, again and
+/// again, how many bytes are there and how many of them were there before, as two
+/// numbers of 8 bytes. Only sent to senders that said their release. Older ones
+/// take it for a file that they do not have, and go on.
+pub const TOLD: u32 = u32::MAX - 2;
+/// The same between two computers of one person: what both say to get onto a fast lane.
+pub const HELP: u32 = u32::MAX - 3;
 
 /// The largest message either side writes or reads.
 pub const LIMIT: usize = 16 << 20;

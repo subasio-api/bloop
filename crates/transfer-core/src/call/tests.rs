@@ -1,3 +1,4 @@
+mod rooms;
 mod shares;
 
 use super::*;
@@ -38,6 +39,12 @@ impl Drop for Devices {
 /// Louder and softer like syllables. Of a sound that never changes libopus
 /// thinks that it is noise, and sends nothing to repair it with.
 fn hum(n: u32) -> Frame {
+    // All of it comes again after a second. Worked out once, or twenty computers in one
+    // would have time for little else.
+    static SECOND: std::sync::OnceLock<Vec<Frame>> = std::sync::OnceLock::new();
+    SECOND.get_or_init(|| (0..100).map(hum_at).collect())[n as usize % 100]
+}
+fn hum_at(n: u32) -> Frame {
     std::array::from_fn(|i| {
         let t = (n as usize * FRAME + i) as f32 / 48_000.;
         let turn = std::f32::consts::TAU * t;
@@ -49,7 +56,7 @@ fn hum(n: u32) -> Frame {
     })
 }
 impl Sound for Hum {
-    fn open(&self, voice: Arc<Voice>) -> Result<Box<dyn Send>, String> {
+    fn open(&self, table: Arc<Table>) -> Result<Box<dyn Send>, String> {
         self.opened.fetch_add(1, Ordering::Relaxed);
         if self.broken {
             return Err("Broken".into());
@@ -58,7 +65,7 @@ impl Sound for Hum {
         let stop = Arc::new(AtomicBool::new(false));
         let (stopped, heard) = (stop.clone(), self.heard.clone());
         let no_mic = self.no_mic.clone();
-        voice.set_mic(!no_mic.load(Ordering::Relaxed));
+        table.set_mic(!no_mic.load(Ordering::Relaxed));
         let thread = std::thread::spawn(move || {
             let start = Instant::now();
             let mut out = [0.; FRAME];
@@ -70,9 +77,9 @@ impl Sound for Hum {
                     return;
                 }
                 let mic = !no_mic.load(Ordering::Relaxed);
-                voice.set_mic(mic);
-                voice.say(&if mic { hum(n) } else { [0.; FRAME] });
-                let how = voice.hear(&mut out);
+                table.set_mic(mic);
+                table.say(&if mic { hum(n) } else { [0.; FRAME] });
+                let how = table.hear(&mut out);
                 let power = out.iter().map(|x| x * x).sum::<f32>() / FRAME as f32;
                 heard.lock().unwrap().push((how, power));
             }
@@ -192,19 +199,19 @@ async fn two_people_talk_and_hang_up() {
     let mean = |heard: &[(How, f32)]| heard.iter().map(|h| h.1).sum::<f32>() / heard.len() as f32;
     for end in [&a, &b] {
         let heard = end.heard();
-        assert!(mean(&heard[heard.len() - 25..]) > 1e-3, "it hums there");
+        assert!(mean(&heard[heard.len() - 50..]) > 1e-3, "it hums there");
     }
     // Muted here, silent there, and it says so.
     a.node.mute_call(true);
     sleep(Duration::from_secs(1)).await;
     let heard = b.heard();
-    assert!(mean(&heard[heard.len() - 15..]) < 1e-5, "silence");
+    assert!(mean(&heard[heard.len() - 30..]) < 1e-5, "silence");
     assert_eq!(heard.last().unwrap().0, How::Heard, "and still there");
     assert!(b.node.call_now().unwrap().they_muted);
     a.node.mute_call(false);
     sleep(Duration::from_millis(800)).await;
     let heard = b.heard();
-    assert!(mean(&heard[heard.len() - 10..]) > 1e-3);
+    assert!(mean(&heard[heard.len() - 20..]) > 1e-3);
 
     b.node.end_call();
     assert_eq!((a.over().await, b.over().await), (Why::Over, Why::Over));
@@ -273,7 +280,7 @@ async fn a_bad_network_neither_ends_nor_breaks_a_call() {
         let t = end.node.call_tally().unwrap();
         let heard = &end.heard()[from..];
         let count = |how| heard.iter().filter(|h| h.0 == how).count();
-        assert!(heard.len() > 900, "a frame every 20 ms: {}", heard.len());
+        assert!(heard.len() > 1_800, "a frame every 10 ms: {}", heard.len());
         assert_eq!(count(How::Waiting), 0, "never stops: {t:?}");
         let holes = count(How::Guessed) + count(How::Stretched);
         assert!(holes * 100 <= heard.len() * 3, "{holes} holes: {t:?}");
@@ -284,7 +291,7 @@ async fn a_bad_network_neither_ends_nor_breaks_a_call() {
             row = if h.0 == How::Guessed { row + 1 } else { 0 };
             worst = worst.max(row);
         }
-        assert!(worst <= 3, "{worst} in a row: {t:?}");
+        assert!(worst <= 6, "{worst} in a row: {t:?}");
         assert_eq!(end.hum.opened.load(Ordering::Relaxed), 1);
     }
 }

@@ -9,8 +9,9 @@ Runtime installed. This locally built preview is unsigned.
    4821-violet-lantern-moss, type it on the other. It works on any network.
 2. Bloop asks whether the other computer is your own. If you say yes, its
    files arrive without asking. Pick a save folder in Settings.
-3. Enable Start in tray at login on the PC. Close the window to leave
-   Bloop running. Left-click its icon to open, right-click to quit.
+3. Bloop starts with the PC; Settings can turn that off. Close the window
+   to leave it running. Left-click its icon to open, right-click to quit.
+   Files have "Send with Bloop" in their menu.
 4. On the Mac, drop a file onto the saved PC. If the PC is off, leave
    the original in place and unchanged. Delivery requires both computers
    awake and running Bloop after sign-in.

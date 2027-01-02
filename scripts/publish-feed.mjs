@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 
 const json = (name) => JSON.parse(readFileSync(name, "utf8"));
@@ -22,8 +22,11 @@ const asset = (name) => ({
   url: `https://github.com/${repo}/releases/download/${tag}/${name}`,
 });
 const nsis = asset(`Bloop_${version}_x64-setup.exe`);
+// Only the Mac that holds Bloop's certificate can build for Macs. Without its archive this
+// release is for Windows and phones, and a Mac keeps what it has.
+const mac = "Bloop.app.tar.gz";
 const platforms = {
-  "darwin-aarch64": asset("Bloop.app.tar.gz"),
+  ...(existsSync(dir + mac) && { "darwin-aarch64": asset(mac) }),
   "windows-x86_64": nsis,
   "windows-x86_64-nsis": nsis,
   "windows-x86_64-msi": asset(`Bloop_${version}_x64_en-US.msi`),

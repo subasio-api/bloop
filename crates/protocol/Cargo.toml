@@ -15,6 +15,8 @@ iroh-base={version="1.7.0",default-features=false}
 n0-future="0.3"
 n0-watcher="1"
 noq-udp={version="1.7.0",default-features=false}
+# Part of iroh as well. Named to decide how fast files are sent (`steady.rs`).
+noq-proto={version="1.7.0",default-features=false}
 tokio={version="1",default-features=false,features=["io-util","sync"]}
 bytes="1"
 url="2"
@@ -27,4 +29,7 @@ spake2="0.4"
 vodozemac={version="0.12",default-features=false,features=["precomputed-tables"]}
 
 [dev-dependencies]
+# Whole connections in made-up time (`tests/speed.rs`).
+noq-proto={version="1.7.0",default-features=false,features=["rustls","ring"]}
+rcgen="0.14"
 tokio={version="1",features=["macros","rt"]}

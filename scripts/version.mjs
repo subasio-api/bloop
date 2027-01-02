@@ -21,14 +21,16 @@ export function bumped(read, version) {
         const config = JSON.parse(text);
         config.version = version;
         // Only a candidate needs a separate numeric MSI version.
-        if (config.bundle) delete config.bundle.windows;
+        const wix = config.bundle?.windows?.wix;
+        if (wix) delete wix.version;
         return [path, `${JSON.stringify(config, null, 2)}\n`];
       }
       const pattern = {
         "src-tauri/Cargo.toml": /^(version = ")[^"]+(")$/m,
         "Cargo.lock":
           /(\[\[package\]\]\r?\nname = "bloop-desktop"\r?\nversion = ")[^"]+(")/,
-        "crates/protocol/src/more.rs": /^(pub const RELEASE: &str = ")[^"]+(";)$/m,
+        "crates/protocol/src/more.rs":
+          /^(pub const RELEASE: &str = ")[^"]+(";)$/m,
       }[path];
       return [path, swap(text, pattern, version, path)];
     }),

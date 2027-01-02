@@ -14,6 +14,7 @@
 //! A window is shown and touched only through `glass`, under a lease of its own.
 //! `pilot` carries what an agent at this computer asks for: it holds a lease like
 //! any device, and what it wants to do waits for the person's signature.
+mod apart;
 mod board;
 mod far;
 mod glass;
@@ -25,9 +26,11 @@ mod rules;
 #[cfg(test)]
 mod tests;
 mod timeline;
+pub mod whole;
 mod work;
 
 use super::*;
+pub(crate) use apart::Apart;
 use board::{Board, Run};
 pub use far::How;
 pub(crate) use far::Lines;
@@ -43,7 +46,7 @@ use std::{
     collections::HashMap,
     sync::{
         Weak,
-        atomic::{AtomicBool, AtomicU64, Ordering::SeqCst},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst},
     },
     time::SystemTime,
 };
@@ -51,6 +54,7 @@ use tokio::{
     sync::Semaphore,
     task::{JoinSet, spawn_blocking},
 };
+pub(crate) use whole::{hears, say};
 
 /// Tells which programs have a window on the screen: their process numbers,
 /// the front one first. The app has this, since only it talks to the screen.
@@ -111,6 +115,8 @@ pub struct Overview {
     pub devices: Vec<Allowed>,
     /// A command or a task goes on, also after the device that began it locked.
     pub works: bool,
+    /// This computer could show a computer of the person's all of its screen.
+    pub screen: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<Helper>,
 }
@@ -127,6 +133,10 @@ pub struct Allowed {
     pub runs: Vec<wire::Run>,
     /// The program whose window it sees right now.
     pub sees: Option<String>,
+    /// The person here said yes to all of the screen, too.
+    pub screen: bool,
+    /// It sees and uses all of this computer right now.
+    pub uses: bool,
 }
 impl Overview {
     /// The devices for which something can happen here right now, and not only
@@ -189,6 +199,10 @@ struct Desk {
     fresh: HashMap<PeerKey, Instant>,
     /// Who sees a window now, and of which program.
     sees: Option<(PeerKey, String)>,
+    /// Who may see all of the screen, for as long as they may use this computer.
+    whole: HashMap<PeerKey, Arc<AtomicBool>>,
+    /// Who does now.
+    uses: Option<PeerKey>,
     offers: Vec<Offer>,
     files: Vec<Seen>,
     pilot: Option<pilot::Seat>,
@@ -306,6 +320,13 @@ impl Desk {
             }
         }
         let given = self.owner.leases();
+        let all =
+            |p: &PeerKey| (given.iter()).any(|g| g.peer == *p && g.scope == Scope::Level4Operator);
+        self.whole.retain(|p, yes| {
+            let keep = all(p);
+            yes.fetch_and(keep, SeqCst);
+            keep
+        });
         let holds = |id: &LeaseId| given.iter().any(|g| g.id == *id);
         self.looks.retain(|id, _| holds(id));
         self.runs.retain(|id, _| holds(id));
@@ -368,6 +389,10 @@ pub struct Reach {
     connections: Semaphore,
     /// What can see and use this computer's windows, if anything here can.
     glass: Mutex<Option<glass::Way>>,
+    /// What can show all of this computer, if anything here can.
+    stage: Mutex<Option<Arc<dyn whole::Stage>>>,
+    /// How many see all of it, or let go of it right now.
+    playing: AtomicUsize,
     /// One window for one device at a time: there is one mouse.
     showing: Arc<Semaphore>,
     reader: Mutex<Option<Arc<dyn screen::tree::Reader>>>,
@@ -394,6 +419,8 @@ impl Reach {
             looks: Semaphore::new(LOOKS),
             connections: Semaphore::new(CONNECTIONS),
             glass: Mutex::default(),
+            stage: Mutex::default(),
+            playing: AtomicUsize::new(0),
             showing: Arc::new(Semaphore::new(1)),
             reader: Mutex::default(),
             grip: Mutex::default(),
@@ -547,6 +574,8 @@ impl Reach {
             beside: vec![],
             fresh: HashMap::new(),
             sees: None,
+            whole: HashMap::new(),
+            uses: None,
             offers: vec![],
             files: vec![],
             pilot: None,
@@ -569,6 +598,7 @@ impl Reach {
             desk.as_mut().map(|d| {
                 let ended = d.owner.revoke_device(peer);
                 d.fresh.remove(&peer);
+                d.no_screen(peer);
                 d.tidy();
                 ended
             })
@@ -629,7 +659,10 @@ impl Reach {
         let busy = self.desk(|d| Ok((d.board.clone(), d.work.clone())));
         self.end_all(false);
         let until = Instant::now() + most;
-        while (busy.as_ref()).is_ok_and(|(b, w)| b.running() + w.running() > 0) {
+        // Whoever uses this computer from afar may hold a key, and nobody would let go of
+        // it any more.
+        let used = || self.playing.load(SeqCst) > 0;
+        while used() || (busy.as_ref()).is_ok_and(|(b, w)| b.running() + w.running() > 0) {
             if Instant::now() > until {
                 return false;
             }
@@ -782,12 +815,15 @@ impl Reach {
                     runs: d.board.runs_of(g.peer),
                     sees: (d.sees.as_ref())
                         .and_then(|(p, app)| (*p == g.peer).then(|| app.clone())),
+                    screen: d.whole.contains_key(&g.peer),
+                    uses: d.uses == Some(g.peer),
                 });
             }
             let works = d.works();
             Ok(Overview {
                 devices,
                 works,
+                screen: self.stage().is_some(),
                 agent,
             })
         });
@@ -810,6 +846,8 @@ impl Reach {
                 agent: (d.pilot.as_ref())
                     .filter(|seat| seat.pilot.phone == peer)
                     .map(|seat| seat.pilot.view()),
+                screen: (self.stage().is_some() && d.has(peer, Scope::Level4Operator))
+                    .then(|| d.whole.contains_key(&peer)),
             })
         });
         view.unwrap_or_else(|_| Answer::Allowed {
@@ -818,6 +856,7 @@ impl Reach {
             runs: vec![],
             notices: vec![],
             agent: None,
+            screen: None,
         })
     }
     fn answer(self: &Arc<Self>, peer: PeerKey, ask: Ask) -> Answer {
@@ -1178,17 +1217,20 @@ impl Node {
         !self.blocked.lock().unwrap().iter().any(|b| b == peer)
             && self.people.lock().unwrap().own(peer)
     }
-    /// Answer what a device asks on [`protocol::REACH_ALPN`] until it is done.
-    pub(super) async fn take_reach(self: &Arc<Self>, c: &Connection) -> Result<()> {
-        let device = c.remote_id().to_string();
-        let peer = peer_key(&device)?;
+    async fn the_reach(&self) -> Result<Arc<Reach>> {
         let mut given = self.reach.subscribe();
         // Until the app has started, everybody still looks like a stranger.
         let reach = timeout(ANSWER, given.wait_for(Option::is_some))
             .await
             .context("Still starting")??
-            .clone()
-            .context("Still starting")?;
+            .clone();
+        reach.context("Still starting")
+    }
+    /// Answer what a device asks on [`protocol::REACH_ALPN`] until it is done.
+    pub(super) async fn take_reach(self: &Arc<Self>, c: &Connection) -> Result<()> {
+        let device = c.remote_id().to_string();
+        let peer = peer_key(&device)?;
+        let reach = self.the_reach().await?;
         let _place = (reach.connections.try_acquire()).context("Too many devices at once")?;
         let mut asks = JoinSet::new();
         loop {
@@ -1262,10 +1304,16 @@ impl Node {
         let mut last = None;
         loop {
             changed.borrow_and_update();
-            let answer = match self.own_device(device) {
+            let mut answer = match self.own_device(device) {
                 true => reach.hello(peer),
                 false => Answer::no("not-yours"),
             };
+            // Nothing a phone could do anything with.
+            if let Answer::Allowed { screen, .. } = &mut answer
+                && !self.own_computer(device)
+            {
+                *screen = None;
+            }
             if last.as_ref() != Some(&answer) {
                 timeout(ANSWER, wire::put(s, &answer)).await??;
             }

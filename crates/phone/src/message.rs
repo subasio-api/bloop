@@ -10,8 +10,9 @@ use iroh::endpoint::{ConnectError, ConnectOptions, ConnectingError, TransportErr
 use js_sys::{Promise, Reflect};
 use protocol::{
     MSG_ALPN,
+    group::{GroupId, List, Signed},
     lines::Lines,
-    msg::{self, Answer, Ask, Content, Files, MessageId, Push, Voice},
+    msg::{self, Answer, Ask, Change, Content, Files, MessageId, Push, Voice},
     ratchet::Sealed,
 };
 use serde::{Deserialize, Serialize};
@@ -88,6 +89,60 @@ struct Item {
     text: String,
     files: Option<FilesView>,
     voice: Option<VoiceView>,
+    change: Option<ChangeView>,
+    left: Option<u32>,
+    /// The key of the group it was written in.
+    group: Option<String>,
+    /// The list of that group, when this device is not known to have it.
+    list: Option<Kept>,
+}
+/// The list of a group as the page keeps it.
+#[derive(Serialize, Deserialize)]
+struct Kept {
+    turn: u32,
+    list: String,
+    signature: String,
+}
+impl Kept {
+    fn of(signed: &Signed, turn: u32) -> Self {
+        Self {
+            turn,
+            list: hex(&signed.list),
+            signature: hex(&signed.signature),
+        }
+    }
+    fn signed(&self) -> Result<Signed> {
+        Ok(Signed {
+            list: unhex_all(&self.list)?,
+            signature: unhex_all(&self.signature)?,
+        })
+    }
+}
+/// A [`Change`] as the page writes it.
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "kebab-case")]
+enum ChangeView {
+    React { emoji: String, on: bool },
+    Edit { text: String },
+    Delete,
+}
+impl From<ChangeView> for Change {
+    fn from(c: ChangeView) -> Self {
+        match c {
+            ChangeView::React { emoji, on } => Self::React { emoji, on },
+            ChangeView::Edit { text } => Self::Edit { text },
+            ChangeView::Delete => Self::Delete,
+        }
+    }
+}
+impl From<Change> for ChangeView {
+    fn from(c: Change) -> Self {
+        match c {
+            Change::React { emoji, on } => Self::React { emoji, on },
+            Change::Edit { text } => Self::Edit { text },
+            Change::Delete => Self::Delete,
+        }
+    }
 }
 #[derive(Serialize, Deserialize)]
 struct FilesView {
@@ -114,6 +169,12 @@ struct Next {
     name: String,
     content: Content,
     sealed: Option<Sealed>,
+    /// To be brought before it.
+    list: Option<Kept>,
+}
+/// Before the id of a group where otherwise a device's is, as on a computer.
+fn key(group: &GroupId) -> String {
+    format!("g:{}", hex(group))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -126,6 +187,12 @@ fn unhex<const N: usize>(text: &str) -> Result<[u8; N]> {
         *b = u8::from_str_radix(&text[2 * i..2 * i + 2], 16)?;
     }
     Ok(out)
+}
+fn unhex_all(text: &str) -> Result<Vec<u8>> {
+    ensure!(text.is_ascii() && text.len().is_multiple_of(2), "Not bytes");
+    (0..text.len() / 2)
+        .map(|i| Ok(u8::from_str_radix(&text[2 * i..2 * i + 2], 16)?))
+        .collect()
 }
 fn bytes_at(object: &JsValue, name: &str) -> Option<Vec<u8>> {
     let v = Reflect::get(object, &name.into()).ok()?;
@@ -179,6 +246,22 @@ impl Mail {
     fn may(&self, shared: &Shared, id: EndpointId) -> bool {
         shared.saved.borrow().contains(&id) && self.0.friends.borrow().contains(&id)
     }
+    /// Whether `id` may write in groups: one nobody here knows, or one that may
+    /// write here anyway. Not one this person turned messages off for.
+    fn fellow(&self, shared: &Shared, id: EndpointId) -> bool {
+        !shared.saved.borrow().contains(&id) || self.0.friends.borrow().contains(&id)
+    }
+    /// Whether these are in one group with this phone.
+    async fn together(&self, a: &str, b: &str) -> Result<bool> {
+        let found = self
+            .book("together", [a.into(), b.into(), JsValue::NULL])
+            .await?;
+        Ok(found.is_truthy())
+    }
+    async fn told(&self, device: &str, group: &str, turn: u32) -> Result<()> {
+        let what = json!({"do": "told", "device": device, "group": group, "turn": turn});
+        self.commit(what, None, None).await
+    }
     /// What waits for `device` after the one at `after`. With `wait`, a voice
     /// note that is being spoken to it is waited for.
     async fn next(&self, device: &str, after: f64, wait: bool) -> Result<Option<Next>> {
@@ -203,6 +286,11 @@ impl Mail {
             text: item.text,
             files: None,
             voice: None,
+            change: item.change.map(Change::from),
+            left: item.left,
+            group: (item.group.as_deref())
+                .map(|g| unhex(g.strip_prefix("g:").unwrap_or(g)))
+                .transpose()?,
         };
         if let Some(f) = item.files {
             content.files = Some(Files {
@@ -231,6 +319,7 @@ impl Mail {
             name: item.id,
             content,
             sealed,
+            list: item.list,
         }))
     }
     async fn mark(&self, device: &str, next: &Next, state: &str, why: &str) -> Result<()> {
@@ -269,18 +358,53 @@ impl Mail {
     async fn drain(&self, shared: &Shared, device: &str, c: &Connection) -> Result<End> {
         // One new line serves every message whose own does not work, and each
         // is sealed again only once.
-        let (mut started, mut again) = (false, None);
+        let (mut started, mut again, mut able) = (false, None, None);
         loop {
-            if !self.may(shared, c.remote_id()) {
+            if !self.fellow(shared, c.remote_id()) {
                 return Ok(End::Done);
             }
             let next = tokio::select! {
                 next = self.next(device, 0., true) => next?,
                 _ = c.closed() => return Ok(End::Away),
             };
-            let Some(next) = next else {
+            let Some(mut next) = next else {
                 return Ok(End::Done);
             };
+            if next.content.group.is_none() && !self.may(shared, c.remote_id()) {
+                return Ok(End::Done);
+            }
+            if let (Some(group), Some(list)) = (&next.content.group, &next.list) {
+                if let Some(end) = self
+                    .bring(shared, device, c, &key(group), list, &next)
+                    .await?
+                {
+                    return Ok(end);
+                }
+                continue;
+            }
+            // Sealed, it stays what it is. Whoever has groups has changes.
+            if let Some(change) = &next.content.change
+                && next.sealed.is_none()
+                && next.content.group.is_none()
+            {
+                let what = match able {
+                    Some(what) => what,
+                    None => match ask(c, &Ask::Can).await? {
+                        Answer::Can { what } => what,
+                        _ => 0,
+                    },
+                };
+                able = Some(what);
+                if what & msg::CHANGES == 0 {
+                    let Some(text) = change.plain() else {
+                        self.mark(device, &next, "unable", "away").await?;
+                        continue;
+                    };
+                    next.content.kind = Content::TEXT;
+                    next.content.text = text;
+                    next.content.change = None;
+                }
+            }
             let Some(sealed) = self.seal(device, &next).await? else {
                 ensure!(!started, "No line to this computer");
                 started = true;
@@ -312,9 +436,97 @@ impl Mail {
                         }
                     }
                 }
+                Answer::Out => self.mark(device, &next, "out", "away").await?,
                 _ => return Ok(End::Stuck("refused")),
             }
         }
+    }
+    /// Give a device the list of a group before what was written in it. With an
+    /// end, nothing more can go now.
+    async fn bring(
+        &self,
+        shared: &Shared,
+        device: &str,
+        c: &Connection,
+        group: &str,
+        list: &Kept,
+        next: &Next,
+    ) -> Result<Option<End>> {
+        let signed = list.signed()?;
+        match ask(c, &Ask::Group { signed }).await? {
+            Answer::Kept => self.told(device, group, list.turn).await?,
+            // Not in it any more, by a newer list than this one.
+            Answer::Out => {
+                let what = json!({"do": "shut", "device": device, "group": group});
+                self.commit(what, None, None).await?;
+            }
+            Answer::Group { signed } => {
+                let newer =
+                    (signed.open()).is_some_and(|l| key(&l.id()) == group && l.turn > list.turn);
+                if !newer {
+                    return Ok(Some(End::Stuck("refused")));
+                }
+                self.take_list(shared, c.remote_id(), signed).await?;
+            }
+            // An older Bloop refuses this too, but not what it knows.
+            _ => match ask(c, &Ask::Read { ids: vec![] }).await? {
+                Answer::Kept => match ask(c, &Ask::Can).await? {
+                    Answer::Can { what } if what & msg::GROUPS != 0 => {
+                        return Ok(Some(End::Stuck("refused")));
+                    }
+                    _ => self.mark(device, next, "unable", "away").await?,
+                },
+                _ => return Ok(Some(End::Stuck("refused"))),
+            },
+        }
+        Ok(None)
+    }
+    /// Somebody brought the list of a group.
+    async fn take_list(&self, shared: &Shared, peer: EndpointId, signed: Signed) -> Result<Answer> {
+        let Some(list) = signed.open().filter(|_| self.fellow(shared, peer)) else {
+            return Ok(Answer::Refused);
+        };
+        let (group, me) = (key(&list.id()), *shared.endpoint.id().as_bytes());
+        let here = self
+            .book(
+                "group",
+                [group.as_str().into(), JsValue::NULL, JsValue::NULL],
+            )
+            .await?;
+        let here: Option<Kept> = (here.as_string())
+            .map(|text| serde_json::from_str(&text))
+            .transpose()?;
+        let maker = EndpointId::from_bytes(&list.maker)?;
+        match here {
+            Some(kept) if kept.turn > list.turn => {
+                let signed = kept.signed()?;
+                let named = |l: List| l.place(peer.as_bytes()).is_some();
+                return Ok(match signed.open().is_some_and(named) {
+                    true => Answer::Group { signed },
+                    false => Answer::Out,
+                });
+            }
+            Some(kept) if kept.turn == list.turn => {}
+            // In a new group only by somebody who may write here.
+            None if !self.may(shared, maker) || list.place(&me).is_none() => {
+                return Ok(Answer::Refused);
+            }
+            _ => {
+                let people: Vec<_> = (list.people.iter())
+                    .map(|m| {
+                        let devices: Vec<_> = m.devices.iter().map(|d| hex(d)).collect();
+                        json!({"name": m.name, "since": m.since, "devices": devices})
+                    })
+                    .collect();
+                let what = json!({
+                    "do": "join", "group": group, "me": hex(&me), "name": list.name,
+                    "people": people, "kept": Kept::of(&signed, list.turn),
+                });
+                self.commit(what, None, None).await?;
+            }
+        }
+        self.told(&peer.to_string(), &group, list.turn).await?;
+        Ok(Answer::Kept)
     }
     /// The first message after `after` that can go as a note.
     async fn for_note(&self, device: &str, after: &mut f64) -> Result<Option<Next>> {
@@ -330,7 +542,10 @@ impl Mail {
             }
             // Sealed, it may have arrived with only the answer lost. A note
             // would then be a second one. And nobody can write down a voice.
-            let why = if next.sealed.is_some() || next.content.kind != Content::TEXT {
+            let why = if next.sealed.is_some()
+                || next.content.kind != Content::TEXT
+                || next.content.group.is_some()
+            {
                 "off"
             } else if next.content.text.chars().count() > Note::TEXT {
                 "too-long"
@@ -387,18 +602,43 @@ impl Mail {
         Ok(())
     }
     async fn answer(&self, shared: &Shared, from: EndpointId, ask: Option<Ask>) -> Result<Answer> {
-        if !self.may(shared, from) {
+        let device = from.to_string();
+        // Who only shares a group may write there, and nothing else. A list
+        // speaks for itself.
+        let allowed = match &ask {
+            Some(Ask::Group { .. }) => true,
+            _ if self.may(shared, from) => true,
+            Some(
+                Ask::Can | Ask::Keys | Ask::Take { .. } | Ask::Carry { .. } | Ask::TypingIn { .. },
+            ) => self.fellow(shared, from) && self.together(&device, &device).await?,
+            _ => false,
+        };
+        if !allowed {
             return Ok(Answer::Refused);
         }
-        let device = from.to_string();
         Ok(match ask {
+            Some(Ask::Group { signed }) => self.take_list(shared, from, signed).await?,
+            Some(Ask::TypingIn { group }) => {
+                let what = json!({"do": "typing", "device": key(&group), "who": device});
+                self.commit(what, None, None).await?;
+                Answer::Kept
+            }
+            // What somebody of the same group left with another one.
+            Some(Ask::Carry { from, id, sealed }) => {
+                let author = EndpointId::from_bytes(&from)?;
+                let name = author.to_string();
+                if !self.fellow(shared, author) || !self.together(&device, &name).await? {
+                    return Ok(Answer::Refused);
+                }
+                self.keep(shared, author, id, &sealed, true).await?
+            }
             Some(Ask::Keys) => {
                 let (identity, one_time) = self
                     .change(json!({"do": "lines"}), Lines::give_keys)
                     .await?;
                 Answer::Keys { identity, one_time }
             }
-            Some(Ask::Take { id, sealed }) => self.keep(shared, &device, id, &sealed).await?,
+            Some(Ask::Take { id, sealed }) => self.keep(shared, from, id, &sealed, false).await?,
             Some(Ask::Typing) => {
                 self.commit(json!({"do": "typing", "device": device}), None, None)
                     .await?;
@@ -410,9 +650,10 @@ impl Mail {
                 self.commit(what, None, None).await?;
                 Answer::Kept
             }
-            // A phone holds nothing for anyone and rings nobody. It cannot
-            // tell whose other computer brings something, so it waits for the
-            // author.
+            Some(Ask::Can) => Answer::Can {
+                what: msg::CHANGES | msg::GROUPS,
+            },
+            // A phone holds nothing for anyone and rings nobody.
             _ => Answer::Refused,
         })
     }
@@ -420,10 +661,12 @@ impl Mail {
     async fn keep(
         &self,
         shared: &Shared,
-        device: &str,
+        from: EndpointId,
         id: MessageId,
         sealed: &Sealed,
+        carried: bool,
     ) -> Result<Answer> {
+        let device = &from.to_string();
         let mut lines = self.0.lines.lock().await;
         let name = hex(&id);
         let here = self
@@ -433,10 +676,25 @@ impl Mail {
             return Ok(Answer::Kept);
         }
         let mut next = lines.clone();
+        // Only its author can begin a line.
+        if carried && !next.has(device, &sealed.line) {
+            return Ok(Answer::Unreadable);
+        }
         let Some(text) = next.open(device, sealed)? else {
             return Ok(Answer::Unreadable);
         };
         let content = (Content::decode(&text).filter(|c| c.id == id)).context("Not a message")?;
+        let group = content.group.as_ref().map(key);
+        let belongs = match &group {
+            Some(group) => {
+                let in_it = [group.as_str().into(), device.as_str().into(), JsValue::NULL];
+                self.book("writes", in_it).await?.is_truthy()
+            }
+            None => !carried && self.may(shared, from),
+        };
+        if !belongs {
+            return Ok(Answer::Out);
+        }
         let me = shared.endpoint.id();
         let files = content.files.as_ref().map(|f| FilesView {
             transfer: hex(&f.transfer),
@@ -461,6 +719,8 @@ impl Mail {
             "do": "take", "device": device, "id": name, "kind": content.kind,
             "re": content.re.map(|id| hex(&id)), "text": content.text,
             "files": files, "voice": voice,
+            "change": content.change.clone().map(ChangeView::from),
+            "group": group, "left": content.left,
         });
         self.commit(what, Some(&next), bytes.filter(|b| !b.is_empty()))
             .await?;
@@ -565,7 +825,7 @@ impl Engine {
         let device = id.to_string();
         let mut after = 0.;
         let end = loop {
-            if !mail.may(&self.0, id) {
+            if !mail.fellow(&self.0, id) {
                 return Ok(End::Done);
             }
             let c = match self.call(route, true).await {

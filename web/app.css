@@ -780,11 +780,6 @@ main.talk {
   overflow-wrap: anywhere;
   padding: 4px;
 }
-.log ol {
-  list-style: none;
-  padding: 0;
-  gap: 10px;
-}
 .log > .quiet {
   width: 100%;
 }
@@ -792,70 +787,24 @@ main.talk {
   padding: 4px 8px 12px;
   text-align: center;
 }
-.log ol > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.log ol > li.mine {
-  flex-direction: row-reverse;
-}
-.log h2 {
-  flex-basis: 100%;
-  margin: 12px 0 8px;
-  font-size: 15px;
-  text-align: center;
-  color: var(--muted);
-}
-.bubble {
-  max-width: calc(100% - 48px);
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 8px 14px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  background: var(--panel);
-}
-.mine > .bubble {
-  background: color-mix(in srgb, var(--panel), var(--ink) 6%);
-}
-.bubble .said {
-  color: var(--ink);
-  white-space: pre-wrap;
-}
-.bubble blockquote span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  color: var(--muted);
-}
-.bubble .line {
-  flex-wrap: wrap;
-}
-.bubble .line > .grow {
-  flex: 1 1 140px;
-}
-/* The bubble is already the frame of what is in it. */
-.bubble .panel,
-.bubble .transfer {
+/* The message is already the frame of what is in it. */
+.said .panel,
+.said .transfer {
   border: 0;
   padding: 0;
   background: none;
+}
+.said .line {
+  flex-wrap: wrap;
+}
+.said .line > .grow {
+  flex: 1 1 140px;
 }
 .picture {
   max-width: 100%;
   max-height: 220px;
   justify-self: start;
   border-radius: 10px;
-}
-.stands {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 .hit {
   display: block;
@@ -1143,4 +1092,51 @@ legend {
 }
 .pulse > .rm:not(.rm-model) {
   flex: 1;
+}
+.people ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.people li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+}
+/* The voice room of a group, in its messages and once one is in it. */
+section.room {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+}
+section.room small {
+  display: block;
+}
+.inside {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+}
+.inside li {
+  width: 76px;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+.inside small {
+  max-width: 100%;
+}
+.inside .avatar {
+  width: 56px;
+  height: 56px;
+  font-size: 22px;
 }

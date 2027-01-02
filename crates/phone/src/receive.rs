@@ -35,6 +35,68 @@ pub fn want(shared: &Shared, id: &str, only: Option<Vec<u32>>) {
         p.wanted = only;
     }
 }
+/// How far a transfer is, for the page and for the computer that sends.
+struct Far {
+    shared: Rc<Shared>,
+    c: Connection,
+    id: String,
+    total: u64,
+    /// Stored here, and how much of it was before this attempt.
+    done: Cell<u64>,
+    before: Cell<u64>,
+    /// Of pieces that are not whole yet.
+    coming: Cell<u64>,
+    told: Cell<Option<Instant>>,
+}
+impl Far {
+    fn now(&self) -> u64 {
+        (self.done.get() + self.coming.get()).min(self.total)
+    }
+    /// A slow line shows that it moves, and a fast one does not keep the page busy.
+    fn tell(&self, always: bool) {
+        let often = Duration::from_millis(250);
+        if !always && self.told.get().is_some_and(|at| at.elapsed() < often) {
+            return;
+        }
+        self.told.set(Some(Instant::now()));
+        self.shared.tell(json!({
+            "id": self.id, "state": "Receiving", "done": self.now(), "total": self.total,
+            "direct": is_direct(&self.c), "personal": is_personal(&self.c),
+        }));
+    }
+    /// Tell the computer as well, until this transfer ends here. What it has sent may still
+    /// wait over there.
+    async fn tell_sender(self: &Rc<Self>) -> Result<()> {
+        let (mut s, _) = self.c.open_bi().await?;
+        s.write_u32(messages::TOLD).await?;
+        let mut last = (0, 0);
+        s.write_all(&[0; 16]).await?;
+        let far = Rc::downgrade(self);
+        spawn_local(async move {
+            loop {
+                sleep(Duration::from_millis(200)).await;
+                let Some(far) = far.upgrade() else { return };
+                let now = (far.now(), far.before.get());
+                drop(far);
+                let mut both = [0; 16];
+                both[..8].copy_from_slice(&now.0.to_be_bytes());
+                both[8..].copy_from_slice(&now.1.to_be_bytes());
+                if now != last && s.write_all(&both).await.is_err() {
+                    return;
+                }
+                last = now;
+            }
+        });
+        Ok(())
+    }
+}
+/// A piece on its way. It is shown, and not any more once this is gone.
+struct Coming<'a>(&'a Far, u64);
+impl Drop for Coming<'_> {
+    fn drop(&mut self) {
+        self.0.coming.set(self.0.coming.get() - self.1);
+    }
+}
 struct Piece {
     sink: JsValue,
     hasher: blake3::Hasher,
@@ -207,7 +269,20 @@ pub async fn handle(shared: &Rc<Shared>, c: &Connection) -> Result<()> {
         }
         shared.carrying.borrow_mut().push(c.clone());
         s.write_u8(1).await?;
-        let done = Cell::new(0);
+        let far = Rc::new(Far {
+            shared: shared.clone(),
+            c: c.clone(),
+            id: id.clone(),
+            total,
+            done: Cell::new(0),
+            before: Cell::new(0),
+            coming: Cell::new(0),
+            told: Cell::new(None),
+        });
+        // A computer that says no release may not know what this is.
+        if said.is_some() {
+            far.tell_sender().await?;
+        }
         // Only chosen files are asked for. The sender serves what is asked
         // and finishes on the receipt below, whatever was left out.
         // Small files spend their time waiting for an answer, so a few are
@@ -222,7 +297,7 @@ pub async fn handle(shared: &Rc<Shared>, c: &Connection) -> Result<()> {
                     running.len() < if small { AT_ONCE } else { 1 }
                 })
             {
-                running.push(fetch(shared, c, &id, i, &manifest.0[i], &done, total));
+                running.push(fetch(&far, i, &manifest.0[i]));
             }
             // After a failure the others still finish or fail by themselves,
             // so what each one received is kept for the next attempt.
@@ -269,15 +344,8 @@ pub async fn handle(shared: &Rc<Shared>, c: &Connection) -> Result<()> {
     }
     Ok(())
 }
-async fn fetch(
-    shared: &Shared,
-    c: &Connection,
-    id: &str,
-    i: usize,
-    e: &Entry,
-    done: &Cell<u64>,
-    total: u64,
-) -> Result<()> {
+async fn fetch(far: &Far, i: usize, e: &Entry) -> Result<()> {
+    let (shared, c, id) = (&*far.shared, &far.c, far.id.as_str());
     // Taken out while in use. A failed write leaves it out, so it starts over.
     let kept = |shared: &Shared| {
         let mut all = shared.partial.borrow_mut();
@@ -310,12 +378,13 @@ async fn fetch(
     ask.write_u32(i as u32).await?;
     ask.write_u64(piece.size).await?;
     ask.finish()?;
-    done.set(done.get() + piece.size);
+    far.done.set(far.done.get() + piece.size);
+    far.before.set(far.before.get() + piece.size);
     let mut result = Ok(());
     while piece.size < e.size {
         let want = (e.size - piece.size).min(CHUNK as u64) as usize;
-        let bytes = match frame(&mut r, want).await {
-            Ok(bytes) => bytes,
+        let (bytes, coming) = match frame(far, &mut r, want).await {
+            Ok(both) => both,
             Err(e) => {
                 // Everything before this piece is safe.
                 result = Err(e);
@@ -325,11 +394,9 @@ async fn fetch(
         call(&piece.sink, "write", &Uint8Array::from(&bytes[..]).into()).await?;
         piece.hasher.update(&bytes);
         piece.size += want as u64;
-        done.set(done.get() + want as u64);
-        shared.tell(json!({
-            "id": id, "state": "Receiving", "done": done.get(), "total": total,
-            "direct": is_direct(c), "personal": is_personal(c),
-        }));
+        drop(coming);
+        far.done.set(far.done.get() + want as u64);
+        far.tell(far.done.get() == far.total);
     }
     if result.is_ok() && !piece.closed {
         ensure!(
@@ -346,13 +413,20 @@ async fn fetch(
     result
 }
 /// One checked piece. Computers may compress it.
-async fn frame(r: &mut RecvStream, want: usize) -> Result<Vec<u8>> {
+async fn frame<'a>(far: &'a Far, r: &mut RecvStream, want: usize) -> Result<(Vec<u8>, Coming<'a>)> {
     let len = r.read_u32().await? as usize;
     ensure!(len > 0 && len <= want, "Invalid frame length");
     let mut digest: Digest = [0; 32];
     r.read_exact(&mut digest).await?;
-    let mut bytes = vec![0; len];
-    r.read_exact(&mut bytes).await?;
+    let (mut bytes, mut at) = (vec![0; len], 0);
+    let mut coming = Coming(far, 0);
+    while at < len {
+        at += r.read(&mut bytes[at..]).await?.context("Ended early")?;
+        let here = (at as u64) * (want as u64) / (len as u64);
+        far.coming.set(far.coming.get() + here - coming.1);
+        coming.1 = here;
+        far.tell(false);
+    }
     if len < want {
         let mut plain = Vec::with_capacity(want);
         ruzstd::decoding::StreamingDecoder::new(&bytes[..])
@@ -366,5 +440,5 @@ async fn frame(r: &mut RecvStream, want: usize) -> Result<Vec<u8>> {
         bytes.len() == want && blake3::hash(&bytes).as_bytes() == &digest,
         "Invalid chunk"
     );
-    Ok(bytes)
+    Ok((bytes, coming))
 }

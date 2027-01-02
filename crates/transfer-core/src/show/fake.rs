@@ -231,7 +231,13 @@ impl Glass {
         let long = |at: usize| u32::from_be_bytes(m[at..at + 4].try_into().unwrap());
         // Its own picture is made the same way.
         match m[0] & !OWN {
-            SAID => self.said.push(serde_json::from_slice(&m[1..]).unwrap()),
+            SAID => {
+                let said = serde_json::from_slice(&m[1..]).unwrap();
+                if matches!(said, Down::Open { .. }) {
+                    self.tiles.clear();
+                }
+                self.said.push(said);
+            }
             PICTURE => {
                 let (n, grid) = (long(1), Grid::new(short(6), short(8)).unwrap());
                 self.pictures.push(Instant::now());

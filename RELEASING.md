@@ -18,6 +18,14 @@ The command creates a version commit and tag, checks the Mac build, packages a D
 
 For transient runner failures, rerun the failed release job on GitHub. If the local command stops before dispatch, retry the same command at the same tagged commit. Never move a pushed tag. Fix code failures in a new version. Do not replace the signing key without a migration plan for installed clients.
 
+## Without the Mac
+
+Windows and the phone app can be released from any computer that may push. A Mac then keeps its version, and the release page says so. The Mac follows with `npm run ship` and the next version number.
+
+1. Commit everything on `codex/desktop-preview`, set the version with `scripts/version.mjs`, and write `without the Mac` into the message of the last commit.
+2. Push the branch and wait for Verify Bloop to pass.
+3. Tag that commit `vX.Y.Z` and push the tag. Release Bloop makes the draft, builds, tests, signs, checks and publishes it. Publish phone app runs for the same tag.
+
 ## Mac signing certificate
 
 From 0.7.0 every Mac build is signed with one certificate, made once with `sh scripts/mac-signing.sh setup <backup file>`. The key lives in the login keychain and in the backup, locked with a passphrase; neither belongs in this repository. `npm run ship` stops without it. On another Mac, use `restore <backup file>`. Losing both means a new certificate, and every Mac asks for Bloop's permissions again. It is not an Apple certificate, so the first-open warning stays.

@@ -7,11 +7,29 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { ChevronLeft, CornerUpLeft, Mic, Paperclip, X } from "lucide-react";
+import {
+  AudioLines,
+  ChevronLeft,
+  Mic,
+  Paperclip,
+  Users,
+  X,
+} from "lucide-react";
+import { ChatLines } from "../ui/chat-lines";
 import { clock, day } from "../ui/format";
-import { CAPTION_MAX, TEXT_MAX, chars, standing } from "../ui/message-rules";
+import { CAPTION_MAX, TEXT_MAX, chars } from "../ui/message-rules";
+import { plain } from "../ui/rich";
 import { VoicePlayer, length } from "../ui/voice-player";
-import type { Bloop, Device } from "./bloop";
+import {
+  callable,
+  inGroup,
+  list as sentence,
+  members,
+  myName,
+} from "../ui/talks";
+import type { GroupView } from "../ui/message-rules";
+import { useAwake } from "./awake";
+import type { Bloop } from "./bloop";
 import { admitReadable, size } from "./flow";
 import { KEPT_HERE, type Shown, type Spoken } from "./messages";
 import { record, whyNot, type Recording } from "./recorder";
@@ -23,7 +41,10 @@ const drafts = new Map<string, Draft>();
 const PAGE = 60;
 
 const said = (m: Shown) =>
-  m.text || m.files?.name || (m.voice ? "Voice note" : "");
+  (m.gone && "Message deleted") ||
+  plain(m.text) ||
+  m.files?.name ||
+  (m.voice ? "Voice note" : "");
 
 /** A preview, drawn onto a canvas so that no image address is ever made. */
 function Picture({ load }: { load(): Promise<Uint8Array | undefined> }) {
@@ -48,23 +69,152 @@ function Picture({ load }: { load(): Promise<Uint8Array | undefined> }) {
     };
   }, []);
   return (
-    <canvas className="picture" ref={canvas} hidden={!drawn} aria-hidden="true" />
+    <canvas
+      className="picture"
+      ref={canvas}
+      hidden={!drawn}
+      aria-hidden="true"
+    />
+  );
+}
+
+/** Who is in a group, and how to leave it. A computer made it, and only that
+ *  one can add or remove somebody. */
+function People({
+  talk,
+  g,
+  known,
+  over,
+}: {
+  talk: Talk;
+  g: GroupView;
+  known: Parameters<typeof members>[1];
+  /** It was deleted here. */
+  over(): void;
+}) {
+  const [sure, setSure] = useState(false),
+    [problem, setProblem] = useState("");
+  const act = (f: () => Promise<unknown>) =>
+    void f().catch((e) => setProblem((e as Error).message));
+  const all = members(g, known, undefined);
+  return (
+    <section className="panel people" aria-label={`People in ${g.name}`}>
+      <ul>
+        {all.map((m) => (
+          <li key={m.devices[0]}>
+            <span className="grow clip">{m.name}</span>
+            <small>{m.left ? "Left" : m.maker ? "Made this group" : ""}</small>
+          </li>
+        ))}
+      </ul>
+      <small>
+        End-to-end encrypted. Only the people in this group can read it. Only
+        the computer that made it can add or remove people.
+      </small>
+      {!g.here ? (
+        <button
+          className="danger"
+          onClick={() => act(() => talk.store.drop(g.key).then(over))}
+        >
+          Delete this chat here
+        </button>
+      ) : sure ? (
+        <div className="line">
+          <button
+            className="danger"
+            autoFocus
+            onClick={() => act(() => talk.leave(g.key))}
+          >
+            Leave group
+          </button>
+          <button onClick={() => setSure(false)}>Stay</button>
+        </div>
+      ) : (
+        <button onClick={() => setSure(true)}>Leave</button>
+      )}
+      {problem && (
+        <small className="bad" role="alert">
+          {problem}
+        </small>
+      )}
+    </section>
+  );
+}
+
+/** The voice room of a group. Nobody can call a phone, so it goes in through a
+ *  computer that is inside. */
+function Room({
+  bloop,
+  g,
+  enter,
+}: {
+  bloop: Bloop;
+  g: GroupView;
+  enter(through: string): void;
+}) {
+  const near = bloop.devices.filter((d) =>
+    g.people.some((p) => !p.left && p.devices.includes(d.id)),
+  );
+  const [inside, setInside] = useState<string>();
+  const ids = near.map((d) => d.id).join();
+  useEffect(() => {
+    let live = true;
+    const look = async () => {
+      if (document.hidden) return;
+      const found = await Promise.all(
+        near.map((d) =>
+          bloop
+            .caller()
+            .in_room(d.route, g.key)
+            .then((yes) => (yes ? d.id : undefined))
+            .catch(() => undefined),
+        ),
+      );
+      if (live) setInside(found.find(Boolean));
+    };
+    void look();
+    const again = setInterval(() => void look(), 10_000);
+    return () => {
+      live = false;
+      clearInterval(again);
+    };
+  }, [ids, g.key]);
+  const through = near.find((d) => d.id === inside);
+  return (
+    <section className="room" aria-label="Voice room">
+      <AudioLines />
+      <div className="grow">
+        <strong>Voice room</strong>
+        <small>
+          {through
+            ? `You go in through ${through.name}.`
+            : "A phone goes in through a computer you know that is inside. None is right now."}
+        </small>
+      </div>
+      {through && (
+        <button className="primary" onClick={() => enter(through.id)}>
+          Join
+        </button>
+      )}
+    </section>
   );
 }
 
 export function Thread({
   bloop,
   talk,
-  device,
+  who: { id, name: who, group },
   back,
   above,
   files,
   pending,
   sendFiles,
+  enter,
 }: {
   bloop: Bloop;
   talk: Talk;
-  device: Device;
+  /** A device, or a group by its key. */
+  who: { id: string; name: string; group?: GroupView };
   back(): void;
   /** What needs an answer and belongs to no message. */
   above: ReactNode;
@@ -73,9 +223,20 @@ export function Thread({
   /** Files on their way that the computer has not been offered yet. */
   pending: ReactNode;
   sendFiles(files: File[], text: string, re?: string): void;
+  /** Goes into the voice room through that computer. Missing without calls. */
+  enter?(through: string): void;
 }) {
-  const { id, name: who } = device;
   const { store } = talk;
+  const known = bloop.devices.map((d) => ({
+    name: d.name,
+    devices: [{ key: d.id }],
+  }));
+  const about = group && inGroup(group, known, undefined);
+  const named = (device: string) =>
+    about ? about.named(device) : device ? who : "You";
+  /** Something can be written here. */
+  const may = about?.allowed ?? true;
+  const [people, setPeople] = useState(false);
   const [limit, setLimit] = useState(PAGE),
     [query, setQuery] = useState(""),
     [sought, setSought] = useState<number>();
@@ -88,11 +249,30 @@ export function Thread({
   const typed = query.trim();
   const found = typed ? store.search(id, typed) : undefined;
   const low = useRef(true);
+  const [editing, setEditing] = useState<number>();
+  // Where the new ones begin, as it was when the page was opened or came back.
+  const [fresh, setFresh] = useState<number>();
 
   useEffect(() => title.current?.focus(), []);
+  const first = useRef(true),
+    came = useRef(false);
+  useEffect(() => {
+    const away = () => {
+      if (document.hidden) came.current = true;
+    };
+    document.addEventListener("visibilitychange", away);
+    return () => document.removeEventListener("visibilitychange", away);
+  }, []);
   // Read means shown to someone.
   useEffect(() => {
-    const look = () => void (!document.hidden && store.look(id));
+    const look = () => {
+      if (document.hidden) return;
+      const n = store.unread(id);
+      if (n && (first.current || !low.current || came.current))
+        setFresh(all.filter((m) => !m.mine).at(-n)?.seq);
+      if (n || all.length) first.current = came.current = false;
+      void store.look(id);
+    };
     look();
     document.addEventListener("visibilitychange", look);
     return () => document.removeEventListener("visibilitychange", look);
@@ -104,7 +284,9 @@ export function Thread({
   });
   useLayoutEffect(() => {
     if (sought === undefined || found) return;
-    const it = list.current?.querySelector<HTMLElement>(`[data-seq="${sought}"]`);
+    const it = list.current?.querySelector<HTMLElement>(
+      `[data-seq="${sought}"]`,
+    );
     it?.scrollIntoView({ block: "center" });
     it?.focus({ preventScroll: true });
   }, [sought, !found]);
@@ -125,6 +307,7 @@ export function Thread({
     low.current = true;
     setSought(undefined);
     setLimit(PAGE);
+    setFresh(undefined);
   };
   async function attempt(f: () => Promise<unknown>) {
     setProblem("");
@@ -144,6 +327,11 @@ export function Thread({
       setSending(false);
     }
   }
+  async function take(more: File[]) {
+    const got = await admitReadable(more);
+    setChosen((now) => [...now, ...got.files]);
+    if (more.length) setProblem(got.notice);
+  }
   async function send() {
     if (!ready) return;
     const ok = await attempt(async () =>
@@ -161,6 +349,7 @@ export function Thread({
   const spoken = useRef<{ note: Spoken; mic: Recording }>(undefined);
   const gone = useRef(false);
   const [heard, setHeard] = useState<{ ms: number; live: boolean }>();
+  useAwake(!!heard);
   async function speak() {
     setProblem("");
     setSending(true);
@@ -234,6 +423,16 @@ export function Thread({
         <h1 className="grow clip" tabIndex={-1} ref={title}>
           {who}
         </h1>
+        {group && (
+          <button
+            className="icon"
+            aria-label="People in this group"
+            aria-expanded={people}
+            onClick={() => setPeople(!people)}
+          >
+            <Users />
+          </button>
+        )}
       </div>
       <input
         type="search"
@@ -242,6 +441,10 @@ export function Thread({
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      {people && group && (
+        <People talk={talk} g={group} known={known} over={back} />
+      )}
+      {enter && group?.here && <Room bloop={bloop} g={group} enter={enter} />}
       {above}
       {found ? (
         <section className="log" aria-label="Search results">
@@ -263,7 +466,7 @@ export function Thread({
               }}
             >
               <small>
-                {m.mine ? "You" : who} · {day(m.at)}, {clock(m.at)}
+                {named(m.author)} · {day(m.at)}, {clock(m.at)}
               </small>
               <span>{said(m)}</span>
             </button>
@@ -294,42 +497,53 @@ export function Thread({
           ) : (
             <small className="kept">{KEPT_HERE}</small>
           )}
-          {!all.length && (
+          {!all.length && !group && (
             <p>
               Nothing here yet. What you write goes straight to {who},
               encrypted, and waits on this phone until both are open.
             </p>
           )}
-          <ol>
-            {messages.map((m, i) => (
-              <li
-                key={m.seq}
-                data-seq={m.seq}
-                tabIndex={-1}
-                className={m.mine ? "mine" : ""}
-              >
-                {(!i || day(messages[i - 1].at) !== day(m.at)) && (
-                  <h2>{day(m.at)}</h2>
-                )}
-                <Bubble
-                  m={m}
-                  who={who}
-                  talk={talk}
-                  device={id}
-                  files={files}
-                  answer={() => {
-                    setRe(m);
-                    box.current?.focus();
-                  }}
-                  again={
-                    m.text && !sending
-                      ? () => void attempt(() => talk.write(id, { text: m.text }))
-                      : undefined
-                  }
-                />
-              </li>
-            ))}
-          </ol>
+          <ChatLines
+            lines={messages}
+            who={about?.others ?? who}
+            name={named}
+            names={callable(group)}
+            me={myName(group)}
+            stand={about?.stands}
+            follow={about?.follows}
+            fresh={fresh}
+            sought={sought}
+            touch
+            heading="h2"
+            editing={editing}
+            edit={setEditing}
+            can={{
+              over: !may,
+              change: (m, change) => talk.alter(id, m.seq, change),
+              reply: (m) => {
+                setRe(m);
+                box.current?.focus();
+              },
+              again: (m) =>
+                void attempt(() => talk.write(id, { text: m.text })),
+              copy: (words) => navigator.clipboard.writeText(words),
+            }}
+          >
+            {(m) =>
+              m.gone ? null : (
+                <>
+                  {m.picture && <Picture load={() => store.preview(m.seq)} />}
+                  {m.files && files(m)}
+                  {m.voice && (
+                    <VoicePlayer
+                      voice={m.voice}
+                      load={() => store.sound(id, m.mine, m.id, m.author)}
+                    />
+                  )}
+                </>
+              )
+            }
+          </ChatLines>
           {pending}
         </div>
       )}
@@ -338,190 +552,141 @@ export function Thread({
           Show newest
         </button>
       )}
-      {store.isTyping(id) && <small role="status">{who} is writing…</small>}
-      <div className="composer">
-        {re && (
-          <div className="line">
-            <small className="grow clip">
-              Reply to {re.mine ? "yourself" : who}: {said(re)}
-            </small>
-            <button
-              className="icon"
-              aria-label="Don’t reply"
-              onClick={() => setRe(undefined)}
-            >
-              <X />
-            </button>
-          </div>
-        )}
-        {chosen.length > 0 && (
-          <ul aria-label="Files to send">
-            {chosen.map((f, i) => (
-              <li key={i}>
-                <span className="clip">{f.name}</span>
-                <small>{size(f.size)}</small>
-                <button
-                  className="icon"
-                  aria-label={`Leave out ${f.name}`}
-                  onClick={() => setChosen(chosen.filter((x) => x !== f))}
-                >
-                  <X />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {heard ? (
-          <div className="speaking" role="group" aria-label="Voice note">
-            <span className="grow">
-              <strong>
-                Recording <code>{length(heard.ms)}</code>
-              </strong>
-              <small>
-                {heard.live
-                  ? `Goes to ${who} as you speak`
-                  : `Waits for ${who} once you stop`}
+      {store.isTyping(id) && (
+        <small role="status">
+          {sentence([...new Set(store.writers(id).map(named))])}{" "}
+          {store.writers(id).length > 1 ? "are" : "is"} writing…
+        </small>
+      )}
+      {!may && (
+        <small role="status">
+          {group?.here
+            ? "Nobody else is in this group."
+            : "You are no longer in this group."}
+        </small>
+      )}
+      {may && (
+        <div className="composer">
+          {re && (
+            <div className="line">
+              <small className="grow clip">
+                Reply to {re.mine ? "yourself" : named(re.author)}: {said(re)}
               </small>
-            </span>
-            {!heard.live && (
-              <button onClick={() => void hush(false)}>Delete</button>
-            )}
-            <button
-              className="primary"
-              autoFocus
-              onClick={() => void hush(true)}
+              <button
+                className="icon"
+                aria-label="Don’t reply"
+                onClick={() => setRe(undefined)}
+              >
+                <X />
+              </button>
+            </div>
+          )}
+          {chosen.length > 0 && (
+            <ul aria-label="Files to send">
+              {chosen.map((f, i) => (
+                <li key={i}>
+                  <span className="clip">{f.name}</span>
+                  <small>{size(f.size)}</small>
+                  <button
+                    className="icon"
+                    aria-label={`Leave out ${f.name}`}
+                    onClick={() => setChosen(chosen.filter((x) => x !== f))}
+                  >
+                    <X />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {heard ? (
+            <div className="speaking" role="group" aria-label="Voice note">
+              <span className="grow">
+                <strong>
+                  Recording <code>{length(heard.ms)}</code>
+                </strong>
+                <small>
+                  {heard.live
+                    ? `Goes to ${who} as you speak`
+                    : group
+                      ? "Goes to the group once you stop"
+                      : `Waits for ${who} once you stop`}
+                </small>
+              </span>
+              {!heard.live && (
+                <button onClick={() => void hush(false)}>Delete</button>
+              )}
+              <button
+                className="primary"
+                autoFocus
+                onClick={() => void hush(true)}
+              >
+                {heard.live ? "Stop" : "Stop and send"}
+              </button>
+            </div>
+          ) : (
+            <form
+              className="compose"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void send();
+              }}
             >
-              {heard.live ? "Stop" : "Stop and send"}
-            </button>
-          </div>
-        ) : (
-          <form
-            className="compose"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send();
-            }}
-          >
-            <label className="icon attach">
-              <Paperclip aria-hidden />
-              <input
-                type="file"
-                multiple
-                aria-label="Attach files"
-                onChange={async (e) => {
-                  const more = [...(e.target.files ?? [])];
-                  e.target.value = "";
-                  const got = await admitReadable(more);
-                  setChosen((now) => [...now, ...got.files]);
-                  if (more.length) setProblem(got.notice);
+              {!group && (
+                <label className="icon attach">
+                  <Paperclip aria-hidden />
+                  <input
+                    type="file"
+                    multiple
+                    aria-label="Attach files"
+                    onChange={(e) => {
+                      const more = [...(e.target.files ?? [])];
+                      e.target.value = "";
+                      void take(more);
+                    }}
+                  />
+                </label>
+              )}
+              <textarea
+                ref={box}
+                rows={1}
+                readOnly={sending}
+                aria-label={`Message to ${who}`}
+                placeholder="Message"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onPaste={(e) => {
+                  const more = [...e.clipboardData.files];
+                  if (!more.length || group) return;
+                  e.preventDefault();
+                  void take(more);
                 }}
               />
-            </label>
-            <textarea
-              ref={box}
-              rows={1}
-              readOnly={sending}
-              aria-label={`Message to ${who}`}
-              placeholder="Message"
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            {text.trim() || chosen.length ? (
-              <button className="primary" disabled={!ready}>
-                Send
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="icon"
-                aria-label="Record a voice note"
-                disabled={sending}
-                onClick={() => void speak()}
-              >
-                <Mic />
-              </button>
-            )}
-          </form>
-        )}
-        {(problem || long) && (
-          <small className="bad" role="alert">
-            {long
-              ? `Keep it under ${most.toLocaleString()} characters.`
-              : problem}
-          </small>
-        )}
-      </div>
+              {text.trim() || chosen.length ? (
+                <button className="primary" disabled={!ready}>
+                  Send
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="icon"
+                  aria-label="Record a voice note"
+                  disabled={sending}
+                  onClick={() => void speak()}
+                >
+                  <Mic />
+                </button>
+              )}
+            </form>
+          )}
+          {(problem || long) && (
+            <small className="bad" role="alert">
+              {long
+                ? `Keep it under ${most.toLocaleString()} characters.`
+                : problem}
+            </small>
+          )}
+        </div>
+      )}
     </main>
   );
 }
-
-function Bubble({
-  m,
-  who,
-  talk,
-  device,
-  files,
-  answer,
-  again,
-}: {
-  m: Shown;
-  who: string;
-  talk: Talk;
-  device: string;
-  files(m: Shown): ReactNode;
-  answer(): void;
-  again?: () => void;
-}) {
-  const live = m.mine && m.voice && !m.voice.whole;
-  const stands = m.mine ? standing(m.to, who, Date.now()) : undefined;
-  return (
-    <>
-      <div className="bubble">
-        <small>
-          {m.mine ? "You" : who} · {clock(m.at)}
-        </small>
-        {m.quote && (
-          <blockquote>
-            <small>{m.quote.mine ? "You" : who}</small>
-            <span>{m.quote.text}</span>
-          </blockquote>
-        )}
-        {m.picture && <Picture load={() => talk.store.preview(m.seq)} />}
-        {m.files && files(m)}
-        {m.voice && (
-          <VoicePlayer
-            voice={m.voice}
-            load={() => talk.store.sound(device, m.mine, m.id)}
-          />
-        )}
-        {m.text && <p className="said">{m.text}</p>}
-        {!m.known && (
-          <p>This was sent by a newer Bloop. Close and open Bloop to update.</p>
-        )}
-        {/* Files say themselves how far they are. */}
-        {stands && !m.files && !live && (
-          <div className="stands">
-            <small>{stands.text}</small>
-            {stands.again && again && (
-              <button type="button" onClick={again}>
-                Send again
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-      {m.known && !live && (
-        <button
-          className="icon"
-          aria-label={`Reply to: ${said(m).slice(0, 60)}`}
-          onClick={answer}
-        >
-          <CornerUpLeft />
-        </button>
-      )}
-    </>
-  );
-}
-
-/** The switch, folded away at the end of the page like the relay. Off, it is
-    one line of text; what belongs to it shows once it is on. */

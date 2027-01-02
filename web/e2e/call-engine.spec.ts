@@ -26,6 +26,8 @@ test.beforeAll(() => {
 
 type Now = {
   call: null | { state: string; why: string | null; they_muted: boolean };
+  group: string;
+  room: null | { seats: { device: string }[]; speaking: string[] };
   tally: null | [number, number, number];
   loudest: number;
   open: number;
@@ -44,6 +46,8 @@ type Rig = {
       | "block"
       | "share"
       | "unshare"
+      | "enter"
+      | "leave"
       | `draw ${number}`,
   ): Promise<Now>;
 };
@@ -115,7 +119,9 @@ async function rig(microphone: boolean, check: (r: Rig) => Promise<void>) {
       );
     });
     await phone(page, "open", id);
-    await expect.poll(() => phone(page, "direct"), { timeout: 20_000 }).toBe(true);
+    await expect
+      .poll(() => phone(page, "direct"), { timeout: 20_000 })
+      .toBe(true);
     await check({
       page,
       id,
@@ -123,8 +129,13 @@ async function rig(microphone: boolean, check: (r: Rig) => Promise<void>) {
     });
   } finally {
     await browser.close();
-    host?.kill();
-    rmSync(dir, { recursive: true, force: true });
+    if (host && host.exitCode === null) {
+      // Windows deletes nothing that a program still has open.
+      const ended = new Promise((ok) => host!.once("exit", ok));
+      host.kill();
+      await ended;
+    }
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10 });
   }
 }
 const there = (r: Rig) => async () => (await r.does("now")).call?.state;
@@ -202,6 +213,40 @@ test("a phone and a computer hear each other, twice on one connection", async ()
   });
 });
 
+test("a phone goes into the voice room of a group through a computer", async () => {
+  await rig(true, async (r) => {
+    const { page } = r;
+    const { group } = await r.does("now");
+    const inside = () => phone<boolean>(page, "inside", [r.id, group]);
+    expect(await inside()).toBe(false);
+    await phone(page, "enter", [r.id, group]);
+    await expect.poll(here(r)).toBe("outside");
+    // A group it is not in tells it nothing.
+    expect(await phone(page, "inside", [r.id, "g:" + "0".repeat(32)])).toBe(
+      false,
+    );
+    await r.does("enter");
+    await expect.poll(inside).toBe(true);
+    // Nothing rings: it is in at once, and both hear each other.
+    await phone(page, "enter", [r.id, group]);
+    await expect.poll(here(r), { timeout: 10_000 }).toBe("talking");
+    await expect
+      .poll(async () => (await r.does("now")).room!.speaking.length, {
+        timeout: 10_000,
+      })
+      .toBe(2);
+    expect((await r.does("now")).call).toBeNull();
+    const energy = async () => (await phone<any>(page, "sound")).energy;
+    const before = await energy();
+    await page.waitForTimeout(1500);
+    expect((await energy()) - before).toBeGreaterThan(0.001);
+    // The computer goes, and with it the phone's way.
+    await r.does("leave");
+    await expect.poll(here(r)).toBe("over");
+    await expect.poll(async () => (await r.does("now")).open).toBe(0);
+  });
+});
+
 test("a window shown in a call arrives point for point, and ends with it", async () => {
   await rig(true, async (r) => {
     const { page } = r;
@@ -261,7 +306,7 @@ test("every end is a plain sentence", () => {
   const all: CallEnd[] = [
     ...(["over", "declined", "no-answer", "busy", "not-allowed"] as const),
     ...(["off", "away", "lost", "no-channel", "no-microphone"] as const),
-    "no-sound",
+    ...(["no-sound", "moved", "outside"] as const),
   ];
   for (const why of all) {
     const text = whyEnded(why, "Studio");

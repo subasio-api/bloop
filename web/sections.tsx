@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Laptop,
   MessageSquare,
+  Users,
   Monitor,
   Pencil,
   Phone,
@@ -21,6 +22,7 @@ import type { Bloop, Device } from "./bloop";
 import { safety } from "./flow";
 import { lastSeen, when } from "./history";
 import { KEPT_HERE, type Shown } from "./messages";
+import { inGroup } from "../ui/talks";
 import { useOnline } from "./network";
 import { standing } from "./people";
 import { NoteBox } from "./reply";
@@ -251,8 +253,8 @@ const NoComputer = ({ what, connect }: { what: string; connect(): void }) => (
   </section>
 );
 
-const said = (m: Shown) =>
-  `${m.mine ? "You: " : ""}${m.text || m.files?.name || (m.voice ? "Voice note" : "")}`;
+const said = (m: Shown, by = "") =>
+  `${m.mine ? "You: " : by && `${by}: `}${(m.gone && "Message deleted") || m.text || m.files?.name || (m.voice ? "Voice note" : "")}`;
 
 export function MessagesPage({
   bloop,
@@ -263,16 +265,30 @@ export function MessagesPage({
 }) {
   const { talk } = bloop;
   const now = Date.now();
-  const rows = bloop.devices
-    .map((d) => ({ d, last: talk?.store.list(d.id).at(-1) }))
+  const known = bloop.devices.map((d) => ({
+    name: d.name,
+    devices: [{ key: d.id }],
+  }));
+  const rows = [
+    ...bloop.devices.map((d) => ({ d, g: undefined })),
+    ...(talk?.store.groups() ?? []).map((g) => ({ d: undefined, g })),
+  ]
+    .map((r) => ({
+      ...r,
+      last: talk?.store.list((r.d?.id ?? r.g?.key)!).at(-1),
+    }))
     .sort((a, b) => (b.last?.at ?? 0) - (a.last?.at ?? 0));
   return (
     <Page bloop={bloop} of="messages">
       <section className="group" aria-label="Conversations">
         {talk &&
-          rows.map(({ d, last }) => {
-            const news = talk.store.unread(d.id);
-            if (!talk.may(d.id))
+          rows.map(({ d, g, last }) => {
+            const id = d?.id ?? g!.key;
+            const name = d?.name ?? g!.name;
+            const news = talk.store.unread(id);
+            const by =
+              g && last && inGroup(g, known, undefined).named(last.author);
+            if (d && !talk.may(id))
               return (
                 <div className="entry" key={d.id}>
                   <DeviceIcon d={d} />
@@ -291,16 +307,20 @@ export function MessagesPage({
             return (
               <button
                 className="entry"
-                key={d.id}
-                data-talk={d.id}
-                aria-label={`Messages with ${d.name}${news ? `, ${news} new` : ""}`}
-                onClick={() => open(d.id)}
+                key={id}
+                data-talk={id}
+                aria-label={`${g ? "Group" : "Messages with"} ${name}${news ? `, ${news} new` : ""}`}
+                onClick={() => open(id)}
               >
-                <DeviceIcon d={d} />
+                {d ? <DeviceIcon d={d} /> : <Users aria-hidden />}
                 <span className="grow">
-                  <strong className="clip">{d.name}</strong>
+                  <strong className="clip">{name}</strong>
                   <small className="clip">
-                    {last ? said(last) : "Nothing written yet"}
+                    {last
+                      ? last.news
+                        ? `${by} ${last.text}`
+                        : said(last, by)
+                      : "Nothing written yet"}
                   </small>
                 </span>
                 {last && <small>{when(last.at, now)}</small>}

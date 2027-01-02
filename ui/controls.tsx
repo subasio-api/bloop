@@ -1,17 +1,26 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 
 export function IconButton({
   label,
   onClick,
   children,
+  type,
 }: {
   label: string;
   onClick: () => void;
+  /** Inside a form it would send that otherwise. */
+  type?: "button";
   children: ReactNode;
 }) {
   return (
-    <button className="icon" title={label} aria-label={label} onClick={onClick}>
+    <button
+      type={type}
+      className="icon"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+    >
       {children}
     </button>
   );
@@ -28,8 +37,11 @@ export function Modal({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    // Closed, not just taken away, so the keyboard is back where it was.
+    return () => dialog?.close();
   }, []);
   return (
     <dialog

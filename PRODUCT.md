@@ -22,4 +22,5 @@ What was built after 0.6.0, by the step it was built in. Everything is off until
 3. **0.9.0, Interact Voice and Unified Screen (Glass)**: calls, and showing or using one window.
 4. **1.0.0, Reach Pilot**: an agent the person already uses may read windows that are not private, and clicks, types or runs only what they sign on their phone.
 5. **After the pilot**: phones pair with phones and send each other files and messages; each feature has a place of its own on the phone and the desktop. A phone still cannot be called or reached.
+6. **1.2.0, Talk and Glass**: a chat screen with reactions, edits and groups of up to eight people, voice rooms without a server, then a whole computer of your own used from another one.
 6. **1.1.0, Reach rebuilt** (not released): one conversation with a computer, from a phone, another computer or at the computer itself. It runs commands, opens a real terminal and apps, and can hand plain words to a free model that runs on that computer and is downloaded only if wanted.

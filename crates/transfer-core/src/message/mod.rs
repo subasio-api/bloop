@@ -8,17 +8,19 @@
 //! A device without messages gets a short one as a note instead. A note has
 //! no id, so handing the same one over twice would show it twice: when the
 //! answer to a note is lost, that is said, and it is not sent again.
+pub mod group;
 mod key;
 mod outbox;
 pub(crate) use outbox::speaks_neither;
 mod push;
 pub mod store;
 use super::*;
+pub use protocol::msg::Change;
 use protocol::{
+    group::GroupId,
     msg::{self, Answer, Ask, Content, Files, MessageId},
-    ratchet::Sealed,
 };
-use store::{Held, Message, Store, Taken};
+use store::{Group, Held, Message, Store, Taken};
 use tokio::{
     sync::{Notify, Semaphore},
     task::spawn_blocking,
@@ -45,11 +47,21 @@ pub(crate) struct Messages {
     ready: watch::Sender<bool>,
     /// One for each endpoint that calls an address by itself.
     apart: Arc<Semaphore>,
-    /// Devices whose person is writing, and since when that is known.
-    typing: Mutex<BTreeMap<String, Instant>>,
+    /// Devices whose person is writing, in which group if any, and since when
+    /// that is known.
+    typing: Mutex<BTreeMap<(String, Option<GroupId>), Instant>>,
+    /// Devices this one shares a group with, and whether both are in it. As in
+    /// the store, for the many times this is asked.
+    companions: Mutex<BTreeMap<String, bool>>,
+    /// What the makers of the groups call them.
+    called: Mutex<BTreeMap<String, String>>,
+    /// When those were last known to be there.
+    seen: Mutex<BTreeMap<String, Instant>>,
     /// When a device was last told that this person is writing.
     said_typing: Mutex<BTreeMap<String, Instant>>,
 }
+/// How long ago a companion may have shown itself to be asked to hold something.
+const RECENT: Duration = Duration::from_secs(5 * 60);
 /// How long somebody counts as writing after the last word of it.
 const TYPING: Duration = Duration::from_secs(6);
 /// A device hears of it at most this often. The window asks for more.
@@ -64,15 +76,35 @@ pub struct Overview {
     pub unread: BTreeMap<String, u64>,
     /// The people who are writing to this one, and let that be seen.
     pub typing: Vec<String>,
+    /// The groups, with who is writing in each, by device.
+    pub groups: Vec<GroupView>,
     /// Whether this computer holds messages for the person's others.
     pub holds: bool,
     /// Whether it makes phones that asked for it show that something waits.
     pub rings: bool,
 }
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct GroupView {
+    /// Stands for it wherever a person's id could.
+    pub key: String,
+    #[serde(flatten)]
+    pub group: Group,
+    pub typing: Vec<String>,
+    /// The devices of it that were there a moment ago.
+    pub there: Vec<String>,
+}
+/// For how long a device that showed itself is taken to be there.
+const THERE: Duration = Duration::from_secs(60);
 impl Messages {
     pub fn open(dir: &std::path::Path) -> Result<Self> {
+        let store = Store::open(dir)?;
+        let companions = store.companions()?.into_iter().collect();
+        let called = group::called(&store.groups()?);
         Ok(Self {
-            store: Arc::new(Mutex::new(Store::open(dir)?)),
+            store: Arc::new(Mutex::new(store)),
+            companions: Mutex::new(companions),
+            called: Mutex::new(called),
+            seen: Default::default(),
             nudged: Default::default(),
             wake: Notify::new(),
             changed: watch::channel(0).0,
@@ -95,6 +127,13 @@ impl Messages {
     fn change(&self) {
         self.changed.send_modify(|n| *n += 1);
     }
+    /// A device of one of the groups is there.
+    fn saw(&self, device: &str) {
+        if self.companions.lock().unwrap().contains_key(device) {
+            let mut seen = self.seen.lock().unwrap();
+            seen.insert(device.to_owned(), Instant::now());
+        }
+    }
     fn nudge(&self, device: &str, new: bool) {
         *(self.nudged.lock().unwrap())
             .entry(device.to_owned())
@@ -110,6 +149,7 @@ impl Node {
     /// `device` is there right now. Whatever waits for it can go.
     pub(crate) fn nudge(&self, device: &str) {
         if let Some(m) = &self.messages {
+            m.saw(device);
             m.nudge(device, false);
         }
     }
@@ -155,22 +195,40 @@ impl Node {
     /// The one device of a person that files sent from their messages go to: a
     /// device that is there, else the one seen last.
     pub fn files_device(&self, person: &str) -> Result<String> {
+        self.best_of(self.message_devices(person))
+            .context(NOT_ALLOWED)
+    }
+    /// The devices files sent in a talk go to: one of each person.
+    pub async fn files_devices(&self, with: &str) -> Result<Vec<String>> {
+        let Some(id) = group::parse(with) else {
+            return Ok(vec![self.files_device(with)?]);
+        };
+        let all = self.groups().await?;
+        let group = all.into_iter().find(|g| g.id == id && g.here);
+        let people = group.context("You are no longer in this group.")?.people;
+        let to: Vec<_> = (people.into_iter().filter(|p| !p.me && !p.left))
+            .filter_map(|p| self.best_of(p.devices))
+            .collect();
+        ensure!(!to.is_empty(), "Nobody else is in this group.");
+        Ok(to)
+    }
+    fn best_of(&self, devices: Vec<String>) -> Option<String> {
         let last_seen = |d: &String| {
             let people = self.people.lock().unwrap();
             people.device(d).map_or(0, |(_, d)| d.last_seen)
         };
-        (self.message_devices(person).into_iter())
-            .max_by_key(|d| (self.reachable(d), last_seen(d)))
-            .context(NOT_ALLOWED)
+        (devices.into_iter()).max_by_key(|d| (self.reachable(d), last_seen(d)))
     }
     /// Send files to a person as part of their messages. They go to the device
     /// at `to` as an ordinary transfer: offered, accepted, verified, resumed
     /// and canceled like any other. The message says which transfer it is, and
     /// carries `preview`, a small picture, so that it is there at once.
+    ///
+    /// In a group they are offered to one device of everybody.
     pub async fn write_files(
         self: &Arc<Self>,
         person: &str,
-        to: EndpointAddr,
+        to: Vec<EndpointAddr>,
         mut share: Share,
         text: &str,
         re: Option<MessageId>,
@@ -178,14 +236,22 @@ impl Node {
     ) -> Result<MessageId> {
         self.messages()?;
         let text = msg::check_caption(text)?;
+        let group = group::parse(person);
+        let allowed = match group {
+            Some(id) => self.messages()?.with(move |s| s.fellows(id)).await?,
+            None => self.message_devices(person),
+        };
         ensure!(
-            self.message_devices(person).contains(&to.id.to_string()),
+            !to.is_empty() && to.iter().all(|a| allowed.contains(&a.id.to_string())),
             NOT_ALLOWED
         );
         let m = &share.manifest;
         let files = Files {
             transfer: *blake3::Hash::from_hex(m.id())?.as_bytes(),
-            to: *to.id.as_bytes(),
+            to: match group {
+                Some(_) => [0; 32],
+                None => *to[0].id.as_bytes(),
+            },
             name: m.0[0].name.clone(),
             count: m.0.iter().filter(|e| !e.dir).count().max(1) as u32,
             total: m.total(),
@@ -193,10 +259,20 @@ impl Node {
         };
         // A device without messages reads it with the offer.
         share.extra.message = text.clone();
-        let job = self.push(to, share)?;
+        // One that cannot be offered to does not keep it from the others.
+        let (jobs, failed): (Vec<_>, Vec<_>) = (to.into_iter())
+            .map(|a| self.push(a, share.clone()))
+            .partition(Result::is_ok);
+        if jobs.is_empty()
+            && let Some(Err(e)) = failed.into_iter().next()
+        {
+            return Err(e);
+        }
         let written = self.write(person, text, re, Some(files)).await;
         if written.is_err() {
-            job.action.send_replace(Action::Cancel);
+            for job in jobs.into_iter().flatten() {
+                job.action.send_replace(Action::Cancel);
+            }
         }
         written
     }
@@ -208,8 +284,15 @@ impl Node {
         files: Option<Files>,
     ) -> Result<MessageId> {
         let messages = self.messages()?;
-        let devices = self.message_devices(person);
-        ensure!(!devices.is_empty(), NOT_ALLOWED);
+        let group = group::parse(person);
+        let devices = match group {
+            Some(id) => messages.with(move |s| s.fellows(id)).await?,
+            None => self.message_devices(person),
+        };
+        match group {
+            Some(_) => ensure!(!devices.is_empty(), "Nobody else is in this group."),
+            None => ensure!(!devices.is_empty(), NOT_ALLOWED),
+        }
         let now = now_ms();
         let content = Content {
             kind: match files {
@@ -221,7 +304,8 @@ impl Node {
             re,
             text,
             files,
-            voice: None,
+            group,
+            ..Default::default()
         };
         let id = content.id;
         let to = devices.clone();
@@ -229,6 +313,28 @@ impl Node {
         messages.change();
         devices.iter().for_each(|d| messages.nudge(d, true));
         Ok(id)
+    }
+    /// React to the message at `seq`, or edit or delete one of mine. It is so
+    /// here when this returns, and with the others as soon as they are there.
+    pub async fn alter_message(&self, seq: i64, change: msg::Change) -> Result<()> {
+        let messages = self.messages()?;
+        let id = rand::random();
+        let change = match change {
+            msg::Change::Edit { text } => msg::Change::Edit {
+                text: msg::check_input(&text)?,
+            },
+            msg::Change::React { ref emoji, .. } => {
+                ensure!(msg::Change::is_emoji(emoji), "Choose an emoji.");
+                change
+            }
+            change => change,
+        };
+        let devices = messages
+            .with(move |s| s.alter(seq, id, change, now_ms()))
+            .await?;
+        messages.change();
+        devices.iter().for_each(|d| messages.nudge(d, true));
+        Ok(())
     }
     /// The newest `limit` messages with a person before the one at `before`,
     /// oldest first.
@@ -238,9 +344,9 @@ impl Node {
         before: Option<i64>,
         limit: usize,
     ) -> Result<Vec<Message>> {
-        let devices = self.devices_of(person);
+        let chat = self.chat(person);
         (self.messages()?)
-            .with(move |s| s.thread(&devices, before.unwrap_or(i64::MAX), limit))
+            .with(move |s| s.thread(&chat, before.unwrap_or(i64::MAX), limit))
             .await
     }
     /// [`Node::message_thread`] around the message at `seq`, with at most half
@@ -251,11 +357,11 @@ impl Node {
         seq: i64,
         limit: usize,
     ) -> Result<Vec<Message>> {
-        let devices = self.devices_of(person);
+        let chat = self.chat(person);
         (self.messages()?)
             .with(move |s| {
-                let end = s.page_with(&devices, seq, limit / 2)?;
-                s.thread(&devices, end, limit)
+                let end = s.page_with(&chat, seq, limit / 2)?;
+                s.thread(&chat, end, limit)
             })
             .await
     }
@@ -267,9 +373,9 @@ impl Node {
         typed: &str,
         limit: usize,
     ) -> Result<Vec<Message>> {
-        let (devices, typed) = (self.devices_of(person), typed.to_owned());
+        let (chat, typed) = (self.chat(person), typed.to_owned());
         (self.messages()?)
-            .with(move |s| s.search(&devices, &typed, limit))
+            .with(move |s| s.search(&chat, &typed, limit))
             .await
     }
     /// The messages of a person up to the one at `seq` were looked at. They
@@ -278,8 +384,8 @@ impl Node {
         let messages = self.messages()?;
         let devices = self.devices_of(person);
         let tell = (self.people.lock().unwrap().person(person)).is_some_and(|p| p.receipts);
-        let all = devices.clone();
-        if messages.with(move |s| s.read(&all, seq, tell)).await? {
+        let chat = self.chat(person);
+        if messages.with(move |s| s.read(&chat, seq, tell)).await? {
             messages.change();
             if tell {
                 devices.iter().for_each(|d| messages.nudge(d, true));
@@ -289,9 +395,14 @@ impl Node {
     }
     /// This person is writing to `person`. Says so to those of their devices
     /// that are there, if that was turned on for them, and otherwise nothing.
-    pub fn typing_to(self: &Arc<Self>, person: &str) -> Result<()> {
+    pub async fn typing_to(self: &Arc<Self>, person: &str) -> Result<()> {
         let messages = self.messages()?;
-        for device in self.message_devices(person) {
+        let group = group::parse(person);
+        let devices = match group {
+            Some(id) => messages.with(move |s| s.fellows(id)).await?,
+            None => self.message_devices(person),
+        };
+        for device in devices {
             if !self.tells(&device, |p| p.typing) || !self.reachable(&device) {
                 continue;
             }
@@ -306,7 +417,7 @@ impl Node {
             let node = self.clone();
             // Only a hint: when it does not get there, nothing is lost.
             tokio::spawn(async move {
-                let _ = node.say_typing(&device).await;
+                let _ = node.say_typing(&device, group).await;
             });
         }
         Ok(())
@@ -323,11 +434,32 @@ impl Node {
         let changes = *messages.changed.borrow();
         let (counts, holds, rings) =
             (messages.with(|s| Ok((s.unread()?, s.mirror()?, s.rings()?)))).await?;
-        let mut writing: Vec<String> = {
+        let all = messages.with(|s| s.groups()).await?;
+        let typing: Vec<(String, Option<GroupId>)> = {
             let mut typing = messages.typing.lock().unwrap();
             typing.retain(|_, at| at.elapsed() < TYPING);
             typing.keys().cloned().collect()
         };
+        let seen: Vec<String> = {
+            let mut seen = messages.seen.lock().unwrap();
+            seen.retain(|_, at| at.elapsed() < RECENT);
+            (seen.iter().filter(|(_, at)| at.elapsed() < THERE))
+                .map(|(d, _)| d.clone())
+                .collect()
+        };
+        let groups = (all.into_iter())
+            .map(|group| {
+                let of = |d: &&String| group.people.iter().any(|p| p.devices.contains(d));
+                GroupView {
+                    key: group::key(&group.id),
+                    typing: (typing.iter().filter(|(_, g)| *g == Some(group.id)))
+                        .map(|(d, _)| d.clone())
+                        .collect(),
+                    there: seen.iter().filter(of).cloned().collect(),
+                    group,
+                }
+            })
+            .collect();
         let people = self.people.lock().unwrap();
         let person = |d: &String| people.device(d).map(|(p, _)| p.id.clone());
         let mut unread = BTreeMap::new();
@@ -336,12 +468,15 @@ impl Node {
                 *unread.entry(p).or_default() += n;
             }
         }
-        writing = writing.iter().filter_map(person).collect();
+        let mut writing: Vec<String> = (typing.iter().filter(|(_, g)| g.is_none()))
+            .filter_map(|(d, _)| person(d))
+            .collect();
         writing.dedup();
         Ok(Some(Overview {
             changes,
             unread,
             typing: writing,
+            groups,
             holds,
             rings,
         }))
@@ -416,12 +551,38 @@ impl Node {
         // Holding has its own rule: the person's own computers do not write to
         // each other, so they have no such permission.
         let holding = matches!(ask, Some(Ask::Holds { .. } | Ask::Hold { .. }));
-        if !holding && !self.may(peer, people::What::Message) {
+        // A list proves by itself whether it is to be believed.
+        let list = matches!(ask, Some(Ask::Group { .. }));
+        // Somebody known only from a group does only what a group needs.
+        let of_group = matches!(
+            ask,
+            Some(
+                Ask::Can | Ask::Keys | Ask::Take { .. } | Ask::Carry { .. } | Ask::TypingIn { .. }
+            )
+        );
+        if !holding
+            && !list
+            && !self.may(peer, people::What::Message)
+            && !(of_group && self.in_group_with(peer))
+        {
             return Ok(Answer::Refused);
         }
         let device = peer.to_owned();
         Ok(match ask {
             None => Answer::Refused,
+            Some(Ask::Can) => Answer::Can {
+                what: msg::CHANGES | msg::GROUPS,
+            },
+            Some(Ask::Group { signed }) => self.take_list(peer, signed).await?,
+            Some(Ask::TypingIn { group }) => {
+                let d = device.clone();
+                if messages.with(move |s| s.fellows(group)).await?.contains(&d) {
+                    let mut typing = messages.typing.lock().unwrap();
+                    typing.insert((device, Some(group)), Instant::now());
+                }
+                messages.change();
+                Answer::Kept
+            }
             Some(Ask::Keys) => {
                 let (identity, one_time) = messages.with(|s| s.give_keys()).await?;
                 Answer::Keys { identity, one_time }
@@ -431,13 +592,13 @@ impl Node {
             }
             Some(Ask::Carry { from, id, sealed }) => {
                 let from = blake3::Hash::from(from).to_hex().to_string();
-                if !self.may_carry(peer, &from) {
+                if !self.may_carry(peer, &from) && !self.may_pass_on(peer, &from).await? {
                     return Ok(Answer::Refused);
                 }
                 self.keep(messages, from, id, sealed, true).await?
             }
             Some(Ask::Typing) => {
-                (messages.typing.lock().unwrap()).insert(device, Instant::now());
+                (messages.typing.lock().unwrap()).insert((device, None), Instant::now());
                 messages.change();
                 Answer::Kept
             }
@@ -460,7 +621,8 @@ impl Node {
             }
             Some(Ask::Holds { to }) => {
                 let to = blake3::Hash::from(to).to_hex();
-                match self.may_hold_message(peer, &to) && messages.with(|s| s.mirror()).await? {
+                let own = self.may_hold_message(peer, &to) && messages.with(|s| s.mirror()).await?;
+                match own || self.may_pass_on(peer, &to).await? {
                     true => Answer::Held,
                     false => Answer::Refused,
                 }
@@ -472,13 +634,14 @@ impl Node {
                 left,
             }) => {
                 let to = blake3::Hash::from(to).to_hex().to_string();
-                if !self.may_hold_message(peer, &to) {
+                let fellow = self.may_pass_on(peer, &to).await?;
+                if !fellow && !self.may_hold_message(peer, &to) {
                     return Ok(Answer::Refused);
                 }
                 let expires = now_ms() + left.min(store::EXPIRY.as_millis() as u64);
                 let d = to.clone();
                 let held = messages
-                    .with(move |s| s.hold_for(&device, &d, id, &sealed, expires))
+                    .with(move |s| s.hold_for(&device, &d, id, &sealed, expires, fellow))
                     .await?;
                 match held {
                     Held::New => {
@@ -490,45 +653,6 @@ impl Node {
                     Held::No => Answer::Refused,
                 }
             }
-        })
-    }
-    async fn keep(
-        &self,
-        messages: &Messages,
-        author: String,
-        id: MessageId,
-        sealed: Sealed,
-        carried: bool,
-    ) -> Result<Answer> {
-        let now = now_ms();
-        let from = author.clone();
-        let (taken, words) = messages
-            .with(move |s| {
-                let taken = s.take(&author, id, &sealed, carried, now)?;
-                // It is on disk. Whatever goes wrong with the notice, it is kept.
-                let words = match taken {
-                    Taken::New => s.words_of(&author, id).unwrap_or_default(),
-                    _ => None,
-                };
-                Ok((taken, words))
-            })
-            .await?;
-        Ok(match taken {
-            Taken::New => {
-                messages.typing.lock().unwrap().remove(&from);
-                messages.change();
-                if let Some(message) = words {
-                    let _ = self.events.send(Progress {
-                        peer: from,
-                        state: ARRIVED.into(),
-                        message,
-                        ..Default::default()
-                    });
-                }
-                Answer::Kept
-            }
-            Taken::Again => Answer::Kept,
-            Taken::Unreadable => Answer::Unreadable,
         })
     }
 }

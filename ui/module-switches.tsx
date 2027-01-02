@@ -11,7 +11,7 @@ export const WORDS: Record<ModuleName, [title: string, detail: string]> = {
   ],
   interact: [
     "Calls",
-    "Call your own computers and trusted friends, and show them one window at a time. The microphone and the screen are only used during a call. While it is off, none of it runs.",
+    "Call your own computers and trusted friends, and show them one window at a time. The microphone is only used in a call, in a voice room and while you test it, the screen only while you show a window. While it is off, none of it runs.",
   ],
   reach: [
     "Reach",

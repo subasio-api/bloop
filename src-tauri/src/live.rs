@@ -9,6 +9,10 @@ use std::sync::Weak;
 
 /// About 13 a second: smooth to watch, and no more.
 const TICK: std::time::Duration = std::time::Duration::from_millis(75);
+/// How often to look while no transfer goes on.
+const IDLE: std::time::Duration = std::time::Duration::from_millis(600);
+/// Somebody opened the window.
+pub(crate) static OPENED: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// Read something about the jobs and give the reading its place in order.
 pub(crate) fn ordered<T>(read: impl FnOnce() -> T) -> (u64, T) {
@@ -62,23 +66,35 @@ impl Feed {
     }
 }
 
+/// Is the window open? It may be behind others.
+pub(crate) fn seen(app: &AppHandle) -> bool {
+    app.get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(true))
+}
 pub(crate) async fn run(app: AppHandle) {
     let mut feed = Feed::default();
     let mut of = Weak::new();
-    let mut tick = tokio::time::interval(TICK);
-    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut wait = IDLE;
     loop {
-        tick.tick().await;
-        // A hidden window asks afresh when it is shown.
-        let seen = app
-            .get_webview_window("main")
-            .is_some_and(|w| w.is_visible().unwrap_or(true));
-        if !seen {
+        tokio::time::sleep(wait).await;
+        wait = IDLE;
+        // A hidden window asks afresh when it is shown, and until then nothing wakes the
+        // computer for it.
+        if !seen(&app) {
+            OPENED.notified().await;
             continue;
         }
         let Some(n) = app.state::<Desktop>().node.read().await.clone() else {
             continue;
         };
+        if n.jobs
+            .lock()
+            .unwrap()
+            .values()
+            .any(|j| !ended(&j.snapshot().state))
+        {
+            wait = TICK;
+        }
         if !std::ptr::eq(of.as_ptr(), Arc::as_ptr(&n)) {
             (of, feed) = (Arc::downgrade(&n), Feed::default());
         }

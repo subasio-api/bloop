@@ -102,6 +102,8 @@ type Mock = {
     said: Record<string, unknown>[];
     window: Record<string, unknown>[];
     freed: number;
+    /** The group whose voice room every computer is in. */
+    room?: string;
     hear(what: object | null): void;
     page(bytes: number[]): void;
     /** Why no window is shown over Reach, if it is not. */
@@ -259,12 +261,14 @@ const startMock = async (
       mock.reach.ends++;
       mock.reach.drop();
     },
+    in_room: async (_route: string, group: string) => mock.call.room === group,
     voice_call: async (
       route: string,
       on: (text: string | null) => void,
       page: (m: Uint8Array) => void,
+      group?: string,
     ) => {
-      note(`call:${route}`);
+      note(group ? `room:${route}:${group}` : `call:${route}`);
       mock.call.hear = (what) => on(what && JSON.stringify(what));
       mock.call.page = (bytes) => page(new Uint8Array(bytes));
       return {

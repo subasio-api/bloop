@@ -173,7 +173,7 @@ test("each place explains itself, turns on there, and lists who it is for", asyn
       name: module,
       on: true,
     });
-    await expect(here.locator(".rows")).toContainText("My iPhone");
+    await expect(here.getByRole("list").first()).toContainText("My iPhone");
   }
   // This computer, and what is the person's own. Nothing is allowed by itself.
   const reach = page.getByRole("region", { name: "Reach" });
@@ -202,8 +202,9 @@ test("one press allows an own device that was saved before it could write", asyn
     { do: "permission", person: "abab", perm: "message", on: true },
   ]);
   await page.getByRole("button", { name: "Messages with My iPhone" }).click();
-  await expect(page.getByRole("dialog", { name: "My iPhone" })).toBeVisible();
-  await page.getByRole("button", { name: "Close" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Message to My iPhone" }),
+  ).toBeFocused();
 
   await go(page, "Calls");
   await page.getByRole("button", { name: "Turn on Calls" }).click();

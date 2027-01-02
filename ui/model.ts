@@ -11,6 +11,7 @@ import { cmd } from "./api";
 import { ended, explain } from "./format";
 import { applySnapshot } from "./live";
 import { useBloopEvents } from "./events";
+import type { Calls } from "./call-view";
 import type { Op } from "./ops";
 import type { Place } from "./sections";
 import type { QR, Snapshot } from "./types";
@@ -40,6 +41,8 @@ export function useBloop() {
   latestMessage.current = message;
   const [sizes, setSizes] = useState<Record<string, number | null>>({});
   shown.current = snap;
+  /** An update has to come first. */
+  const blocked = useRef(false);
   useEffect(() => {
     if (!files.length) return;
     // An answer about an earlier selection must not replace a later one.
@@ -228,10 +231,37 @@ export function useBloop() {
   const [talk, setTalk] = useState("");
   /** Takes files dropped on the window while messages are open. */
   const attach = useRef<((paths: string[]) => void) | undefined>(undefined);
-  function openMessages(person: string) {
+  /** The transfers that the open conversation shows by itself. */
+  const [askedHere, setAskedHere] = useState("");
+  /** A message in that conversation to show, until it is shown. */
+  const [sought, seek] = useState<number>();
+  function openMessages(person: string, message?: number) {
     setTalk(person);
-    open("Messages");
+    seek(message);
+    go("message");
+    open("");
   }
+  // From anywhere, unless something else waits for an answer.
+  useEffect(() => {
+    const jump = (e: KeyboardEvent) => {
+      if (
+        !(e.metaKey || e.ctrlKey) ||
+        e.altKey ||
+        e.shiftKey ||
+        e.key.toLowerCase() !== "k" ||
+        !shown.current
+      )
+        return;
+      // A terminal of Reach has its own use for these keys.
+      if ((e.target as Element | null)?.closest?.(".xterm")) return;
+      e.preventDefault();
+      open((now) =>
+        now === "Jump to" ? "" : now || blocked.current ? now : "Jump to",
+      );
+    };
+    window.addEventListener("keydown", jump);
+    return () => window.removeEventListener("keydown", jump);
+  }, []);
   useBloopEvents({
     native,
     shown,
@@ -254,12 +284,6 @@ export function useBloop() {
     heard.catch(() => {});
     return () => void heard.then((stop) => stop()).catch(() => {});
   }, [native, messaging]);
-  // Turned off, or the person is gone: there is nothing left to show.
-  const talking =
-    messaging && !!snap?.people?.people.some((p) => p.id === talk);
-  useEffect(() => {
-    if (modal === "Messages" && !talking) open("");
-  }, [modal, talking]);
   /** The device whose Reach is open. */
   const [reachFor, setReachFor] = useState("");
   function openReach(id: string) {
@@ -279,14 +303,28 @@ export function useBloop() {
   }, [native, reaching]);
   // And with calls.
   const calling = !!snap?.call;
-  const talkingNow = snap?.call?.now?.state === "talking";
+  const calls = snap?.call;
+  const talkingNow =
+    calls?.now?.state === "talking" || (!!calls?.room?.open && !calls.room.why);
   useEffect(() => {
     if (!talkingNow && modal === "Show a window") open("");
   }, [talkingNow, modal]);
   useEffect(() => {
     if (!native || !calling) return;
-    const heard = listen("call", () => {
-      if (!document.hidden) void refresh().catch(() => {});
+    let before = "";
+    const heard = listen<Calls | null>("call", ({ payload }) => {
+      if (document.hidden) return;
+      if (payload) set((now) => now && { ...now, call: payload });
+      // Who speaks changes all the time, and nothing else has to be asked.
+      const { now, room } = payload ?? {};
+      const still = JSON.stringify([
+        now && { ...now, speaking: 0 },
+        room && { ...room, speaking: 0 },
+        payload?.rooms,
+      ]);
+      if (payload && still === before) return;
+      before = still;
+      void refresh().catch(() => {});
     });
     heard.catch(() => {});
     return () => void heard.then((stop) => stop()).catch(() => {});
@@ -443,8 +481,9 @@ export function useBloop() {
     gated = blocksWorkspace(update),
     // The transfers an install would cut off; it waits for them.
     running = (snap?.jobs ?? []).filter((j) =>
-      ["Transferring", "Paused", "Reconnecting"].includes(j.state),
+      ["Transferring", "Paused", "Reconnecting", "Holding"].includes(j.state),
     ).length;
+  blocked.current = gated;
   // A dialog sits above everything, so none stays open over the update.
   useEffect(() => {
     if (gated) open("");
@@ -530,6 +569,10 @@ export function useBloop() {
     running,
     talk,
     openMessages,
+    askedHere,
+    setAskedHere,
+    sought,
+    seek,
     reachFor,
     openReach,
     attach,

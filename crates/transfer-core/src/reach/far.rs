@@ -3,7 +3,10 @@
 //! answers back, and signs what the person here said yes to.
 use super::*;
 use anyhow::bail;
-use iroh::{SecretKey, endpoint::ConnectError};
+use iroh::{
+    SecretKey,
+    endpoint::{ConnectError, ConnectOptions},
+};
 use policy::{ActionCard, OpenCard};
 use protocol::screen::Up;
 use serde_json::Value;
@@ -37,7 +40,7 @@ impl How {
         }
     }
 }
-fn off(e: &anyhow::Error) -> How {
+pub(super) fn off(e: &anyhow::Error) -> How {
     let neither = (e.downcast_ref::<ConnectError>()).is_some_and(message::speaks_neither);
     if neither { How::Off } else { How::Away }
 }
@@ -67,6 +70,19 @@ impl Node {
         if let Some(c) = kept.filter(|c| c.close_reason().is_none()) {
             return Ok(c);
         }
+        let c = (self.dial_far(to, protocol::REACH_ALPN, ConnectOptions::new())).await?;
+        let mut all = self.reaching.0.lock().unwrap();
+        all.retain(|_, c| c.close_reason().is_none());
+        all.insert(to.id, c.clone());
+        Ok(c)
+    }
+    /// A new line to another computer of this person, for one of Reach's protocols.
+    pub(super) async fn dial_far(
+        &self,
+        to: &EndpointAddr,
+        alpn: &[u8],
+        options: ConnectOptions,
+    ) -> Result<Connection> {
         ensure!(self.modules().on(Module::Reach), "Reach is off here");
         ensure!(
             self.own_device(&to.id.to_string()),
@@ -74,7 +90,11 @@ impl Node {
         );
         let refused = Mutex::new(None);
         let dialing = self.dial(to.clone(), |a| async {
-            match self.endpoint.connect(a, protocol::REACH_ALPN).await {
+            let connecting = async {
+                let begun = self.endpoint.connect_with_opts(a, alpn, options.clone());
+                Ok::<_, ConnectError>(begun.await?.await?)
+            };
+            match connecting.await {
                 Ok(c) => Ok(c),
                 Err(e) if message::speaks_neither(&e) => {
                     *refused.lock().unwrap() = Some(e);
@@ -83,15 +103,7 @@ impl Node {
                 Err(e) => Err(e.into()),
             }
         });
-        match dialing.await {
-            Ok(c) => {
-                let mut all = self.reaching.0.lock().unwrap();
-                all.retain(|_, c| c.close_reason().is_none());
-                all.insert(to.id, c.clone());
-                Ok(c)
-            }
-            Err(e) => Err(refused.into_inner().unwrap().map_or(e, Into::into)),
-        }
+        (dialing.await).map_err(|e| refused.into_inner().unwrap().map_or(e, Into::into))
     }
     /// Ask another computer of this person, and give `on` each answer until it says
     /// that it wants no more. Dropping this tells that computer to stop, too.

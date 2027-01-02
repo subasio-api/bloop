@@ -1,6 +1,6 @@
 [package]
 name = "bloop-desktop"
-version = "1.0.3"
+version = "1.2.0"
 edition = "2024"
 
 [dependencies]
@@ -13,7 +13,9 @@ web-bridge.workspace=true
 # Calls and shown windows (Bloop Interact, Bloop Reach). Both open nothing until
 # one begins.
 sound= {path="../crates/sound"}
+voice= {path="../crates/voice"}
 screen= {path="../crates/screen",features= ["capture"] }
+glass= {path="../crates/glass"}
 tauri= {version="2",features= ["tray-icon"] }
 tauri-plugin-single-instance="2"
 tauri-plugin-notification="2"
@@ -34,8 +36,13 @@ block2="0.6"
 objc2="0.6"
 objc2-foundation= {version="0.3",default-features=false,features= ["std", "NSError", "NSString"] }
 [target.'cfg(windows)'.dependencies]
-windows= {version="0.62",features= ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_WinRT"] }
+windows= {version="0.62",features= ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_Com", "Win32_System_WinRT", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
+# As Tauri has it. Lets a hidden page give memory back.
+webview2-com="0.39"
+windows-core="0.62"
 windows-future="0.3"
+# The entry in Explorer's menu. Part of the build already, like the others.
+windows-registry="0.6"
 [build-dependencies]
 tauri-build= { version = "2", features = [] }
 

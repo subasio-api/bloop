@@ -67,6 +67,87 @@ pub fn only_reads(line: &str, shell: Shell) -> bool {
         })
 }
 
+/// Everything a line that only looks could mean as a place, for whoever knows which of
+/// them are private. `None` if it may read more than it names.
+pub(crate) fn names(line: &str, shell: Shell) -> Option<Vec<String>> {
+    let power = shell == Shell::PowerShell;
+    let mut all = vec![];
+    // What comes down the pipe may be files, which are then opened.
+    let mut files = false;
+    for c in read(line, shell)? {
+        let name = plain_name(&c.words.first()?.text, shell);
+        let is = |list: &str| list.split(' ').any(|x| x == name);
+        let args: Vec<&str> = c.words[1..].iter().map(|w| w.text.as_str()).collect();
+        let has = |f: &dyn Fn(&str) -> bool| args.iter().any(|a| f(a));
+        files &= c.piped;
+        // Two folders are read whole.
+        if name == "git" && has(&|a| a.starts_with("--no-i")) {
+            return None;
+        }
+        if power {
+            let searches = is("sls select-string");
+            let opens = is("cat type gc get-content");
+            if c.piped && (opens || (searches && files)) {
+                return None;
+            }
+            files |= is("ls dir gci get-childitem gi get-item resolve-path get-command gcm");
+            // What is looked for may have any sign in it, if it is sure which word that is.
+            let told = has(&|a| {
+                let a = a.to_lowercase();
+                a.starts_with("-p") || a.starts_with("-l")
+            });
+            let mut looked_for = searches && !told;
+            for a in &args {
+                if !a.starts_with('-') && std::mem::take(&mut looked_for) {
+                    continue;
+                }
+                let value = match a.strip_prefix('-') {
+                    Some(a) => a.split_once(':').map_or("", |(_, value)| value),
+                    None => a,
+                };
+                for one in value.split(',') {
+                    // `Env:` and the like are no files, and a second colon names a part of
+                    // one.
+                    let disk = one.as_bytes().get(1) == Some(&b':');
+                    let odd = one.get(if disk { 2 } else { 0 }..)?.contains(':');
+                    let many = one.contains(['*', '?', '[']);
+                    if (odd && !is("echo write-output write-host")) || (many && (opens || searches))
+                    {
+                        return None;
+                    }
+                }
+            }
+        } else {
+            // Another person's home.
+            let other = |a: &str| a.starts_with('~') && a != "~" && !a.starts_with("~/");
+            let deep = |a: &str| match a.strip_prefix("--") {
+                Some(a) => a.starts_with(['r', 'd']),
+                None => a == "recurse" || (a.starts_with('-') && a.contains(['r', 'R'])),
+            };
+            // With it, `ps` shows what programs were told in secret.
+            let told = |a: &str| a == "-E" || (!a.starts_with('-') && a.contains('e'));
+            if has(&other)
+                || (is("grep egrep fgrep diff") && has(&deep))
+                || (name == "ps" && has(&told))
+            {
+                return None;
+            }
+        }
+        for a in args {
+            // `-f.env`, `--file=.env`, `-Path:.env`, `a,.env`.
+            let short = a.strip_prefix('-').and_then(|a| a.get(1..));
+            for part in [Some(a), short].into_iter().flatten() {
+                for one in part.split(',') {
+                    all.push(one.trim().to_owned());
+                    all.extend(one.split_once(['=', ':']).map(|(_, a)| a.trim().to_owned()));
+                }
+            }
+        }
+    }
+    all.retain(|one| !one.is_empty());
+    Some(all)
+}
+
 #[derive(Debug, Default, Clone)]
 struct Word {
     text: String,

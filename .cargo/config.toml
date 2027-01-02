@@ -1,0 +1,4 @@
+# The tests of calls play sound in real time. With one test for each of a laptop's eight
+# threads, they wait for each other and fail. CI has four as well.
+[env]
+RUST_TEST_THREADS = "4"

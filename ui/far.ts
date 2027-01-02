@@ -23,7 +23,12 @@ export type Numbers = {
 export type Window = { id: number; app: string; title: string };
 
 /** What it says to `hello`. A phone hears more, see web/pulse.ts. */
-export type Hello = { leases: Lease[]; approves: "yes" | "waiting" | "no" };
+export type Hello = {
+  leases: Lease[];
+  approves: "yes" | "waiting" | "no";
+  /** Whether all of its screen may be seen. Missing where it can't show that. */
+  screen?: boolean;
+};
 /** A window as it is, until freed. */
 export type Seen = { say(text: string): void; free(): void };
 
@@ -105,6 +110,16 @@ const WHY: Record<string, string> = {
   "not-removed": "That could not be deleted. Delete it in Ollama there.",
   "not-understood":
     "Bloop on that computer is too old for this. Update it there.",
+  "no-whole-screen":
+    "That computer can’t show its screen right now. Turn its screen on, or update Bloop there.",
+  "no-codec":
+    "The two computers have no kind of video in common. Update Bloop on both.",
+  "ask-screen":
+    "The whole screen is not allowed yet. On that computer, open Bloop, go to Reach, choose Details beside this one, then Allow the whole screen.",
+  "screen-busy": "Another device uses that computer right now. End that first.",
+  "screen-broken":
+    "That computer could not go on showing its screen. Connect again.",
+  window: "The window could not be opened here. Connect again.",
   busy: "The computer is busy with other requests. Try again in a moment.",
 };
 export const sentence = (why: string) =>

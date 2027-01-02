@@ -413,3 +413,102 @@ fn without_a_sandbox_a_model_only_looks_and_everything_else_asks() {
     w.owner.revoke_device(PEER).unwrap();
     assert_eq!(start("ls").err(), Some(Denied::Revoked));
 }
+
+/// What nobody but the person may read stays so on every system, also where no sandbox
+/// holds a command back.
+#[test]
+fn a_model_never_reads_what_is_private() {
+    let w = World::with(false);
+    let (s, _) = open(&w);
+    let own = w.outside.join("store");
+    std::fs::create_dir(&own).unwrap();
+    for file in [
+        own.join("key"),
+        w.work.join(".env"),
+        w.work.join("a.txt"),
+        w.work.join("b.txt"),
+    ] {
+        std::fs::write(file, "x").unwrap();
+    }
+    let task = s.task(vec![own.clone()]).unwrap();
+    let home = std::fs::canonicalize(std::env::home_dir().unwrap()).unwrap();
+    let home = crate::path::real(&home).unwrap_or(home);
+    for private in [".ssh/config", ".git-credentials", ".aws/credentials"] {
+        assert!(task.secret(&home.join(private)), "{private}");
+    }
+    #[cfg(windows)]
+    for private in [
+        "AppData/Local/Google/Chrome/User Data/Default/Login Data",
+        "AppData/Local/Microsoft/Credentials/x",
+        "AppData/Roaming/Microsoft/Protect/x",
+        "AppData/Roaming/Microsoft/Windows/PowerShell/PSReadLine/ConsoleHost_history.txt",
+        "NTUSER.DAT",
+    ] {
+        assert!(task.secret(&home.join(private)), "{private}");
+    }
+    assert!(task.readable(&own.join("key")).is_err());
+    assert!(task.readable(&w.work.join("a.txt")).is_ok());
+
+    let key = text(own.join("key"));
+    let looks = |line: &str| task.looks(line, &w.work);
+    for line in [
+        "ls",
+        "cat a.txt",
+        "cat a.txt b.txt",
+        "git status",
+        "echo hello",
+    ] {
+        assert!(looks(line), "{line}");
+    }
+    for line in [
+        "cat .env".to_owned(),
+        "cat ./.env".into(),
+        "cat a.txt .env".into(),
+        "cat '.env'".into(),
+        format!("cat '{key}'"),
+        "ls; cat .env".into(),
+        "cat ~/.ssh/config".into(),
+        "cat ~/.git-credentials".into(),
+        "ls ~/.ssh".into(),
+        "git diff --no-index a.txt .env".into(),
+        "echo .env | cat".into(),
+    ] {
+        assert!(!looks(&line), "{line}");
+    }
+    let more: &[&str] = match cfg!(windows) {
+        true => &[
+            "gc .ENV",
+            "gc a.txt,.env",
+            "gc -Path:.env",
+            "gc -Path '*'",
+            "gc '.en?'",
+            "gci -Recurse | gc",
+            "gci | sls x",
+            "ls | sort | cat",
+            "gci env:",
+            "gc env:PATH",
+            "gc '.env::$DATA'",
+            "sls x '*'",
+            "sls -Path '*' x",
+            "gp 'HKCU:\\Software'",
+        ],
+        false => &[
+            "grep -r x .",
+            "grep -rn x",
+            "grep --recursive x .",
+            "grep -f.env a.txt",
+            "grep --file=.env a.txt",
+            "diff a.txt .env",
+            "diff -r . .",
+        ],
+    };
+    for line in more {
+        assert!(!looks(line), "{line}");
+    }
+    if cfg!(windows) {
+        for line in ["gc a.txt | sls x", "sls 'a.*b' a.txt", "gci | sort Length"] {
+            assert!(looks(line), "{line}");
+        }
+    }
+    assert!(!task.looks("ls", &own), "nor from there");
+}

@@ -40,6 +40,12 @@ pub(crate) struct Settings {
     pub(crate) known_only: bool,
     #[serde(default)]
     pub(crate) no_history: bool,
+    /// No "Send with Bloop" in the menu of files.
+    #[serde(default)]
+    pub(crate) no_file_menu: bool,
+    /// Whether Bloop starts with the computer was decided: by the person, or once by Bloop.
+    #[serde(default)]
+    pub(crate) login_decided: bool,
     #[serde(default)]
     pub(crate) colors: std::collections::BTreeMap<String, String>,
     /// Saved devices that are phones, so they get a phone icon. Only a label
@@ -59,6 +65,27 @@ pub(crate) struct Settings {
     /// file is then the one 0.6.0 writes.
     #[serde(default, skip_serializing_if = "Modules::is_off")]
     pub(crate) modules: Modules,
+    /// How this person talks. Left out until they choose something.
+    #[serde(default, skip_serializing_if = "Talking::is_new")]
+    pub(crate) sound: Talking,
+}
+/// The choices about calls.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Talking {
+    pub(crate) mic: Option<String>,
+    pub(crate) speakers: Option<String>,
+    /// Leave the microphone as it is.
+    pub(crate) raw: bool,
+    /// Only talk while this key is held, if there is one.
+    pub(crate) key: Option<String>,
+    /// How loud a device is here, where that is not 1.
+    pub(crate) volumes: std::collections::BTreeMap<String, f32>,
+}
+impl Talking {
+    fn is_new(&self) -> bool {
+        *self == Self::default()
+    }
 }
 /// A module switch as the window sends it: the state wanted, so a repeat
 /// changes nothing. An unfinished module can be turned off, never on.

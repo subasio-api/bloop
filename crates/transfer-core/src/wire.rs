@@ -8,6 +8,8 @@ use tokio::{
     task::JoinSet,
 };
 
+mod help;
+mod told;
 mod v2;
 
 const BY_PEER: &str = "Canceled on the other device";
@@ -141,6 +143,7 @@ impl Job {
         p.speed = 0.;
         p.resumed = 0;
         p.failed = 0;
+        *self.sent.lock().unwrap() = None;
         *self.sample.lock().unwrap() = (Instant::now() - Duration::from_secs(1), 0);
     }
     pub(super) fn skipped(&self, share: &Share) {
@@ -257,7 +260,7 @@ impl Node {
         drop(lock);
         let _ = fs::remove_dir_all(state);
     }
-    pub(super) async fn run(&self, j: Arc<Job>, task: Task) {
+    pub(super) async fn run(self: &Arc<Self>, j: Arc<Job>, task: Task) {
         if let Task::Push(a, share) = &task {
             j.describe(&share.manifest, true, a.id.to_string());
             j.skipped(share);
@@ -310,6 +313,7 @@ impl Node {
                     info.rtt = rtt;
                 }
                 *j.conn.lock().unwrap() = Some(c.clone());
+                let _along = ways::Along::new(&self.endpoint, &c, &j);
                 let (mut s, mut r) = c.open_bi().await?;
                 match &task {
                     Task::Push(a, share) => {
@@ -340,13 +344,14 @@ impl Node {
                         } else {
                             send(&mut s, &(offer, &share.extra, &more, release.as_str())).await?;
                         }
-                        serve(c, j.clone(), Arc::new(share.clone()), s, r).await
+                        serve(self, c, j.clone(), Arc::new(share.clone()), s, r).await
                     }
                     Task::Pull(t) => {
                         send(&mut s, &Hello::Get(t.token)).await?;
                         let (m, extra) = read(&mut r).await?;
                         // Someone who asked for a ticket is there to answer.
-                        self.receive(c, j.clone(), m, extra, None, s, r).await
+                        self.receive(c, j.clone(), m, extra, None, false, s, r)
+                            .await
                     }
                     _ => unreachable!(),
                 }
@@ -365,6 +370,11 @@ impl Node {
                 }
             };
             let c = j.conn.lock().unwrap().take();
+            // It worked a moment ago, so there is no reason to wait longer each time.
+            let p = j.snapshot();
+            if c.is_some() && p.done > p.resumed {
+                delay = 1;
+            }
             let end = match (res, c) {
                 (Ok(()), _) => End::Done,
                 (Err(e), Some(c)) => verdict(&c, &j, e).await,
@@ -430,7 +440,7 @@ impl Node {
         })
         .await
     }
-    pub(super) async fn handle(&self, c: Connection) -> Result<()> {
+    pub(super) async fn handle(self: &Arc<Self>, c: Connection) -> Result<()> {
         let (mut s, mut r) = timeout(Duration::from_secs(20), c.accept_bi()).await??;
         let (hello, extra, more, said) =
             timeout(Duration::from_secs(30), read_release(&mut r)).await??;
@@ -540,14 +550,15 @@ impl Node {
             }
         };
         *j.conn.lock().unwrap() = Some(c.clone());
+        let along = ways::Along::new(&self.endpoint, &c, &j);
         let mut rx = j.action.subscribe();
         let ticket = share.is_some();
         let link = c.clone();
         let work = async {
             if let Some(share) = share {
-                serve(link, j.clone(), share, s, r).await
+                serve(self, link, j.clone(), share, s, r).await
             } else {
-                self.receive(link, j.clone(), m, extra, Some(more), s, r)
+                self.receive(link, j.clone(), m, extra, Some(more), said.is_some(), s, r)
                     .await
             }
         };
@@ -570,6 +581,7 @@ impl Node {
                 End::Canceled("")
             }
         };
+        drop(along);
         if self.endpoint.is_closed() {
             return Ok(());
         }
@@ -645,15 +657,17 @@ impl Node {
         }
     }
     /// `more` is what followed an offer pushed here, and `None` for a ticket
-    /// this side asked for: only pushed offers may be held.
+    /// this side asked for: only pushed offers may be held. `said`: the sender said its
+    /// release.
     #[allow(clippy::too_many_arguments)]
     async fn receive(
-        &self,
+        self: &Arc<Self>,
         c: Connection,
         j: Arc<Job>,
         m: Manifest,
         extra: Extra,
         more: Option<More>,
+        said: bool,
         mut s: SendStream,
         mut r: RecvStream,
     ) -> Result<()> {
@@ -692,7 +706,7 @@ impl Node {
             && let Some(more) = more.as_ref()
             && let Some(bundle) = self.resume_hold(&peer, &m, more).map_err(|_| Stop::Busy)?
         {
-            return self.hold_into(c, j, m, more, bundle, s, r).await;
+            return self.hold_into(c, j, m, more, said, bundle, s, r).await;
         }
         if ask {
             *j.files.lock().unwrap() =
@@ -759,7 +773,7 @@ impl Node {
             };
             if let Some(bundle) = held {
                 let more = more.unwrap_or_default();
-                return self.hold_into(c, j, m, &more, bundle, s, r).await;
+                return self.hold_into(c, j, m, &more, said, bundle, s, r).await;
             }
             let accepted = *rx.borrow() == Action::Accept;
             let only = j.only.lock().unwrap().clone();
@@ -816,6 +830,9 @@ impl Node {
         let root = root.canonicalize()?;
         s.write_u8(1).await?;
         j.state("Transferring");
+        let _quick = Quick::new();
+        let _told = told::Telling::new(&c, &j, said).await;
+        let _helps = help::Helps::new(self, &c);
         let names: Arc<HashSet<String>> =
             Arc::new(m.0.iter().map(|e| e.name.to_lowercase()).collect());
         let count = picked.len();
@@ -1010,15 +1027,17 @@ impl Node {
     /// short of every file arriving intact removes what arrived.
     #[allow(clippy::too_many_arguments)]
     async fn hold_into(
-        &self,
+        self: &Arc<Self>,
         c: Connection,
         j: Arc<Job>,
         m: Manifest,
         more: &More,
+        said: bool,
         bundle: hold::Bundle,
         mut s: SendStream,
         mut r: RecvStream,
     ) -> Result<()> {
+        let _quick = Quick::new();
         let id = bundle.id().to_owned();
         *j.holding.lock().unwrap() = Some(id.clone());
         // What an earlier connection already stored is not fetched again.
@@ -1049,6 +1068,8 @@ impl Node {
             if more.held_ok {
                 let _ = tell_held(&c).await;
             }
+            let _told = told::Telling::new(&c, &j, said).await;
+            let _helps = help::Helps::new(self, &c);
             let mut wanted = wanted.into_iter().peekable();
             let mut tasks = JoinSet::new();
             loop {
@@ -1157,7 +1178,7 @@ async fn keep(
     start: u64,
 ) -> Result<()> {
     if c.alpn() == ALPN2 {
-        return v2::keep(c, j, b, i, size, start).await;
+        return v2::keep(c, &j, b, i, size, start).await;
     }
     let mut r = async {
         let (mut s, r) = c.open_bi().await?;
@@ -1173,7 +1194,7 @@ async fn keep(
     while at < size {
         j.ready().await?;
         let n = (size - at).min(CHUNK as u64) as usize;
-        let (digest, mut bytes) = frame(&mut r, n).await.context(Net)?;
+        let (digest, mut bytes, here) = frame(&j, &mut r, n).await.context(Net)?;
         if bytes.len() < n {
             bytes = zstd::bulk::decompress(&bytes, n)?
         }
@@ -1183,7 +1204,7 @@ async fn keep(
         );
         let (b, offset) = (b.clone(), at);
         tokio::task::spawn_blocking(move || b.write(i, offset, &bytes)).await??;
-        j.update(n as u64, false);
+        here.land(n as u64);
         at += n as u64;
     }
     Ok(())
@@ -1245,6 +1266,7 @@ async fn until_canceled(rx: &mut watch::Receiver<Action>) {
     }
 }
 async fn serve(
+    node: &Arc<Node>,
     c: Connection,
     j: Arc<Job>,
     share: Arc<Share>,
@@ -1255,6 +1277,7 @@ async fn serve(
     j.state("Awaiting acceptance");
     ensure!(r.read_u8().await? == 1, Stop::Declined);
     j.state("Transferring");
+    let _quick = Quick::new();
     let mut tasks = JoinSet::new();
     let large = Arc::new(Semaphore::new(LARGE));
     loop {
@@ -1272,11 +1295,14 @@ async fn serve(
         }
         stream=c.accept_bi(),if tasks.len()<32=>{
         let (s,r)=stream?;
-        tasks.spawn(produce(share.clone(),j.clone(),large.clone(),s,r,c.alpn() == ALPN2));
+        let line = (node.clone(),c.clone());
+        tasks.spawn(produce(line,share.clone(),j.clone(),large.clone(),s,r));
         }
         }
     }
     while tasks.join_next().await.is_some() {}
+    // All of it is there now.
+    j.arrived();
     s.write_u8(2).await?;
     s.finish()?;
     let _ = s.stopped().await;
@@ -1296,17 +1322,27 @@ fn source<T>(r: Result<T>) -> Result<T> {
     r.map_err(|e| Stop::Final(explain(&e)).into())
 }
 async fn produce(
+    (node, c): (Arc<Node>, Connection),
     share: Arc<Share>,
     j: Arc<Job>,
     large: Arc<Semaphore>,
     s: SendStream,
     mut r: RecvStream,
-    two: bool,
 ) -> (Option<usize>, Result<()>) {
+    let two = c.alpn() == ALPN2;
     match r.read_u32().await {
         Ok(HELD) => {
             j.info.lock().unwrap().held = true;
             j.note("Held for recipient — waiting for them to review".into());
+            (None, Ok(()))
+        }
+        Ok(TOLD) => {
+            // Beside the files, as it only ends with the connection.
+            tokio::spawn(told::hear(j, r));
+            (None, Ok(()))
+        }
+        Ok(HELP) => {
+            tokio::spawn(help::answers(node, c, s, r));
             (None, Ok(()))
         }
         Ok(i) if two => (
@@ -1473,16 +1509,19 @@ fn place(path: &Path, e: &Entry, meta: &Path, names: &HashSet<String>) -> (PathB
     });
     (path.with_file_name(chosen), here.get())
 }
-async fn frame(r: &mut RecvStream, n: usize) -> Result<(Digest, Vec<u8>)> {
+async fn frame(
+    j: &Arc<Job>,
+    r: &mut RecvStream,
+    n: usize,
+) -> Result<(Digest, Vec<u8>, told::Arriving)> {
     let len = r.read_u32().await? as usize;
     ensure!(len > 0 && len <= n, "Invalid frame length");
     let mut digest = [0; 32];
     r.read_exact(&mut digest).await?;
-    let mut bytes = vec![0; len];
-    r.read_exact(&mut bytes).await?;
-    Ok((digest, bytes))
+    let (bytes, here) = told::piece(j, r, len, n).await?;
+    Ok((digest, bytes, here))
 }
-static WRITING: Semaphore = Semaphore::const_new(8);
+static WRITING: Semaphore = Semaphore::const_new(32);
 /// Run a writer on a worker, fed through a short channel.
 fn write_behind(
     mut writer: Writer,
@@ -1575,8 +1614,9 @@ fn name_part(
 }
 /// What the network hands the writer of one file.
 enum Incoming {
-    /// A piece's digest, its bytes as sent, and its length once unpacked.
-    Piece(Digest, Vec<u8>, usize),
+    /// A piece's digest, its bytes as sent, its length once unpacked, and that it is shown
+    /// already.
+    Piece(Digest, Vec<u8>, usize, told::Arriving),
     /// Remember what is here now: nothing more is coming for a while.
     Save(tokio::sync::oneshot::Sender<()>),
 }
@@ -1613,15 +1653,14 @@ struct Writer {
     size: u64,
     verified: Verified,
     meta: PathBuf,
-    job: Arc<Job>,
     /// Pieces already remembered on disk, and when.
     saved: usize,
     at: Instant,
 }
 impl Writer {
     fn take(&mut self, piece: Incoming) -> Result<()> {
-        let (digest, mut bytes, n) = match piece {
-            Incoming::Piece(digest, bytes, n) => (digest, bytes, n),
+        let (digest, mut bytes, n, here) = match piece {
+            Incoming::Piece(digest, bytes, n, here) => (digest, bytes, n, here),
             Incoming::Save(done) => {
                 self.save()?;
                 let _ = done.send(());
@@ -1657,7 +1696,7 @@ impl Writer {
         {
             self.save()?;
         }
-        self.job.update(n as u64, false);
+        here.land(n as u64);
         Ok(())
     }
     fn save(&mut self) -> Result<()> {
@@ -1744,8 +1783,8 @@ async fn fetch(
             0 => None,
             n => {
                 j.ready().await?;
-                let (digest, bytes) = frame(&mut r, n).await.context(Net)?;
-                Some((digest, bytes, n))
+                let (digest, bytes, here) = frame(&j, &mut r, n).await.context(Net)?;
+                Some((digest, bytes, n, here))
             }
         };
         let job = j.clone();
@@ -1753,9 +1792,9 @@ async fn fetch(
         // queue for the same folder, so only a few are written together.
         let _turn = WRITING.acquire().await?;
         let saved = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
-            let bytes = match piece {
-                None => vec![],
-                Some((digest, mut bytes, n)) => {
+            let (bytes, here) = match piece {
+                None => (vec![], told::Arriving::new(&job)),
+                Some((digest, mut bytes, n, here)) => {
                     if bytes.len() < n {
                         bytes = zstd::bulk::decompress(&bytes, n)?
                     }
@@ -1763,7 +1802,7 @@ async fn fetch(
                         bytes.len() == n && blake3::hash(&bytes).as_bytes() == &digest,
                         "Invalid chunk"
                     );
-                    bytes
+                    (bytes, here)
                 }
             };
             ensure!(
@@ -1774,7 +1813,7 @@ async fn fetch(
             let mut f = open_part(&part, &meta)?;
             f.set_len(0)?;
             std::io::Write::write_all(&mut f, &bytes)?;
-            job.update(bytes.len() as u64, false);
+            here.land(bytes.len() as u64);
             name_part(f, part, &target, traits, true)
         })
         .await??;
@@ -1793,7 +1832,6 @@ async fn fetch(
         saved: verified.hashes.len(),
         verified,
         meta: meta.clone(),
-        job: j.clone(),
         at: Instant::now(),
     };
     let (tx, writing) = write_behind(writer);
@@ -1802,9 +1840,9 @@ async fn fetch(
         while left > 0 {
             j.ready_after(save_now(&tx)).await?;
             let n = left.min(CHUNK as u64) as usize;
-            let (digest, bytes) = frame(&mut r, n).await.context(Net)?;
+            let (digest, bytes, here) = frame(&j, &mut r, n).await.context(Net)?;
             // Only a failed writer stops listening; its error says why.
-            if tx.send(Incoming::Piece(digest, bytes, n)).await.is_err() {
+            if (tx.send(Incoming::Piece(digest, bytes, n, here)).await).is_err() {
                 break;
             }
             left -= n as u64;

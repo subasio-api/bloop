@@ -6,6 +6,8 @@ mod rules;
 #[cfg(unix)]
 mod system;
 mod touch;
+#[cfg(windows)]
+mod windows;
 
 use crate::approval::{Approval, ApproverKey, KeyKind, Origin, PublicKey};
 use crate::run::{Bounds, Ended, Finish, Job, Keys, Listener, RunOutput, Runner};

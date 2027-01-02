@@ -671,6 +671,20 @@ impl People {
         self.vouched(key).is_some_and(|p| p.tier == Tier::Own)
     }
 
+    /// Whether somebody met in a group may be there with you. Being there says
+    /// nothing else about them.
+    pub fn fellow(&self, key: &str) -> bool {
+        !self.blocked.contains_key(key)
+            && (self.device(key).is_none() || self.vouched(key).is_some())
+    }
+    /// Your own computers and phones, with nothing about them in doubt.
+    pub fn own_devices(&self) -> Vec<String> {
+        (self.people.iter().flat_map(|p| &p.devices))
+            .filter(|d| self.own(&d.key))
+            .map(|d| d.key.clone())
+            .collect()
+    }
+
     /// Your own computers, with nothing about them in doubt.
     pub fn own_computers(&self) -> Vec<String> {
         (self.people.iter().flat_map(|p| &p.devices))

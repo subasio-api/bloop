@@ -224,6 +224,10 @@ struct Saved {
     device: String,
     #[serde(default)]
     key: Option<Key>,
+    /// It may see all of the screen. Whoever was allowed before there was such a thing
+    /// is asked about it.
+    #[serde(default)]
+    screen: bool,
 }
 impl Desk {
     pub(super) fn works(&self) -> bool {
@@ -257,8 +261,19 @@ impl Reach {
         let old = old.map(|at| all.remove(at));
         all.push(Saved {
             device: device.into(),
+            screen: old.as_ref().is_some_and(|o| o.screen),
             key: key.cloned().or(old.and_then(|o| o.key)),
         });
+        self.save(&all)
+    }
+    pub(super) fn remember_screen(&self, device: &str, yes: bool) -> Result<(), Denied> {
+        let mut all = self.saved();
+        match all.iter_mut().find(|s| s.device == device) {
+            Some(s) if s.screen == yes => return Ok(()),
+            Some(s) => s.screen = yes,
+            None if yes => return Err(Denied::NoLease),
+            None => return Ok(()),
+        }
         self.save(&all)
     }
     pub(super) fn forget(&self, device: Option<&str>) {
@@ -292,9 +307,18 @@ impl Reach {
             let given = self.allow_since(&s.device, May::All, Duration::ZERO, stops);
             // The person said yes to this long ago, so a new key needs one of its own.
             let _ = peer_key(&s.device).map(|p| self.desk(|d| Ok(d.fresh.remove(&p))));
-            let given = given.and_then(|()| match &s.key {
-                Some(key) => Ok(self.take_key(peer_key(&s.device)?, key.clone())?),
-                None => Ok(()),
+            let given = given.and_then(|()| {
+                let peer = peer_key(&s.device)?;
+                if let Some(key) = &s.key {
+                    self.take_key(peer, key.clone())?;
+                }
+                if s.screen {
+                    self.desk(|d| {
+                        d.yes_screen(peer);
+                        Ok(())
+                    })?;
+                }
+                Ok(())
             });
             if let Err(e) = given {
                 eprintln!("Reach did not allow a device again: {e:#}");

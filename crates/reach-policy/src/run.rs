@@ -417,8 +417,11 @@ impl Family {
     /// could escape it.
     #[cfg(windows)]
     fn start(mut command: Command) -> std::io::Result<Family> {
-        use std::os::windows::io::AsRawHandle as _;
-        use windows_sys::Win32::{Foundation::CloseHandle, System::JobObjects::*};
+        use std::os::windows::{io::AsRawHandle as _, process::CommandExt as _};
+        use windows_sys::Win32::{
+            Foundation::CloseHandle,
+            System::{JobObjects::*, Threading::CREATE_NO_WINDOW},
+        };
         // SAFETY: plain calls with a handle that is checked, a structure of the
         // size given, and a child that is alive.
         unsafe {
@@ -435,6 +438,8 @@ impl Family {
                 CloseHandle(job);
                 return Err(error);
             }
+            // Bloop has no console, so each program would open a black window of its own.
+            command.creation_flags(CREATE_NO_WINDOW);
             let child = match command.spawn() {
                 Ok(child) => child,
                 Err(error) => {

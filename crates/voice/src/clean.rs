@@ -20,9 +20,6 @@ use sonora::{
     config::{EchoCanceller, GainController2, HighPassFilter, NoiseSuppression},
 };
 
-/// It works on 10 ms at a time.
-const HALF: usize = FRAME / 2;
-
 pub struct Cleaner {
     apm: AudioProcessing,
     /// Frames that went through as they were because it failed.
@@ -50,22 +47,18 @@ impl Cleaner {
     /// This is about to come out of the speakers. Said before the microphone
     /// can hear it.
     pub fn heard(&mut self, frame: &Frame) {
-        let mut unused = [0.; HALF];
-        for half in frame.as_chunks::<HALF>().0 {
-            let _ = self.apm.process_render_f32(&[half], &mut [&mut unused]);
-        }
+        let mut unused = [0.; FRAME];
+        let _ = (self.apm).process_render_f32(&[frame], &mut [&mut unused]);
     }
     /// Leaves the person at the microphone. If it fails, the frame stays as it
     /// was: an echo is better than silence.
     pub fn clean(&mut self, frame: &mut Frame) {
-        for half in frame.as_chunks_mut::<HALF>().0 {
-            let mut out = [0.; HALF];
-            let done = self.apm.process_capture_f32(&[&*half], &mut [&mut out]);
-            if done.is_ok() && out.iter().all(|x| x.is_finite()) {
-                half.copy_from_slice(&out);
-            } else {
-                self.failed += 1;
-            }
+        let mut out = [0.; FRAME];
+        let done = (self.apm).process_capture_f32(&[&*frame], &mut [&mut out]);
+        if done.is_ok() && out.iter().all(|x| x.is_finite()) {
+            *frame = out;
+        } else {
+            self.failed += 1;
         }
     }
     pub fn failed(&self) -> u32 {
@@ -139,8 +132,8 @@ mod tests {
 
     #[test]
     fn the_echo_goes_and_the_person_stays() {
-        let frames = 12 * 50;
-        let last = 6 * 50 * FRAME..;
+        let frames = 12 * 100;
+        let last = 6 * 100 * FRAME..;
         let far = person(120., frames);
         let back = echo(&far);
         let left = run(&mut Cleaner::default(), &far, &back);

@@ -75,6 +75,11 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         build.define("USE_ALLOCA", None);
         build.define("_CRT_SECURE_NO_WARNINGS", None);
+        if env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("x86_64") {
+            // Every such processor has it, but this compiler does not say so, and libopus then
+            // works number by number: repairing a lost packet took four times as long.
+            build.define("__SSE__", None).define("__SSE2__", None);
+        }
     } else {
         build
             .define("VAR_ARRAYS", None)

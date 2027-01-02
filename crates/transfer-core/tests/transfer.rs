@@ -611,10 +611,10 @@ async fn a_hold_read_to_its_end_after_the_link_went_is_kept() -> anyhow::Result<
         let id = until(&mut events, |p| p.state == "Holding").await.id;
         let job = b.jobs.lock().unwrap()[&id].clone();
         job.action.send_replace(Action::Pause);
-        while sender.snapshot().done < bytes.len() as u64 {
-            sleep(Duration::from_millis(2)).await
-        }
-        sleep(Duration::from_millis(100)).await;
+        // The sender shows what was read there, and not what it has sent. Time enough to
+        // send all of it; that it was enough is seen at the end, where nothing is resent.
+        sleep(Duration::from_millis(1500)).await;
+        assert!(sender.snapshot().done < bytes.len() as u64, "the truth");
         assert!(job.snapshot().done < bytes.len() as u64, "still reading");
         // It reads on, and the connection goes right after.
         job.action.send_replace(Action::Run);

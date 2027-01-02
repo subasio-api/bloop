@@ -69,6 +69,12 @@ pub(crate) trait Host: Send + Sync + 'static {
     fn over(&self) {}
 }
 
+/// What is said about a window, for the page of who shows it.
+pub(crate) fn said_here(down: &Down) -> Vec<u8> {
+    let said = serde_json::to_vec(down).unwrap_or_default();
+    [&[SAID + OWN][..], &said].concat()
+}
+
 /// What is shown.
 #[derive(Clone)]
 pub(crate) struct Shown {
@@ -285,6 +291,8 @@ pub(crate) async fn show(
     let Ok(thread) = thread else {
         return "failed".into();
     };
+    // The packets of a picture follow each other within a millisecond or two.
+    let _quick = Quick::new();
     let cutter = Arc::new(Mutex::new(Cutter::default()));
     let mut tasks = JoinSet::new();
     // Pictures, packet by packet. A newer one waits for the older.
@@ -523,6 +531,7 @@ pub(crate) async fn watch_window(
     page: impl Fn(Vec<u8>),
 ) {
     let start = Instant::now();
+    let _quick = Quick::new();
     let mut viewer = Viewer::default();
     let (tell, mut pieces) = mpsc::channel(4);
     let mut reader = JoinSet::new();

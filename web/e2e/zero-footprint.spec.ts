@@ -5,7 +5,8 @@
 // everything. A deliberate change to a core screen is recorded again with
 // BLOOP_RECORD=1, and the difference reviewed. Recorded again on 2026-12-27:
 // the row of places, Settings in sections with About, and the Reply field of the
-// history behind a button. The questions to the core (`asked`) are those of 0.6.0.
+// history behind a button. On 2027-01-01: the switch for “Send with Bloop”. The
+// questions to the core (`asked`) are those of 0.6.0.
 import { expect, test, type Page } from "@playwright/test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 

@@ -208,6 +208,7 @@ export function FarView({
   here,
   proof,
   see,
+  whole,
 }: {
   far: Far;
   /** What this device is: `phone` or `computer`. */
@@ -216,6 +217,9 @@ export function FarView({
   proof: string;
   /** Opens one window. */
   see(w: Window): void;
+  /** The way to all of its screen, where this device can show that. It is told whether
+      the person there said yes to it. */
+  whole?(allowed: boolean): ReactNode;
 }) {
   const [choosing, setChoosing] = useState(false);
   const draft = useRef({ line: "" });
@@ -252,12 +256,15 @@ export function FarView({
   if (choosing)
     return <Windows far={far} choose={see} back={() => setChoosing(false)} />;
   return (
-    <RoomView
-      room={room}
-      name={name}
-      draft={draft}
-      windows={() => setChoosing(true)}
-      status={numbers && <Doing n={numbers} />}
-    />
+    <>
+      {allowed.screen !== undefined && whole?.(allowed.screen)}
+      <RoomView
+        room={room}
+        name={name}
+        draft={draft}
+        windows={() => setChoosing(true)}
+        status={numbers && <Doing n={numbers} />}
+      />
+    </>
   );
 }

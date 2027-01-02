@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What Bloop wrote for this person goes with it, as in hooks.nsh. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="TARGETDIR">
+      <Component Id="MenuOfFiles" Guid="5D0C7C0B-6C2B-4B7B-9A55-2A7A3C0E6B41">
+        <RegistryValue Root="HKCU" Key="Software\Bloop" Name="MenuOfFiles" Type="integer" Value="1" KeyPath="yes" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\*\shell\Bloop.Send" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\Directory\shell\Bloop.Send" Action="removeOnUninstall" />
+        <RemoveRegistryKey Root="HKCU" Key="Software\Classes\CLSID\{6F1B7C0E-52A7-4F0E-9D53-B1009F11E5A1}" Action="removeOnUninstall" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

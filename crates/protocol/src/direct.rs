@@ -209,6 +209,12 @@ impl CustomEndpoint for Bound {
         }
         Poll::Ready(Ok(filled))
     }
+    /// iroh bundles no more on any of its ways than the least of them takes. With the
+    /// usual 1 every packet to every computer was a call of the system of its own.
+    /// `poll_send` takes bundles apart.
+    fn max_transmit_segments(&self) -> std::num::NonZeroUsize {
+        std::num::NonZeroUsize::new(64).unwrap_or(std::num::NonZeroUsize::MIN)
+    }
 }
 impl CustomSender for Direct {
     fn is_valid_send_addr(&self, addr: &CustomAddr) -> bool {
@@ -268,6 +274,13 @@ mod tests {
             end.inlet().received(bad.to_vec());
         }
         assert!(arrived.try_recv().is_err());
+    }
+    /// With less, iroh sent every packet to every computer by itself.
+    #[test]
+    fn packets_are_taken_in_bundles() {
+        let bound = Direct::default().bind().unwrap();
+        // As many as QUIC ever puts into one.
+        assert!(bound.max_transmit_segments().get() >= 10);
     }
     #[tokio::test]
     async fn the_newest_channel_wins() {

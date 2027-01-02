@@ -14,6 +14,14 @@ const w = window as unknown as {
   __phone: unknown;
   __details(sdp: string): Promise<string>;
 };
+const begin = (id: string, group?: string) => {
+  states.length = 0;
+  const changed = () => {
+    const now = call?.why ?? call?.state;
+    if (now && states.at(-1) !== now) states.push(now);
+  };
+  call = PhoneCall.start(engine, id, line.wire(), changed, undefined, group);
+};
 w.__phone = {
   async start(identity: number[]) {
     await init();
@@ -35,13 +43,10 @@ w.__phone = {
     line = new Line(by, { id, name: "Studio", route: id }, () => {});
   },
   direct: () => line.state === "Direct",
-  call(id: string) {
-    states.length = 0;
-    call = PhoneCall.start(engine, id, line.wire(), () => {
-      const now = call?.why ?? call?.state;
-      if (now && states.at(-1) !== now) states.push(now);
-    });
-  },
+  call: (id: string) => begin(id),
+  /** Into the voice room of a group there. */
+  enter: ([id, group]: string[]) => begin(id, group),
+  inside: ([id, group]: string[]) => engine.in_room(id, group),
   /** The window they show: three of its points, and what it is called. */
   seen() {
     const g = call?.glass;
@@ -53,11 +58,18 @@ w.__phone = {
   },
   mute: (on: boolean) => call!.mute(on),
   end: () => call!.end(),
-  now: () => ({ state: call?.state, why: call?.why, muted: call?.theyMuted, states }),
+  now: () => ({
+    state: call?.state,
+    why: call?.why,
+    muted: call?.theyMuted,
+    states,
+  }),
   /** What the browser itself says about the sound that arrives. */
   async sound() {
     const all = [...(await line.wire()!.getStats()).values()];
-    const heard = all.find((s) => s.type === "inbound-rtp" && s.kind === "audio");
+    const heard = all.find(
+      (s) => s.type === "inbound-rtp" && s.kind === "audio",
+    );
     return {
       packets: heard?.packetsReceived ?? 0,
       energy: heard?.totalAudioEnergy ?? 0,

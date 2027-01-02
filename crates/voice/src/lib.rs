@@ -1,18 +1,20 @@
-//! A voice on its way between two devices, 20 ms at a time.
+//! A voice on its way between two devices, 10 ms at a time.
 //!
-//! [`Voice`] is one end of a call. Whoever has the microphone gives it frames
-//! ([`Voice::say`]) and whoever has the speakers takes some ([`Voice::hear`]).
-//! It opens no device and no connection itself and has no thread, so it costs
+//! [`Voice`] is one end of the way to one other device, and a [`Table`] is all of
+//! them. Whoever has the microphone gives it frames ([`Table::say`]) and whoever
+//! has the speakers takes some ([`Table::hear`]). It opens no device and no connection itself and has no thread, so it costs
 //! nothing while there is no call.
 mod clean;
 #[doc(hidden)]
 pub use clean::room;
 mod listen;
+mod table;
 mod talk;
 
 pub use clean::Cleaner;
 pub use listen::{How, Listener, Tally};
-pub use opus::{Error, FRAME, Frame, PACKET, RATE};
+pub use opus::{Error, FRAME, Frame, LONG, PACKET, RATE};
+pub use table::Table;
 pub use talk::{Lane, Talker, open_packet, seal_packet};
 
 use std::{
@@ -24,18 +26,16 @@ use std::{
 };
 
 /// How long one frame is.
-pub const TIME: std::time::Duration = std::time::Duration::from_millis(20);
+pub const TIME: std::time::Duration = std::time::Duration::from_millis(10);
 
 type Send_ = Box<dyn Fn(u32, &[u8]) + Send + Sync>;
 
-/// One end of a call.
+/// One end of the way to one other device.
 pub struct Voice {
     talk: Mutex<Talker>,
     listen: Mutex<Listener>,
     /// Puts a packet on its way: its number and the Opus bytes.
     send: Send_,
-    muted: AtomicBool,
-    mic: AtomicBool,
     over: AtomicBool,
     theirs: AtomicU8,
 }
@@ -46,28 +46,24 @@ impl Voice {
     pub fn new(lane: Lane, send: Send_) -> Result<Arc<Self>, Error> {
         Ok(Arc::new(Self {
             talk: Mutex::new(Talker::new(lane)?),
-            listen: Mutex::new(Listener::new()?),
+            listen: Mutex::new(Listener::new(lane.samples())?),
             send,
-            muted: AtomicBool::new(false),
-            mic: AtomicBool::new(false),
             over: AtomicBool::new(false),
             theirs: AtomicU8::new(0),
         }))
     }
-    /// What the microphone heard. While muted, silence goes out instead, so
-    /// the other device still knows that this one is there.
+    /// What goes to the other device, silence too, so that it knows that this
+    /// one is there.
     pub fn say(&self, frame: &Frame) {
         if self.over.load(Relaxed) {
             return;
         }
-        let quiet = [0.; FRAME];
-        let frame = if self.muted() { &quiet } else { frame };
         let mut talk = hold(&self.talk);
-        if let Ok((n, packet)) = talk.say(frame) {
+        if let Ok(Some((n, packet))) = talk.say(frame) {
             (self.send)(n, packet);
         }
     }
-    /// The next 20 ms for the speakers. There is always something.
+    /// The next 10 ms for the speakers. There is always something.
     pub fn hear(&self, out: &mut Frame) -> How {
         if self.over.load(Relaxed) {
             out.fill(0.);
@@ -81,21 +77,6 @@ impl Voice {
             return;
         }
         hold(&self.listen).take(n, packet, Instant::now());
-    }
-    pub fn mute(&self, on: bool) {
-        self.muted.store(on, Relaxed);
-    }
-    pub fn muted(&self) -> bool {
-        self.muted.load(Relaxed)
-    }
-    /// Whether there is a microphone right now. Whoever opens the devices says
-    /// so, before the call begins to talk and whenever it changes. Without one
-    /// the person can still listen.
-    pub fn set_mic(&self, there: bool) {
-        self.mic.store(there, Relaxed);
-    }
-    pub fn mic(&self) -> bool {
-        self.mic.load(Relaxed)
     }
     /// How much of what the other device sent did not arrive, in percent.
     pub fn lost(&self) -> u8 {
@@ -122,15 +103,54 @@ impl Voice {
 /// What opens this computer's microphone and speakers. The app has it; tests
 /// have one without any device.
 pub trait Sound: Send + Sync {
-    /// Called when a call begins to talk, and not before. Dropping what it
+    /// Called when somebody begins to talk, and not before. Dropping what it
     /// gives lets go of every device. Whether there is a microphone is told
-    /// with [`Voice::set_mic`].
-    fn open(&self, voice: Arc<Voice>) -> Result<Box<dyn Send>, String>;
+    /// with [`Table::set_mic`].
+    fn open(&self, table: Arc<Table>) -> Result<Box<dyn Send>, String>;
+}
+
+/// Whether so much is lost that the person should know. One look sees less than a second,
+/// in which a fair line easily loses twice its usual share, so several of them count.
+#[derive(Default)]
+pub struct Weak(Option<f32>);
+impl Weak {
+    /// Told every second what [`Voice::lost`] says.
+    pub fn feel(&mut self, lost: u8) -> bool {
+        let lost = f32::from(lost);
+        let now = self
+            .0
+            .map_or(lost, |before| before + (lost - before) * 0.25);
+        self.0 = Some(now);
+        now > 10.
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Five in a hundred are lost by chance, which nobody hears, and then a third.
+    #[test]
+    fn a_line_is_weak_only_if_it_stays_so() {
+        let mut seed = 0x9E37_79B9_7F4A_7C15u64;
+        let mut looks = |percent: u64| {
+            let gone = (0..88).filter(|_| {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                seed % 100 < percent
+            });
+            (gone.count() * 100).div_ceil(88) as u8
+        };
+        let mut weak = Weak::default();
+        let wrong = (0..2_000).filter(|_| weak.feel(looks(5))).count();
+        assert_eq!(wrong, 0, "of 2000 looks");
+        let soon = (1..9).find(|_| weak.feel(looks(33)));
+        assert!(soon.is_some_and(|n| n <= 2), "{soon:?}");
+        let over = (1..20).find(|_| !weak.feel(looks(2)));
+        assert!(over.is_some_and(|n| n <= 8), "{over:?}");
+        assert!(Weak::default().feel(40), "bad from the beginning");
+    }
 
     /// The channel to a phone keeps the voice of the last call, and the phone
     /// may go on sending.

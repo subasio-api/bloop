@@ -3,6 +3,7 @@
 // the direct channel between them, so no relay and no socket is needed. Not
 // part of the app: boot.tsx is.
 import init, { Engine, Mail, type Channel } from "./engine/phone.js";
+import type { Change } from "../ui/message-rules";
 import { Messages } from "./messages";
 
 let engine: Engine | undefined;
@@ -45,9 +46,11 @@ w.__phone = {
     await store?.close();
     engine = mail = store = channel = undefined;
   },
-  link(id: string, friend: boolean) {
-    engine!.saved([id]);
+  link(id: string, friend: boolean, saved = true) {
+    engine!.saved(saved ? [id] : []);
     mail!.friends(friend ? [id] : []);
+    // As talk.ts does.
+    store!.personal = () => friend;
     channel = engine!.channel(id, (packet: Uint8Array) =>
       w.__packet(btoa(String.fromCharCode(...packet))),
     );
@@ -57,6 +60,13 @@ w.__phone = {
   },
   write: (id: string, text: string, re?: string) =>
     store!.write(id, { text, re }),
+  /** Puts a group here that somebody's signed list says. */
+  join: (list: object) =>
+    store!.commit(JSON.stringify({ do: "join", ...list })),
+  groups: () => store!.groups(),
+  leave: (key: string) => store!.leave(key),
+  alter: (id: string, seq: number, change: Change) =>
+    store!.alter(id, seq, change),
   async say(id: string, sizes: number[]) {
     const s = store!.speak(id, false);
     // The first bytes say what kind of sound it is.

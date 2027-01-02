@@ -7,7 +7,7 @@
 //! It has one window, made up as well (`window/mod.rs`).
 //!
 //! Lines in: `offer <base64>`, `answer`, `decline`, `end`, `mute`, `block`,
-//! `share`, `draw <n>`, `unshare`, `now`. Each gives one line back.
+//! `share`, `draw <n>`, `unshare`, `enter`, `leave`, `now`. Each gives one line back.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::json;
 use std::{
@@ -21,7 +21,7 @@ use std::{
 use tokio::io::{AsyncBufReadExt, BufReader};
 use transfer_core::{
     Module, Modules, Node,
-    call::{Sound, Voice},
+    call::{Sound, Table},
     lab::Flow,
     people::{Kind, Tier},
 };
@@ -42,8 +42,8 @@ impl Drop for Devices {
     }
 }
 impl Sound for Hum {
-    fn open(&self, voice: Arc<Voice>) -> Result<Box<dyn Send>, String> {
-        voice.set_mic(true);
+    fn open(&self, table: Arc<Table>) -> Result<Box<dyn Send>, String> {
+        table.set_mic(true);
         self.open.fetch_add(1, Relaxed);
         let stop = Arc::new(AtomicBool::new(false));
         let (stopped, loud) = (stop.clone(), self.loud.clone());
@@ -54,15 +54,15 @@ impl Sound for Hum {
                 if stopped.load(Relaxed) {
                     return;
                 }
-                voice.say(&std::array::from_fn(|i| {
+                table.say(&std::array::from_fn(|i| {
                     let t = (n as usize * FRAME + i) as f32 / 48_000.;
                     let turn = std::f32::consts::TAU * t;
                     0.2 * (0.6 + 0.4 * (3. * turn).sin()) * (220. * turn).sin()
                 }));
-                voice.hear(&mut out);
+                table.hear(&mut out);
                 let mut loud = loud.lock().unwrap();
                 loud.push(out.iter().map(|x| x * x).sum::<f32>() / FRAME as f32);
-                let old = loud.len().saturating_sub(50);
+                let old = loud.len().saturating_sub(100);
                 loud.drain(..old);
             }
         });
@@ -76,6 +76,7 @@ fn main() -> anyhow::Result<()> {
     tokio::runtime::Runtime::new()?.block_on(async {
         let mut modules = Modules::NONE;
         modules.set(Module::Interact, true);
+        modules.set(Module::Message, true);
         let flow = Flow {
             channels_only: true,
             alone: true,
@@ -97,6 +98,8 @@ fn main() -> anyhow::Result<()> {
         let screen = window::Made::default();
         node.set_eyes(Arc::new(screen.clone()));
         println!("id {}", node.endpoint.id());
+        let group = node.make_group("Ada", "Trip", std::slice::from_ref(&phone));
+        let group = group.await?;
         let mut lines = BufReader::new(tokio::io::stdin()).lines();
         while let Some(line) = lines.next_line().await? {
             let (word, rest) = line.split_once(' ').unwrap_or((&line, ""));
@@ -113,12 +116,17 @@ fn main() -> anyhow::Result<()> {
                 "block" => set(Tier::Guest)?,
                 "share" => node.share_window(window::ID, false).expect("a window"),
                 "draw" => screen.draw(rest.parse()?),
+                // The voice room of a group with the phone.
+                "enter" => node.join_room(&group).await?,
+                "leave" => node.leave_room(),
                 "unshare" => node.stop_sharing(),
                 _ => {}
             }
             let loud = hum.loud.lock().unwrap().clone();
             let now = json!({
                 "call": node.call_now(),
+                "group": group,
+                "room": node.room_now(),
                 "tally": node.call_tally().map(|t| [t.heard, t.repaired, t.guessed]),
                 "loudest": loud.iter().copied().fold(0f32, f32::max),
                 "open": hum.open.load(Relaxed),

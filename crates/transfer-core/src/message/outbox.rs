@@ -5,7 +5,7 @@
 //! a presence check or connects here. Otherwise it is tried less and less
 //! often, down to every [`SLOWEST`].
 use super::{
-    store::{Next, State, Why},
+    store::{Next, State, Which, Why},
     *,
 };
 use iroh::endpoint::{ConnectError, ConnectOptions, ConnectingError, ConnectionError};
@@ -79,7 +79,7 @@ impl Node {
             }
             let at = now_ms();
             let waiting = messages
-                .with(move |s| Ok((s.expire(at)?, s.waiting()?)))
+                .with(move |s| Ok((s.expire(at)?, s.waiting(at)?)))
                 .await;
             let waiting = match waiting {
                 Ok((expired, waiting)) => {
@@ -98,7 +98,7 @@ impl Node {
             // can change without a word to this task, so look again.
             let mut again = (!waiting.is_empty()).then(|| now + FIRST);
             for device in waiting {
-                if running.contains_key(&device) || !self.may(&device, people::What::Message) {
+                if running.contains_key(&device) || self.which(&device).is_none() {
                     continue;
                 }
                 let due = tries.get(&device).map_or(now, |t| t.next);
@@ -162,13 +162,18 @@ impl Node {
         let end = self.hand_over(device, shown).await?;
         let messages = self.messages()?;
         if !matches!(end, End::Away) {
+            messages.saw(device);
             let d = device.to_owned();
             messages.with(move |s| s.came(&d)).await?;
         } else {
             self.ring(messages, device).await?;
+            let leave = async {
+                self.leave_with_own(device).await?;
+                self.leave_with_fellows(device).await
+            };
             tokio::select! {
-                left = self.leave_with_own(device) => if let Err(e) = left {
-                    eprintln!("Message not left with your other computer: {e:#}");
+                left = leave => if let Err(e) = left {
+                    eprintln!("Message not left with another computer: {e:#}");
                 },
                 _ = shown.notified() => {}
             }
@@ -177,7 +182,7 @@ impl Node {
     }
     /// Make the phone `device` show that something waits, if it asked for that.
     async fn ring(&self, messages: &Messages, device: &str) -> Result<()> {
-        if self.offline || !self.may(device, people::What::Message) {
+        if self.offline || self.which(device).is_none() {
             return Ok(());
         }
         let d = device.to_owned();
@@ -220,14 +225,16 @@ impl Node {
         for mirror in own.iter().filter(|m| *m != device) {
             // It may be holding for someone else, with nothing of ours.
             let d = device.to_owned();
-            let next = messages.with(move |s| s.next(&d, 0, false)).await?;
+            let next = messages
+                .with(move |s| s.next(&d, 0, false, Which::All))
+                .await?;
             if next.is_none() {
                 return Ok(());
             }
             let at = self.whereabouts(mirror.parse()?);
             let connected = self.dial(at, |a| async { Ok(self.reach(a, vec![]).await?) });
             let Ok(c) = connected.await else { continue };
-            let done = self.leave_on(messages, device, to, &c).await;
+            let done = self.leave_on(messages, device, to, &c, None).await;
             c.close(0u32.into(), b"");
             match done {
                 Ok(true) => return Ok(()),
@@ -237,13 +244,15 @@ impl Node {
         }
         Ok(())
     }
-    /// `false` when the computer at `c` does not hold messages for `to`.
-    async fn leave_on(
+    /// `false` when the computer at `c` does not hold messages for `to`. With
+    /// `fellow`, which it is then, only those of groups it is in as well.
+    pub(super) async fn leave_on(
         &self,
         messages: &Messages,
         device: &str,
         to: [u8; 32],
         c: &Connection,
+        fellow: Option<&str>,
     ) -> Result<bool> {
         // Asked before anything is sealed: what is sealed can no longer go as
         // a note.
@@ -252,11 +261,16 @@ impl Node {
         }
         let mut after = 0;
         loop {
-            if !self.may(device, people::What::Message) {
+            let Some(way) = self.which(device) else {
                 return Ok(true);
-            }
-            let d = device.to_owned();
-            let next = messages.with(move |s| s.next(&d, after, true)).await?;
+            };
+            let (d, fellow) = (device.to_owned(), fellow.map(str::to_owned));
+            let next = messages
+                .with(move |s| {
+                    let which = fellow.as_deref().map_or(way, Which::With);
+                    s.next(&d, after, true, which)
+                })
+                .await?;
             // Without a line there is nothing to seal it on, until both are on.
             let Some((next, sealed)) = next.and_then(|mut n| n.sealed.take().map(|s| (n, s)))
             else {
@@ -305,17 +319,18 @@ impl Node {
     }
     /// Tell the devices of `person` that are there right now that this person
     /// is writing. One that is not, or does not answer at once, never hears it.
-    pub(super) async fn say_typing(&self, device: &str) -> Result<()> {
+    pub(super) async fn say_typing(&self, device: &str, group: Option<GroupId>) -> Result<()> {
         let at = self.whereabouts(device.parse()?);
         let c = timeout(ANSWER, self.reach(at, vec![])).await??;
-        let said = ask(&c, &Ask::Typing).await;
+        let what = group.map_or(Ask::Typing, |group| Ask::TypingIn { group });
+        let said = ask(&c, &what).await;
         c.close(0u32.into(), b"");
         said.map(drop)
     }
     /// Bring `device` what is held for it.
     async fn carry(&self, messages: &Messages, device: &str, c: &Connection) -> Result<End> {
         loop {
-            if !self.may(device, people::What::Message) {
+            if self.which(device).is_none() {
                 return Ok(End::Done);
             }
             let d = device.to_owned();
@@ -330,7 +345,7 @@ impl Node {
             let delivered = match ask(c, &carry).await? {
                 Answer::Kept => true,
                 // Its author has to seal it again.
-                Answer::Unreadable => false,
+                Answer::Unreadable | Answer::Out => false,
                 _ => return Ok(End::Stuck(Why::Refused)),
             };
             messages
@@ -340,7 +355,7 @@ impl Node {
     }
 
     /// Where `device` was when last checked, and where discovery sees it now.
-    fn whereabouts(&self, id: EndpointId) -> EndpointAddr {
+    pub(crate) fn whereabouts(&self, id: EndpointId) -> EndpointAddr {
         let hint = (self.presence.lock().unwrap().get(&id.to_string())).map(|e| e.hint.clone());
         self.route_to(hint.unwrap_or_else(|| EndpointAddr::new(id)))
     }
@@ -350,7 +365,7 @@ impl Node {
     /// cannot be told to forget one. When another device was given an old one,
     /// its answer can end the call or leave it hanging, also at the right
     /// address. So the addresses known now are then called one by one.
-    async fn reach(
+    pub(super) async fn reach(
         &self,
         to: EndpointAddr,
         others: Vec<Vec<u8>>,
@@ -520,16 +535,52 @@ impl Node {
         let name = || device.to_owned();
         // One new line serves every message whose own does not work, and each
         // is sealed again only once.
-        let (mut started, mut again) = (false, None);
+        let (mut started, mut again, mut asked) = (false, None, false);
+        // Before anything of a group, who is in it.
+        let mut listed = self.bring_lists(messages, device, c).await?;
+        let mut twice = false;
         loop {
             // Blocked, or no longer trusted, since the last one.
-            if !self.may(device, people::What::Message) {
-                return Ok(End::Done);
-            }
-            let d = name();
-            let Some(next) = messages.with(move |s| s.next(&d, 0, true)).await? else {
+            let Some(way) = self.which(device) else {
                 return Ok(End::Done);
             };
+            let d = name();
+            if !asked && messages.with(move |s| s.puzzles(&d)).await? {
+                asked = true;
+                let what = match ask(c, &Ask::Can).await? {
+                    Answer::Can { what } => what,
+                    // An older Bloop, or one that does not let this device
+                    // write. The latter refuses this as well.
+                    _ => match ask(c, &Ask::Read { ids: vec![] }).await? {
+                        Answer::Kept => 0,
+                        _ => return Ok(End::Stuck(Why::Refused)),
+                    },
+                };
+                let d = name();
+                messages.with(move |s| s.able(&d, what)).await?;
+            }
+            let d = name();
+            let next = messages.with(move |s| s.next(&d, 0, true, way)).await?;
+            let Some(next) = next else {
+                let (d, since) = (device.to_owned(), expired_at(now_ms()));
+                let more = messages.with(move |s| Ok(!s.untold_lists(&d, since)?.is_empty()));
+                if !more.await? {
+                    return Ok(End::Done);
+                }
+                // A group from just now, or one whose list the device would not
+                // have, because it does not know who made it. That one waits.
+                if !listed || twice {
+                    return Ok(End::Stuck(Why::Refused));
+                }
+                twice = true;
+                listed = self.bring_lists(messages, device, c).await?;
+                continue;
+            };
+            if next.kind == store::GONE {
+                // It cannot be done there, and the store said so already.
+                messages.change();
+                continue;
+            }
             let Some(sealed) = next.sealed else {
                 ensure!(!started, "No line to this device");
                 started = true;
@@ -553,6 +604,10 @@ impl Node {
                         .with(move |s| s.mark(next.seq, &d, State::Delivered, Why::Away))
                         .await?;
                     messages.change();
+                }
+                Answer::Out => {
+                    self.mark(messages, device, next.seq, State::Out, Why::Away)
+                        .await?;
                 }
                 Answer::Unreadable => {
                     ensure!(again != Some(next.seq), "This device cannot open messages");
@@ -591,17 +646,20 @@ impl Node {
     ) -> Result<Result<Next, End>> {
         loop {
             if !self.may(device, people::What::Message) {
-                return Ok(Err(End::Done));
+                // Somebody from a group who has messages off.
+                return Ok(Err(End::Stuck(Why::Off)));
             }
             let (d, from) = (device.to_owned(), *after);
-            let next = messages.with(move |s| s.next(&d, from, false)).await?;
+            let next = messages
+                .with(move |s| s.next(&d, from, false, Which::All))
+                .await?;
             let Some(next) = next else {
                 return Ok(Err(match after {
                     0 => End::Done,
                     _ => End::Stuck(Why::Away),
                 }));
             };
-            if next.kind == Content::FILES && next.sealed.is_none() {
+            if next.kind == Content::FILES && next.sealed.is_none() && !next.grouped {
                 // The offer of the files says all of it to a device without
                 // messages, so there is nothing to hand over.
                 *after = next.seq;
@@ -672,9 +730,13 @@ impl Node {
     }
 }
 
+/// Whatever is from before this waited too long at `now`.
+pub(super) fn expired_at(now: u64) -> u64 {
+    now.saturating_sub(super::store::EXPIRY.as_millis() as u64)
+}
 /// Why this message cannot go as a note, if it cannot.
 fn no_note(next: &Next) -> Option<Why> {
-    if next.sealed.is_some() || next.kind != Content::TEXT {
+    if next.sealed.is_some() || next.kind != Content::TEXT || next.grouped {
         // It may have arrived as a message with only the answer lost. A note
         // would then be a second one.
         Some(Why::Off)
@@ -684,7 +746,7 @@ fn no_note(next: &Next) -> Option<Why> {
         None
     }
 }
-async fn ask(c: &Connection, ask: &Ask) -> Result<Answer> {
+pub(super) async fn ask(c: &Connection, ask: &Ask) -> Result<Answer> {
     timeout(ANSWER, async {
         let (mut s, mut r) = c.open_bi().await?;
         msg::put(&mut s, ask).await?;

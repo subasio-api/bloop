@@ -3,23 +3,20 @@
 //! heard: as long as nearly all of the last ten seconds would have needed, and
 //! no longer. What did not come by then is made again from the packets after
 //! it, or guessed.
-use opus::{Decoder, Error, FRAME, Frame};
+use opus::{Decoder, Error, FRAME, Frame, LONG, RATE};
 use std::{
     collections::{BTreeMap, VecDeque},
     time::{Duration, Instant},
 };
 
-/// Microseconds in a frame.
-const STEP: i64 = 20_000;
-const SHORTEST: i64 = 2 * STEP;
 const LONGEST: i64 = 500_000;
-/// Packets that decide how long to wait.
-const MEMORY: usize = 500;
+/// The packets that decide how long to wait, in microseconds.
+const MEMORY: i64 = 10_000_000;
 /// A number further away than this is a new beginning, not a gap.
-const FAR: u32 = 500;
-/// The most packets kept, two seconds. Nothing waits that long, so more than
-/// this only gather while there are no speakers to hear them.
-const KEEP: usize = 100;
+const FAR: i64 = 10_000_000;
+/// The most that is kept. Nothing waits that long, so more than this only
+/// gathers while there are no speakers to hear it.
+const KEEP: i64 = 2_000_000;
 /// So many late packets in a row, over at least this long, and the sender's
 /// clock is another one now: it stood still and went on with its next number.
 /// What a network held back comes late too, but all at once.
@@ -58,6 +55,11 @@ pub struct Tally {
 
 pub struct Listener {
     decoder: Decoder,
+    /// Samples in a packet, and how many microseconds they are.
+    samples: usize,
+    step: i64,
+    /// The second half of a packet that is two frames, still to be heard.
+    rest: Option<(How, Frame)>,
     waiting: BTreeMap<u32, Box<[u8]>>,
     /// The first packet: when it came and its number.
     first: Option<(Instant, u32)>,
@@ -81,9 +83,14 @@ pub struct Listener {
     anew: u32,
 }
 impl Listener {
-    pub fn new() -> Result<Self, Error> {
+    /// For packets of [`Lane::samples`](crate::Lane::samples).
+    pub fn new(samples: usize) -> Result<Self, Error> {
+        let step = (samples * 1_000_000 / RATE) as i64;
         Ok(Self {
             decoder: Decoder::new()?,
+            samples,
+            step,
+            rest: None,
             waiting: BTreeMap::new(),
             first: None,
             next: None,
@@ -92,13 +99,17 @@ impl Listener {
             delays: VecDeque::new(),
             run: None,
             soonest: 0,
-            wait: SHORTEST,
+            wait: 2 * step,
             calm: 0,
             gap: 0,
             tally: Tally::default(),
             #[cfg(test)]
             anew: 0,
         })
+    }
+    /// This long in packets.
+    fn packets(&self, micros: i64) -> usize {
+        (micros / self.step) as usize
     }
     /// Microseconds from the first packet to `now`.
     fn since(&self, now: Instant) -> i64 {
@@ -124,7 +135,7 @@ impl Listener {
         if packet.is_empty() || packet.len() > 1500 {
             return;
         }
-        if self.first.is_some() && n.abs_diff(self.top) > FAR {
+        if self.first.is_some() && n.abs_diff(self.top) as usize > self.packets(FAR) {
             self.begin_anew();
         }
         let from = match self.first {
@@ -145,10 +156,10 @@ impl Listener {
             }
             self.came |= bit;
         }
-        if self.delays.len() == MEMORY {
+        if self.delays.len() == self.packets(MEMORY) {
             self.delays.pop_front();
         }
-        let delay = self.since(now) - (i64::from(n) - i64::from(from)) * STEP;
+        let delay = self.since(now) - (i64::from(n) - i64::from(from)) * self.step;
         self.delays.push_back(delay);
         // Often at first, when each one tells a lot.
         if self.delays.len() < 50 || n.is_multiple_of(10) {
@@ -167,7 +178,7 @@ impl Listener {
         }
         self.run = None;
         self.waiting.insert(n, packet.into());
-        if self.waiting.len() > KEEP {
+        if self.waiting.len() > self.packets(KEEP) {
             self.waiting.pop_first();
         }
     }
@@ -177,22 +188,23 @@ impl Listener {
         all.sort_unstable();
         self.soonest = all[0];
         let most = all[(all.len() * 98 / 100).min(all.len() - 1)] - self.soonest;
-        // Whatever repairs a lost packet comes at least one frame after it.
-        let repair = if self.lost() > 0 { STEP } else { 0 };
-        self.wait = (most + STEP + repair).clamp(SHORTEST, LONGEST);
+        // Whatever repairs a lost packet comes at least one packet after it.
+        let repair = if self.lost() > 0 { self.step } else { 0 };
+        self.wait = (most + self.step + repair).clamp(2 * self.step, LONGEST);
     }
     /// Of the packets of the last two seconds. The newest may still come.
     pub fn lost(&self) -> u8 {
         let Some((_, from)) = self.first else {
             return 0;
         };
-        const NEW: u32 = 20;
+        // Half of what is known, or 0.4 s.
+        let new = (400_000 / self.step) as u32;
         let known = (self.top - from.min(self.top) + 1).min(128);
-        if known <= NEW {
+        if known <= new {
             return 0;
         }
-        let all = known - NEW;
-        let mask = (u128::MAX >> (128 - all)) << NEW;
+        let all = known - new;
+        let mask = (u128::MAX >> (128 - all)) << new;
         let gone = all - (self.came & mask).count_ones();
         (gone * 100).div_ceil(all) as u8
     }
@@ -206,13 +218,28 @@ impl Listener {
             ..self.tally
         }
     }
+    /// The next 10 ms.
     pub fn hear(&mut self, now: Instant, out: &mut Frame) -> How {
-        out.fill(0.);
+        if let Some((how, rest)) = self.rest.take() {
+            *out = rest;
+            return how;
+        }
+        let mut whole = [0.; LONG];
+        let whole = &mut whole[..self.samples];
+        let how = self.next_packet(now, whole);
+        out.copy_from_slice(&whole[..FRAME]);
+        if let Some(rest) = whole.get(FRAME..).and_then(|r| r.try_into().ok()) {
+            self.rest = Some((how, rest));
+        }
+        how
+    }
+    fn next_packet(&mut self, now: Instant, out: &mut [f32]) -> How {
         let Some((_, from)) = self.first else {
             return How::Waiting;
         };
         // The number whose turn it is if nothing but the clock counted.
-        let due = i64::from(from) + (self.since(now) - self.soonest - self.wait).div_euclid(STEP);
+        let due =
+            i64::from(from) + (self.since(now) - self.soonest - self.wait).div_euclid(self.step);
         let next = match self.next {
             Some(next) => next,
             None => match self.waiting.keys().next() {
@@ -229,25 +256,26 @@ impl Listener {
             self.decoder.guess(out);
             return How::Stretched;
         }
-        if behind > 25 {
+        if behind > 500_000 / self.step {
             // The speakers stood still, as when the computer slept.
             self.next = u32::try_from(due).ok();
         } else if behind >= 3 && self.calm > 10 {
             self.calm = 0;
             self.tally.squeezed += 1;
-            let mut second = [0.; FRAME];
+            let mut second = [0.; LONG];
+            let second = &mut second[..self.samples];
             self.play(out);
-            let how = self.play(&mut second);
+            let how = self.play(second);
             for (i, (a, b)) in out.iter_mut().zip(second).enumerate() {
-                let part = i as f32 / FRAME as f32;
-                *a = *a * (1. - part) + b * part;
+                let part = i as f32 / self.samples as f32;
+                *a = *a * (1. - part) + *b * part;
             }
             return how;
         }
         self.play(out)
     }
     /// The frame whose turn it is.
-    fn play(&mut self, out: &mut Frame) -> How {
+    fn play(&mut self, out: &mut [f32]) -> How {
         let n = self.next.unwrap_or_default();
         self.next = Some(n.saturating_add(1));
         self.waiting = self.waiting.split_off(&n);
@@ -286,6 +314,7 @@ mod tests {
     use super::*;
     use crate::talk::{Lane, Talker};
 
+    /// The next 10 ms of somebody humming.
     fn voice(n: u32) -> Frame {
         std::array::from_fn(|i| {
             let t = (n as usize * FRAME + i) as f32 / 48_000.;
@@ -297,8 +326,14 @@ mod tests {
             0.15 * loud * buzz
         })
     }
+    /// Packets of 20 ms from an older Bloop, and of 10 ms.
+    const BOTH: [Lane; 2] = [Lane::Quic, Lane::Quick];
+    /// How many packets are 20 ms, in which everything here is counted.
+    fn per(lane: Lane) -> u32 {
+        (LONG / lane.samples()) as u32
+    }
     /// A made-up network and a made-up clock. `trip` gives the milliseconds a
-    /// packet needs, or `None` when it is lost.
+    /// packet needs, or `None` when it is lost. It gets the time in 20 ms.
     fn call(
         lane: Lane,
         seconds: u32,
@@ -306,8 +341,8 @@ mod tests {
     ) -> (Listener, Vec<How>) {
         call_with_stalls(lane, seconds, &[], trip)
     }
-    /// Before packet `n` of a stall `(n, ms)` the sender stands still for that
-    /// long, and then goes on with its next number.
+    /// Before the packets of time `n` of a stall `(n, ms)` the sender stands
+    /// still for that long, and then goes on with its next number.
     fn call_with_stalls(
         lane: Lane,
         seconds: u32,
@@ -319,24 +354,39 @@ mod tests {
         let mut talker = Talker::new(lane).unwrap();
         talker.tune(15).unwrap();
         let mut under_way: Vec<(u32, u32, Vec<u8>)> = vec![];
-        for i in 0..seconds * 50 {
-            let stood: u32 = stalls.iter().filter(|s| s.0 <= i).map(|s| s.1).sum();
-            let (n, p) = talker.say(&voice(i)).unwrap();
-            if let Some(ms) = trip(i) {
-                under_way.push((i * 20 + stood + ms, n, p.to_vec()));
+        for i in 0..seconds * 100 {
+            let Some((n, p)) = talker.say(&voice(i)).unwrap() else {
+                continue;
+            };
+            // It goes when its last frame was said; counted from its first.
+            let begun = i + 1 - 2 / per(lane);
+            let stood: u32 = stalls
+                .iter()
+                .filter(|s| s.0 <= begun / 2)
+                .map(|s| s.1)
+                .sum();
+            if let Some(ms) = trip(begun / 2) {
+                under_way.push((begun * 10 + stood + ms, n, p.to_vec()));
             }
         }
         under_way.sort_by_key(|p| p.0);
-        let mut listener = Listener::new().unwrap();
+        let mut listener = Listener::new(lane.samples()).unwrap();
         let (mut hows, mut out) = (vec![], [0.; FRAME]);
         let mut arriving = under_way.into_iter().peekable();
         for i in 0..seconds * 50 {
-            let now = i * 20 + 7;
-            while let Some((ms, n, p)) = arriving.next_if(|p| p.0 <= now) {
-                listener.take(n, &p, at(ms));
+            let mut how = How::Heard;
+            for half in 0..2 {
+                let now = i * 20 + half * 10 + 7;
+                while let Some((ms, n, p)) = arriving.next_if(|p| p.0 <= now) {
+                    listener.take(n, &p, at(ms));
+                }
+                let this = listener.hear(at(now), &mut out);
+                assert!(out.iter().all(|x| x.is_finite()));
+                if how == How::Heard {
+                    how = this;
+                }
             }
-            hows.push(listener.hear(at(now), &mut out));
-            assert!(out.iter().all(|x| x.is_finite()));
+            hows.push(how);
         }
         (listener, hows)
     }
@@ -352,38 +402,48 @@ mod tests {
 
     #[test]
     fn a_good_network_is_heard_whole_and_soon() {
-        let (l, hows) = call(Lane::Quic, 10, |_| Some(30));
-        let t = l.tally();
-        assert_eq!((t.guessed, t.repaired, t.late, l.lost()), (0, 0, 0, 0));
-        assert!(t.wait <= 40, "{t:?}");
-        let quiet = hows.iter().filter(|h| **h == How::Waiting).count();
-        assert!(quiet < 8, "begins after {quiet} frames");
+        for lane in BOTH {
+            let (l, hows) = call(lane, 10, |_| Some(30));
+            let t = l.tally();
+            assert_eq!((t.guessed, t.repaired, t.late, l.lost()), (0, 0, 0, 0));
+            assert!(t.wait <= 40 / per(lane), "{t:?}");
+            let quiet = hows.iter().filter(|h| **h == How::Waiting).count();
+            assert!(quiet < 8, "begins after {quiet} frames");
+        }
     }
     #[test]
     fn late_and_lost_packets_leave_no_hole() {
-        let mut any = random();
-        let (l, hows) = call(Lane::Quic, 30, |_| {
-            let (lost, ms) = (any(100) < 15, any(120));
-            (!lost).then_some(40 + ms)
-        });
-        let t = l.tally();
-        assert!((8..=22).contains(&l.lost()), "{}", l.lost());
-        assert!((100..=200).contains(&t.wait), "{t:?}");
-        let made = t.heard + t.repaired + t.guessed;
-        assert!(t.guessed * 100 <= made, "{t:?}");
-        assert!(t.gap <= 2, "{t:?}");
-        let began = hows.iter().position(|h| *h != How::Waiting).unwrap();
-        assert!(!hows[began..].contains(&How::Waiting), "never stops again");
+        for lane in BOTH {
+            let mut any = random();
+            let (l, hows) = call(lane, 30, |_| {
+                let (lost, ms) = (any(100) < 15, any(120));
+                (!lost).then_some(40 + ms)
+            });
+            let t = l.tally();
+            assert!(
+                (8..=18 + 4 * per(lane)).contains(&l.lost().into()),
+                "{}",
+                l.lost()
+            );
+            assert!((100..=200).contains(&t.wait), "{t:?}");
+            let made = t.heard + t.repaired + t.guessed;
+            assert!(t.guessed * 100 <= made, "{t:?}");
+            assert!(t.gap <= 2 * per(lane), "{t:?}");
+            let began = hows.iter().position(|h| *h != How::Waiting).unwrap();
+            assert!(!hows[began..].contains(&How::Waiting), "never stops again");
+        }
     }
     #[test]
     fn a_hole_of_200_ms_is_repaired() {
-        let (l, _) = call(Lane::Quic, 10, |n| {
-            // It waits long enough for what comes after the hole.
-            let ms = if n % 17 == 0 { 260 } else { 30 };
-            (!(300..310).contains(&n)).then_some(ms)
-        });
-        let t = l.tally();
-        assert!(t.repaired >= 10 && t.gap <= 1, "{t:?}");
+        for lane in BOTH {
+            let (l, _) = call(lane, 10, |n| {
+                // It waits long enough for what comes after the hole.
+                let ms = if n % 17 == 0 { 260 } else { 30 };
+                (!(300..310).contains(&n)).then_some(ms)
+            });
+            let t = l.tally();
+            assert!(t.repaired >= 10 && t.gap <= per(lane), "{t:?}");
+        }
     }
     #[test]
     fn a_phone_without_dred_repairs_single_losses() {
@@ -400,12 +460,12 @@ mod tests {
         assert!(hows[hows.len() - 100..].iter().all(|h| *h == How::Heard));
 
         // The numbers begin again far away.
-        let mut l = Listener::new().unwrap();
-        let mut talker = Talker::new(Lane::Quic).unwrap();
+        let mut l = Listener::new(FRAME).unwrap();
+        let mut talker = Talker::new(Lane::Quick).unwrap();
         let (start, mut out) = (Instant::now(), [0.; FRAME]);
         for i in 0..100u32 {
-            let now = start + Duration::from_millis((i * 20).into());
-            let (n, p) = talker.say(&voice(i)).unwrap();
+            let now = start + Duration::from_millis((i * 10).into());
+            let (n, p) = talker.say(&voice(i)).unwrap().unwrap();
             let n = if i < 50 { 5_000_000 + n } else { n };
             l.take(n, p, now);
             l.hear(now, &mut out);
@@ -415,24 +475,24 @@ mod tests {
     /// The speakers were lost, and the other device talks on.
     #[test]
     fn without_speakers_only_the_newest_packets_are_kept() {
-        let mut l = Listener::new().unwrap();
-        let mut talker = Talker::new(Lane::Quic).unwrap();
+        let mut l = Listener::new(FRAME).unwrap();
+        let mut talker = Talker::new(Lane::Quick).unwrap();
         let (start, mut out) = (Instant::now(), [0.; FRAME]);
-        let at = |i: u32| start + Duration::from_millis((i * 20).into());
+        let at = |i: u32| start + Duration::from_millis((i * 10).into());
         let mut most = 0;
         for i in 0..5_000 {
-            let (n, p) = talker.say(&voice(i)).unwrap();
+            let (n, p) = talker.say(&voice(i)).unwrap().unwrap();
             l.take(n, p, at(i));
             most = most.max(l.waiting());
         }
-        assert!(most <= KEEP, "{most} packets kept");
+        assert!(most <= 200, "{most} packets kept");
         // With speakers again it goes on where the other device is now.
-        for i in 5_000..5_100 {
-            let (n, p) = talker.say(&voice(i)).unwrap();
+        for i in 5_000..5_200 {
+            let (n, p) = talker.say(&voice(i)).unwrap().unwrap();
             l.take(n, p, at(i));
             assert_eq!(l.hear(at(i), &mut out), How::Heard);
         }
-        assert!(l.waiting() < 5, "{}", l.waiting());
+        assert!(l.waiting() < 9, "{}", l.waiting());
     }
     /// The frames from `ms` milliseconds after the call began.
     fn from(hows: &[How], ms: u32) -> &[How] {
@@ -448,116 +508,128 @@ mod tests {
     /// The sender's computer was busy, and its numbers go on without a gap.
     #[test]
     fn it_is_heard_again_soon_after_the_sender_stood_still() {
-        let took = [600, 1_000, 5_000].map(|stall| {
-            let (l, hows) = call_with_stalls(Lane::Quic, 60, &[(1_000, stall)], |_| Some(30));
-            let whole = whole_after(&hows, 20_000 + stall);
-            println!(
-                "still for {stall} ms: whole after {whole} ms, {:?}",
-                l.tally()
-            );
-            (whole, l.anew)
-        });
-        assert!(took.iter().all(|t| t.0 <= 1_000 && t.1 == 1), "{took:?}");
+        for lane in BOTH {
+            let took = [600, 1_000, 5_000].map(|stall| {
+                let (l, hows) = call_with_stalls(lane, 60, &[(1_000, stall)], |_| Some(30));
+                let whole = whole_after(&hows, 20_000 + stall);
+                println!(
+                    "still for {stall} ms: whole after {whole} ms, {:?}",
+                    l.tally()
+                );
+                (whole, l.anew)
+            });
+            assert!(took.iter().all(|t| t.0 <= 1_000 && t.1 == 1), "{took:?}");
+        }
     }
     #[test]
     fn it_is_heard_again_on_a_bad_network_after_the_sender_stood_still() {
-        let took = [600, 1_000, 5_000].map(|stall| {
-            let mut any = random();
-            let (l, hows) = call_with_stalls(Lane::Quic, 40, &[(1_000, stall)], |_| {
-                let (lost, ms) = (any(100) < 15, any(120));
-                (!lost).then_some(40 + ms)
+        for lane in BOTH {
+            let took = [600, 1_000, 5_000].map(|stall| {
+                let mut any = random();
+                let (l, hows) = call_with_stalls(lane, 40, &[(1_000, stall)], |_| {
+                    let (lost, ms) = (any(100) < 15, any(120));
+                    (!lost).then_some(40 + ms)
+                });
+                let after = from(&hows, 20_000 + stall + 2_000);
+                let count = |how| after.iter().filter(|h| **h == how).count();
+                let silent = count(How::Waiting);
+                let made_up = count(How::Guessed) + count(How::Stretched);
+                println!(
+                    "still for {stall} ms: {silent} silent and {made_up} made up of {}, {:?}",
+                    after.len(),
+                    l.tally()
+                );
+                (silent, made_up * 100 <= after.len() * 3, l.anew)
             });
-            let after = from(&hows, 20_000 + stall + 2_000);
-            let count = |how| after.iter().filter(|h| **h == how).count();
-            let silent = count(How::Waiting);
-            let made_up = count(How::Guessed) + count(How::Stretched);
-            println!(
-                "still for {stall} ms: {silent} silent and {made_up} made up of {}, {:?}",
-                after.len(),
-                l.tally()
-            );
-            (silent, made_up * 100 <= after.len() * 3, l.anew)
-        });
-        assert_eq!(took, [(0, true, 1); 3]);
+            assert_eq!(took, [(0, true, 1); 3]);
+        }
     }
     /// What was held back comes all at once. It is late too, but the sender's
     /// clock went on, so the old timing is still right.
     #[test]
     fn a_burst_after_a_pause_of_the_network_is_no_new_beginning() {
-        let (l, hows) = call(Lane::Quic, 40, |i| {
-            let paused = (1_000..1_030).contains(&i);
-            Some(30 + if paused { (1_030 - i) * 20 } else { 0 })
-        });
-        let missing = from(&hows, 20_600)
-            .iter()
-            .rposition(|h| matches!(h, How::Guessed | How::Waiting))
-            .map_or(0, |i| (i + 1) * 20);
-        let whole = whole_after(&hows, 20_600);
-        println!(
-            "nothing missing after {missing} ms, whole after {whole} ms, {:?}",
-            l.tally()
-        );
-        assert!(missing <= 1_000, "{missing} ms");
-        // Until then the wait grows, a frame at a time. It took as long, and
-        // ended with the same wait, before a run of late packets counted.
-        assert!(
-            whole <= 1_140 && l.tally().wait <= 40,
-            "{whole} ms, {:?}",
-            l.tally()
-        );
-        assert_eq!(l.anew, 0);
+        for lane in BOTH {
+            let (l, hows) = call(lane, 40, |i| {
+                let paused = (1_000..1_030).contains(&i);
+                Some(30 + if paused { (1_030 - i) * 20 } else { 0 })
+            });
+            let missing = from(&hows, 20_600)
+                .iter()
+                .rposition(|h| matches!(h, How::Guessed | How::Waiting))
+                .map_or(0, |i| (i + 1) * 20);
+            let whole = whole_after(&hows, 20_600);
+            println!(
+                "nothing missing after {missing} ms, whole after {whole} ms, {:?}",
+                l.tally()
+            );
+            assert!(missing <= 1_000, "{missing} ms");
+            // Until then the wait grows, a frame at a time. It took as long, and
+            // ended with the same wait, before a run of late packets counted.
+            assert!(
+                whole <= 1_060 + 80 * per(lane) as usize && l.tally().wait <= 40,
+                "{whole} ms, {:?}",
+                l.tally()
+            );
+            assert_eq!(l.anew, 0);
+        }
     }
     /// As above, but what was held back trickles out over 400 ms, faster than it
     /// is spoken: a radio that catches up.
     #[test]
     fn packets_held_back_and_let_go_slowly_are_heard_again_soon() {
-        for held in [20, 40, 80] {
-            let (l, hows) = call(Lane::Quic, 40, |i| {
-                let late = (1_000..1_000 + held).contains(&i);
-                // The last of them comes 400 ms after the first.
-                let out = (1_000 + held) * 20 + (i.max(1_000) - 1_000) * 400 / held;
-                Some(30 + if late { out.saturating_sub(i * 20) } else { 0 })
-            });
-            let after = 20_000 + held * 20 + 400;
-            let missing = from(&hows, after)
-                .iter()
-                .rposition(|h| matches!(h, How::Guessed | How::Waiting))
-                .map_or(0, |i| (i + 1) * 20);
-            let whole = whole_after(&hows, after);
-            println!(
-                "{held}: missing {missing} ms, whole {whole} ms, {:?}",
-                l.tally()
-            );
-            assert!(missing <= 1_000, "{held}: {missing} ms");
-            assert!(
-                whole <= 2_000 && l.tally().wait <= 200,
-                "{held}: {whole} ms"
-            );
+        for lane in BOTH {
+            for held in [20, 40, 80] {
+                let (l, hows) = call(lane, 40, |i| {
+                    let late = (1_000..1_000 + held).contains(&i);
+                    // The last of them comes 400 ms after the first.
+                    let out = (1_000 + held) * 20 + (i.max(1_000) - 1_000) * 400 / held;
+                    Some(30 + if late { out.saturating_sub(i * 20) } else { 0 })
+                });
+                let after = 20_000 + held * 20 + 400;
+                let missing = from(&hows, after)
+                    .iter()
+                    .rposition(|h| matches!(h, How::Guessed | How::Waiting))
+                    .map_or(0, |i| (i + 1) * 20);
+                let whole = whole_after(&hows, after);
+                println!(
+                    "{held}: missing {missing} ms, whole {whole} ms, {:?}",
+                    l.tally()
+                );
+                assert!(missing <= 1_000, "{held}: {missing} ms");
+                assert!(
+                    whole <= 2_000 && l.tally().wait <= 200,
+                    "{held}: {whole} ms"
+                );
+            }
         }
     }
     #[test]
     fn a_bad_network_alone_is_no_new_beginning() {
-        let mut any = random();
-        let (l, _) = call(Lane::Quic, 120, |_| {
-            let (lost, ms) = (any(100) < 15, any(120));
-            (!lost).then_some(40 + ms)
-        });
-        assert_eq!(l.anew, 0);
+        for lane in BOTH {
+            let mut any = random();
+            let (l, _) = call(lane, 120, |_| {
+                let (lost, ms) = (any(100) < 15, any(120));
+                (!lost).then_some(40 + ms)
+            });
+            assert_eq!(l.anew, 0);
+        }
     }
     #[test]
     fn it_recovers_each_time_the_sender_stood_still() {
-        let stalls = [(500, 1_000), (1_000, 1_000)];
-        let (l, hows) = call_with_stalls(Lane::Quic, 40, &stalls, |_| Some(30));
-        // It stands still from 10 to 11 seconds, and from 21 to 22.
-        let between = &hows[..21_000 / 20];
-        let took = [whole_after(between, 11_000), whole_after(&hows, 22_000)];
-        println!("whole after {took:?} ms, {:?}", l.tally());
-        assert!(took.iter().all(|ms| *ms <= 1_000), "{took:?}");
-        assert_eq!(l.anew, 2);
+        for lane in BOTH {
+            let stalls = [(500, 1_000), (1_000, 1_000)];
+            let (l, hows) = call_with_stalls(lane, 40, &stalls, |_| Some(30));
+            // It stands still from 10 to 11 seconds, and from 21 to 22.
+            let between = &hows[..21_000 / 20];
+            let took = [whole_after(between, 11_000), whole_after(&hows, 22_000)];
+            println!("whole after {took:?} ms, {:?}", l.tally());
+            assert!(took.iter().all(|ms| *ms <= 1_000), "{took:?}");
+            assert_eq!(l.anew, 2);
+        }
     }
     #[test]
     fn hostile_packets_cost_little_and_break_nothing() {
-        let mut l = Listener::new().unwrap();
+        let mut l = Listener::new(FRAME).unwrap();
         let (mut any, start, mut out) = (random(), Instant::now(), [0.; FRAME]);
         for i in 0..20_000u32 {
             let n = match any(4) {
@@ -568,7 +640,7 @@ mod tests {
             let junk: Vec<u8> = (0..any(60)).map(|_| any(256) as u8).collect();
             let now = start + Duration::from_millis((i / 4).into());
             l.take(n, &junk, now);
-            assert!(l.waiting() <= KEEP);
+            assert!(l.waiting() <= 200);
             if i % 20 == 0 {
                 l.hear(now, &mut out);
                 l.lost();

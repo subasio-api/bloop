@@ -3,6 +3,7 @@
 //! the one that has the direct channel (`web/call.ts`). Nobody can call a
 //! phone: this offers no such protocol itself.
 use super::*;
+use iroh::endpoint::{RecvStream, SendStream};
 use protocol::{
     INTERACT_ALPN,
     call::{Media, Say, put as say, take as hear},
@@ -31,13 +32,9 @@ impl VoiceCall {
         Ok(())
     }
 }
-#[wasm_bindgen]
 impl Engine {
-    /// Call a saved computer. `on` gets what it says, as JSON, and at the end
-    /// `null`. Rejects with `off` when calls are off there and with `away` when
-    /// it cannot be reached. `page` gets what there is to draw of a window that
-    /// is shown, as bytes.
-    pub async fn voice_call(&self, route: &str, on: Function, page: Function) -> Js<VoiceCall> {
+    /// Say the first thing to a saved computer.
+    async fn interact(&self, route: &str, first: Say) -> Js<(Connection, SendStream, RecvStream)> {
         let id = parse_device(route).map_err(js)?.id;
         if !self.0.saved.borrow().contains(&id) {
             return Err(JsError::new("away"));
@@ -47,13 +44,49 @@ impl Engine {
             let dial = self.0.endpoint.connect(self.0.route(route)?, INTERACT_ALPN);
             let c = timeout(Duration::from_secs(15), dial).await??;
             let (mut s, r) = c.open_bi().await?;
-            say(&mut s, &Say::Call { media: Media::Rtc }).await?;
+            say(&mut s, &first).await?;
             anyhow::Ok((c, s, r))
         };
-        let (c, mut s, mut r) = opened.await.map_err(|e| {
+        opened.await.map_err(|e| {
             let off = e.downcast_ref().is_some_and(message::speaks_neither);
             JsError::new(if off { "off" } else { "away" })
-        })?;
+        })
+    }
+}
+#[wasm_bindgen]
+impl Engine {
+    /// Whether a saved computer is in the voice room of a group.
+    pub async fn in_room(&self, route: &str, group: &str) -> Js<bool> {
+        let group = group.trim_start_matches("g:").into();
+        let (c, _s, mut r) = self.interact(route, Say::Look { group }).await?;
+        let said = timeout(Duration::from_secs(10), hear::<Say>(&mut r)).await;
+        c.close(0u32.into(), b"");
+        Ok(matches!(said, Ok(Ok(Some(Say::Inside)))))
+    }
+    /// Call a saved computer. `on` gets what it says, as JSON, and at the end
+    /// `null`. Rejects with `off` when calls are off there and with `away` when
+    /// it cannot be reached. `page` gets what there is to draw of a window that
+    /// is shown, as bytes. With a `group` it goes into the voice room of that
+    /// one, if the computer is inside, and talks with everybody there through it.
+    pub async fn voice_call(
+        &self,
+        route: &str,
+        on: Function,
+        page: Function,
+        group: Option<String>,
+    ) -> Js<VoiceCall> {
+        let first = match group {
+            None => Say::Call {
+                media: Media::Rtc,
+                quick: false,
+            },
+            Some(group) => Say::Join {
+                group: group.trim_start_matches("g:").into(),
+                media: Media::Rtc,
+                stay: (js_sys::Math::random() * f64::from(u32::MAX)) as u32,
+            },
+        };
+        let (c, mut s, mut r) = self.interact(route, first).await?;
         let (tx, mut wants) = mpsc::unbounded_channel();
         let watched = Watched::default();
         let mine = watched.clone();

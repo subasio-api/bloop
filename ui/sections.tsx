@@ -7,11 +7,12 @@ import {
   MessageCircle,
   Monitor,
   Phone,
+  Settings2,
   Smartphone,
   type LucideIcon,
 } from "lucide-react";
 import { moduleChange, OFF, WORDS, type ModuleName } from "./module-switches";
-import { callable } from "./call-view";
+import { callable, talks } from "./call-view";
 import { ReachRoom } from "./reach-room";
 import { liveOnes, reachable } from "./reach-view";
 import type { Model } from "./model";
@@ -100,7 +101,7 @@ function Steps({ of }: { of: ModuleName }) {
 
 /** One of them: how it works while it is off, who it works with while on. */
 export function Feature({ app, of }: { app: Model; of: ModuleName }) {
-  const { act } = app;
+  const { act, snap } = app;
   const [inside, setInside] = useState<string>();
   const [title, detail] = WORDS[of];
   const Icon = ICONS[of];
@@ -130,6 +131,7 @@ export function Feature({ app, of }: { app: Model; of: ModuleName }) {
       <ReachRoom
         key={inside}
         id={inside}
+        sees={!!snap?.reach?.sees}
         name={inside ? app.deviceName(inside) : "This computer"}
         back={() => setInside(undefined)}
       />
@@ -141,10 +143,13 @@ export function Feature({ app, of }: { app: Model; of: ModuleName }) {
           <h2>{title}</h2>
           <small>{detail.replace(OFF, "")}</small>
         </div>
+        {of === "interact" && (
+          <button onClick={() => app.open("Sound")}>
+            <Settings2 /> Sound
+          </button>
+        )}
       </div>
-      {of === "message" ? (
-        <Messages app={app} />
-      ) : of === "interact" ? (
+      {of === "interact" ? (
         <Calls app={app} />
       ) : (
         <Reaches app={app} open={setInside} />
@@ -221,66 +226,10 @@ const manage = (app: Model) => (
   <button onClick={() => app.open("Devices")}>Manage</button>
 );
 
-function Messages({ app }: { app: Model }) {
-  const { snap, phoneIds, openMessages, presenceLabel } = app;
-  const people = snap?.people?.people ?? [];
-  if (!people.length)
-    return (
-      <Nobody action={connect(app)}>
-        Connect a device first. Then you can write to it here.
-      </Nobody>
-    );
-  return (
-    <ul className="rows">
-      {people.map((p) => {
-        const devices = p.devices.filter((d) => !d.replaces);
-        const phone = devices.some(
-          (d) => d.kind === "phone" || phoneIds.has(d.key),
-        );
-        const unread = snap?.messages?.unread[p.id] ?? 0;
-        const may = p.effective.message;
-        return (
-          <Row
-            key={p.id}
-            icon={phone ? Smartphone : Monitor}
-            name={p.name}
-            action={
-              may ? (
-                <button
-                  aria-label={
-                    `Messages with ${p.name}` +
-                    (unread ? `, ${unread} new` : "")
-                  }
-                  onClick={() => openMessages(p.id)}
-                >
-                  <MessageCircle /> Open
-                  {unread > 0 && <span className="count">{unread}</span>}
-                </button>
-              ) : p.offered.message ? (
-                allow(app, p, "message")
-              ) : (
-                manage(app)
-              )
-            }
-          >
-            {may
-              ? snap?.messages?.typing.includes(p.id)
-                ? "Writing…"
-                : devices.map((d) => presenceLabel(d.key)).join(" · ")
-              : p.offered.message
-                ? "Not allowed to write to you yet"
-                : "Only your own devices and trusted friends can write"}
-          </Row>
-        );
-      })}
-    </ul>
-  );
-}
-
 function Calls({ app }: { app: Model }) {
   const { snap, phoneIds, act, deviceName, presenceLabel } = app;
   const all = snap?.people?.people;
-  const busy = !!snap?.call?.now && snap.call.now.state !== "ended";
+  const busy = talks(snap?.call);
   const rows = (all ?? []).flatMap((p) =>
     p.devices.filter((d) => !d.replaces).map((d) => ({ p, d })),
   );

@@ -28,8 +28,19 @@ test("a release changes the version everywhere it is written", () => {
     if (!path.endsWith(".json"))
       expect(is.replace("9.8.7", now), path).toBe(was);
   }
-  // The numeric MSI version belongs to a candidate only.
-  expect(files["src-tauri/tauri.conf.json"]).not.toContain('"wix"');
+  // The numeric MSI version belongs to a candidate only, and the rest stays as it was.
+  const path = "src-tauri/tauri.conf.json";
+  const config = JSON.parse(read(path));
+  const { wix } = config.bundle.windows;
+  const candidate = structuredClone(config);
+  candidate.bundle.windows.wix.version = "9.8.6.1";
+  const released = bumped(
+    (p: string) => (p === path ? JSON.stringify(candidate) : read(p)),
+    "9.8.7",
+  ) as Record<string, string>;
+  const { windows } = JSON.parse(released[path]).bundle;
+  expect(windows).toEqual(config.bundle.windows);
+  expect(wix.version).toBeUndefined();
 });
 
 test("the release script uses that list, and ship checks for private paths", () => {
@@ -52,7 +63,5 @@ test("the app's release notes describe this release", () => {
     "Canceling on the receiving device now always shows Canceled on the sender.",
   );
   expect(notes.join(" ")).toMatch(/Reach: .* off until you turn it on/);
-  expect(notes.join(" ")).toMatch(
-    /Calls: .* off until you turn it on/,
-  );
+  expect(notes.join(" ")).toMatch(/Calls: .* off until you turn it on/);
 });

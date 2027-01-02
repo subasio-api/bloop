@@ -7,13 +7,10 @@
 // until the new release is installed. Running transfers finish first, and
 // held files, history and devices stay on this computer untouched.
 
+import type { ReactNode } from "react";
+
 export type UpdatePhase =
-  | "idle"
-  | "checking"
-  | "downloading"
-  | "ready"
-  | "installing"
-  | "failed";
+  "idle" | "checking" | "downloading" | "ready" | "installing" | "failed";
 export type UpdateStatus = {
   phase: UpdatePhase;
   version: string;
@@ -38,10 +35,15 @@ export function percent(u: Pick<UpdateStatus, "done" | "total">) {
 }
 
 /** Why "Update and restart" waits, or "" when it may start now. */
-export function installWait(transfers: number, sharing: boolean) {
+export function installWait(
+  transfers: number,
+  sharing: boolean,
+  talking = false,
+) {
   if (transfers > 0)
     return `Waiting for ${transfers === 1 ? "1 transfer" : `${transfers} transfers`} to finish. Nothing is interrupted.`;
   if (sharing) return "Stop phone sharing to update.";
+  if (talking) return "Hang up to update.";
   return "";
 }
 
@@ -57,6 +59,7 @@ export function gateText(
   u: UpdateStatus,
   transfers = 0,
   sharing = false,
+  talking = false,
 ): GateText {
   const name = u.version ? `Bloop ${u.version}` : "A new Bloop";
   const keep =
@@ -97,7 +100,7 @@ export function gateText(
       return {
         title: `Update to ${name} to keep using Bloop`,
         detail: `This version can no longer send or pair. ${keep}`,
-        wait: installWait(transfers, sharing),
+        wait: installWait(transfers, sharing, talking),
         actions: ["update-install", "update-manual"],
       };
   }
@@ -115,21 +118,27 @@ export function UpdateGate({
   update,
   transfers,
   sharing,
+  talking = false,
   busy,
   act,
   error = "",
+  children,
 }: {
   update?: UpdateStatus;
   transfers: number;
   sharing: boolean;
+  /** Somebody is in a call or a voice room. */
+  talking?: boolean;
   /** An update operation is on its way. */
   busy: boolean;
   act: (op: UpdateOp) => void;
   /** Why the last operation was refused, as Bloop says it. */
   error?: string;
+  /** What still goes on and needs its buttons, such as a call. */
+  children?: ReactNode;
 }) {
   if (!update?.required) return null;
-  const text = gateText(update, transfers, sharing);
+  const text = gateText(update, transfers, sharing, talking);
   const p = update.phase === "downloading" ? percent(update) : null;
   return (
     <section
@@ -153,9 +162,7 @@ export function UpdateGate({
               <button
                 key={op}
                 className={i === 0 ? "primary" : undefined}
-                disabled={
-                  busy || (op === "update-install" && !!text.wait)
-                }
+                disabled={busy || (op === "update-install" && !!text.wait)}
                 onClick={() => act(op)}
               >
                 {actionLabel(op)}
@@ -164,6 +171,7 @@ export function UpdateGate({
           </div>
         )}
       </div>
+      {children}
     </section>
   );
 }

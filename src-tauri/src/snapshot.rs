@@ -131,6 +131,10 @@ pub(crate) async fn snapshot(
     let mut snapshot = json!({"update":*d.update_status.lock().unwrap(),"people":people,"sharing":sharing,"version":app.package_info().version.to_string(),"name":prefs.display_name(),"key":device_code(&n.endpoint.addr()),"id":fingerprint(n.endpoint.id()),"online":n.online(),"relayStatus":n.relay_diagnostic(),"relays":bloop_relays().iter().map(ToString::to_string).collect::<Vec<_>>(),"discovery":n.discovery_available,"presence":presence,"warnings":warnings,"pairing":*d.pairing.lock().unwrap(),"history":history,"held":held,"preparing":preparing,"peers":peers,"prefs":prefs,"folder":*n.folder.lock().unwrap(),"jobs":jobs,"args":args});
     // Which relay this computer waits on: "own", "fallback", "public" or "none".
     snapshot["home"] = json!(n.home.as_str());
+    // Left out while there is none.
+    if n.has_lane_key() {
+        snapshot["lane"] = json!(true);
+    }
     snapshot["seq"] = json!(seq);
     // The optional modules Settings may offer; left out when there are none.
     let modules = Module::offered();

@@ -4,6 +4,7 @@
 import { useState, type ReactNode } from "react";
 import { Folder } from "lucide-react";
 import { basename, clock } from "./format";
+import { GlassAllow } from "./glass-connect";
 import type { PeopleView } from "./people-view";
 
 export type Lease = {
@@ -30,6 +31,10 @@ export type Allowed = {
   runs: Run[];
   /** The program whose window it sees right now. */
   sees?: string | null;
+  /** The person here said yes to all of the screen, too. */
+  screen?: boolean;
+  /** It sees and uses all of this computer right now. */
+  uses?: boolean;
 };
 /** The agent at this computer that the person let work. */
 export type Agent = {
@@ -54,6 +59,10 @@ export type Reach = {
   devices: Allowed[];
   /** A command or a task goes on, also after the device that began it locked. */
   works?: boolean;
+  /** This computer can show a computer of the person's all of its screen. */
+  screen?: boolean;
+  /** This computer can show another one's. */
+  sees?: boolean;
   agent?: Agent | null;
   /** The keys that stop everything; missing when another app has them. */
   shortcut: string | null;
@@ -144,6 +153,15 @@ export function ReachLive({
                   : "Something that was started still runs here"}
               {busy ? ` · ${busy} command${busy === 1 ? "" : "s"} running` : ""}
             </small>
+            {live.map(
+              (d) =>
+                d.uses && (
+                  <small key={d.key}>
+                    {name(d.key)} sees and uses this whole computer now. Move
+                    the mouse to take over.
+                  </small>
+                ),
+            )}
             {live.map(
               (d) =>
                 d.sees && (
@@ -403,6 +421,7 @@ export function ReachDevice({
   phone,
   allow,
   allowAgent,
+  allowScreen,
   end,
   stopRun,
   newRecord,
@@ -415,6 +434,8 @@ export function ReachDevice({
   phone: boolean;
   allow: () => unknown;
   allowAgent: (minutes: number) => unknown;
+  /** All of the screen, or no longer. */
+  allowScreen: (yes: boolean) => unknown;
   end: () => unknown;
   stopRun: (run: string) => unknown;
   newRecord: () => unknown;
@@ -449,8 +470,9 @@ export function ReachDevice({
         {phone
           ? "your face, fingerprint or passcode"
           : "your fingerprint or password"}
-        , and it locks again after 15 minutes without use. Windows of browsers
-        and password managers are never shown.
+        , and it locks again after 15 minutes without use.
+        {!device?.screen &&
+          " Windows of browsers and password managers are never shown."}
       </small>
       {all ? (
         <button className="wide" onClick={end}>
@@ -460,6 +482,14 @@ export function ReachDevice({
         <button className="primary wide" onClick={allow}>
           Allow {name}
         </button>
+      )}
+      {all && !phone && reach.screen && (
+        <GlassAllow
+          name={name}
+          allowed={!!device?.screen}
+          uses={!!device?.uses}
+          allow={allowScreen}
+        />
       )}
       {(device ? running(device) : []).map((r) => (
         <RunLine

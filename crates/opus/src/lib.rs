@@ -1,4 +1,4 @@
-//! Opus for a voice: 48 kHz, one channel, 20 ms at a time.
+//! Opus for a voice: 48 kHz, one channel, 10 or 20 ms in a packet.
 //!
 //! Lost packets are repaired in two ways. FEC puts a rough copy of the packet
 //! before into each packet, which browsers understand too. DRED (Deep
@@ -10,8 +10,10 @@
 use std::ffi::{c_int, c_uchar};
 
 pub const RATE: usize = 48_000;
-/// Samples in one frame, 20 ms.
-pub const FRAME: usize = RATE / 50;
+/// Samples in one frame, 10 ms: what a microphone gives and speakers take.
+pub const FRAME: usize = RATE / 100;
+/// Samples in a packet of 20 ms, for browsers and older versions.
+pub const LONG: usize = 2 * FRAME;
 pub type Frame = [f32; FRAME];
 /// Larger than any packet this makes. One always fits a network packet.
 pub const PACKET: usize = 1000;
@@ -145,13 +147,14 @@ impl Encoder {
         self.set(SET_FEC, fec)?;
         self.set(SET_DRED, dred)
     }
-    pub fn encode(&mut self, frame: &Frame) -> Result<&[u8], Error> {
+    /// `FRAME` or `LONG` samples as one packet.
+    pub fn encode(&mut self, frame: &[f32]) -> Result<&[u8], Error> {
         // SAFETY: both buffers are as long as is said.
         let n = ok(unsafe {
             opus_encode_float(
                 self.st,
                 frame.as_ptr(),
-                FRAME as c_int,
+                frame.len() as c_int,
                 self.out.as_mut_ptr(),
                 PACKET as i32,
             )
@@ -193,48 +196,49 @@ impl Decoder {
         ok(unsafe { opus_decoder_ctl(this.st, SET_COMPLEXITY, 5 as c_int) })?;
         Ok(this)
     }
-    fn run(&mut self, packet: Option<&[u8]>, fec: bool, out: &mut Frame) -> Result<(), Error> {
+    fn run(&mut self, packet: Option<&[u8]>, fec: bool, out: &mut [f32]) -> Result<(), Error> {
         let (data, len) = packet.map_or((std::ptr::null(), 0), |p| (p.as_ptr(), p.len()));
-        // SAFETY: `len` is the length of `data`, `out` holds `FRAME` samples.
+        // SAFETY: `len` is the length of `data`, `out` is as long as is said.
         let n = ok(unsafe {
             opus_decode_float(
                 self.st,
                 data,
                 len as i32,
                 out.as_mut_ptr(),
-                FRAME as c_int,
+                out.len() as c_int,
                 fec.into(),
             )
         })?;
-        out[n.min(FRAME)..].fill(0.);
+        let n = n.min(out.len());
+        out[n..].fill(0.);
         Ok(())
     }
     /// The frame that is in this packet.
-    pub fn decode(&mut self, packet: &[u8], out: &mut Frame) -> Result<(), Error> {
+    pub fn decode(&mut self, packet: &[u8], out: &mut [f32]) -> Result<(), Error> {
         // To libopus an empty packet means a lost one.
-        if !sound(packet) {
+        if !sound(packet, out.len()) {
             return Err(Error(-4));
         }
         self.run(Some(packet), false, out)
     }
     /// The frame before the one in this packet, from its FEC. `false` when it
     /// has none, and then nothing changed.
-    pub fn before(&mut self, packet: &[u8], out: &mut Frame) -> bool {
+    pub fn before(&mut self, packet: &[u8], out: &mut [f32]) -> bool {
         // SAFETY: the length is that of the packet.
-        let has = sound(packet)
+        let has = sound(packet, out.len())
             && unsafe { opus_packet_has_lbrr(packet.as_ptr(), packet.len() as i32) } == 1;
         has && self.run(Some(packet), true, out).is_ok()
     }
     /// The frame that came `back` frames before the one in this packet, from
     /// its DRED. `false` when that does not reach so far.
-    pub fn earlier(&mut self, packet: &[u8], back: usize, out: &mut Frame) -> bool {
-        let offset = back * FRAME;
-        if back == 0 || offset > DRED_MOST || !sound(packet) {
+    pub fn earlier(&mut self, packet: &[u8], back: usize, out: &mut [f32]) -> bool {
+        let offset = back * out.len();
+        if back == 0 || offset > DRED_MOST || !sound(packet, out.len()) {
             return false;
         }
         let mut end = 0;
         // SAFETY: the states were made by libopus and are ours, the length is
-        // that of the packet, `out` holds `FRAME` samples.
+        // that of the packet, `out` is as long as is said.
         unsafe {
             let have = opus_dred_parse(
                 self.parser,
@@ -254,24 +258,104 @@ impl Decoder {
                     self.dred,
                     offset as i32,
                     out.as_mut_ptr(),
-                    FRAME as i32,
-                ) == FRAME as c_int
+                    out.len() as i32,
+                ) == out.len() as c_int
         }
     }
     /// Something that fits after what was heard last. It fades to silence.
-    pub fn guess(&mut self, out: &mut Frame) {
+    pub fn guess(&mut self, out: &mut [f32]) {
         if self.run(None, false, out).is_err() {
             out.fill(0.);
         }
     }
 }
-/// Whether libopus can read the start of it, and it holds exactly one frame.
+/// Samples in 10 ms for two ears, left and right in turn.
+pub const BOTH: usize = 2 * FRAME;
+const LOW_DELAY: c_int = 2051;
+
+/// All that a computer plays, for two ears, 10 ms in a packet. Without what makes
+/// voices small, so it waits 2.5 ms and not 6.5.
+pub struct MusicEncoder(Encoder);
+impl MusicEncoder {
+    pub fn new() -> Result<Self, Error> {
+        let mut e = 0;
+        // SAFETY: as in `Encoder::new`.
+        let st = unsafe { opus_encoder_create(RATE as i32, 2, LOW_DELAY, &mut e) };
+        if st.is_null() || e != 0 {
+            return Err(Error(e));
+        }
+        let mut this = Encoder {
+            st,
+            out: Box::new([0; PACKET]),
+        };
+        this.set(SET_COMPLEXITY, 8)?;
+        Ok(Self(this))
+    }
+    /// Bits a second.
+    pub fn tune(&mut self, bits: u32) -> Result<(), Error> {
+        self.0
+            .set(SET_BITRATE, bits.clamp(16_000, 256_000) as c_int)
+    }
+    pub fn encode(&mut self, both: &[f32; BOTH]) -> Result<&[u8], Error> {
+        // SAFETY: both buffers are as long as is said, two samples for each moment.
+        let n = ok(unsafe {
+            opus_encode_float(
+                self.0.st,
+                both.as_ptr(),
+                FRAME as c_int,
+                self.0.out.as_mut_ptr(),
+                PACKET as i32,
+            )
+        })?;
+        Ok(&self.0.out[..n])
+    }
+}
+pub struct MusicDecoder(*mut RawDecoder);
+// SAFETY: as for `Encoder`.
+unsafe impl Send for MusicDecoder {}
+impl MusicDecoder {
+    pub fn new() -> Result<Self, Error> {
+        let mut e = 0;
+        // SAFETY: as in `Encoder::new`.
+        let st = unsafe { opus_decoder_create(RATE as i32, 2, &mut e) };
+        if st.is_null() || e != 0 {
+            return Err(Error(e));
+        }
+        Ok(Self(st))
+    }
+    /// What is in this packet. Without one, or with one that makes no sense, something
+    /// that fits after what came last. It fades to silence.
+    pub fn decode(&mut self, packet: Option<&[u8]>, both: &mut [f32; BOTH]) {
+        let packet = packet.filter(|p| sound(p, FRAME));
+        let (data, len) = packet.map_or((std::ptr::null(), 0), |p| (p.as_ptr(), p.len()));
+        // SAFETY: `len` is the length of `data`, and there is room for two samples for
+        // each moment.
+        let done = ok(unsafe {
+            opus_decode_float(
+                self.0,
+                data,
+                len as i32,
+                both.as_mut_ptr(),
+                FRAME as c_int,
+                0,
+            )
+        });
+        both[2 * done.unwrap_or(0).min(FRAME)..].fill(0.);
+    }
+}
+impl Drop for MusicDecoder {
+    fn drop(&mut self) {
+        // SAFETY: made by libopus, freed only here.
+        unsafe { opus_decoder_destroy(self.0) }
+    }
+}
+/// Whether libopus can read the start of it, and it holds exactly this much.
 /// Everything here comes from another device.
-fn sound(packet: &[u8]) -> bool {
+fn sound(packet: &[u8], samples: usize) -> bool {
     // SAFETY: the length is that of the packet, which is not empty.
     (1..=1500).contains(&packet.len())
         && unsafe { opus_packet_get_nb_samples(packet.as_ptr(), packet.len() as i32, RATE as i32) }
-            == FRAME as c_int
+            == samples as c_int
 }
 impl Drop for Decoder {
     fn drop(&mut self) {
@@ -294,56 +378,95 @@ impl Drop for Decoder {
 mod tests {
     use super::*;
 
+    #[test]
+    fn two_ears_hear_two_things_and_a_gap_is_filled() {
+        let (mut enc, mut dec) = (MusicEncoder::new().unwrap(), MusicDecoder::new().unwrap());
+        enc.tune(128_000).unwrap();
+        // A tone on the left only.
+        let tone = |i: usize| (i as f32 * 440. * std::f32::consts::TAU / RATE as f32).sin() * 0.5;
+        let (mut both, mut out, mut loud) = ([0.; BOTH], [0.; BOTH], [0f32; 2]);
+        let power = |out: &[f32; BOTH], ear: usize| {
+            out.iter().skip(ear).step_by(2).map(|x| x * x).sum::<f32>() / FRAME as f32
+        };
+        for f in 0..50 {
+            (0..FRAME).for_each(|i| both[2 * i] = tone(f * FRAME + i));
+            let packet = enc.encode(&both).unwrap().to_vec();
+            assert!(packet.len() < 400);
+            dec.decode(Some(&packet), &mut out);
+            loud = [power(&out, 0), power(&out, 1)];
+        }
+        assert!(
+            (loud[0] - 0.125).abs() < 0.02 && loud[1] < 0.001,
+            "{loud:?}"
+        );
+        dec.decode(None, &mut out);
+        assert!(power(&out, 0) > 0.02);
+        dec.decode(Some(b"nonsense that is no packet"), &mut out);
+    }
+
     /// Something like a voice: a low buzz with overtones that comes and goes.
-    fn voice(n: usize) -> Frame {
-        std::array::from_fn(|i| {
-            let t = (n * FRAME + i) as f32 / RATE as f32;
+    fn voice(n: usize, long: usize) -> Vec<f32> {
+        let one = |i| {
+            let t = (n * long + i) as f32 / RATE as f32;
             let pitch = std::f32::consts::TAU * 140. * t;
             let loud = 0.6 + 0.4 * (std::f32::consts::TAU * 3. * t).sin();
             let buzz: f32 = (1..12).map(|h| (pitch * h as f32).sin() / h as f32).sum();
             0.15 * loud * buzz
-        })
+        };
+        (0..long).map(one).collect()
     }
-    fn energy(f: &Frame) -> f32 {
-        f.iter().map(|x| x * x).sum::<f32>() / FRAME as f32
+    fn energy(f: &[f32]) -> f32 {
+        f.iter().map(|x| x * x).sum::<f32>() / f.len() as f32
     }
-    fn packets(spare: Spare, n: usize) -> Vec<Vec<u8>> {
+    fn packets(spare: Spare, n: usize, long: usize) -> Vec<Vec<u8>> {
         let mut e = Encoder::new().unwrap();
-        e.tune(40_000, 15, spare).unwrap();
+        e.tune(if long == LONG { 40_000 } else { 64_000 }, 15, spare)
+            .unwrap();
         (0..n)
-            .map(|i| e.encode(&voice(i)).unwrap().to_vec())
+            .map(|i| e.encode(&voice(i, long)).unwrap().to_vec())
             .collect()
     }
 
     #[test]
     fn one_packet_repairs_many_before_it() {
-        let sent = packets(Spare::Dred(4), 100);
+        [LONG, FRAME].into_iter().for_each(one_repairs_many);
+    }
+    fn one_repairs_many(long: usize) {
+        let sent = packets(Spare::Dred(4), 100, long);
         assert!(sent.iter().all(|p| p.len() < 400), "small packets");
         let (mut with, mut without) = (Decoder::new().unwrap(), Decoder::new().unwrap());
-        let mut out = [0.; FRAME];
+        let mut out = vec![0.; long];
         for p in &sent[..80] {
             with.decode(p, &mut out).unwrap();
             without.decode(p, &mut out).unwrap();
         }
         let normal = energy(&out);
-        // Ten in a row are gone, and number 90 arrives.
+        // Ten in a row are gone, and the next one that describes them arrives.
+        // About four of five do.
+        let mut other = Decoder::new().unwrap();
+        let at = (90..100)
+            .find(|at| (80..90).all(|lost| other.earlier(&sent[*at], at - lost, &mut out)))
+            .unwrap();
         let mut last = (0., 0.);
         for lost in 80..90 {
-            assert!(with.earlier(&sent[90], 90 - lost, &mut out), "{lost}");
+            assert!(with.earlier(&sent[at], at - lost, &mut out), "{lost}");
             last.0 = energy(&out);
             without.guess(&mut out);
             last.1 = energy(&out);
         }
         assert!(last.0 > normal / 10., "still a voice: {last:?} of {normal}");
         assert!(last.1 < last.0 / 10., "a guess has faded: {last:?}");
-        with.decode(&sent[90], &mut out).unwrap();
-        assert!(!with.earlier(&sent[90], 60, &mut out), "not that far back");
+        with.decode(&sent[at], &mut out).unwrap();
+        assert!(
+            !with.earlier(&sent[at], 60 * LONG / long, &mut out),
+            "not that far back"
+        );
     }
     #[test]
     fn fec_repairs_the_one_before() {
-        let sent = packets(Spare::Fec, 60);
+        let sent = packets(Spare::Fec, 60, LONG);
         let mut d = Decoder::new().unwrap();
-        let mut out = [0.; FRAME];
+        let mut out = [0.; LONG];
         for p in &sent[..50] {
             d.decode(p, &mut out).unwrap();
         }
@@ -357,7 +480,7 @@ mod tests {
         let mut d = Decoder::new().unwrap();
         let mut out = [0.; FRAME];
         assert!(d.decode(&[], &mut out).is_err());
-        let good = packets(Spare::Dred(10), 60);
+        let good = packets(Spare::Dred(10), 60, FRAME);
         let mut seed = 7u32;
         for (i, p) in good.iter().enumerate() {
             let mut bad = p.clone();

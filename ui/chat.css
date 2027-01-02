@@ -1,0 +1,463 @@
+/* The computer's window while messages are open. */
+.app.chatting {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.chatting > header {
+  flex: none;
+}
+.chatting > main {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+}
+.chatting > main > :not(.chat) {
+  flex: none;
+  margin: 12px 16px;
+}
+/* What waits for an answer and is in no message on the screen. */
+.chatting .asking {
+  max-height: 40%;
+  overflow-y: auto;
+}
+.chatting .asking:empty {
+  display: none;
+}
+.chat {
+  flex: 1;
+  min-height: 300px;
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 224px;
+}
+.talks,
+.who {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 8px;
+}
+.talks {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+.chat ul,
+.chat .found ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.talks > ul {
+  flex: 1;
+}
+.talk {
+  width: 100%;
+  min-height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: left;
+  font-weight: 400;
+}
+button.talk[aria-current] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.talk small {
+  font-size: 12px;
+}
+.talk .aside {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  color: var(--muted);
+}
+.talk > button {
+  padding-inline: 10px;
+}
+.talk .count {
+  min-width: 20px;
+  font-size: 12px;
+  line-height: 20px;
+}
+.jump {
+  flex: none;
+  justify-content: flex-start;
+}
+.jump kbd {
+  margin-left: auto;
+  padding: 0 6px;
+}
+.nobody {
+  display: grid;
+  gap: 12px;
+  padding: 8px;
+}
+.chat > .who {
+  display: block;
+  margin: 0;
+  border: 0;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  padding: 14px;
+  overflow-wrap: normal;
+}
+.who h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.who li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 0;
+}
+.who li small,
+.who > small {
+  font-size: 12px;
+}
+.who > small {
+  margin-top: 12px;
+}
+.nothing {
+  grid-column: 2 / -1;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 8px;
+  max-width: 420px;
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+}
+.nothing p {
+  margin: 0;
+}
+.conversation {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.conversation > .top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px 8px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.top .avatar {
+  width: 36px;
+  height: 36px;
+  margin-right: 4px;
+}
+.top .avatar > i {
+  border-color: var(--canvas);
+}
+.top h2 {
+  font-size: 15px;
+}
+.top small {
+  margin: 0;
+  font-size: 12px;
+}
+.top input {
+  width: 180px;
+  min-width: 90px;
+  flex: 0 1 auto;
+}
+.log,
+.found {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  /* The window keeps the place itself. */
+  overflow-anchor: none;
+}
+.conversation .log {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 12px;
+}
+/* A few messages stand at the bottom, by the field. */
+.conversation .log > :first-child {
+  margin-top: auto;
+}
+.start {
+  padding: 24px 16px 8px;
+}
+.start .avatar {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 12px;
+  font-size: 22px;
+}
+.start p {
+  margin: 4px 0 0;
+}
+.found {
+  padding: 12px 16px;
+}
+.found button {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: 8px;
+  padding: 8px 12px;
+  text-align: left;
+  white-space: normal;
+  font-weight: 400;
+}
+.found small {
+  margin: 0;
+}
+.newest {
+  position: absolute;
+  z-index: 3;
+  right: 16px;
+  bottom: calc(100% + 8px);
+  background: var(--panel);
+  border-color: var(--edge);
+}
+.composer {
+  position: relative;
+  flex: none;
+  padding: 0 16px 6px;
+}
+.composer ul {
+  max-height: 132px;
+  overflow-y: auto;
+}
+.composer li,
+.answering,
+.composer.closed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.composer.closed {
+  padding-block: 10px;
+}
+.compose {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--control);
+}
+.compose:focus-within {
+  border-color: var(--focus);
+}
+.composer.over .compose {
+  border-style: dashed;
+  border-color: var(--ink);
+}
+.compose textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 200px;
+  margin: 0;
+  padding: 10px 4px;
+  border: 0;
+  background: none;
+  resize: none;
+  field-sizing: content;
+}
+.compose textarea:focus-visible {
+  outline: none;
+}
+.compose .icon {
+  min-height: 40px;
+}
+.compose .send:not(:disabled) {
+  background: var(--blue);
+  color: #fff;
+}
+.writing {
+  min-height: 18px;
+  font-size: 12px;
+}
+.attached {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.attached .grow {
+  flex: 1 1 140px;
+}
+.chat .said aside {
+  margin: 4px 0;
+  padding: 12px;
+}
+.picture .thumb {
+  display: block;
+  max-width: 100%;
+  max-height: 260px;
+  margin: 4px 0;
+  border-radius: 10px;
+}
+.jumping ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  max-height: min(400px, 50vh);
+  overflow-y: auto;
+}
+.jumping li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.jumping li[aria-selected="true"] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.jumping .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+@media (max-width: 980px) {
+  .chat {
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+  .chat > .who {
+    display: none;
+  }
+}
+@media (max-width: 750px) {
+  .chat {
+    grid-template-columns: 196px minmax(0, 1fr);
+  }
+  .top input {
+    width: 110px;
+  }
+}
+.new {
+  flex: none;
+  justify-content: flex-start;
+}
+.calls {
+  margin-bottom: 4px !important;
+  padding: 4px !important;
+  border: 1px solid var(--edge) !important;
+  border-radius: 12px;
+  background: var(--panel);
+}
+.composer .calls li {
+  justify-content: flex-start;
+  min-height: 40px;
+  padding: 2px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.calls li[aria-selected="true"] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.calls .avatar {
+  width: 28px;
+  height: 28px;
+  font-size: 13px;
+}
+.each {
+  display: grid;
+  gap: 2px;
+}
+.each li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.group {
+  display: grid;
+  gap: 8px;
+}
+.group ul,
+.choose {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.group li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 0;
+}
+.group li.left {
+  opacity: 0.7;
+}
+.group .avatar,
+.choose .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+.group .maker {
+  width: 16px;
+  color: var(--muted);
+}
+.group .sure {
+  flex: 1 0 100%;
+  display: grid;
+  gap: 6px;
+}
+.group form,
+.group .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.group form input {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+.group > small {
+  font-size: 12px;
+}
+.choose {
+  max-height: min(320px, 40vh);
+  overflow-y: auto;
+}
+.choose label {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+.new-group {
+  display: grid;
+  gap: 12px;
+}
+.new-group .primary {
+  justify-self: start;
+}

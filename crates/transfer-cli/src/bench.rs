@@ -89,7 +89,8 @@ fn options(args: &[String]) -> Result<Options> {
                 o.flow.pace = match v.as_str() {
                     "cubic" => Pace::Cubic,
                     "bbr3" => Pace::Bbr3,
-                    _ => bail!("--pace cubic|bbr3"),
+                    "steady" => Pace::Steady,
+                    _ => bail!("--pace cubic|bbr3|steady"),
                 }
             }
             _ => bail!("Unknown option {name}"),
@@ -271,6 +272,7 @@ fn local(n: &RawEndpoint, at: std::net::IpAddr) -> Result<EndpointAddr> {
 
 /// The bare link: one stream, no files, no hashing.
 async fn bare(o: &Options, net: Net, bytes: u64) -> Result<Value> {
+    let _quick = Quick::new();
     let flow = Flow {
         channels_only: net.shaped(),
         ..o.flow
@@ -511,6 +513,16 @@ fn sources(o: &Options, dir: &Path) -> Result<BTreeMap<&'static str, PathBuf>> {
             fill(&d.join(format!("{i}.dat")), n, i as u64, i % 2 == 0)?;
         }
         all.insert("small", p);
+    }
+    if want("photos") {
+        let p = dir.join("photos");
+        std::fs::create_dir_all(&p)?;
+        // 300 KB to 1 MB, like what chat apps and screenshots make.
+        for i in 0..o.small as u64 / 10 {
+            let n = 300_000 + i * 7919 % 700 * 1000;
+            fill(&p.join(format!("IMG_{i}.jpg")), n, i, false)?;
+        }
+        all.insert("photos", p);
     }
     if want("mixed") {
         let p = dir.join("mixed");

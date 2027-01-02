@@ -184,6 +184,310 @@ async fn messages_go_both_ways_in_order() {
     );
 }
 
+/// What `node` shows of the talk: words, whether edited, deleted, and signs.
+async fn shown(node: &Node, person: &str) -> Vec<(String, bool, bool, usize)> {
+    let all = node.message_thread(person, None, 99).await.unwrap();
+    all.into_iter()
+        .map(|m| (m.text, m.edited, m.gone, m.reactions.len()))
+        .collect()
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_reaches_the_other_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, to_b, to_a) = pair(dir.path(), ON, ON).await;
+    let line = |text: &str, edited, gone, signs| (text.to_owned(), edited, gone, signs);
+    for text in ["helo", "wrong place"] {
+        a.write_message(&to_b, text, None).await.unwrap();
+    }
+    soon("both arrive", async || texts(&b, &to_a).await.len() == 2).await;
+    let there = b.message_thread(&to_a, None, 99).await.unwrap();
+    let here = a.message_thread(&to_b, None, 99).await.unwrap();
+    let react = Change::React {
+        emoji: "👍".into(),
+        on: true,
+    };
+    b.alter_message(there[0].seq, react).await.unwrap();
+    let edit = Change::Edit {
+        text: "hello".into(),
+    };
+    a.alter_message(here[0].seq, edit).await.unwrap();
+    a.alter_message(here[1].seq, Change::Delete).await.unwrap();
+    let want = [line("hello", true, false, 1), line("", false, true, 0)];
+    soon("both show the same", async || {
+        shown(&a, &to_b).await == want && shown(&b, &to_a).await == want
+    })
+    .await;
+    // What b wrote about is a's: b may not change its words.
+    let not_mine = b.alter_message(there[0].seq, Change::Delete).await;
+    assert!(not_mine.is_err());
+    // Nobody is asked to look at a change as if it were a message.
+    assert_eq!(texts(&b, &to_a).await.len(), 2);
+}
+/// `node` finds the device at `route` there, without knowing whose it is.
+fn finds(node: &Node, route: &str) {
+    let (key, port) = route.split_once(' ').unwrap();
+    let at = ([127, 0, 0, 1], port.parse().unwrap()).into();
+    node.found_at(EndpointAddr::new(key.parse().unwrap()).with_ip_addr(at));
+}
+/// A made a group with B and C, who know her and not each other.
+struct Three {
+    a: Arc<Node>,
+    b: Arc<Node>,
+    c: Arc<Node>,
+    /// What A calls them, which is also their key.
+    to_b: String,
+    to_c: String,
+    group: String,
+}
+async fn three(dir: &Path) -> Three {
+    let a = bind(&dir.join("a"), ON).await;
+    let b = bind(&dir.join("b"), ON).await;
+    let c = bind(&dir.join("c"), ON).await;
+    let (to_b, to_c) = (knows(&a, &route(&b)), knows(&a, &route(&c)));
+    knows(&b, &route(&a));
+    knows(&c, &route(&a));
+    let all = [to_b.clone(), to_c.clone()];
+    let group = a.make_group("Ada", "Trip", &all).await.unwrap();
+    soon("both are in it", async || {
+        here(&b, &group).await && here(&c, &group).await
+    })
+    .await;
+    finds(&b, &route(&c));
+    finds(&c, &route(&b));
+    Three {
+        a,
+        b,
+        c,
+        to_b,
+        to_c,
+        group,
+    }
+}
+async fn here(node: &Node, group: &str) -> bool {
+    let all = node.groups().await.unwrap();
+    (all.iter()).any(|g| super::group::key(&g.id) == group && g.here)
+}
+/// What people said there, without what this device noted by itself.
+async fn said(node: &Node, group: &str) -> Vec<String> {
+    let all = node.message_thread(group, None, 999).await.unwrap();
+    let said = all.into_iter().filter(|m| m.kind == Content::TEXT);
+    said.map(|m| m.text).collect()
+}
+async fn noted(node: &Node, group: &str) -> Vec<String> {
+    let all = node.message_thread(group, None, 999).await.unwrap();
+    let news = all.into_iter().filter(|m| m.kind == store::NEWS);
+    news.map(|m| m.text).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn people_who_never_met_talk_in_a_group_and_nowhere_else() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = three(dir.path()).await;
+    let key = |n: &Node| n.endpoint.id().to_string();
+    let hello = t.b.write_message(&t.group, "hello", None).await.unwrap();
+    soon("it is with the other two", async || {
+        said(&t.a, &t.group).await == ["hello"] && said(&t.c, &t.group).await == ["hello"]
+    })
+    .await;
+    // An answer, a sign from somebody who did not write it, and a change.
+    t.c.write_message(&t.group, "hi", Some(hello))
+        .await
+        .unwrap();
+    let there = t.c.message_thread(&t.group, None, 9).await.unwrap();
+    let seq = there.iter().find(|m| m.id == hello).unwrap().seq;
+    let react = Change::React {
+        emoji: "👍".into(),
+        on: true,
+    };
+    t.c.alter_message(seq, react).await.unwrap();
+    let mine = t.b.message_thread(&t.group, None, 9).await.unwrap();
+    let seq = mine.iter().find(|m| m.id == hello).unwrap().seq;
+    let text = "hello all".to_owned();
+    t.b.alter_message(seq, Change::Edit { text }).await.unwrap();
+    for node in [&t.a, &t.b, &t.c] {
+        soon("all show the same", async || {
+            let all = node.message_thread(&t.group, None, 9).await.unwrap();
+            let first = all.iter().find(|m| m.id == hello);
+            said(node, &t.group).await == ["hello all", "hi"]
+                && first.is_some_and(|m| m.reactions.len() == 1 && m.edited)
+        })
+        .await;
+    }
+    // Nothing of it is in the talk with one person.
+    assert!(texts(&t.a, &t.to_b).await.is_empty());
+    let seen = &t.a.messages_overview().await.unwrap().unwrap();
+    assert!(seen.unread.is_empty() && seen.groups[0].group.unread == 2);
+    // That it was added and the answer. What somebody wrote is not new to them.
+    let writer = &t.b.messages_overview().await.unwrap().unwrap();
+    assert_eq!(writer.groups[0].group.unread, 2);
+    assert_eq!(noted(&t.a, &t.group).await, ["made this group"]);
+    assert_eq!(noted(&t.b, &t.group).await, ["added you to this group"]);
+    // B and C still may do nothing else with each other.
+    let (b, c) = (key(&t.b), key(&t.c));
+    assert!(t.b.write_message(&c, "psst", None).await.is_err());
+    assert!(!t.c.may(&b, people::What::Message) && !t.c.may(&b, people::What::Call));
+    let at = at(&route(&t.c));
+    let line = t.b.reach(at, vec![]).await.unwrap();
+    assert_eq!(
+        outbox::ask(&line, &Ask::Typing).await.unwrap(),
+        Answer::Refused
+    );
+    // Also not when B's Bloop would simply send it.
+    let plain = Content {
+        id: [5; 16],
+        text: "psst".into(),
+        ..Default::default()
+    };
+    let to = c.clone();
+    let messages = t.b.messages().unwrap();
+    let sealed = messages.with(move |s| {
+        let seq = s.write(std::slice::from_ref(&to), &plain, 1)?;
+        s.next(&to, seq - 1, true, store::Which::All)
+    });
+    let sealed = sealed.await.unwrap().unwrap().sealed.unwrap();
+    let id = [5; 16];
+    let take = Ask::Take { id, sealed };
+    assert_eq!(outbox::ask(&line, &take).await.unwrap(), Answer::Out);
+    assert!(t.c.message_thread(&b, None, 9).await.unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn who_is_taken_out_gets_nothing_new_and_can_come_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = three(dir.path()).await;
+    let out = [t.to_c.clone()];
+    // Only she who made it can.
+    assert!(t.b.change_group(&t.group, None, &[], &out).await.is_err());
+    let change = t.a.change_group(&t.group, Some("Trip 2"), &[], &out);
+    change.await.unwrap();
+    soon("C hears it", async || !here(&t.c, &t.group).await).await;
+    assert!(t.c.write_message(&t.group, "?", None).await.is_err());
+    t.b.write_message(&t.group, "without C", None)
+        .await
+        .unwrap();
+    t.a.write_message(&t.group, "me too", None).await.unwrap();
+    soon("A and B go on", async || {
+        said(&t.a, &t.group).await.len() == 2 && said(&t.b, &t.group).await.len() == 2
+    })
+    .await;
+    let name = async |n: &Node| n.groups().await.unwrap()[0].name.clone();
+    assert_eq!(name(&t.c).await, "Trip 2");
+    // The new name goes its own way, so a message can come before it.
+    soon("B knows the name", async || name(&t.b).await == "Trip 2").await;
+    assert!(noted(&t.c, &t.group).await.contains(&"removed you".into()));
+    assert!(said(&t.c, &t.group).await.is_empty());
+    t.a.change_group(&t.group, None, &out, &[]).await.unwrap();
+    soon("C is back", async || here(&t.c, &t.group).await).await;
+    t.c.write_message(&t.group, "back", None).await.unwrap();
+    soon("and is heard", async || {
+        said(&t.b, &t.group).await.contains(&"back".into())
+    })
+    .await;
+    assert_eq!(said(&t.c, &t.group).await, ["back"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whoever_leaves_is_gone_for_all_until_asked_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = three(dir.path()).await;
+    t.b.write_message(&t.group, "bye", None).await.unwrap();
+    t.b.leave_group(&t.group).await.unwrap();
+    assert!(!here(&t.b, &t.group).await);
+    assert!(t.b.write_message(&t.group, "?", None).await.is_err());
+    let left = async |n: &Node| {
+        let all = n.groups().await.unwrap();
+        all[0].people.iter().filter(|p| p.left).count() == 1 && all[0].here
+    };
+    soon("the others know", async || {
+        left(&t.a).await && left(&t.c).await
+    })
+    .await;
+    // What was written before still came.
+    assert_eq!(said(&t.c, &t.group).await, ["bye"]);
+    t.c.write_message(&t.group, "gone?", None).await.unwrap();
+    soon("A has it", async || said(&t.a, &t.group).await.len() == 2).await;
+    assert_eq!(said(&t.b, &t.group).await, ["bye"]);
+    // A new name does not bring anybody back, and B can clear it away.
+    t.a.change_group(&t.group, Some("Two"), &[], &[])
+        .await
+        .unwrap();
+    soon("C has it", async || {
+        t.c.groups().await.unwrap()[0].name == "Two"
+    })
+    .await;
+    assert!(!here(&t.b, &t.group).await);
+    assert!(t.c.forget_group(&t.group).await.is_err());
+    t.b.forget_group(&t.group).await.unwrap();
+    assert!(t.b.groups().await.unwrap().is_empty());
+    assert!(said(&t.b, &t.group).await.is_empty());
+    let again = [t.to_b.clone()];
+    t.a.change_group(&t.group, None, &again, &[]).await.unwrap();
+    soon("B is back", async || here(&t.b, &t.group).await).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_group_reaches_who_was_off_through_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let t = three(dir.path()).await;
+    // B and C have a line, so that what others carry can be believed.
+    t.b.write_message(&t.group, "one", None).await.unwrap();
+    soon("C has it", async || said(&t.c, &t.group).await == ["one"]).await;
+    t.c.endpoint.close().await;
+    let (c, b) = (t.to_c.clone(), t.to_b.clone());
+    drop(t.c);
+    t.b.write_message(&t.group, "two", None).await.unwrap();
+    // It is with A, who cannot read it for C but has her own copy.
+    let messages = t.a.messages().unwrap();
+    // Only once a call to C has ended without an answer, as in the test below.
+    let kept = async {
+        loop {
+            let c = c.clone();
+            if messages.with(move |s| s.held_count(&c)).await.unwrap() == 1 {
+                return;
+            }
+            sleep(Duration::from_millis(20)).await;
+        }
+    };
+    timeout(Duration::from_secs(40), kept).await.unwrap();
+    t.b.endpoint.close().await;
+    drop(t.b);
+    let back = bind(&dir.path().join("c"), ON).await;
+    knows(&back, &route(&t.a));
+    knows(&t.a, &route(&back));
+    soon("C has both, without B", async || {
+        said(&back, &t.group).await == ["one", "two"]
+    })
+    .await;
+    let two = &back.message_thread(&t.group, None, 1).await.unwrap()[0];
+    assert_eq!(two.author, b);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_is_put_in_a_group_by_somebody_they_do_not_know() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, to_b, to_a) = pair(dir.path(), ON, ON).await;
+    b.people
+        .lock()
+        .unwrap()
+        .set_tier(&to_a, Tier::Guest)
+        .unwrap();
+    let group = a
+        .make_group("Ada", "Spam", std::slice::from_ref(&to_b))
+        .await
+        .unwrap();
+    a.write_message(&group, "hey", None).await.unwrap();
+    until(&a, &group, &[(State::Waiting, Why::Refused)]).await;
+    assert!(b.groups().await.unwrap().is_empty());
+    // Once B wants to hear from A, it comes.
+    b.people
+        .lock()
+        .unwrap()
+        .set_tier(&to_a, Tier::Trusted)
+        .unwrap();
+    a.write_message(&to_b, "please", None).await.unwrap();
+    soon("B is in it", async || said(&b, &group).await == ["hey"]).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_message_waits_for_a_device_that_is_away() {
     let dir = tempfile::tempdir().unwrap();
@@ -377,18 +681,22 @@ async fn a_message_already_on_its_way_never_goes_twice_as_a_note() {
         re: None,
         text: "second".into(),
         files: None,
-        voice: None,
+        ..Default::default()
     };
     let (to, m) = (vec![to_b.clone()], a.messages().unwrap());
     m.with(move |s| s.write(&to, &content, now_ms()))
         .await
         .unwrap();
     let d = to_b.clone();
-    let next = m.with(move |s| s.next(&d, 0, true)).await.unwrap().unwrap();
+    let next = m
+        .with(move |s| s.next(&d, 0, true, store::Which::All))
+        .await
+        .unwrap()
+        .unwrap();
     let from = to_a.clone();
     let sealed = next.sealed.unwrap();
     (b.messages().unwrap())
-        .with(move |s| s.take(&from, id, &sealed, false, 1))
+        .with(move |s| s.take(&from, id, &sealed, false, false, 1))
         .await
         .unwrap();
     knows(&a, &route(&b));
@@ -479,7 +787,7 @@ async fn a_panic_while_using_the_store_does_not_lock_it_for_good() {
             .await
             .is_err()
     );
-    assert!(m.with(|s| s.waiting()).await.unwrap().is_empty());
+    assert!(m.with(|s| s.waiting(9)).await.unwrap().is_empty());
 }
 
 /// `a` and `m` are two computers of one person, and `b` is a friend's. `m`
@@ -606,13 +914,13 @@ async fn only_my_own_computer_that_agreed_holds_or_carries() {
             re: None,
             text: text.into(),
             files: None,
-            voice: None,
+            ..Default::default()
         };
         let (to, s) = (to_b.clone(), a.messages().unwrap());
         async move {
             let next = s.with(move |s| {
                 let seq = s.write(std::slice::from_ref(&to), &content, now_ms())?;
-                s.next(&to, seq - 1, true)
+                s.next(&to, seq - 1, true, store::Which::All)
             });
             let next = next.await.unwrap().unwrap();
             (next.id, next.sealed.unwrap())
@@ -777,7 +1085,7 @@ async fn files_come_with_a_message_and_only_after_a_yes() {
     std::fs::write(&file, "the plan ".repeat(50_000)).unwrap();
     let send = async |text: &str| {
         let share = list(vec![file.clone()]).unwrap();
-        a.write_files(&to_b, at(&route(&b)), share, text, None, JPEG.into())
+        a.write_files(&to_b, vec![at(&route(&b))], share, text, None, JPEG.into())
             .await
     };
     assert!(send(&"x".repeat(Extra::MESSAGE + 1)).await.is_err());
@@ -830,7 +1138,7 @@ async fn files_to_a_device_without_messages_are_an_ordinary_offer() {
     let file = dir.path().join("a.txt");
     std::fs::write(&file, "a").unwrap();
     let share = list(vec![file]).unwrap();
-    a.write_files(&to_b, at(&route(&b)), share, "see this", None, vec![])
+    a.write_files(&to_b, vec![at(&route(&b))], share, "see this", None, vec![])
         .await
         .unwrap();
     a.write_message(&to_b, "and this", None).await.unwrap();
@@ -853,7 +1161,7 @@ async fn reading_and_typing_are_told_only_to_those_chosen() {
     a.write_message(&to_b, "one", None).await.unwrap();
     until(&a, &to_b, &[DELIVERED]).await;
     assert_eq!(seen(&b).await.unread, [(to_a.clone(), 1)].into());
-    b.typing_to(&to_a).unwrap();
+    b.typing_to(&to_a).await.unwrap();
     b.read_messages(&to_a, i64::MAX).await.unwrap();
     assert!(seen(&b).await.unread.is_empty());
     sleep(Duration::from_millis(500)).await;
@@ -867,7 +1175,7 @@ async fn reading_and_typing_are_told_only_to_those_chosen() {
     choose(people::Action::Typing { person, on: true });
     a.write_message(&to_b, "two", None).await.unwrap();
     until(&a, &to_b, &[DELIVERED; 2]).await;
-    b.typing_to(&to_a).unwrap();
+    b.typing_to(&to_a).await.unwrap();
     soon("typing shows", async || {
         seen(&a).await.typing == [to_b.clone()]
     })
@@ -910,7 +1218,7 @@ async fn what_was_read_is_told_when_the_author_is_back() {
         }
         soon("nothing is left to tell", async || {
             let m = b.messages().unwrap();
-            m.with(|s| s.waiting()).await.unwrap().is_empty()
+            m.with(|s| s.waiting(9)).await.unwrap().is_empty()
         })
         .await;
         if !still {
@@ -935,7 +1243,7 @@ async fn how_fast_a_preview_is_there() {
         preview[..JPEG.len()].copy_from_slice(&JPEG);
         let begun = Instant::now();
         let share = list(vec![file]).unwrap();
-        a.write_files(&to_b, at(&route(&b)), share, "", None, preview)
+        a.write_files(&to_b, vec![at(&route(&b))], share, "", None, preview)
             .await
             .unwrap();
         while b.message_thread(&to_a, None, 99).await.unwrap().len() <= n as usize {

@@ -102,6 +102,10 @@ impl Lines {
         self.keep(device, &line)?;
         Ok(Some(text))
     }
+    /// Whether there is this line to `device`.
+    pub fn has(&self, device: &str, id: &str) -> bool {
+        (self.lines.iter()).any(|l| l.device == device && l.id == id)
+    }
     /// `device` cannot open what was sealed on this line.
     pub fn drop_line(&mut self, device: &str, id: &str) {
         self.lines.retain(|l| l.device != device || l.id != id);

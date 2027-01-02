@@ -61,6 +61,12 @@ async fn node(d: &Desktop) -> Result<Arc<Node>, String> {
 fn to(d: &Desktop, n: &Node, id: &str) -> Result<EndpointAddr, String> {
     commands::transfer::address(d, n, id).map_err(|_| "away".to_owned())
 }
+/// The engine, and the way to another computer.
+pub(crate) async fn found(d: &Desktop, id: &str) -> Result<(Arc<Node>, EndpointAddr), String> {
+    let n = node(d).await?;
+    let to = to(d, &n, id)?;
+    Ok((n, to))
+}
 async fn here(reach: Arc<Reach>, ask: Value, on: &Channel<Value>) -> &'static str {
     if ask["ask"] != "events" {
         let answer = tokio::task::spawn_blocking(move || reach.ask_here(ask)).await;

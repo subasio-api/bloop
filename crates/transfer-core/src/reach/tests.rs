@@ -1,6 +1,7 @@
 //! One device asking another, over a real connection.
 mod far;
 mod seen;
+mod whole;
 mod work;
 
 use super::*;
@@ -20,8 +21,13 @@ pub(super) const HOUR: Duration = Duration::from_secs(3600);
 const PAGE: &str = "https://192.168.1.20:8443";
 
 pub(super) async fn bind(dir: &Path, modules: Modules) -> Arc<Node> {
+    bind_behind(false, dir, modules).await
+}
+/// `wall`: its network keeps it apart from others.
+pub(super) async fn bind_behind(wall: bool, dir: &Path, modules: Modules) -> Arc<Node> {
     let flow = lab::Flow {
         alone: true,
+        wall,
         ..Default::default()
     };
     (Node::bind_lab_with(dir.join("store"), dir.join("out"), flow, modules).await)
@@ -38,8 +44,11 @@ pub(super) struct Two {
 }
 impl Two {
     pub async fn new() -> Two {
+        Two::behind(false).await
+    }
+    pub async fn behind(wall: bool) -> Two {
         let dir = tempfile::tempdir().unwrap();
-        let host = bind(&dir.path().join("host"), ON).await;
+        let host = bind_behind(wall, &dir.path().join("host"), ON).await;
         let phone = bind(&dir.path().join("phone"), Modules::NONE).await;
         let me = phone.endpoint.id().to_string();
         {

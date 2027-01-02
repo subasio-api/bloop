@@ -11,8 +11,11 @@
 //! time. A phone can call; it cannot be called.
 //!
 //! While two talk, each computer can show one of its windows ([`Node::share_window`]),
-//! which is `crate::show`. A phone can only watch.
+//! which is `crate::show`. A phone can only watch. In a room it goes to everybody
+//! ([`stage`]).
 mod lane;
+mod room;
+mod stage;
 #[cfg(test)]
 mod tests;
 
@@ -25,11 +28,13 @@ use people::What;
 use protocol::{
     INTERACT_ALPN,
     call::{Media, Say, put, take},
-    screen::{Mode, Up},
+    screen::{Down, Mark, Mode, Up},
 };
+pub use room::{RoomView, SeatView};
 use show::{Blind, Eyes, Page, Shown, Window, privacy};
+pub use stage::StageView;
 use tokio::sync::oneshot;
-pub use voice::{Sound, Tally, Voice};
+pub use voice::{Sound, Table, Tally, Voice};
 
 /// Bytes of voice that may wait to be sent, a third of a second. What is older
 /// is dropped for what is new.
@@ -73,9 +78,11 @@ pub enum Why {
     NoSound,
     /// There is no direct way to the phone.
     NoChannel,
+    /// This person went on at another device of theirs.
+    Moved,
 }
 /// What the window shows of a call.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct View {
     pub peer: String,
     pub incoming: bool,
@@ -83,6 +90,13 @@ pub struct View {
     pub why: Option<Why>,
     pub muted: bool,
     pub they_muted: bool,
+    /// Nobody is heard here right now, and nothing is said.
+    pub deaf: bool,
+    pub they_deaf: bool,
+    /// The devices that speak right now. This one is the empty one.
+    pub speaking: Vec<String>,
+    /// How loud they are here, 1 being as they are.
+    pub volume: f32,
     /// Whether there is a microphone right now. Without one the person can
     /// still listen.
     pub mic: bool,
@@ -104,6 +118,7 @@ enum Wish {
 struct Call {
     view: Mutex<View>,
     wish: watch::Sender<Wish>,
+    table: Arc<Table>,
     voice: Mutex<Option<Arc<Voice>>>,
     /// The connection while the two talk.
     link: Mutex<Option<Connection>>,
@@ -119,6 +134,12 @@ struct Watching {
 /// Everything there is of calls while the module is on.
 pub(crate) struct Calls {
     now: Mutex<Option<Arc<Call>>>,
+    /// The room this person is in. There is a call or a room, never both.
+    room: Mutex<Option<Arc<room::Room>>>,
+    /// Who is known to be in which room, while this device is not in it.
+    inside: Mutex<room::Inside>,
+    volumes: Mutex<BTreeMap<String, f32>>,
+    push: AtomicBool,
     changed: watch::Sender<u64>,
     sound: Mutex<Option<Arc<dyn Sound>>>,
     eyes: Mutex<Option<Arc<dyn Eyes>>>,
@@ -134,6 +155,10 @@ impl Default for Calls {
     fn default() -> Self {
         Self {
             now: Mutex::default(),
+            room: Mutex::default(),
+            inside: Mutex::default(),
+            volumes: Mutex::default(),
+            push: AtomicBool::new(false),
             changed: watch::channel(0).0,
             sound: Mutex::default(),
             eyes: Mutex::default(),
@@ -153,9 +178,32 @@ impl Calls {
         all.insert(id, to);
         orders
     }
-    /// Begin a call unless there is one.
+    /// Where people talk, as this person wants it.
+    fn table(&self) -> Arc<Table> {
+        let table = Table::new();
+        table.push_to_talk(self.push.load(Ordering::Relaxed));
+        table
+    }
+    fn volume(&self, who: &str) -> f32 {
+        self.volumes.lock().unwrap().get(who).copied().unwrap_or(1.)
+    }
+    /// What there is of a call or a room right now.
+    fn talks(&self) -> Option<Arc<Table>> {
+        if let Some(room) = (self.room.lock().unwrap().as_ref()).filter(|r| !r.over()) {
+            return Some(room.table.clone());
+        }
+        let now = self.now.lock().unwrap();
+        let call = now.as_ref().filter(|c| c.state() != State::Ended)?;
+        Some(call.table.clone())
+    }
+    /// Begin a call unless there is one, or a room.
     fn begin(&self, peer: &str, incoming: bool) -> Option<Arc<Call>> {
+        // In this order everywhere.
+        let room = self.room.lock().unwrap();
         let mut now = self.now.lock().unwrap();
+        if room.as_ref().is_some_and(|r| !r.over()) {
+            return None;
+        }
         if now.as_ref().is_some_and(|c| c.state() != State::Ended) {
             return None;
         }
@@ -167,6 +215,10 @@ impl Calls {
                 why: None,
                 muted: false,
                 they_muted: false,
+                deaf: false,
+                they_deaf: false,
+                speaking: vec![],
+                volume: self.volume(peer),
                 mic: true,
                 weak: false,
                 shares: None,
@@ -174,15 +226,20 @@ impl Calls {
                 watches: false,
             }),
             wish: watch::channel(Wish::Wait).0,
+            table: self.table(),
             voice: Mutex::default(),
             link: Mutex::default(),
             showing: Mutex::default(),
             watching: Mutex::default(),
         });
         *now = Some(call.clone());
-        drop(now);
+        drop((now, room));
         self.change();
         Some(call)
+    }
+    /// The room this person is in right now.
+    fn in_room(&self) -> Option<Arc<room::Room>> {
+        self.room.lock().unwrap().clone().filter(|r| !r.over())
     }
     fn change(&self) {
         self.changed.send_modify(|n| *n += 1);
@@ -245,21 +302,16 @@ impl show::Host for InCall {
 struct Over<'a>(&'a Calls, Arc<Call>, Why);
 impl Drop for Over<'_> {
     fn drop(&mut self) {
-        if let Some(voice) = self
-            .1
-            .voice
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            voice.end();
-        }
+        let voice = &self.1.voice;
+        voice.lock().unwrap_or_else(|e| e.into_inner()).take();
+        self.1.table.end();
         self.1.close_pictures();
         self.0.lane.end();
         let why = self.2;
         self.0.show(&self.1, |v| {
             v.state = State::Ended;
             (v.shares, v.watches) = (None, false);
+            v.speaking.clear();
             v.why = Some(why);
         });
     }
@@ -351,11 +403,20 @@ impl Node {
     pub fn share_window(self: &Arc<Self>, window: u32, asked: bool) -> Result<(), Blind> {
         let calls = self.calls.as_ref().ok_or(Blind::Failed)?;
         let eyes = calls.eyes.lock().unwrap().clone().ok_or(Blind::Failed)?;
-        let call = calls.now.lock().unwrap().clone().ok_or(Blind::Failed)?;
+        let room = calls.in_room();
+        let call = calls.now.lock().unwrap().clone();
+        if room.is_none() && call.is_none() {
+            return Err(Blind::Failed);
+        }
         let window = eyes.window(window).ok_or(Blind::Gone)?;
         if !privacy::may_show(&window, asked) {
             return Err(Blind::Private);
         }
+        if let Some(room) = room {
+            self.show_in_room(&room, eyes, Shown { window, asked });
+            return Ok(());
+        }
+        let call = call.ok_or(Blind::Failed)?;
         let link = call.link.lock().unwrap().clone().ok_or(Blind::Failed)?;
         let (end, ended) = watch::channel(false);
         // The one before it ends.
@@ -388,6 +449,12 @@ impl Node {
         Ok(())
     }
     pub fn stop_sharing(&self) {
+        let room = self.calls.as_ref().and_then(Calls::in_room);
+        if room.is_some_and(|room| room.stage.stop())
+            && let Some(calls) = &self.calls
+        {
+            calls.change();
+        }
         let call = self
             .calls
             .as_ref()
@@ -405,6 +472,10 @@ impl Node {
     }
     /// Say something about the window they show, such as where one points.
     pub fn on_window(&self, up: Up) {
+        if let Some(room) = self.calls.as_ref().and_then(Calls::in_room) {
+            room.stage.says(up);
+            return;
+        }
         let call = self
             .calls
             .as_ref()
@@ -453,8 +524,8 @@ impl Node {
         Some(view)
     }
     /// A call would end with the engine.
-    pub(crate) fn in_call(&self) -> bool {
-        self.call_now().is_some_and(|c| c.state != State::Ended)
+    pub fn in_call(&self) -> bool {
+        self.calls.as_ref().is_some_and(|c| c.talks().is_some())
     }
     /// How the voice arrives here, for the person who looks into it.
     pub fn call_tally(&self) -> Option<Tally> {
@@ -468,6 +539,9 @@ impl Node {
     }
     pub fn forget_call(&self) {
         if let Some(calls) = &self.calls {
+            let mut room = calls.room.lock().unwrap();
+            room.take_if(|r| r.over());
+            drop(room);
             let mut now = calls.now.lock().unwrap();
             now.take_if(|c| c.state() == State::Ended);
             drop(now);
@@ -486,16 +560,79 @@ impl Node {
     pub fn end_call(&self) {
         self.wish(Wish::End);
     }
+    /// Out of whatever this person is in, before the network starts anew.
+    pub async fn hang_up(&self) {
+        self.end_call();
+        self.leave_room();
+        // The other side hears of it first, unless that takes long.
+        let gone = async {
+            while self.in_call() {
+                sleep(Duration::from_millis(50)).await;
+            }
+        };
+        let _ = timeout(Duration::from_secs(5), gone).await;
+    }
     pub fn mute_call(&self, on: bool) {
         let Some(calls) = &self.calls else { return };
-        let Some(call) = calls.now.lock().unwrap().clone() else {
-            return;
-        };
         // At once, and before anything is said about it.
-        if let Some(voice) = call.voice.lock().unwrap().as_ref() {
-            voice.mute(on);
+        if let Some(table) = calls.talks() {
+            table.mute(on);
+            if !on {
+                table.deafen(false);
+            }
+            self.manner(&table);
         }
-        calls.show(&call, |v| v.muted = on);
+    }
+    /// Hear nobody for a while, and say nothing either.
+    pub fn deafen_call(&self, on: bool) {
+        if let Some(table) = self.calls.as_ref().and_then(Calls::talks) {
+            table.deafen(on);
+            self.manner(&table);
+        }
+    }
+    /// The window shows at once what was just chosen.
+    fn manner(&self, table: &Table) {
+        let Some(calls) = &self.calls else { return };
+        let call = calls.now.lock().unwrap().clone();
+        if let Some(call) = call.filter(|c| std::ptr::eq(&*c.table, table)) {
+            calls.show(&call, |v| (v.muted, v.deaf) = (table.muted(), table.deaf()));
+        }
+        calls.change();
+    }
+    /// How loud a device is here, now and in later calls. 1 is as it is.
+    pub fn volume_of(&self, device: &str, volume: f32) {
+        let Some(calls) = &self.calls else { return };
+        let volume = if volume.is_finite() { volume } else { 1. };
+        (calls.volumes.lock().unwrap()).insert(device.into(), volume);
+        if let Some(table) = calls.talks() {
+            table.volume(device, volume);
+        }
+        let call = calls.now.lock().unwrap().clone();
+        if let Some(call) = call {
+            calls.show(&call, |v| {
+                if v.peer == device {
+                    v.volume = volume;
+                }
+            });
+        }
+    }
+    /// Only say something while a key is held, now and in later calls.
+    pub fn push_to_talk(&self, on: bool) {
+        let Some(calls) = &self.calls else { return };
+        calls.push.store(on, Ordering::Relaxed);
+        if let Some(table) = calls.talks() {
+            table.push_to_talk(on);
+        }
+    }
+    /// The key is held, or not any more.
+    pub fn talk_key(&self, held: bool) {
+        if let Some(table) = self.calls.as_ref().and_then(Calls::talks) {
+            table.key(held);
+        }
+    }
+    /// How loud the microphone is right now, if somebody talks.
+    pub fn mic_level(&self) -> Option<f32> {
+        Some(self.calls.as_ref()?.talks()?.level())
     }
     /// Call a device. How it goes is in [`Node::call_now`].
     pub fn call(self: &Arc<Self>, to: EndpointAddr) -> Result<()> {
@@ -539,15 +676,17 @@ impl Node {
             return Why::Lost;
         };
         let mut line = Line::new(s, r);
-        if line.say(Say::Call { media: Media::Quic }).await.is_err() {
+        let quick = true;
+        let media = Media::Quic;
+        if line.say(Say::Call { media, quick }).await.is_err() {
             return Why::Lost;
         }
         let until = tokio::time::Instant::now() + RINGS + ANSWER;
-        loop {
+        let quick = loop {
             tokio::select! {
                 say = line.hear() => match say {
                     Some(Say::Ringing) => calls.show(call, |v| v.state = State::Ringing),
-                    Some(Say::Accepted) => break,
+                    Some(Say::Accepted { quick, .. }) => break quick,
                     Some(Say::Declined) => return Why::Declined,
                     Some(Say::Busy) => return Why::Busy,
                     Some(Say::Refused) => return Why::NotAllowed,
@@ -564,8 +703,8 @@ impl Node {
                     return Why::NoAnswer;
                 }
             }
-        }
-        self.talk(call, &c, line, Media::Quic).await
+        };
+        self.talk(call, &c, line, (media, quick)).await
     }
     /// Another device calls.
     pub(super) async fn take_call(self: &Arc<Self>, c: &Connection) -> Result<()> {
@@ -578,8 +717,10 @@ impl Node {
             .context("Still starting")??;
         let (s, r) = timeout(ANSWER, c.accept_bi()).await??;
         let mut line = Line::new(s, r);
-        let Some(Say::Call { media }) = timeout(ANSWER, line.hear()).await? else {
-            anyhow::bail!("Not a call");
+        let (media, quick) = match timeout(ANSWER, line.hear()).await? {
+            Some(Say::Call { media, quick }) => (media, quick && media == Media::Quic),
+            Some(say) => return self.take_room(c, line, say).await,
+            None => anyhow::bail!("Not a call"),
         };
         if !self.may(&peer, What::Call) {
             line.last(c, Say::Refused).await;
@@ -590,7 +731,7 @@ impl Node {
             return Ok(());
         };
         let mut over = Over(calls, call.clone(), Why::Lost);
-        over.2 = self.ring_here(calls, &call, c, line, media).await;
+        over.2 = self.ring_here(calls, &call, c, line, (media, quick)).await;
         Ok(())
     }
     async fn ring_here(
@@ -599,7 +740,7 @@ impl Node {
         call: &Arc<Call>,
         c: &Connection,
         mut line: Line,
-        media: Media,
+        way: (Media, bool),
     ) -> Why {
         if line.say(Say::Ringing).await.is_err() {
             return Why::Lost;
@@ -626,10 +767,11 @@ impl Node {
             line.last(c, Say::Declined).await;
             return Why::Declined;
         }
-        if line.say(Say::Accepted).await.is_err() {
+        let (quick, stay) = (way.1, None);
+        if line.say(Say::Accepted { quick, stay }).await.is_err() {
             return Why::Lost;
         }
-        self.talk(call, c, line, media).await
+        self.talk(call, c, line, way).await
     }
     /// The way for the voice. For a phone it is agreed on first.
     async fn way(
@@ -637,14 +779,18 @@ impl Node {
         calls: &Calls,
         c: &Connection,
         line: &mut Line,
-        media: Media,
+        (media, quick): (Media, bool),
     ) -> Result<Arc<Voice>, Why> {
         if media == Media::Quic {
             let out = c.clone();
             let send = move |n, opus: &[u8]| {
                 let _ = out.send_datagram(voice::seal_packet(n, opus).into());
             };
-            return Voice::new(voice::Lane::Quic, Box::new(send)).map_err(|_| Why::NoSound);
+            let lane = match quick {
+                true => voice::Lane::Quick,
+                false => voice::Lane::Quic,
+            };
+            return Voice::new(lane, Box::new(send)).map_err(|_| Why::NoSound);
         }
         let channel = calls.channels.lock().unwrap().get(&c.remote_id()).cloned();
         let Some(channel) = channel.filter(|c| !c.is_closed()) else {
@@ -688,7 +834,7 @@ impl Node {
         call: &Arc<Call>,
         c: &Connection,
         mut line: Line,
-        media: Media,
+        way: (Media, bool),
     ) -> Why {
         let Ok(calls) = self.calls() else {
             return Why::Off;
@@ -699,7 +845,7 @@ impl Node {
         let agreed = tokio::select! {
             biased;
             _ = hung_up(&mut wish) => None,
-            way = self.way(calls, c, &mut line, media) => Some(way),
+            way = self.way(calls, c, &mut line, way) => Some(way),
         };
         let voice = match agreed {
             Some(Ok(voice)) => voice,
@@ -709,26 +855,26 @@ impl Node {
                 return Why::Over;
             }
         };
-        // Muted before it began counts, and so does muting right now.
-        {
-            let mut place = call.voice.lock().unwrap();
-            voice.mute(call.view.lock().unwrap().muted);
-            *place = Some(voice.clone());
-        }
+        *call.voice.lock().unwrap() = Some(voice.clone());
+        let peer = c.remote_id().to_string();
+        let volume = calls.volume(&peer);
+        (call.table).sit(&peer, voice.clone(), way.0 == Media::Rtc, volume);
         calls.lane.begin();
         let sound = calls.sound.lock().unwrap().clone();
         let opened = tokio::task::spawn_blocking({
-            let (voice, call) = (voice.clone(), call.clone());
+            let call = call.clone();
             move || {
                 if *call.wish.borrow() == Wish::End {
                     return Err("Hung up".into());
                 }
-                sound.ok_or("No sound")?.open(voice)
+                sound.ok_or("No sound")?.open(call.table.clone())
             }
         });
         let devices = match opened.await {
             Ok(Ok(devices)) => {
-                calls.show(call, |v| (v.state, v.mic) = (State::Talking, voice.mic()));
+                calls.show(call, |v| {
+                    (v.state, v.mic) = (State::Talking, call.table.mic())
+                });
                 devices
             }
             _ => {
@@ -740,8 +886,9 @@ impl Node {
             }
         };
         *call.link.lock().unwrap() = Some(c.clone());
+        let _quick = Quick::new();
         let why = self.while_talking(calls, call, c, &mut line, &voice).await;
-        voice.end();
+        call.table.end();
         call.close_pictures();
         // Closing a device may take a moment, and nobody should wait for it.
         let closed = tokio::task::spawn_blocking(move || drop(devices));
@@ -762,7 +909,9 @@ impl Node {
         let peer = c.remote_id().to_string();
         let mut wish = call.wish.subscribe();
         let mut feel = tokio::time::interval(FEEL);
-        let (mut ticks, mut said, mut last) = (0u32, false, Instant::now());
+        let (mut ticks, mut last) = (0u32, Instant::now());
+        let mut told = Told::default();
+        let mut weak = voice::Weak::default();
         loop {
             tokio::select! {
                 packet = c.read_datagram() => match packet {
@@ -782,6 +931,7 @@ impl Node {
                     last = Instant::now();
                     match say {
                         Some(Say::Muted { on }) => calls.show(call, |v| v.they_muted = on),
+                        Some(Say::Deaf { on }) => calls.show(call, |v| v.they_deaf = on),
                         Some(Say::Heard { lost }) => voice.they_lose(lost),
                         Some(Say::Bye) => return Why::Over,
                         Some(_) => {}
@@ -793,14 +943,12 @@ impl Node {
                     if let Some(trip) = trip(c) {
                         calls.lane.feel(trip);
                     }
-                    if voice.muted() != said {
-                        said = !said;
-                        if line.say(Say::Muted { on: said }).await.is_err() {
-                            return Why::Lost;
-                        }
+                    if told.tell(line, &call.table).await.is_err() {
+                        return Why::Lost;
                     }
                     // It can be pulled out and come back.
-                    calls.show(call, |v| v.mic = voice.mic());
+                    let table = &call.table;
+                    calls.show(call, |v| (v.mic, v.speaking) = (table.mic(), table.speaking()));
                     ticks += 1;
                     if !ticks.is_multiple_of(10) {
                         continue;
@@ -813,13 +961,33 @@ impl Node {
                         return Why::Lost;
                     }
                     let lost = voice.lost();
-                    calls.show(call, |v| v.weak = lost > 10);
+                    let weak = weak.feel(lost);
+                    calls.show(call, |v| v.weak = weak);
                     if line.say(Say::Heard { lost }).await.is_err() {
                         return Why::Lost;
                     }
                 }
             }
         }
+    }
+}
+/// What the other device was told about this one.
+#[derive(Default)]
+struct Told {
+    muted: bool,
+    deaf: bool,
+}
+impl Told {
+    async fn tell(&mut self, line: &mut Line, table: &Table) -> Result<()> {
+        let (muted, deaf) = (table.muted() || table.deaf(), table.deaf());
+        if self.muted != muted {
+            line.say(Say::Muted { on: muted }).await?;
+        }
+        if self.deaf != deaf {
+            line.say(Say::Deaf { on: deaf }).await?;
+        }
+        *self = Self { muted, deaf };
+        Ok(())
     }
 }
 /// The person here wants no more of the call.

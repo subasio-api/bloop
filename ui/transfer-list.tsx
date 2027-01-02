@@ -10,7 +10,7 @@ import { size } from "./people-view";
 import { routeLabel, slowRouteHint } from "./route";
 import { IconButton } from "./controls";
 import { cmd } from "./api";
-import { timeLeft } from "./format";
+import { pace, timeLeft } from "./format";
 import type { Job, QR } from "./types";
 import type { Model } from "./model";
 
@@ -98,7 +98,7 @@ export function TransferList({ app }: { app: Model }) {
                   </div>
                   {active && j.state !== "Paused" && (
                     <div>
-                      <code>{j.speed.toFixed(1)} MB/s</code>
+                      <code>{pace(j.speed)}</code>
                       <small>
                         {j.speed > 0
                           ? timeLeft((j.total - j.done) / 1e6 / j.speed)

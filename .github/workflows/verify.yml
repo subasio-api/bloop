@@ -1,8 +1,8 @@
 name: Verify Bloop
 on:
   push:
-    branches: ['**']
-    paths-ignore: ['docs/**', '*.md']
+    branches: ["**"]
+    paths-ignore: ["docs/**", "*.md"]
   pull_request:
   workflow_dispatch:
 permissions:
@@ -12,12 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Mac desktop builds are packaged locally; GitHub's hosted macOS arm64
-        # runners repeatedly failed to acquire a runner for this repository.
-        os: [windows-latest]
+        # A Mac build for people is made and signed on the Mac that holds Bloop's
+        # certificate. GitHub's own Macs, when there is one, only check the code.
+        os: [windows-latest, ubuntu-24.04, macos-15]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev libdbus-1-dev patchelf xvfb dbus-x11 xdotool imagemagick file
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -27,16 +32,24 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: cargo fmt --all --check
-      - run: cargo check --workspace --locked
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: node scripts/say-why.mjs "cargo check --workspace --locked"
+      # One run tells all of what is wrong.
+      - if: success() || failure()
+        run: node scripts/say-why.mjs "cargo clippy --workspace --all-targets -- -D warnings"
       # Calls are judged by the millisecond, so nothing else runs beside them.
-      - run: cargo test --workspace --locked --no-fail-fast -- --skip call::tests
-      - run: cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests
-      - run: cargo build --release --locked -p transfer-cli
+      - if: success() || failure()
+        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast -- --skip call::tests"
+      - if: success() || failure()
+        run: node scripts/say-why.mjs "cargo test --workspace --locked --no-fail-fast --lib --bins -- --test-threads=1 call::tests"
+      - run: node scripts/say-why.mjs "cargo build --release --locked -p transfer-cli"
       - if: runner.os == 'macOS'
-        run: npm run tauri build -- --bundles dmg
+        run: node scripts/say-why.mjs "npm run tauri build -- --bundles app"
       - if: runner.os == 'Windows'
-        run: npm run tauri build -- --bundles nsis,msi
+        run: node scripts/say-why.mjs "npm run tauri build -- --bundles nsis,msi"
+      - if: runner.os == 'Linux'
+        run: node scripts/say-why.mjs "npm run tauri build -- --bundles deb,appimage"
+      - if: runner.os == 'Linux'
+        run: node scripts/say-why.mjs "xvfb-run -a dbus-run-session -- bash scripts/linux-try.sh"
   web:
     # The phone app's engine, both web builds and every browser check.
     runs-on: ubuntu-latest
@@ -51,9 +64,9 @@ jobs:
       # The version pinned in crates/phone/Cargo.toml.
       - run: cargo install wasm-bindgen-cli --version 0.2.130 --locked
       - run: npm ci
-      - run: sh scripts/build-web.sh
+      - run: node scripts/say-why.mjs "sh scripts/build-web.sh"
       - run: test ! -e web/dist/mock-app.html && test ! -e web/dist/request.html
       - run: npx playwright install --with-deps chromium
       # The built app, as GitHub Pages serves it.
       - run: npm run test:pages
-      - run: npm run test:e2e
+      - run: node scripts/say-why.mjs "npm run test:e2e"

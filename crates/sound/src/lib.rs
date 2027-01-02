@@ -1,7 +1,7 @@
 //! This computer's microphone and speakers, for a call.
 //!
 //! Nothing here runs or is opened until [`Devices`] is asked to, which happens
-//! when a call was accepted. All of it closes when the call ends. On the Mac
+//! when somebody begins to talk. All of it closes at the end. On the Mac
 //! the system asks the person about the microphone at that moment, once.
 //!
 //! One thread owns the devices and does the work, since the callbacks of the
@@ -15,38 +15,83 @@ use cpal::{
     SampleFormat, SizedSample, Stream, StreamConfig, SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait, StreamTrait},
 };
-use pace::{Retry, Silence};
+use pace::{Ahead, Retry, Silence};
 use ring::{Rate, Ring};
 use std::{
     sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering::Relaxed},
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
         mpsc,
     },
     thread::JoinHandle,
     time::{Duration, Instant},
 };
-use voice::{Cleaner, FRAME, Sound, Voice};
+use voice::{Cleaner, FRAME, RATE, Sound, Table};
 
-/// Sound ready for the speakers beyond what they are about to take, in frames
-/// of 20 ms. Less would tear, more would delay.
-const AHEAD: usize = 2;
+/// The most frames a system may take or give at once. Fewer are a shorter wait.
+const BITE: u32 = 256;
 
-/// The default microphone and speakers.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Devices {
+/// What the person chose.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Choice {
+    /// By [`Named::id`]. Without one, or while it is not there, it is the one
+    /// the system uses.
+    pub mic: Option<String>,
+    pub speakers: Option<String>,
     /// Leave the microphone as it is, for example with a studio device that
     /// removes its own echo.
     pub raw: bool,
 }
+/// This computer's microphone and speakers. Copies share the choice, which can
+/// change while somebody talks.
+#[derive(Clone, Default)]
+pub struct Devices(Arc<(Mutex<Choice>, AtomicU32)>);
+impl Devices {
+    pub fn choose(&self, choice: Choice) {
+        let mut now = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        if *now != choice {
+            *now = choice;
+            self.0.1.fetch_add(1, Relaxed);
+        }
+    }
+    fn chosen(&self) -> (Choice, u32) {
+        let turn = self.0.1.load(Relaxed);
+        let now = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        (now.clone(), turn)
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub id: String,
+    pub name: String,
+}
+/// The microphones and the speakers there are. It opens none of them.
+pub fn list() -> (Vec<Named>, Vec<Named>) {
+    let host = cpal::default_host();
+    let named = |d: cpal::Device| {
+        Some(Named {
+            id: d.id().ok()?.to_string(),
+            name: d.description().ok()?.name().to_owned(),
+        })
+    };
+    let mics = host.input_devices().map(|all| all.filter_map(named));
+    let speakers = host.output_devices().map(|all| all.filter_map(named));
+    (
+        mics.map(Iterator::collect).unwrap_or_default(),
+        speakers.map(Iterator::collect).unwrap_or_default(),
+    )
+}
+fn by_id(id: &Option<String>) -> Option<cpal::Device> {
+    cpal::default_host().device_by_id(&id.as_ref()?.parse().ok()?)
+}
 impl Sound for Devices {
-    fn open(&self, voice: Arc<Voice>) -> Result<Box<dyn Send>, String> {
+    fn open(&self, table: Arc<Table>) -> Result<Box<dyn Send>, String> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tell, told) = mpsc::channel();
-        let (raw, stopped) = (self.raw, stop.clone());
+        let (devices, stopped) = (self.clone(), stop.clone());
         let thread = std::thread::Builder::new()
             .name("bloop-call".into())
-            .spawn(move || run(raw, &voice, &stopped, &tell))
+            .spawn(move || run(&devices, &table, &stopped, &tell))
             .map_err(|e| e.to_string())?;
         let running = Running {
             stop,
@@ -101,9 +146,19 @@ fn on_error(gone: &Arc<AtomicBool>) -> impl FnMut(cpal::Error) + Send + 'static 
         }
     }
 }
-fn microphone() -> Result<Side> {
-    let device = cpal::default_host()
-        .default_input_device()
+/// Small bites where the device takes them.
+fn small(config: &SupportedStreamConfig) -> StreamConfig {
+    let mut small = config.config();
+    if let cpal::SupportedBufferSize::Range { min, max } = *config.buffer_size() {
+        // In time, not in samples: some have 192 kHz.
+        let bite = BITE * config.sample_rate().div_ceil(RATE as u32);
+        small.buffer_size = cpal::BufferSize::Fixed(bite.clamp(min, max.max(min)));
+    }
+    small
+}
+fn microphone(id: &Option<String>) -> Result<Side> {
+    let device = by_id(id)
+        .or_else(|| cpal::default_host().default_input_device())
         .context("No microphone")?;
     let config = device.default_input_config()?;
     let gone = Arc::new(AtomicBool::new(false));
@@ -117,15 +172,18 @@ fn microphone() -> Result<Side> {
     where
         f32: cpal::FromSample<T>,
     {
-        let (ring, config): (_, StreamConfig) = (ring.clone(), config.config());
-        let channels = usize::from(config.channels.max(1));
-        let hear = move |all: &[T], _: &cpal::InputCallbackInfo| {
-            ring.put(all.chunks_exact(channels).map(|one| {
-                let sum: f32 = one.iter().map(|x| x.to_sample::<f32>()).sum();
-                sum / channels as f32
-            }));
+        let try_with = |config: StreamConfig| {
+            let ring = ring.clone();
+            let channels = usize::from(config.channels.max(1));
+            let hear = move |all: &[T], _: &cpal::InputCallbackInfo| {
+                ring.put(all.chunks_exact(channels).map(|one| {
+                    let sum: f32 = one.iter().map(|x| x.to_sample::<f32>()).sum();
+                    sum / channels as f32
+                }));
+            };
+            device.build_input_stream(config, hear, on_error(gone), None)
         };
-        Ok(device.build_input_stream(config, hear, on_error(gone), None)?)
+        Ok(try_with(small(config)).or_else(|_| try_with(config.config()))?)
     }
     let stream = by_format!(
         config.sample_format(),
@@ -139,9 +197,9 @@ fn microphone() -> Result<Side> {
         gone,
     })
 }
-fn speakers() -> Result<Side> {
-    let device = cpal::default_host()
-        .default_output_device()
+fn speakers(id: &Option<String>) -> Result<Side> {
+    let device = by_id(id)
+        .or_else(|| cpal::default_host().default_output_device())
         .context("No speakers")?;
     let config = device.default_output_config()?;
     let gone = Arc::new(AtomicBool::new(false));
@@ -152,15 +210,18 @@ fn speakers() -> Result<Side> {
         ring: &Arc<Ring>,
         gone: &Arc<AtomicBool>,
     ) -> Result<Stream> {
-        let (ring, config): (_, StreamConfig) = (ring.clone(), config.config());
-        let channels = usize::from(config.channels.max(1));
-        let play = move |all: &mut [T], _: &cpal::OutputCallbackInfo| {
-            ring.wants(all.len() / channels);
-            for to in all.chunks_mut(channels) {
-                to.fill(T::from_sample(ring.next().unwrap_or(0.)));
-            }
+        let try_with = |config: StreamConfig| {
+            let ring = ring.clone();
+            let channels = usize::from(config.channels.max(1));
+            let play = move |all: &mut [T], _: &cpal::OutputCallbackInfo| {
+                ring.wants(all.len() / channels);
+                for to in all.chunks_mut(channels) {
+                    to.fill(T::from_sample(ring.next().unwrap_or(0.)));
+                }
+            };
+            device.build_output_stream(config, play, on_error(gone), None)
         };
-        Ok(device.build_output_stream(config, play, on_error(gone), None)?)
+        Ok(try_with(small(config)).or_else(|_| try_with(config.config()))?)
     }
     let stream = by_format!(
         config.sample_format(),
@@ -175,8 +236,9 @@ fn speakers() -> Result<Side> {
     })
 }
 
-fn run(raw: bool, voice: &Voice, stop: &AtomicBool, tell: &mpsc::Sender<Result<()>>) {
-    let mut out = match speakers() {
+fn run(devices: &Devices, table: &Table, stop: &AtomicBool, tell: &mpsc::Sender<Result<()>>) {
+    let (mut chosen, mut turn) = devices.chosen();
+    let mut out = match speakers(&chosen.speakers) {
         Ok(out) => out,
         Err(e) => {
             let _ = tell.send(Err(e));
@@ -184,8 +246,9 @@ fn run(raw: bool, voice: &Voice, stop: &AtomicBool, tell: &mpsc::Sender<Result<(
         }
     };
     // Without a microphone the person can still listen.
-    let mut mic = microphone().ok();
-    voice.set_mic(mic.is_some());
+    let mut mic = microphone(&chosen.mic).ok();
+    table.set_mic(mic.is_some());
+    let mut ahead = Ahead::default();
     let _ = tell.send(Ok(()));
     let mut cleaner = Cleaner::default();
     let (mut said, mut ready) = (Vec::with_capacity(FRAME * 4), Vec::new());
@@ -193,23 +256,40 @@ fn run(raw: bool, voice: &Voice, stop: &AtomicBool, tell: &mpsc::Sender<Result<(
     let mut silence = Silence::default();
     let (mut out_again, mut mic_again) = (Retry::new(now), Retry::new(now));
     while !stop.load(Relaxed) {
+        if devices.0.1.load(Relaxed) != turn {
+            let before = std::mem::replace(&mut chosen, devices.chosen().0);
+            turn = devices.chosen().1;
+            if before.speakers != chosen.speakers
+                && let Ok(new) = speakers(&chosen.speakers)
+            {
+                out = new;
+            }
+            if before.mic != chosen.mic {
+                // Two at once may be the same device.
+                drop(mic.take());
+                mic = microphone(&chosen.mic).ok();
+            }
+        }
+        let raw = chosen.raw;
         // The person took off a headset: go on with what there is now.
         if out_again.due(out.gone.load(Relaxed), Instant::now()) {
-            if let Ok(new) = speakers() {
+            if let Ok(new) = speakers(&chosen.speakers) {
                 out = new;
             }
             out_again.tried(Instant::now());
         }
         mic.take_if(|m| m.gone.load(Relaxed));
         if mic_again.due(mic.is_none(), Instant::now()) {
-            mic = microphone().ok();
+            mic = microphone(&chosen.mic).ok();
             mic_again.tried(Instant::now());
         }
-        voice.set_mic(mic.is_some());
+        table.set_mic(mic.is_some());
         // The speakers set the pace.
-        while out.ring.short(AHEAD * out.rate.to as usize / 50) {
+        let ready_for = ahead.after(out.ring.torn(), Instant::now());
+        let ready_for = ready_for.as_micros() as usize * out.rate.to as usize / 1_000_000;
+        while out.ring.short(ready_for) {
             let mut frame = [0.; FRAME];
-            voice.hear(&mut frame);
+            table.hear(&mut frame);
             if !raw {
                 cleaner.heard(&frame);
             }
@@ -233,8 +313,8 @@ fn run(raw: bool, voice: &Voice, stop: &AtomicBool, tell: &mpsc::Sender<Result<(
             if !raw {
                 cleaner.clean(&mut frame);
             }
-            voice.say(&frame);
+            table.say(&frame);
         }
-        std::thread::sleep(Duration::from_millis(3));
+        std::thread::sleep(Duration::from_millis(2));
     }
 }

@@ -4,6 +4,7 @@ mod files;
 pub mod hold;
 #[doc(hidden)]
 pub mod lab;
+pub mod lane;
 pub mod message;
 pub mod modules;
 mod notes;
@@ -13,8 +14,21 @@ mod presence;
 pub mod reach;
 pub mod settings_file;
 pub mod show;
+/// Kept while files move. Windows wakes programs only every 16 ms unless one asks for
+/// more, and what is sent waits for exactly that: a line of 100 Mbit/s carried half.
+pub struct Quick(#[cfg(windows)] glass::win::Awake);
+impl Quick {
+    #[expect(clippy::new_without_default, reason = "it does something")]
+    pub fn new() -> Self {
+        Self(
+            #[cfg(windows)]
+            glass::win::Awake::new(),
+        )
+    }
+}
 mod tree;
 pub mod update;
+mod ways;
 mod wire;
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as B64};
@@ -53,7 +67,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -61,6 +75,15 @@ use tokio::{
     sync::{mpsc, watch},
     time::{sleep, timeout},
 };
+/// Where a test build writes down how it goes, so that nobody has to guess what went
+/// wrong on two computers. In others nothing is ever set here, and nothing written.
+/// Never names, keys or addresses.
+pub static NOTES: std::sync::OnceLock<fn(&str)> = std::sync::OnceLock::new();
+pub(crate) fn note(text: impl FnOnce() -> String) {
+    if let Some(write) = NOTES.get() {
+        write(&text());
+    }
+}
 pub fn home() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(std::env::temp_dir)
@@ -181,6 +204,11 @@ pub struct Job {
     pub action: watch::Sender<Action>,
     sample: Mutex<(Instant, u64)>,
     moved: Mutex<Instant>,
+    /// Bytes of pieces that are not whole yet. Shown, but not counted.
+    arriving: AtomicU64,
+    /// What went out, and how much of it was there before, once the receiver itself says
+    /// how much it has. Only that is shown then.
+    sent: Mutex<Option<(u64, u64)>>,
     /// Sender and manifest of a transfer that is being saved here.
     incoming: Mutex<Option<(String, String)>>,
     /// The held transfer being filled and not yet confirmed. It outlives a
@@ -204,6 +232,8 @@ impl Job {
             }),
             sample: Mutex::new((Instant::now(), 0)),
             moved: Mutex::new(Instant::now()),
+            arriving: AtomicU64::new(0),
+            sent: Mutex::new(None),
             incoming: Mutex::new(None),
             holding: Mutex::new(None),
             files: Default::default(),
@@ -215,7 +245,14 @@ impl Job {
         })
     }
     pub fn snapshot(&self) -> Progress {
-        let mut p = self.info.lock().unwrap().clone();
+        let mut p = {
+            let info = self.info.lock().unwrap();
+            let mut p = info.clone();
+            if matches!(p.state.as_str(), "Transferring" | "Holding") {
+                p.done = self.so_far(&info);
+            }
+            p
+        };
         if p.state == "Transferring"
             && p.done < p.total
             && self.moved.lock().unwrap().elapsed() > Duration::from_secs(3)
@@ -265,21 +302,39 @@ impl Job {
         self.info.lock().unwrap().state = state.into();
         self.changed.notify_waiters()
     }
+    /// Everything that is there, with the pieces that are not whole yet.
+    fn so_far(&self, p: &Progress) -> u64 {
+        let all = p.done + self.arriving.load(Ordering::Relaxed);
+        all.min(p.total.max(p.done))
+    }
     fn update(&self, n: u64, resumed: bool) {
-        *self.moved.lock().unwrap() = Instant::now();
         let mut p = self.info.lock().unwrap();
+        if let Some((sent, before)) = &mut *self.sent.lock().unwrap() {
+            *sent += n;
+            *before += if resumed { n } else { 0 };
+            return;
+        }
         p.done += n;
         if resumed {
-            p.resumed += n
+            p.resumed += n;
+            self.sample.lock().unwrap().1 += n;
         }
+        self.feel(&mut p);
+    }
+    /// Something moved: how fast is it?
+    fn feel(&self, p: &mut Progress) {
+        *self.moved.lock().unwrap() = Instant::now();
         let mut s = self.sample.lock().unwrap();
-        if resumed {
-            s.1 += n
-        }
         let t = s.0.elapsed().as_secs_f64();
         if t >= 0.25 {
-            p.speed = p.done.saturating_sub(s.1) as f64 / t / 1e6;
-            *s = (Instant::now(), p.done);
+            let all = self.so_far(p);
+            let now = all.saturating_sub(s.1) as f64 / t / 1e6;
+            // Even, so that it can be read, but there at once when it begins.
+            p.speed = match now > p.speed * 2. {
+                true => now,
+                false => now + (p.speed - now) * (-t).exp(),
+            };
+            *s = (Instant::now(), all);
             if let Some(c) = self.conn.lock().unwrap().as_ref() {
                 (p.route, p.rtt) = presence::connection_path(c);
             }
@@ -400,6 +455,10 @@ pub struct Node {
     pub endpoint: Endpoint,
     /// Direct channels to phones. Browsers cannot use the ordinary routes.
     direct: Direct,
+    expected: reach::whole::Expected,
+    lanes: lane::Lanes,
+    /// Where files make room for a voice or a screen.
+    lane: Option<Arc<call::Lane>>,
     pub peers: Map<Peer>,
     discovered: watch::Sender<EndpointId>,
     presence: Map<presence::Entry>,
@@ -494,6 +553,10 @@ async fn open_endpoint(
         DIRECT_ALPN.to_vec(),
         NOTE_ALPN.to_vec(),
     ]);
+    #[cfg(test)]
+    if flow.wall {
+        builder = builder.path_selector(Arc::new(lab::Wall));
+    }
     let endpoint = builder
         .secret_key(secret)
         .add_custom_transport(Arc::new(direct.clone()))
@@ -649,8 +712,13 @@ impl Node {
         if own_dropped {
             home = protocol::settle_home(home, false);
         }
-        let calls = modules.on(Module::Interact).then(call::Calls::default);
-        let lane = calls.as_ref().map(|c| c.lane.clone());
+        let lane = (modules.on(Module::Interact) || modules.on(Module::Reach))
+            .then(Arc::<call::Lane>::default);
+        let calls = modules.on(Module::Interact).then(|| {
+            let mut calls = call::Calls::default();
+            calls.lane = lane.clone().unwrap_or_default();
+            calls
+        });
         let (mut endpoint, mut direct) =
             open_endpoint(secret.clone(), home, flow, modules, lane.as_ref()).await?;
         if home == protocol::Home::Own {
@@ -693,6 +761,8 @@ impl Node {
             discovered: watch::channel(endpoint.id()).0,
             endpoint,
             direct,
+            expected: Default::default(),
+            lanes: Default::default(),
             peers: Default::default(),
             presence: Default::default(),
             discovery_available,
@@ -724,9 +794,13 @@ impl Node {
             modules,
             messages,
             calls,
+            lane,
             reach: watch::channel(None).0,
             reaching: Default::default(),
         });
+        if node.modules.on(Module::Reach) {
+            node.find_lane_key();
+        }
         if node.messages.is_some() {
             tokio::spawn(node.clone().send_messages());
         }
@@ -773,6 +847,11 @@ impl Node {
                         } else if c.alpn() == protocol::REACH_ALPN {
                             if let Err(e) = n.take_reach(&c).await {
                                 eprintln!("Request not answered: {e:#}");
+                            }
+                            c.close(0u32.into(), b"");
+                        } else if c.alpn() == glass::wire::ALPN {
+                            if let Err(e) = n.take_screen(&c).await {
+                                eprintln!("Screen not shown: {e:#}");
                             }
                             c.close(0u32.into(), b"");
                         } else if c.alpn() == protocol::INTERACT_ALPN {

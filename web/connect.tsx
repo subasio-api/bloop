@@ -2,6 +2,7 @@
 // shows one itself. Nothing is saved before the person compared the safety ID.
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
+import { useAwake } from "./awake";
 import type { Bloop, Device } from "./bloop";
 import { safety, tidy } from "./flow";
 import { Offline } from "./network";
@@ -235,6 +236,7 @@ function ShowCode({
   const [code, setCode] = useState("");
   const [problem, setProblem] = useState("");
   const [turn, setTurn] = useState(0);
+  useAwake(!!code);
   useEffect(() => {
     let live = true;
     let stop = () => {};

@@ -4,7 +4,8 @@ import { ReachDevice, ReachLive } from "./reach-view";
 
 /** The sign, on the main window and above every dialog. */
 export function ReachSign({ app }: { app: Model }) {
-  const { snap, act, modal, deviceName, openReach } = app;
+  const { snap, act, deviceName, openReach } = app;
+  const modal = !!app.modal || app.gated;
   return (
     <ReachLive
       reach={snap?.reach}
@@ -42,6 +43,7 @@ export function ReachDialog({ app }: { app: Model }) {
           JSON.stringify({ id, may: "run", minutes, folder }),
         );
       }}
+      allowScreen={(yes) => act("reach-screen", JSON.stringify({ id, yes }))}
       end={() => act("reach-end", id)}
       stopRun={(run) => act("reach-run-stop", run)}
       newRecord={() => act("reach-record")}

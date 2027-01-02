@@ -1,0 +1,421 @@
+/* Messages. The first part is the same on the computer and on the phone; the
+   colors come from whoever shows it. */
+.lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: block;
+}
+.lines > .day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 20px 16px 4px;
+}
+.lines > .day::before,
+.lines > .day::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.lines > .day > * {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.lines > .fresh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 16px 0;
+  color: var(--bad);
+  font-size: 12px;
+  font-weight: 650;
+}
+.lines > .fresh::before {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: currentColor;
+}
+.said {
+  position: relative;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 14px;
+  padding: 1px 16px;
+  scroll-margin: 60px;
+}
+.said.first {
+  margin-top: 14px;
+}
+.lines > .day + .said.first,
+.lines > .fresh + .said.first {
+  margin-top: 6px;
+}
+.said:focus {
+  outline: none;
+}
+.said:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+.said.sought {
+  background: color-mix(in srgb, var(--focus) 14%, transparent);
+  border-radius: 8px;
+}
+.said > time {
+  justify-self: end;
+  font-size: 11px;
+  line-height: 21px;
+  white-space: nowrap;
+  color: var(--muted);
+  opacity: 0;
+}
+.said .body {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 4px;
+}
+.said .body > * {
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.said .from {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+.said small {
+  margin: 0;
+}
+.said .gone {
+  font-style: italic;
+  color: var(--muted);
+}
+.said .edited {
+  font-size: 11px;
+}
+.said blockquote {
+  margin: 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--edge);
+}
+.said blockquote span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--muted);
+}
+.said .stands {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.said .stands small {
+  font-size: 12px;
+}
+/* What somebody wrote. */
+.rich {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rich p,
+p.rich {
+  margin: 0;
+  color: inherit;
+  white-space: pre-wrap;
+}
+.rich.jumbo {
+  font-size: 40px;
+  line-height: 1.2;
+}
+.rich a {
+  color: var(--focus);
+}
+.rich code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  font-size: 0.92em;
+}
+.rich pre {
+  max-width: 100%;
+  margin: 4px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  font:
+    13px/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  overflow-wrap: normal;
+}
+.rich q {
+  display: block;
+  quotes: none;
+  margin: 2px 0;
+  padding-left: 10px;
+  border-left: 3px solid var(--edge);
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.avatar {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.avatar.tone-0 {
+  background: #5b4bb5;
+}
+.avatar.tone-1 {
+  background: #1c6f54;
+}
+.avatar.tone-2 {
+  background: #96451c;
+}
+.avatar.tone-3 {
+  background: #9a3868;
+}
+.avatar.tone-4 {
+  background: #22639a;
+}
+.avatar.tone-5 {
+  background: #655d1e;
+}
+.avatar > i {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 3px solid var(--panel);
+  background: var(--ok);
+}
+/* What was put on a message. The press area is larger than the sign. */
+.signs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.said .signs {
+  margin: -4px 0;
+}
+.signs button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 1;
+}
+.signs button > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  font-size: 14px;
+}
+.signs b {
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.signs button:hover:not(:disabled) > span {
+  border-color: var(--edge);
+}
+.signs button[aria-pressed="true"] > span {
+  border-color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 16%, var(--panel));
+}
+.sure,
+.editing > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sure > small {
+  flex-basis: 100%;
+}
+.said .editing {
+  width: 100%;
+  display: grid;
+  gap: 8px;
+}
+.editing textarea {
+  width: 100%;
+  min-height: 44px;
+  max-height: 40vh;
+  margin: 0;
+  padding: 10px 12px;
+  resize: none;
+  field-sizing: content;
+}
+/* A computer: the choices come with the pointer, or with the Tab key. */
+.lines:not(.touch) .tools {
+  position: absolute;
+  z-index: 2;
+  top: -20px;
+  right: 16px;
+  display: flex;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--panel);
+  opacity: 0;
+  pointer-events: none;
+}
+.lines:not(.touch) .tools button {
+  border: 0;
+  border-radius: 9px;
+}
+.tools .sign {
+  font-size: 18px;
+}
+.tools button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--focus) 16%, var(--panel));
+}
+.lines:not(.touch) .said:hover,
+.lines:not(.touch) .said:focus-within {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+}
+.lines:not(.touch) .said.sought:hover {
+  background: color-mix(in srgb, var(--focus) 14%, transparent);
+}
+.lines:not(.touch) .said:hover > .tools,
+.lines:not(.touch) .said:focus-within > .tools {
+  opacity: 1;
+  pointer-events: auto;
+}
+.said:hover > time,
+.said:focus-within > time {
+  opacity: 1;
+}
+/* A phone: they open under the message. */
+.touch .said {
+  grid-template-columns: 36px minmax(0, 1fr) 44px;
+  column-gap: 10px;
+  padding: 1px 4px;
+}
+.touch .avatar {
+  width: 36px;
+  height: 36px;
+}
+.touch .said > time {
+  visibility: hidden;
+}
+.touch .more {
+  align-self: start;
+  width: 44px;
+  min-height: 44px;
+  margin: -6px 0;
+  padding: 0;
+  color: var(--muted);
+}
+.touch .signs button {
+  min-width: 44px;
+  min-height: 44px;
+}
+.touch .tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0;
+}
+.touch .tools button {
+  min-width: 48px;
+  min-height: 48px;
+  gap: 6px;
+}
+.emoji {
+  position: fixed;
+  z-index: 30;
+  inset: auto;
+  width: min(352px, calc(100vw - 16px));
+  margin: 0;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+}
+.emoji input {
+  width: 100%;
+  min-height: 40px;
+  margin: 0 0 8px;
+}
+.emoji > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  max-height: 260px;
+  overflow-y: auto;
+}
+.emoji > div button {
+  min-width: 0;
+  min-height: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 22px;
+}
+.emoji > div button:hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.emoji small {
+  grid-column: 1 / -1;
+  padding: 8px;
+}
+.avatar.many {
+  border-radius: 30%;
+}
+.lines > .news {
+  margin: 6px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+.lines > .news time {
+  font-size: 12px;
+}
+.lines > .news:focus {
+  outline: none;
+}
+.said.called {
+  background: color-mix(in srgb, var(--focus) 10%, transparent);
+  box-shadow: inset 3px 0 var(--focus);
+}
+.call-name {
+  padding: 0 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--focus) 18%, transparent);
+  font-weight: 600;
+}

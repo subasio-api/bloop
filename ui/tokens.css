@@ -939,154 +939,6 @@ aside[role="alert"] small {
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-dialog.talk {
-  width: min(600px, 92vw);
-}
-.messages {
-  display: flex;
-  flex-direction: column;
-  height: min(620px, calc(100vh - 170px));
-}
-.messages input[type="search"] {
-  margin-top: 0;
-  flex: none;
-}
-.messages ol,
-.composer ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.log,
-.found {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  /* The window keeps the place itself. */
-  overflow-anchor: none;
-  padding: 4px;
-}
-.log > .plain {
-  width: 100%;
-}
-.log li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 8px;
-}
-.log li.mine {
-  flex-direction: row-reverse;
-}
-.log h3 {
-  flex-basis: 100%;
-  margin: 12px 0 4px;
-  font-size: 13px;
-  text-align: center;
-  color: var(--muted);
-}
-.bubble {
-  max-width: calc(100% - 48px);
-  min-width: 0;
-  padding: 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-}
-.mine .bubble {
-  background: color-mix(in srgb, var(--panel), var(--ink) 6%);
-}
-.sought .bubble {
-  border-color: var(--focus);
-}
-.bubble small,
-.bubble .message {
-  margin: 0;
-}
-.bubble blockquote {
-  margin: 4px 0;
-  padding-left: 8px;
-  border-left: 2px solid var(--edge);
-}
-.bubble blockquote span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  color: var(--muted);
-}
-.stands,
-.attached {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-.attached .grow {
-  flex: 1 1 140px;
-}
-/* The bubble is already its frame. */
-.bubble aside {
-  margin: 4px 0;
-  padding: 0;
-  border: none;
-  background: none;
-}
-.picture .thumb {
-  display: block;
-  max-width: 100%;
-  max-height: 200px;
-  margin: 6px 0;
-  border-radius: 8px;
-}
-.found button {
-  display: block;
-  width: 100%;
-  height: auto;
-  margin-top: 8px;
-  padding: 8px 12px;
-  text-align: left;
-  white-space: normal;
-  font-weight: 400;
-}
-.found small {
-  margin: 0;
-}
-.writing {
-  flex: none;
-  min-height: 20px;
-}
-.composer {
-  flex: none;
-}
-.composer li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-width: 0;
-}
-.messages .line.answering {
-  margin: 0;
-}
-.compose {
-  display: flex;
-  align-items: flex-end;
-  gap: 8px;
-}
-.compose textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  max-height: 140px;
-  margin: 0;
-  padding: 10px 12px;
-  resize: none;
-  field-sizing: content;
-}
-.compose button {
-  min-height: 44px;
-}
 .voice {
   display: flex;
   flex-wrap: wrap;
@@ -1369,6 +1221,43 @@ aside.call[role="alert"] {
   height: calc(100vh - 210px);
   min-height: 420px;
 }
+/* The way to the whole screen is one row, and the field below stays in sight. */
+.glass-way {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 64px;
+  margin-bottom: 16px;
+}
+.glass-way > div {
+  flex: 1;
+  min-width: 0;
+}
+.glass-way small {
+  display: block;
+}
+.glass-way > .glass-beside {
+  flex: none;
+}
+.glass-beside label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  white-space: nowrap;
+}
+.glass-way select {
+  min-height: 40px;
+  padding: 0 32px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background-color: var(--control);
+  color: var(--ink);
+}
+.reach-room .glass-way ~ .rm:not(.rm-model) {
+  height: calc(100vh - 290px);
+  min-height: 340px;
+}
 .reach-room .heading {
   gap: 8px;
 }
@@ -1395,4 +1284,21 @@ details.reach-part > summary {
 }
 details.reach-part {
   margin-top: 8px;
+}
+/* Safari's engine, which the Mac app uses, draws a menu of its own that ignores
+   height and padding. The arrow is two gradients, because no image may load. */
+select:not(#_) {
+  -webkit-appearance: none;
+  appearance: none;
+  font: inherit;
+  text-overflow: ellipsis;
+  padding-right: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position:
+    right 17px center,
+    right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
 }

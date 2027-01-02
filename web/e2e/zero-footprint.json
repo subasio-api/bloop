@@ -230,6 +230,8 @@
   "      option value=\"dark\" Dark",
   "    label  Start in tray at login",
   "     input type=\"checkbox\"",
+  "    label  “Send with Bloop” in the menu of files",
+  "     input checked=\"\" type=\"checkbox\"",
   "    form class=\"line\"",
   "     input aria-label=\"This computer’s nearby name\" maxlength=\"40\" name=\"alias\" placeholder=\"Test Mac\"",
   "     button  Set nearby name",

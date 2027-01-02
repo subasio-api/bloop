@@ -1,10 +1,11 @@
 [
-  "Send, Messages, Calls and Reach now each have a place at the top of the window, with how it works and who it works with.",
-  "The phone app has tabs and settings, and two phones can connect and send each other files and messages.",
-  "Messages: write to your own devices and to friends you trust, reply, search and send files in one place, encrypted all the way to their devices. It is off until you turn it on.",
-  "On your phone, Messages also records voice notes, which go out while you speak. Turn it on under Messages.",
-  "Reach: check on this computer from your own phone, use one of its windows, and run commands you approve there. It is off until you turn it on, nothing is allowed until you allow it, and one shortcut stops it all.",
-  "Let an agent help: an agent you already use on this computer, such as Claude Code, can read your windows through Reach, and you approve each click, text and command on your phone. Take over whenever you like.",
-  "Calls: call people you trust and show them one window, with small text kept sharp. Password managers are never shown. It is off until you turn it on.",
+  "Much faster on real networks: busy Wi-Fi, phone networks and lines that lose packets no longer slow a transfer down the way they did. Both devices need this version.",
+  "Send with Bloop is in the menu of your files: in Explorer, in Finder and in the file managers of GNOME and KDE. Choose as many as you like.",
+  "In the background Bloop is one small program now, without a hidden window, and it starts with your computer so that files can arrive. Settings can turn that off.",
+  "Messages: write to your own devices and to people you trust, alone or in groups, with reactions, edits, search, voice notes and files. It is off until you turn it on.",
+  "Calls: call people you trust, or talk in the voice room of a group, and show one window to everybody there. Password managers are never shown. It is off until you turn it on.",
+  "Glass: use another Windows computer of your own as if you sat in front of it, with sound, copy and paste.",
+  "Reach: tell your own computers what to do and approve what matters. It is off until you turn it on, and one shortcut stops it all.",
+  "Updates install themselves while nobody has Bloop open and nothing is moving.",
   "Canceling on the receiving device now always shows Canceled on the sender."
 ]

@@ -1,6 +1,7 @@
 // Pure decisions behind Bloop Message: who can be written to, what is said
 // about a message, and which transfer a message's files belong to. The core
 // decides what happens; this only puts it in words, so a test needs no window.
+import { plain } from "./rich";
 import type { Person } from "./people-view";
 import { expiryText } from "./people-rules";
 import type { Held, Job } from "./types";
@@ -16,7 +17,11 @@ export type Delivery = {
     | "noting"
     | "unsure"
     | "noted"
-    | "read";
+    | "read"
+    /** It cannot be done there: that Bloop is too old. */
+    | "unable"
+    /** It is not in the group. */
+    | "out";
   why: "away" | "refused" | "too-long" | "too-old" | "off";
   expires: number;
 };
@@ -24,8 +29,9 @@ export type MessageFiles = {
   /** The transfer's id, as jobs, held files and history name it. */
   transfer: string;
   to: string;
-  /** They were sent to this very computer. */
-  here: boolean;
+  /** They were sent to this very computer. In a group they went to one device
+   *  of everybody, and nobody says which. */
+  here: boolean | null;
   name: string;
   count: number;
   total: number;
@@ -40,17 +46,63 @@ export type Message = {
   known: boolean;
   text: string;
   at: number;
-  quote: { mine: boolean; text: string } | null;
+  quote: { mine: boolean; text: string; author?: string } | null;
+  /** Something that happened in a group, such as that somebody left. */
+  news?: boolean;
   to: Delivery[];
   files: MessageFiles | null;
+  edited: boolean;
+  /** Its author deleted it. */
+  gone: boolean;
+  reactions: Reaction[];
+  /** For one of mine that was edited or deleted: how that stands. */
+  follows: Delivery[];
   /** Something spoken, as far as it is here. Its id is the message's. */
   voice?: Voice | null;
 };
+/** Something done to a message that was sent before. */
+export type Change =
+  | { do: "react"; emoji: string; on: boolean }
+  | { do: "edit"; text: string }
+  | { do: "delete" };
+/** `by` names the devices, and is empty for this one. */
+export type Reaction = { emoji: string; by: string[] };
+/** The same signs together, in the order they came. */
+export function gathered(signs: { by: string; emoji: string }[]): Reaction[] {
+  const all = new Map<string, string[]>();
+  for (const s of signs) all.set(s.emoji, [...(all.get(s.emoji) ?? []), s.by]);
+  return [...all].map(([emoji, by]) => ({ emoji, by }));
+}
 /** What a message is called where it is only mentioned. */
 export const mention = (m: Pick<Message, "text" | "files" | "voice">) =>
-  m.text || m.files?.name || (m.voice ? "Voice note" : "");
+  plain(m.text) || m.files?.name || (m.voice ? "Voice note" : "");
+/** A group as the core tells of it. */
+export type GroupView = {
+  /** Stands for it wherever a person's id could. */
+  key: string;
+  name: string;
+  turn: number;
+  /** This computer made it, so it says who is in it. */
+  mine: boolean;
+  /** Whether this person is in it still. */
+  here: boolean;
+  muted: boolean;
+  unread: number;
+  /** The first one made it. */
+  people: {
+    name: string;
+    devices: string[];
+    me: boolean;
+    maker: boolean;
+    left: boolean;
+  }[];
+  /** Devices. */
+  typing: string[];
+  there: string[];
+};
 /** What the snapshot says while messages are on. */
 export type Overview = {
+  groups?: GroupView[];
   changes: number;
   unread: Record<string, number>;
   typing: string[];
@@ -112,6 +164,27 @@ export function standing(to: Delivery[], who: string, now: number): Standing {
   return { text: `${why} · ${expiryText(d.expires, now)}` };
 }
 
+/** What is left to say about an edit or a deletion of mine: nothing once it
+ *  arrived everywhere. */
+export function following(
+  m: Pick<Message, "gone" | "follows">,
+  who: string,
+): string {
+  const at = (s: Delivery["state"]) => m.follows.some((d) => d.state === s);
+  if (at("unable"))
+    return `Deleted here. ${who} has an older Bloop and can still see it.`;
+  if (at("noted") || at("unsure")) return "";
+  if (at("expired"))
+    return m.gone
+      ? `Deleted here. ${who} wasn’t there, and can still see it.`
+      : `${who} wasn’t there, and still sees the old words.`;
+  if (at("waiting") || at("noting"))
+    return m.gone
+      ? `Deleted here. Goes at ${who}’s when their device is back.`
+      : `${who} gets the new words when their device is back.`;
+  return "";
+}
+
 export type Linked =
   | { is: "request" | "moving"; job: Job }
   | { is: "held"; held: Held }
@@ -133,7 +206,7 @@ export function linked(
   const over = ["Complete", "Held", "Canceled", "Failed", "Declined"];
   const job = jobs.find((j) => same(j) && !over.includes(j.state));
   if (job) return { is: job.state === "Request" ? "request" : "moving", job };
-  if (!m.mine && !f.here) return { is: "elsewhere" };
+  if (!m.mine && f.here === false) return { is: "elsewhere" };
   const kept =
     !m.mine && held.find((h) => h.transfer === f.transfer && h.peer === peer);
   if (kept) return { is: "held", held: kept };
@@ -145,6 +218,19 @@ export function linked(
   return past ? { is: "over", job: past } : { is: "unknown" };
 }
 
+/** The same for files of mine in a group: what became of them with each device
+ *  they were offered to. */
+export function shared(f: MessageFiles, jobs: Job[], history: Job[]): Job[] {
+  const over = ["Complete", "Held", "Canceled", "Failed", "Declined"];
+  const each = new Map<string, Job>();
+  for (const j of [...history, ...jobs]) {
+    if (j.transfer !== f.transfer || !j.sending) continue;
+    const had = each.get(j.peer);
+    const newer = !had || !over.includes(j.state) || j.at >= had.at;
+    if (newer) each.set(j.peer, j);
+  }
+  return [...each.values()];
+}
 /** One line on files that are on their way. */
 export function movingText(j: Job, who: string): string {
   switch (j.state) {

@@ -71,8 +71,14 @@ pub(crate) async fn run(
             n.push(addr, share)?;
             let _guard = d.mutations.lock().await;
             let mut p = d.prefs.lock().unwrap();
-            p.last = p.saved.contains_key(&id).then_some(id);
-            p.persist()?;
+            let last = p.saved.contains_key(&id).then_some(id);
+            if p.last != last {
+                p.last = last;
+                // The files are on their way. A full disk here must not say otherwise.
+                if let Err(e) = p.persist() {
+                    eprintln!("Could not remember the last device: {e:#}");
+                }
+            }
         }
         // Send the files of an earlier send again, to the computer they went
         // to. Files moved or deleted since are left out and named in the

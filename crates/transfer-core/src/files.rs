@@ -6,7 +6,10 @@ use std::{
     fs::{self, File},
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, AtomicU64, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
 };
 pub fn destination(root: &Path, name: &str, dir: bool) -> Result<PathBuf> {
     let mut p = root.to_owned();
@@ -266,6 +269,43 @@ pub fn list(paths: Vec<PathBuf>) -> Result<Share> {
 pub fn list_with(paths: Vec<PathBuf>, progress: &Preparing) -> Result<Share> {
     gather(paths, progress, false)
 }
+type Opened = Result<(Entry, Vec<Digest>)>;
+/// Opens several at once, in the order they came. Opening one that is new takes
+/// milliseconds on Windows, where a virus scanner looks at it first.
+fn read_all(
+    found: Vec<(PathBuf, String)>,
+    progress: &Preparing,
+    read: bool,
+) -> Result<Vec<((PathBuf, String), Opened)>> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done: Vec<_> = found.iter().map(|_| Mutex::new(None)).collect();
+    let work = || {
+        while progress.check().is_ok() {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            let Some((file, name)) = found.get(i) else {
+                break;
+            };
+            *done[i].lock().unwrap() = Some(read_entry(file, name, progress, read));
+        }
+    };
+    // What is read whole uses all of the processor by itself.
+    let many = if read {
+        1
+    } else {
+        found.len().div_ceil(32).min(16)
+    };
+    std::thread::scope(|s| {
+        for _ in 1..many {
+            s.spawn(work);
+        }
+        work();
+    });
+    progress.check()?;
+    let done = done.into_iter().map(|one| one.into_inner().unwrap());
+    let all = found.into_iter().zip(done);
+    all.map(|(at, one)| Ok((at, one.context("Preparing canceled")?)))
+        .collect()
+}
 fn gather(paths: Vec<PathBuf>, progress: &Preparing, read: bool) -> Result<Share> {
     let total = paths
         .iter()
@@ -298,6 +338,7 @@ fn gather(paths: Vec<PathBuf>, progress: &Preparing, read: bool) -> Result<Share
         // Two selections with the same name arrive side by side instead of clashing.
         let root = free(&base, |n| !roots.contains(&n.to_lowercase()));
         roots.insert(root.to_lowercase());
+        let mut found = vec![];
         for item in walkdir::WalkDir::new(&p).follow_links(false) {
             let item = match item {
                 Ok(item) => item,
@@ -318,8 +359,10 @@ fn gather(paths: Vec<PathBuf>, progress: &Preparing, read: bool) -> Result<Share
             } else {
                 format!("{root}/{relative}")
             };
-            progress.check()?;
-            let (mut entry, digests) = match read_entry(file, &name, progress, read) {
+            found.push((file.to_owned(), name));
+        }
+        for ((file, name), entry) in read_all(found, progress, read)? {
+            let (mut entry, digests) = match entry {
                 Ok(x) => x,
                 Err(e) => {
                     skipped.push(format!("{name}: {}", explain(&e)));
@@ -334,7 +377,7 @@ fn gather(paths: Vec<PathBuf>, progress: &Preparing, read: bool) -> Result<Share
                 entry.name = free(&entry.name, |n| !used.contains(&n.to_lowercase()));
                 used.insert(entry.name.to_lowercase());
             }
-            pairs.push((entry, (file.to_owned(), digests)));
+            pairs.push((entry, (file, digests)));
         }
     }
     progress.check()?;
@@ -741,6 +784,27 @@ mod quarantine_tests {
 #[cfg(test)]
 mod again_tests {
     use super::*;
+
+    #[test]
+    fn many_files_are_listed_in_order_and_listing_can_be_stopped() {
+        let d = tempfile::tempdir().unwrap();
+        let top = d.path().join("many");
+        for i in 0..400 {
+            let at = top.join(format!("{}", i % 7));
+            fs::create_dir_all(&at).unwrap();
+            fs::write(at.join(format!("{i:03}.txt")), vec![1; i]).unwrap();
+        }
+        let all = list(vec![top.clone()]).unwrap();
+        let sizes: u64 = all.manifest.0.iter().map(|e| e.size).sum();
+        assert_eq!((all.manifest.0.len(), sizes), (408, 399 * 200));
+        for (e, at) in all.manifest.0.iter().zip(&all.sources) {
+            assert!(at.ends_with(Path::new(&e.name).file_name().unwrap()));
+            assert!(e.dir || fs::metadata(at).unwrap().len() == e.size);
+        }
+        let stopped = Preparing::default();
+        stopped.cancel.store(true, Ordering::Relaxed);
+        assert!(list_with(vec![top], &stopped).is_err());
+    }
 
     /// A folder's contents are listed after it, but only the folder is a
     /// selection; unrelated paths sharing a name prefix are not mistaken for

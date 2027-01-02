@@ -32,6 +32,7 @@ pub(crate) async fn run(
                 app.autolaunch().enable()?
             }
             p.login = app.autolaunch().is_enabled()?;
+            p.login_decided = true;
         }
         Op::Save => {
             let addr = parse_device(&value)?;
@@ -83,6 +84,10 @@ pub(crate) async fn run(
         }
         Op::KnownOnly => p.known_only = !p.known_only,
         Op::KeepHistory => p.no_history = !p.no_history,
+        Op::FileMenu => {
+            menu::offer(p.no_file_menu)?;
+            p.no_file_menu = !p.no_file_menu;
+        }
         Op::HoldAfter => {
             let secs: u64 = value.trim().parse().context("Choose a wait")?;
             anyhow::ensure!(
@@ -99,7 +104,7 @@ pub(crate) async fn run(
             // or a request someone is answering.
             anyhow::ensure!(
                 !n.home_move_blocked(),
-                "Wait until no files are moving and no request is waiting, then save the relay again."
+                "Wait until no files are moving, no request is waiting and no call goes on, then save the relay again."
             );
             p.relay = chosen;
         }
@@ -115,14 +120,14 @@ pub(crate) async fn run(
             }
             // Neither does hanging up.
             if !next.on(Module::Interact) {
-                n.end_call();
+                n.hang_up().await;
             }
             // Offered protocols are fixed when the network starts, so this
             // restarts it, under the same rule as changing the relay.
             let busy = n.home_move_blocked();
             anyhow::ensure!(
                 !busy || stopping,
-                "Wait until no files are moving and no request is waiting, then try again."
+                "Wait until no files are moving, no request is waiting and no call goes on, then try again."
             );
             restart = !busy;
             p.modules = next;
@@ -140,6 +145,7 @@ pub(crate) async fn run(
             p.light = value == "light";
         }
         Op::Offline => {
+            anyhow::ensure!(!n.in_call(), "Hang up before changing connection mode.");
             anyhow::ensure!(
                 n.jobs.lock().unwrap().values().all(|j| {
                     let state = j.snapshot().state;

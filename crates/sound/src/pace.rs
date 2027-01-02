@@ -5,6 +5,43 @@ use voice::TIME;
 /// How long a missing device is left alone after a try.
 const AGAIN: Duration = Duration::from_secs(1);
 
+/// How much sound is made ready beyond what the speakers are about to take. Less
+/// would tear on a busy computer, more would delay on every other one. So it
+/// begins with little, and has more after each tear.
+pub struct Ahead {
+    ready: Duration,
+    torn: u32,
+    /// It may have less again from then on.
+    less: Option<Instant>,
+}
+impl Ahead {
+    const LEAST: Duration = Duration::from_millis(8);
+    const MOST: Duration = Duration::from_millis(48);
+    /// Without a tear for this long, it tries with a little less.
+    const CALM: Duration = Duration::from_secs(60);
+    /// `torn` counts all tears since the device was opened.
+    pub fn after(&mut self, torn: u32, now: Instant) -> Duration {
+        if torn > self.torn {
+            self.ready = (self.ready * 3 / 2).min(Self::MOST);
+            self.less = Some(now + Self::CALM);
+        } else if self.less.is_some_and(|at| now >= at) {
+            self.ready = (self.ready * 4 / 5).max(Self::LEAST);
+            self.less = (self.ready > Self::LEAST).then_some(now + Self::CALM);
+        }
+        self.torn = torn;
+        self.ready
+    }
+}
+impl Default for Ahead {
+    fn default() -> Self {
+        Self {
+            ready: Self::LEAST,
+            torn: 0,
+            less: None,
+        }
+    }
+}
+
 /// The silence that is said while there is no microphone.
 #[derive(Default)]
 pub struct Silence {
@@ -71,12 +108,30 @@ mod tests {
         all
     }
     fn steady(all: &[u32]) {
-        assert!(all.iter().all(|n| (4..=6).contains(n)), "{all:?}");
+        assert!(all.iter().all(|n| (9..=11).contains(n)), "{all:?}");
         // Looking every 3 ms makes each tenth 102 ms long.
-        let (sum, due) = (all.iter().sum::<u32>(), all.len() as u32 * 102 / 20);
-        assert!(sum.abs_diff(due) <= 2, "{sum}, not {due}: {all:?}");
+        let (sum, due) = (all.iter().sum::<u32>(), all.len() as u32 * 102 / 10);
+        assert!(sum.abs_diff(due) <= 3, "{sum}, not {due}: {all:?}");
     }
 
+    #[test]
+    fn torn_sound_waits_longer_and_calm_sound_less_again() {
+        let (mut ahead, mut now) = (Ahead::default(), Instant::now());
+        assert_eq!(ahead.after(0, now), Ahead::LEAST);
+        let after = ahead.after(1, now);
+        assert!(after > Ahead::LEAST);
+        assert_eq!(ahead.after(1, now), after, "one tear counts once");
+        for torn in 2..50 {
+            assert!(ahead.after(torn, now) <= Ahead::MOST);
+        }
+        for _ in 0..20 {
+            now += Ahead::CALM;
+            ahead.after(49, now);
+        }
+        assert_eq!(ahead.after(49, now), Ahead::LEAST);
+        // Another device begins to count anew.
+        assert_eq!(ahead.after(0, now), Ahead::LEAST);
+    }
     #[test]
     fn a_microphone_lost_late_owes_no_silence() {
         let mut now = Instant::now();

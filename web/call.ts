@@ -10,15 +10,23 @@ import type { Engine, VoiceCall } from "./engine/phone.js";
 export { whyEnded, type CallEnd } from "../ui/call-words";
 
 export type CallState = "calling" | "ringing" | "talking" | "ended";
-type Say = { say: string; sdp?: string; on?: boolean; lost?: number };
+type Say = {
+  say: string;
+  sdp?: string;
+  on?: boolean;
+  lost?: number;
+  devices?: string[];
+};
 /** What a call needs of the engine. */
-export type Caller = Pick<Engine, "voice_call">;
+export type Caller = Pick<Engine, "voice_call" | "in_room">;
 
 export class PhoneCall {
   state: CallState = "calling";
   why?: CallEnd;
   muted = false;
   theyMuted = false;
+  /** Everybody else in the room, when it is one. */
+  others: string[] = [];
   /** The window they show, while they do. */
   glass?: Glass;
   private said?: VoiceCall;
@@ -40,13 +48,15 @@ export class PhoneCall {
     changed: () => void,
     /** Why a window they showed ended. */
     unseen: (why: string) => void = () => {},
+    /** Go into the voice room of this group, through that computer. */
+    group?: string,
   ): PhoneCall {
     const call = new PhoneCall(pc!, changed, unseen);
-    if (pc) void call.begin(engine, route);
+    if (pc) void call.begin(engine, route, group);
     else call.finish("no-channel");
     return call;
   }
-  private async begin(engine: Caller, route: string) {
+  private async begin(engine: Caller, route: string, group?: string) {
     // The microphone first: asking for it once somebody answered is too late.
     let mic: MediaStream;
     try {
@@ -69,9 +79,12 @@ export class PhoneCall {
     mic.getAudioTracks()[0]?.addEventListener("ended", () => this.end());
     this.pc.addEventListener("connectionstatechange", this.watch);
     try {
-      const said = await engine.voice_call(route, (text: string | null) =>
-        this.hear(text === null ? undefined : (JSON.parse(text) as Say)),
+      const said = await engine.voice_call(
+        route,
+        (text: string | null) =>
+          this.hear(text === null ? undefined : (JSON.parse(text) as Say)),
         (m: Uint8Array<ArrayBuffer>) => this.see(m),
+        group,
       );
       if (this.ended()) return said.free();
       this.said = said;
@@ -119,6 +132,11 @@ export class PhoneCall {
       case "muted":
         this.theyMuted = !!what.on;
         return this.changed();
+      case "with":
+        this.others = what.devices ?? [];
+        return this.changed();
+      case "outside":
+        return this.finish("outside");
       case "declined":
         return this.finish("declined");
       case "busy":
@@ -137,12 +155,16 @@ export class PhoneCall {
     const track = this.mic!.getAudioTracks()[0]!;
     const free = this.pc
       .getTransceivers()
-      .find((t) => t.receiver.track.kind === "audio" && t.currentDirection !== "stopped");
+      .find(
+        (t) =>
+          t.receiver.track.kind === "audio" && t.currentDirection !== "stopped",
+      );
     if (free) {
       free.direction = "sendrecv";
       await free.sender.replaceTrack(track);
     }
-    this.place = free ?? this.pc.addTransceiver(track, { direction: "sendrecv" });
+    this.place =
+      free ?? this.pc.addTransceiver(track, { direction: "sendrecv" });
     await this.pc.setLocalDescription(await this.pc.createOffer());
     if (this.ended()) return;
     this.say({ say: "offer", sdp: this.pc.localDescription!.sdp });
@@ -165,7 +187,10 @@ export class PhoneCall {
     let [came, missed] = [0, 0];
     all?.forEach((s) => {
       if (s.type !== "inbound-rtp" || s.kind !== "audio") return;
-      [came, missed] = [s.packetsReceived ?? 0, Math.max(s.packetsLost ?? 0, 0)];
+      [came, missed] = [
+        s.packetsReceived ?? 0,
+        Math.max(s.packetsLost ?? 0, 0),
+      ];
     });
     const [c, l] = [came - this.arrived[0], missed - this.arrived[1]];
     this.arrived = [came, missed];

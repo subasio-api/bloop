@@ -106,6 +106,12 @@ async function launch(page: Page) {
       invoke: async (cmd: string, args: any = {}) => {
         if (cmd.startsWith("reach_")) {
           w.__calls.push({ op: cmd, value: JSON.stringify(args) });
+          if (cmd === "reach_screen")
+            return new Promise((over) => {
+              w.__screen = args.on;
+              w.__over = over;
+            });
+          if (cmd === "reach_screen_end") return w.__over("closed");
           // What goes on stays open until the page wants no more.
           const over = new Promise<void>((ok) => {
             if (cmd === "reach_ask") w.__ends[args.stream] = ok;
@@ -153,6 +159,10 @@ async function launch(page: Page) {
               approves: null,
               runs: [],
             });
+        }
+        if (op === "reach-screen") {
+          const { id, yes } = JSON.parse(value);
+          s.reach.devices.find((d: any) => d.key === id).screen = yes;
         }
         if (op === "reach-answer") {
           const d = s.reach.devices[0];
@@ -538,6 +548,156 @@ test("another computer opens once the person said here that it is them", async (
   ).toContainText("movie.mov");
   const signed = (await calls(page, "reach_sign")).at(-1)!;
   expect(JSON.parse(signed.value)).toEqual({ id: MAC, card });
+});
+
+test("all of the screen is a yes of its own, asked with what it shows", async ({
+  page,
+}) => {
+  await launch(page);
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("checkbox", { name: "Reach" }).check();
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.evaluate(() => {
+    (window as any).__snapshot.reach.screen = true;
+  });
+  const whole = { name: "The whole screen" };
+  // Never a phone, whatever else it may do.
+  await page.getByRole("button", { name: "Reach for My phone" }).click();
+  const phone = page.getByRole("dialog", { name: "Reach for My phone" });
+  await phone.getByRole("button", { name: "Allow My phone" }).click();
+  await expect(phone.getByRole("button", { name: /^Turn off/ })).toBeVisible();
+  await expect(phone.getByRole("region", whole)).toHaveCount(0);
+  await phone.getByRole("button", { name: "Close" }).click();
+
+  await page.getByRole("button", { name: "Reach for Laptop" }).click();
+  const dialog = page.getByRole("dialog", { name: "Reach for Laptop" });
+  const part = dialog.getByRole("region", whole);
+  await expect(part).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Allow Laptop" }).click();
+  // Allowing the computer is not a yes to this, and it says why before asking.
+  await expect(part).toContainText("private windows too");
+  await expect(part).toContainText("password managers");
+  expect(await calls(page, "reach-screen")).toHaveLength(0);
+  if (process.env.BLOOP_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BLOOP_SHOTS}/screen-allow.png`,
+    });
+  await part.getByRole("button", { name: "Allow the whole screen" }).click();
+  await expect(part).toContainText("Laptop may see everything on this screen");
+  await expect(dialog).not.toContainText("are never shown");
+
+  await page.evaluate((id) => {
+    const { devices } = (window as any).__snapshot.reach;
+    const d = devices.find((d: any) => d.key === id);
+    d.open = d.uses = true;
+  }, MAC);
+  await expect(
+    dialog.getByRole("status", { name: "Reach is live" }),
+  ).toContainText("Laptop sees and uses this whole computer now");
+  await part.getByRole("button", { name: "Take it back" }).click();
+  await expect(part).toContainText("private windows too");
+  expect(
+    (await calls(page, "reach-screen")).map((c) => JSON.parse(c.value)),
+  ).toEqual([
+    { id: MAC, yes: true },
+    { id: MAC, yes: false },
+  ]);
+});
+
+test("a computer is seen in a window of its own, and the page says how it goes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 760 });
+  const hello = {
+    say: "allowed",
+    leases: [{ id: "l1", may: "all", until: 0, folders: [] }],
+    approves: "yes",
+    runs: [],
+    notices: [],
+  };
+  const enter = async (more: object, sees: boolean) => {
+    await place(page, { hello: { ...hello, ...more }, events });
+    await page.evaluate((sees) => {
+      (window as any).__snapshot.reach.sees = sees;
+    }, sees);
+    await page.getByRole("button", { name: "Open Laptop" }).click();
+    await expect(
+      page.getByRole("region", { name: "Reach Laptop" }),
+    ).toContainText("movie.mov");
+  };
+  const part = page.getByRole("region", { name: "Whole screen" });
+  // Neither where this computer can't show it, nor where that one can't.
+  await enter({ screen: true }, false);
+  await expect(part).toHaveCount(0);
+  await enter({}, true);
+  await expect(part).toHaveCount(0);
+  // Not allowed there yet: how to, and no button that only fails.
+  await enter({ screen: false }, true);
+  await expect(part).toContainText("Allow the whole screen");
+  await expect(part.getByRole("button")).toHaveCount(0);
+
+  await enter({ screen: true }, true);
+  await part.getByLabel("How it should look").selectOption("game");
+  await part.getByLabel("Copy and paste").uncheck();
+  // The conversation keeps its field in sight.
+  await expect(page.getByLabel("What should be done?")).toBeInViewport({
+    ratio: 1,
+  });
+  if (process.env.BLOOP_SHOTS)
+    await page.screenshot({
+      path: `${process.env.BLOOP_SHOTS}/screen-connect.png`,
+    });
+  await part.getByRole("button", { name: "Connect", exact: true }).click();
+  await expect(part.getByRole("status")).toContainText("Connecting…");
+  // It may fill the screen, so how to leave is said before.
+  await expect(part.getByRole("status")).toContainText(
+    "Ctrl + Alt + Shift + F",
+  );
+  expect(
+    JSON.parse((await calls(page, "reach_screen"))[0].value),
+  ).toMatchObject({ id: MAC, mode: "game", sound: true, copies: false });
+  const heard = (what: object) =>
+    page.evaluate((what) => {
+      const w = window as any;
+      w.__say(w.__screen, what);
+    }, what);
+  await heard({ open: true });
+  await expect(part.getByRole("status")).toContainText("window of its own");
+  await heard({ open: true, person: true, shut: null });
+  await expect(part.getByRole("status")).toContainText("Somebody is using");
+  await heard({ open: true, person: false, shut: null, slow: true });
+  await expect(part.getByRole("status")).toContainText("The two networks keep");
+  await heard({ open: true, person: false, shut: null, slow: false });
+  await heard({ delay: 38, uneven: null });
+  await expect(part.getByRole("status")).toContainText("38 ms behind");
+  await heard({ delay: 61, uneven: 22 });
+  await expect(part.getByRole("status")).toContainText("A cable instead");
+  await heard({ delay: 38, uneven: null });
+
+  // It goes on when this page is left, and the page knows when one comes back.
+  await page.getByRole("button", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Open Laptop" }).click();
+  await expect(part.getByRole("status")).toContainText("window of its own");
+  await part.getByRole("button", { name: "Disconnect" }).click();
+  await expect(
+    part.getByRole("button", { name: "Connect", exact: true }),
+  ).toBeVisible();
+  await expect(part.getByRole("alert")).toHaveCount(0);
+  expect(await calls(page, "reach_screen_end")).toHaveLength(1);
+
+  // Every other end says what it was, and what to do.
+  for (const [why, open, says] of [
+    ["away", false, /./],
+    ["away", true, "The connection broke. Connect again."],
+    ["screen-busy", false, "Another device uses that computer"],
+    ["screen-broken", true, "Connect again"],
+    ["no-whole-screen", false, "Turn its screen on"],
+  ] as const) {
+    await part.getByRole("button", { name: "Connect", exact: true }).click();
+    if (open) await heard({ open: true });
+    await page.evaluate((why) => (window as any).__over(why), why);
+    await expect(part.getByRole("alert")).toContainText(says);
+  }
 });
 
 test("turning Reach off closes its place and takes it all away", async ({

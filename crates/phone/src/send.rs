@@ -31,11 +31,22 @@ struct Outgoing {
     manifest: Manifest,
     extra: Extra,
     done: Cell<u64>,
+    /// The computer says itself how much is there. What was sent may still wait in this
+    /// phone for a long time.
+    told: Cell<bool>,
 }
 impl Outgoing {
     fn state(&self, state: &str, error: &str) {
         self.shared
             .tell(json!({"id": self.id, "state": state, "error": error}));
+    }
+    fn moved(&self, c: &Connection, done: u64) {
+        self.done.set(done);
+        self.shared.tell(json!({
+            "id": self.id, "state": "Sending", "done": done,
+            "total": self.manifest.total(), "direct": is_direct(c),
+            "personal": is_personal(c),
+        }));
     }
 }
 /// List the files the way a computer would, with safe and unique names.
@@ -119,6 +130,7 @@ pub async fn run(shared: Rc<Shared>, id: String, route: String, files: Vec<File>
         manifest,
         extra,
         done: Cell::new(0),
+        told: Cell::new(false),
     });
     let mut wait = 1;
     let mut reached = 0;
@@ -194,6 +206,7 @@ pub async fn run(shared: Rc<Shared>, id: String, route: String, files: Vec<File>
 /// One attempt. `false` when the computer declined.
 async fn offer(out: &Rc<Outgoing>, c: &Connection) -> Result<bool> {
     out.done.set(0);
+    out.told.set(false);
     let (mut s, mut r) = c.open_bi().await?;
     let hello = messages::Hello::Offer(out.manifest.clone());
     // The phone's release follows an empty block, so a computer can tell an
@@ -239,14 +252,24 @@ async fn offer(out: &Rc<Outgoing>, c: &Connection) -> Result<bool> {
 }
 /// Send one file from where the computer wants it.
 async fn give(out: &Outgoing, c: &Connection, mut s: SendStream, mut r: RecvStream) -> Result<()> {
-    let i = r.read_u32().await? as usize;
+    let i = r.read_u32().await?;
+    if i == messages::TOLD {
+        while let (Ok(done), Ok(_)) = (r.read_u64().await, r.read_u64().await) {
+            out.told.set(true);
+            out.moved(c, done.min(out.manifest.total()));
+        }
+        return Ok(());
+    }
+    let i = i as usize;
     let mut at = r.read_u64().await?;
     let entry = out.manifest.0.get(i).context("Invalid file")?;
     ensure!(
         at <= entry.size && (at == entry.size || at.is_multiple_of(CHUNK as u64)),
         "Invalid range"
     );
-    out.done.set(out.done.get() + at);
+    if !out.told.get() {
+        out.done.set(out.done.get() + at);
+    }
     while at < entry.size {
         let end = (at + CHUNK as u64).min(entry.size);
         let bytes = read(&out.files[i], at, end).await?;
@@ -254,13 +277,10 @@ async fn give(out: &Outgoing, c: &Connection, mut s: SendStream, mut r: RecvStre
         s.write_u32(bytes.len() as u32).await?;
         s.write_all(&digest).await?;
         s.write_all(&bytes).await?;
-        out.done.set(out.done.get() + end - at);
+        if !out.told.get() {
+            out.moved(c, out.done.get() + end - at);
+        }
         at = end;
-        out.shared.tell(json!({
-            "id": out.id, "state": "Sending", "done": out.done.get(),
-            "total": out.manifest.total(), "direct": is_direct(c),
-            "personal": is_personal(c),
-        }));
     }
     s.finish()?;
     Ok(())

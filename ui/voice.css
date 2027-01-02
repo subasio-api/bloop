@@ -1,0 +1,215 @@
+/* Talking. None of this is on the page while nobody does. */
+.dock {
+  position: sticky;
+  z-index: 5;
+  bottom: 0;
+  padding: 0 16px 12px;
+  pointer-events: none;
+}
+.update-gate .dock {
+  justify-self: stretch;
+  position: static;
+}
+.dock:empty {
+  display: none;
+}
+.dock > * {
+  pointer-events: auto;
+}
+.chatting > .dock {
+  flex: none;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+}
+.dock .call {
+  max-width: 1000px;
+  margin: 0 auto;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 22%);
+}
+.chatting > .dock .call {
+  max-width: none;
+  box-shadow: none;
+}
+.call .where {
+  flex: 1 1 160px;
+}
+.call .where > button {
+  max-width: 100%;
+  min-height: 24px;
+  padding: 0;
+  color: var(--ok);
+}
+.faces {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.call > .faces {
+  flex: 0 1 auto;
+}
+.face {
+  position: relative;
+  min-width: 0;
+}
+.face > button {
+  display: grid;
+  min-height: 0;
+  height: auto;
+  color: var(--ink);
+  padding: 0;
+  border-radius: 12px;
+}
+.ring {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  outline: 3px solid transparent;
+  outline-offset: 1px;
+  transition: outline-color 0.12s;
+}
+.ring.speaks {
+  outline-color: var(--ok);
+}
+.ring .mark {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--panel);
+  background: var(--canvas);
+  color: var(--ink);
+}
+.ring .mark svg {
+  width: 11px;
+  height: 11px;
+}
+.faces .avatar {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+}
+.stage {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.stage > .grow {
+  min-width: 0;
+}
+.stage small {
+  display: block;
+  margin: 0;
+  font-size: 12px;
+}
+.stage > .ring {
+  width: 36px;
+  height: 36px;
+  background: var(--control);
+  color: var(--muted);
+}
+.stage > .ring.some {
+  color: var(--ok);
+}
+.stage .face > button,
+.stage div.face:not(:has(> button)) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 150px;
+  max-width: 220px;
+  padding: 8px 14px 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--control);
+  text-align: left;
+}
+.loudness {
+  position: absolute;
+  z-index: 6;
+  left: 0;
+  width: 260px;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 28%);
+}
+.stage .loudness {
+  top: calc(100% + 6px);
+}
+.call .loudness {
+  bottom: calc(100% + 10px);
+}
+.loudness label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.loudness input {
+  flex: 1;
+  min-width: 0;
+}
+.loudness label span {
+  width: 48px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.talk .talking {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ok);
+}
+.talk .talking svg {
+  width: 14px;
+  height: 14px;
+}
+.meter {
+  flex: 1;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--line);
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ok);
+  transition: width 0.08s linear;
+}
+.sound .line {
+  padding: 12px 0 6px;
+}
+.sound > small {
+  display: block;
+  padding-bottom: 12px;
+}
+.sound select {
+  max-width: 55%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ring,
+  .meter i {
+    transition: none;
+  }
+}

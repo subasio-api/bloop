@@ -99,6 +99,24 @@ pub fn signed_version(signature: &str) -> Option<Release> {
         .then_some(version)
 }
 
+/// Waits for a download as long as it gets on, however slow the line is. `None`: nothing
+/// came for `patience`.
+pub async fn unless_stuck<T>(
+    work: impl Future<Output = T>,
+    done: impl Fn() -> u64,
+    patience: std::time::Duration,
+) -> Option<T> {
+    tokio::pin!(work);
+    loop {
+        let before = done();
+        match tokio::time::timeout(patience, &mut work).await {
+            Ok(got) => return Some(got),
+            Err(_) if done() == before => return None,
+            Err(_) => {}
+        }
+    }
+}
+
 /// Judge an offered update before downloading it.
 pub fn judge(running: &str, offered: &str, signature: &str) -> Result<Need> {
     let running = Release::parse(running).context("This copy has no release number")?;
@@ -210,9 +228,14 @@ impl UpdateStatus {
     }
 }
 
-/// May an update install now? Never in the middle of a transfer or while a
-/// phone is using this computer, so installing interrupts nothing.
-pub fn may_install(status: &UpdateStatus, transfers: usize, sharing: bool) -> Result<()> {
+/// May an update install now? Never in the middle of a transfer or a call, or
+/// while a phone is using this computer, so installing interrupts nothing.
+pub fn may_install(
+    status: &UpdateStatus,
+    transfers: usize,
+    sharing: bool,
+    talking: bool,
+) -> Result<()> {
     if status.phase != Phase::Ready {
         bail!("The update is not ready yet");
     }
@@ -226,6 +249,7 @@ pub fn may_install(status: &UpdateStatus, transfers: usize, sharing: bool) -> Re
         }
     );
     ensure!(!sharing, "Stop phone sharing, then update.");
+    ensure!(!talking, "Hang up, then update.");
     Ok(())
 }
 
@@ -337,6 +361,30 @@ pub fn ensure_current(status: &UpdateStatus) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A release has to arrive on a slow line too, or that computer never gets one.
+    #[tokio::test]
+    async fn a_slow_download_arrives_and_a_stuck_one_is_given_up() {
+        use std::{
+            sync::atomic::{AtomicU64, Ordering::Relaxed},
+            time::Duration,
+        };
+        let done = AtomicU64::new(0);
+        let some = async |pieces: u64| {
+            for _ in 0..pieces {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                done.fetch_add(1000, Relaxed);
+            }
+        };
+        let patience = Duration::from_millis(500);
+        let at = || done.load(Relaxed);
+        assert!(unless_stuck(some(30), at, patience).await.is_some());
+        let stuck = async {
+            some(5).await;
+            std::future::pending::<()>().await
+        };
+        assert!(unless_stuck(stuck, at, patience).await.is_none());
+    }
 
     /// A Tauri updater signature as the release workflow writes it.
     fn signature(comment: &str) -> String {
@@ -633,7 +681,7 @@ mod tests {
         assert_eq!(s.version, "0.5.0");
         assert!(s.error.contains("try again"), "{}", s.error);
         assert!(
-            may_install(&s, 0, false).is_err(),
+            may_install(&s, 0, false, false).is_err(),
             "nothing partial installs"
         );
         assert!(s.installing().is_err());
@@ -650,7 +698,7 @@ mod tests {
         assert_eq!((s.done, s.total), (0, 0));
         s.progress(100, Some(100));
         s.ready(v, Need::Required);
-        may_install(&s, 0, false)?;
+        may_install(&s, 0, false, false)?;
         Ok(())
     }
 
@@ -658,35 +706,43 @@ mod tests {
     fn installing_waits_for_transfers_and_failure_can_be_retried() -> Result<()> {
         let v = Release::parse("0.5.0").unwrap();
         let mut s = UpdateStatus::default();
-        assert!(may_install(&s, 0, false).is_err(), "nothing to install");
+        assert!(
+            may_install(&s, 0, false, false).is_err(),
+            "nothing to install"
+        );
         s.downloading(v);
         s.ready(v, Need::Required);
-        let busy = may_install(&s, 2, false).unwrap_err().to_string();
+        let call = may_install(&s, 0, false, true).unwrap_err().to_string();
+        assert!(call.contains("Hang up"), "{call}");
+        let busy = may_install(&s, 2, false, false).unwrap_err().to_string();
         assert!(busy.contains("2 transfers"), "{busy}");
         assert!(
-            may_install(&s, 1, false)
+            may_install(&s, 1, false, false)
                 .unwrap_err()
                 .to_string()
                 .contains("1 transfer")
         );
         assert!(
-            may_install(&s, 0, true)
+            may_install(&s, 0, true, false)
                 .unwrap_err()
                 .to_string()
                 .contains("phone")
         );
-        may_install(&s, 0, false)?;
+        may_install(&s, 0, false, false)?;
         s.installing()?;
         assert!(s.installing().is_err(), "one install at a time");
         s.install_failed();
         assert_eq!(s.phase, Phase::Failed);
         assert!(s.error.contains("unchanged"));
         assert!(s.blocks(), "a failed install keeps the requirement");
-        assert!(may_install(&s, 0, false).is_err(), "download again first");
+        assert!(
+            may_install(&s, 0, false, false).is_err(),
+            "download again first"
+        );
         s.checking();
         s.downloading(v);
         s.ready(v, Need::Required);
-        may_install(&s, 0, false)?;
+        may_install(&s, 0, false, false)?;
         Ok(())
     }
 }

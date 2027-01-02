@@ -6,7 +6,7 @@ Transfer files and folders between macOS and Windows with a Tauri desktop app or
 
 [Download the latest desktop release](https://github.com/subasio-api/bloop/releases/latest)
 
-- **Mac with Apple silicon** — Choose the aarch64 DMG and drag Bloop into Applications.
+- **Mac with Apple silicon** — Choose the aarch64 DMG and drag Bloop into Applications. A release can come out for Windows first; its page then names the newest one for a Mac.
 - **Windows x64** — Choose the setup EXE for a standard installation or the MSI for managed installation.
 
 Quit Bloop from the tray before manually replacing an older version. Versions through 0.3.0 need one manual upgrade. Starting with 0.4.0, Bloop checks for updates at launch and every six hours outside offline-only mode. From 1.0.0 every update is required: once it is downloaded and verified, Bloop shows a full-screen update screen and starts no new transfers or pairing until you install it. Running transfers finish first. Closing the window keeps Bloop running.
@@ -42,7 +42,9 @@ The phone app at <https://subasio-api.github.io/bloop/> has all of this. A compu
 | 0.8.0 | `feat/0.8.0-reach` | **Reach**: your own phone sees how a computer is doing and runs commands you approve there |
 | 0.9.0 | `feat/0.9.0-interact` | **Interact**: calls, and showing one window. Reach can also use one window |
 | 1.0.0 | `feat/1.0.0-pilot` | **Reach Pilot**: an agent you already use reads windows that are not private; you approve each click, text and command on your phone. In 1.0.0 Bloop has no model of its own. Also a Docker folder for your own relay (`deploy/self-hosted-relay/`) |
-| 1.1.0, not released | `feat/1.1.0-reach` | **Reach rebuilt**: tell a computer what to do from your phone, another computer or right there. Type a command, open a terminal, or ask a free model that runs on that computer (optional, through Ollama) |
+| 1.1.0, released with 1.2.0 | `feat/1.1.0-reach` | **Reach rebuilt**: tell a computer what to do from your phone, another computer or right there. Type a command, open a terminal, or ask a free model that runs on that computer (optional, through Ollama) |
+
+| 1.2.0 | `feat/1.2.0-talk-glass` | **Talk and Glass**: chat with groups and voice rooms, showing a window to everybody in a room, using another Windows computer of your own, much faster transfers on uneven networks, **Send with Bloop** in the menu of files |
 
 These have automated checks only. They have **not been tried** on an iPhone or Android phone, between two real computers, on Windows hardware, or with a real passkey, microphone, window, agent or notification service. The relay container has never been built. [SPEC.md](SPEC.md) says how each part behaves.
 
@@ -99,7 +101,7 @@ Keep the sender running. Copy its entire ticket to the receiver privately. Compa
 
 ## OS shortcuts
 
-On Windows run `./scripts/install-send-to.ps1 -Executable 'C:\path\to\bloop-desktop.exe'` in PowerShell, pointing at the installed desktop executable. Run scripts/remove-send-to.ps1 to remove the per-user context menu and Send To shortcut. On macOS install Bloop.app, run `python3 scripts/finder-action.py` and open `target/Send with Bloop.workflow` to install the Finder Quick Action. Alternatively, create an Automator Quick Action receiving files or folders in Finder, add Run Shell Script, pass input as arguments, and use the contents of [send-macos.sh](scripts/send-macos.sh). Save as Send with Bloop.
+The menu of files and folders has **Send with Bloop**: in Explorer on Windows (on Windows 11 under **Show more options**), and in Finder on a Mac under **Quick Actions**. Any number can be chosen at once. Bloop puts the entry there itself, for this person only, and takes it away when it is removed or when it is turned off in Settings. Windows 11 keeps the short first menu for apps from the Store or with a paid certificate.
 
 ## Four-device checks before release
 
@@ -120,7 +122,7 @@ On the destination, compare safety IDs before trusting the sender and opt into S
 
 Ethernet, Thunderbolt networking, USB network adapters and OS-provided Bluetooth PAN can carry QUIC when configured as reachable IP networks. Bloop does not implement hardware-level Bluetooth discovery, Wi-Fi Direct or Apple Wireless Direct Link (AWDL). Nearby means local IP multicast discovery, not physical proximity. A charging cable or pairing over Bluetooth alone does not establish an IP route. Use Offline only on both computers for a local link. Iroh prefers direct routes and uses biased round-trip time to choose among them. This does not measure bandwidth. QR codes only appear in Connect a phone. Native tickets are private text for Bloop.
 
-The portable x64 Windows ZIP includes Bloop.exe, bloop-cli.exe and WebView2Loader.dll. Extract together before launching. The included PowerShell shortcut helper takes the full path to Bloop.exe.
+The portable x64 Windows ZIP includes Bloop.exe, bloop-cli.exe and WebView2Loader.dll. Extract together before launching.
 
 
 ## Automation

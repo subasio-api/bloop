@@ -1,7 +1,7 @@
 //! What a model can use. Each of these asks the rules first and shows what it does
 //! as a block of its own.
 use super::*;
-use policy::{Bound, Keys, Shell, only_reads};
+use policy::{Bound, Keys};
 use std::sync::OnceLock;
 
 /// The most a tool tells the model at once, in letters.
@@ -362,7 +362,7 @@ impl Hands {
 
     async fn run(&self, line: &str) -> Told {
         let line = line.trim();
-        let looks = only_reads(line, Shell::HERE);
+        let looks = self.task.looks(line, &self.folder);
         if !looks && !self.boxed() {
             return match self.mode {
                 Mode::Plan => Err("Only commands that look at things".into()),
@@ -743,7 +743,14 @@ async fn blocking<T: Send + 'static>(
 }
 /// Runs one of the system's own programs to its end.
 fn system(program: &str, args: &[&str]) -> Result<String, String> {
-    let done = std::process::Command::new(program)
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        // No black window for a moment.
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    }
+    let done = command
         .args(args)
         .stdin(std::process::Stdio::null())
         .output()
@@ -795,6 +802,13 @@ fn powershell(line: &str) -> Result<String, String> {
 #[cfg(windows)]
 fn show(address: &str) -> Result<(), String> {
     system("rundll32.exe", &["url.dll,FileProtocolHandler", address]).map(|_| ())
+}
+/// Text that PowerShell takes as nothing but text. It ends one at any of these signs.
+#[cfg(windows)]
+fn quoted(text: &str) -> String {
+    let ends = ['\'', '\u{2018}', '\u{2019}', '\u{201a}', '\u{201b}'];
+    let twice = |c: char| std::iter::repeat_n(c, 1 + usize::from(ends.contains(&c)));
+    format!("'{}'", text.chars().flat_map(twice).collect::<String>())
 }
 /// From the Start menu, by the name the system has for it.
 #[cfg(windows)]
@@ -920,10 +934,10 @@ fn to_trash(at: &Path) -> Result<(), String> {
 #[cfg(windows)]
 fn to_trash(at: &Path) -> Result<(), String> {
     let kind = if at.is_dir() { "Directory" } else { "File" };
-    let at = shown(at).replace('\'', "''");
+    let at = quoted(&shown(at));
     powershell(&format!(
         "Add-Type -AssemblyName Microsoft.VisualBasic; \
-         [Microsoft.VisualBasic.FileIO.FileSystem]::Delete{kind}('{at}', 'OnlyErrorDialogs', \
+         [Microsoft.VisualBasic.FileIO.FileSystem]::Delete{kind}({at}, 'OnlyErrorDialogs', \
          'SendToRecycleBin')"
     ))
     .map(|_| ())
@@ -938,6 +952,20 @@ fn to_trash(at: &Path) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// A model names files as it likes, and must not run anything by that.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_is_never_a_command() {
+        let names = ["\u{2019}", "\u{2018}", "\u{201a}", "\u{201b}", "'"]
+            .map(|q| format!("Leo{q}s, {q}+[char]65+{q}; $x.txt"));
+        for name in names {
+            let line = format!(
+                "[Console]::OutputEncoding=[Text.Encoding]::UTF8; [Console]::Write({})",
+                quoted(&name)
+            );
+            assert_eq!(powershell(&line).as_deref(), Ok(name.as_str()));
+        }
+    }
     #[test]
     fn a_question_is_told_from_other_words() {
         for q in [

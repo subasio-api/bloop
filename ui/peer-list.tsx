@@ -11,7 +11,7 @@ import {
 import { personToMessage } from "./message-rules";
 import { safety } from "./people-view";
 import { reachable } from "./reach-view";
-import { callable } from "./call-view";
+import { callable, talks } from "./call-view";
 import type { Model } from "./model";
 
 export function PeerList({ app }: { app: Model }) {
@@ -177,9 +177,7 @@ export function PeerList({ app }: { app: Model }) {
                     {calls && (
                       <button
                         aria-label={`Call ${deviceName(p.id)}`}
-                        disabled={
-                          !!snap?.call?.now && snap.call.now.state !== "ended"
-                        }
+                        disabled={talks(snap?.call)}
                         onClick={() => act("call", p.id)}
                       >
                         <Phone />

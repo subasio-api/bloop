@@ -3,8 +3,10 @@
 // alone.
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileUp, Hand, Mic, MicOff, Pencil, PhoneOff } from "lucide-react";
+import { Avatar } from "../ui/chat-lines";
 import { overWords, whyEnded } from "../ui/call-words";
 import { GlassView } from "../ui/glass-view";
+import { useAwake } from "./awake";
 import type { Bloop, Device } from "./bloop";
 import { PhoneCall } from "./call";
 
@@ -14,6 +16,7 @@ export function CallPage({
   back,
   send,
   above,
+  room,
 }: {
   bloop: Bloop;
   device: Device;
@@ -21,6 +24,8 @@ export function CallPage({
   send(files: File[]): void;
   /** What waits for an answer meanwhile. */
   above?: ReactNode;
+  /** The voice room to go into through that computer, and who is who there. */
+  room?: { group: string; name: string; named(device: string): string };
 }) {
   const [, redraw] = useState(0);
   const [call, setCall] = useState<PhoneCall>();
@@ -38,11 +43,13 @@ export function CallPage({
       bloop.wire(device.id),
       () => redraw((n) => n + 1),
       (why) => setEnded(overWords(why, name)),
+      room?.group,
     );
     setCall(now);
     bloop.calling = now;
     return now;
   }
+  useAwake(!!call && call.state !== "ended");
   useEffect(() => {
     const first = begin();
     return () => {
@@ -56,15 +63,31 @@ export function CallPage({
   const words = over
     ? whyEnded(call.why ?? "over", name)
     : state === "talking"
-      ? `Talking with ${name}`
+      ? room
+        ? `In the voice room, through ${name}`
+        : `Talking with ${name}`
       : state === "ringing"
         ? `Ringing at ${name}…`
-        : `Calling ${name}…`;
+        : room
+          ? "Going in…"
+          : `Calling ${name}…`;
   return (
     <main className="calling">
-      <h1 className="clip">{name}</h1>
+      <h1 className="clip">{room?.name ?? name}</h1>
       <p role={over ? "alert" : "status"}>{words}</p>
       {state === "talking" && call.theyMuted && <small>They are muted</small>}
+      {room && state === "talking" && (
+        <ul className="inside" aria-label="In the room">
+          {[...new Set(["", device.id, ...call.others].map(room.named))].map(
+            (who) => (
+              <li key={who}>
+                <Avatar name={who} />
+                <small className="clip">{who}</small>
+              </li>
+            ),
+          )}
+        </ul>
+      )}
       {above}
       {glass && (
         <section aria-label="Their window">
@@ -112,7 +135,7 @@ export function CallPage({
         <div className="pair">
           <button onClick={back}>Back</button>
           <button className="primary" onClick={begin}>
-            Call again
+            {room ? "Go in again" : "Call again"}
           </button>
         </div>
       ) : (
@@ -125,9 +148,11 @@ export function CallPage({
               {call.muted ? <MicOff /> : <Mic />}
               {call.muted ? "Unmute" : "Mute"}
             </button>
-            <button onClick={() => picker.current!.click()}>
-              <FileUp /> Send files
-            </button>
+            {!room && (
+              <button onClick={() => picker.current!.click()}>
+                <FileUp /> Send files
+              </button>
+            )}
           </div>
           <button
             className="danger big"
@@ -136,7 +161,8 @@ export function CallPage({
               back();
             }}
           >
-            <PhoneOff /> {state === "talking" ? "Hang up" : "Cancel"}
+            <PhoneOff />{" "}
+            {state !== "talking" ? "Cancel" : room ? "Leave" : "Hang up"}
           </button>
         </>
       )}

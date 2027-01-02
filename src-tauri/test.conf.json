@@ -1,11 +1,12 @@
 {
   "productName": "Bloop RC",
   "identifier": "app.bloop.transfer.rc",
-  "version": "1.0.3",
+  "version": "1.2.0",
   "app": {
     "windows": [
       {
         "title": "Bloop RC",
+        "create": false,
         "visible": false,
         "skipTaskbar": false,
         "width": 900,
@@ -17,6 +18,7 @@
     ]
   },
   "bundle": {
+    "windows": null,
     "fileAssociations": [],
     "createUpdaterArtifacts": false
   }

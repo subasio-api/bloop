@@ -4,6 +4,7 @@ import { MousePointer2 } from "lucide-react";
 import type { Window } from "../ui/far";
 import { WindowPage } from "../ui/window-page";
 import { AgentCard, AgentState, useAct } from "./agent";
+import { useAwake } from "./awake";
 import type { Pulse } from "./pulse";
 
 export function WindowPlace({
@@ -15,6 +16,7 @@ export function WindowPlace({
   window: Window;
   back(): void;
 }) {
+  useAwake(true);
   const agent = pulse.allowed?.agent;
   const helps = agent && agent.state !== "away" ? agent : undefined;
   const { asked } = pulse;

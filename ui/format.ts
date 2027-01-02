@@ -1,4 +1,5 @@
 // Times, names and messages as people read them.
+import { size } from "./people-view";
 import type { Job } from "./types";
 
 export const ended = (j: Job) =>
@@ -11,6 +12,8 @@ export const timeLeft = (seconds: number) => {
   if (hours >= 48) return "More than 2 days left";
   return `About ${hours} h${minutes % 60 ? ` ${minutes % 60} min` : ""} left`;
 };
+/** How fast something goes, from MB/s. A slow line is slow, but never "0.0". */
+export const pace = (speed: number) => `${size(speed * 1e6)}/s`;
 export const day = (at: number) => {
   const date = new Date(at),
     yesterday = new Date();

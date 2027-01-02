@@ -5,6 +5,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { ChevronLeft } from "lucide-react";
 import { AWAY, Far, OFF, sentence, type Line, type Window } from "./far";
 import { FarView } from "./far-view";
+import { GlassConnect, type Whole } from "./glass-connect";
 import { Room, type Way } from "./room";
 import { RoomView } from "./room-view";
 import { WindowPage } from "./window-page";
@@ -47,6 +48,15 @@ async function ask(
 const fail = (e: unknown): never => {
   throw new Error(typeof e === "string" ? e : AWAY);
 };
+/** All of another computer, in a window of its own. */
+const wholeOf = (id: string): Whole => ({
+  connect(mode, beside, heard) {
+    const on = new Channel<Parameters<typeof heard>[0]>();
+    on.onmessage = heard;
+    return invoke<string>("reach_screen", { id, mode, ...beside, on });
+  },
+  end: () => void invoke("reach_screen_end", { id }),
+});
 export const lineTo = (id: string): Line => ({
   ask: (a, on) => ask(id, a, on),
   end: () => void invoke("reach_end", { id }),
@@ -102,7 +112,15 @@ function Here() {
     );
   return <RoomView room={room} name="this computer" draft={draft} />;
 }
-function There({ id, name }: { id: string; name: string }) {
+function There({
+  id,
+  name,
+  sees,
+}: {
+  id: string;
+  name: string;
+  sees: boolean;
+}) {
   const [, redraw] = useState(0);
   const [far, setFar] = useState<Far>();
   const [seen, setSeen] = useState<Window>();
@@ -131,6 +149,18 @@ function There({ id, name }: { id: string; name: string }) {
           : "Windows Hello"
       }
       see={setSeen}
+      whole={
+        sees
+          ? (allowed) => (
+              <GlassConnect
+                id={id}
+                name={name}
+                whole={wholeOf(id)}
+                allowed={allowed}
+              />
+            )
+          : undefined
+      }
     />
   );
 }
@@ -138,10 +168,13 @@ function There({ id, name }: { id: string; name: string }) {
 export function ReachRoom({
   id,
   name,
+  sees = false,
   back,
 }: {
   id: string;
   name: string;
+  /** Whether this computer can show another one's screen. */
+  sees?: boolean;
   back: () => void;
 }) {
   return (
@@ -152,7 +185,7 @@ export function ReachRoom({
         </button>
         <h2 className="grow clip">{name}</h2>
       </div>
-      {id ? <There id={id} name={name} /> : <Here />}
+      {id ? <There id={id} name={name} sees={sees} /> : <Here />}
     </section>
   );
 }

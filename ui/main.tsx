@@ -16,9 +16,13 @@ import { SettingsDialog } from "./dialog-settings";
 import { PairingDialog } from "./dialog-pairing";
 import { DevicesDialog } from "./dialog-devices";
 import { ShareDialogs } from "./dialog-share";
-import { MessageDialog } from "./message-thread";
+import { GroupDialog, NewGroupDialog } from "./group-view";
+import { JumpDialog } from "./jump";
+import { Chat } from "./chat";
 import { ReachDialog, ReachSign } from "./dialog-reach";
 import { CallScreen, CallSign, WindowDialog } from "./call";
+import { talks } from "./call-view";
+import { SoundDialog } from "./sound-settings";
 import "./tokens.css";
 
 function App() {
@@ -44,7 +48,6 @@ function App() {
     update,
     gated,
     running,
-    talk,
     place,
   } = app;
   const warning = error && (
@@ -62,14 +65,27 @@ function App() {
           update={update}
           transfers={running}
           sharing={!!snap?.sharing}
+          talking={talks(snap?.call)}
           busy={updating}
           act={updateAct}
           error={error}
-        />
+        >
+          {/* They go on meanwhile, and only here can they be ended. */}
+          <div className="dock">
+            <ReachSign app={app} />
+            <CallSign app={app} />
+          </div>
+        </UpdateGate>
       </div>
     );
+  // Messages fill the window; everything else is a page that scrolls.
+  const chatting = place === "message" && !!snap?.messages;
   return (
-    <div className={light ? "app light" : "app"}>
+    <div
+      className={["app", light ? "light" : "", chatting ? "chatting" : ""]
+        .filter(Boolean)
+        .join(" ")}
+    >
       {release && (
         <div className="updated">
           <details>
@@ -131,7 +147,6 @@ function App() {
       </header>
       <main>
         {!modal && <ReachSign app={app} />}
-        {!modal && <CallSign app={app} />}
         {!modal && warning}
         <UpdateReady update={update} busy={updating} act={updateAct} />
         {!snap && native && error && (
@@ -154,29 +169,41 @@ function App() {
           </aside>
         ) : null}
         <CallScreen app={app} />
-        <ReadyList app={app} />
+        {snap?.messages ? (
+          <div className="asking">
+            <ReadyList app={app} />
+          </div>
+        ) : (
+          <ReadyList app={app} />
+        )}
         {/* Hidden, not gone: what was typed there stays. */}
         <div hidden={place !== "send"}>
           <SendPanel app={app} />
           <PeerList app={app} />
         </div>
-        {place !== "send" && <Feature app={app} of={place} key={place} />}
-        <TransferList app={app} />
+        {chatting ? (
+          <Chat app={app} />
+        ) : (
+          place !== "send" && <Feature app={app} of={place} key={place} />
+        )}
+        {!chatting && <TransferList app={app} />}
         <div hidden={place !== "send"}>
           <HistoryList app={app} />
         </div>
       </main>
+      {snap?.call && !modal && (
+        <div className="dock">
+          <CallSign app={app} />
+        </div>
+      )}
       {modal && (
         <Modal
           key={modal}
           title={
-            (modal === "Messages" &&
-              snap?.people?.people.find((p) => p.id === talk)?.name) ||
             (modal === "Reach" &&
               `Reach for ${app.deviceName(app.reachFor)}`) ||
             modal
           }
-          className={modal === "Messages" ? "talk" : undefined}
           close={close}
         >
           <ReachSign app={app} />
@@ -187,9 +214,12 @@ function App() {
           <SettingsDialog app={app} />
           <PairingDialog app={app} />
           <DevicesDialog app={app} />
-          <MessageDialog app={app} />
+          <JumpDialog app={app} />
+          <NewGroupDialog app={app} />
+          <GroupDialog app={app} />
           <ReachDialog app={app} />
           <WindowDialog app={app} />
+          <SoundDialog app={app} />
         </Modal>
       )}
     </div>

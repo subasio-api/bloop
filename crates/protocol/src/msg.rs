@@ -13,7 +13,10 @@
 //! [`Content`], as [`Files`] and [`Voice`] already are. This one answers [`Answer::Refused`] to an ask it does not
 //! know, and ignores what follows a content. Nothing here is trusted before
 //! [`Content::checked`].
-use crate::ratchet::Sealed;
+use crate::{
+    group::{GroupId, Signed},
+    ratchet::Sealed,
+};
 use anyhow::{Result, ensure};
 use iroh::endpoint::{RecvStream, SendStream};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -69,7 +72,26 @@ pub enum Ask {
     Wake {
         push: Option<Push>,
     },
+    /// What do you understand that the first version did not? One that does not
+    /// know this either refuses it, which means nothing.
+    Can,
+    /// Who is in a group both are in. Asked before the first message in it, by
+    /// any member. The answer is `Kept`, a newer [`Answer::Group`], or
+    /// [`Answer::Out`].
+    Group {
+        signed: Signed,
+    },
+    /// As [`Ask::Typing`], in this group.
+    TypingIn {
+        group: GroupId,
+    },
 }
+/// Understands [`Content::CHANGE`]. A device that does not say so would show one
+/// as a message it cannot read, so it gets [`Change::plain`] instead.
+pub const CHANGES: u32 = 1;
+/// Understands [`Ask::Group`], [`Content::group`] and [`Content::LEFT`]. Nothing
+/// of a group is ever sent to a device that does not say so.
+pub const GROUPS: u32 = 2;
 #[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
 pub enum Answer {
     /// Not allowed, or not understood.
@@ -85,6 +107,13 @@ pub enum Answer {
     Unreadable,
     /// Held here for the other device, which does not have it yet.
     Held,
+    /// These, one bit for each.
+    Can { what: u32 },
+    /// You have an old list of this group. Here is the one that holds.
+    Group { signed: Signed },
+    /// It could be read, and is not kept: this device is not in that group, or
+    /// the author is not.
+    Out,
 }
 
 /// How to make a phone show that something is waiting. The phone's browser gave
@@ -149,6 +178,80 @@ pub struct Content {
     /// What a [`Content::VOICE`] brings, written the same way.
     #[serde(skip)]
     pub voice: Option<Voice>,
+    /// What a [`Content::CHANGE`] does to the message `re`, written the same way.
+    #[serde(skip)]
+    pub change: Option<Change>,
+    /// For [`Content::LEFT`]: the turn of the list its author had.
+    #[serde(skip)]
+    pub left: Option<u32>,
+    /// The group it was written in. After everything else, and only then.
+    #[serde(skip)]
+    pub group: Option<GroupId>,
+}
+impl Default for Content {
+    fn default() -> Self {
+        Self {
+            kind: Self::TEXT,
+            id: [0; 16],
+            at: 0,
+            re: None,
+            text: String::new(),
+            files: None,
+            voice: None,
+            change: None,
+            left: None,
+            group: None,
+        }
+    }
+}
+/// Something done to a message that was sent before. It is sealed, kept and
+/// acknowledged like a message, and shows as part of the one it is about. Only
+/// its author can edit or delete one.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
+pub enum Change {
+    React { emoji: String, on: bool },
+    Edit { text: String },
+    Delete,
+}
+impl Change {
+    /// The most points of one emoji. A family of four has seven.
+    const EMOJI: usize = 16;
+
+    /// Whether this is a single small sign and no words.
+    pub fn is_emoji(s: &str) -> bool {
+        // A digit is one only with the sign for a key around it, like 1️⃣.
+        let key = s.ends_with('\u{20e3}');
+        !s.is_empty()
+            && s.chars().count() <= Self::EMOJI
+            && !s.is_ascii()
+            && s.chars().all(|c| {
+                matches!(c, '\u{200d}' | '\u{fe0f}' | '\u{20e3}' | '\u{e0020}'..='\u{e007f}')
+                    || (key && (c.is_ascii_digit() || c == '#' || c == '*'))
+                    || matches!(c, '\u{a9}' | '\u{ae}' | '\u{203c}'..='\u{3299}' | '\u{1f000}'..='\u{1faff}')
+                        && !c.is_alphabetic()
+                        && !c.is_whitespace()
+                        && !matches!(c, '\u{2028}'..='\u{202f}' | '\u{2060}'..='\u{206f}')
+            })
+    }
+    fn checked(self) -> Option<Self> {
+        match self {
+            Self::React { ref emoji, .. } => Self::is_emoji(emoji).then_some(self),
+            Self::Edit { text } => {
+                let text = clean(&text);
+                (!text.is_empty()).then_some(Self::Edit { text })
+            }
+            Self::Delete => Some(self),
+        }
+    }
+    /// The same in words, for a device that does not know changes. `None` when
+    /// there is nothing useful to say.
+    pub fn plain(&self) -> Option<String> {
+        match self {
+            Self::React { emoji, on: true } => Some(format!("Reacted {emoji}")),
+            Self::Edit { text } => Some(clean(&format!("Edited: {text}"))),
+            _ => None,
+        }
+    }
 }
 /// A piece of a voice note. A note is sent while it is being spoken, so it is
 /// several messages, each kept and acknowledged like any other. The pieces of
@@ -230,25 +333,54 @@ impl Content {
     pub const TEXT: u8 = 0;
     pub const FILES: u8 = 1;
     pub const VOICE: u8 = 2;
+    pub const CHANGE: u8 = 3;
+    /// Its author left the group.
+    pub const LEFT: u8 = 4;
 
     pub fn encode(&self) -> Result<Vec<u8>> {
-        Ok(match (&self.files, &self.voice) {
-            (Some(files), _) => postcard::to_stdvec(&(self, files))?,
-            (_, Some(voice)) => postcard::to_stdvec(&(self, voice))?,
+        let mut bytes = match (&self.files, &self.voice, &self.change, &self.left) {
+            (Some(files), ..) => postcard::to_stdvec(&(self, files))?,
+            (_, Some(voice), ..) => postcard::to_stdvec(&(self, voice))?,
+            (.., Some(change), _) => postcard::to_stdvec(&(self, change))?,
+            (.., Some(turn)) => postcard::to_stdvec(&(self, turn))?,
             _ => postcard::to_stdvec(self)?,
-        })
+        };
+        if self.group.is_some() {
+            bytes.extend(postcard::to_stdvec(&self.group)?);
+        }
+        Ok(bytes)
     }
     /// The content in these bytes, checked.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let (mut content, later) = postcard::take_from_bytes::<Self>(bytes).ok()?;
+        let (mut content, mut later) = postcard::take_from_bytes::<Self>(bytes).ok()?;
         if content.kind == Self::FILES {
-            let (files, _later) = postcard::take_from_bytes::<Files>(later).ok()?;
+            let (files, rest) = postcard::take_from_bytes::<Files>(later).ok()?;
+            later = rest;
             content.files = Some(files.checked()?);
         }
         if content.kind == Self::VOICE {
-            let (voice, _later) = postcard::take_from_bytes::<Voice>(later).ok()?;
+            let (voice, rest) = postcard::take_from_bytes::<Voice>(later).ok()?;
+            later = rest;
             content.voice = Some(voice.checked(&content.id)?);
         }
+        if content.kind == Self::CHANGE {
+            let (change, rest) = postcard::take_from_bytes::<Change>(later).ok()?;
+            later = rest;
+            content.change = Some(change.checked()?);
+            // It is about something.
+            content.re?;
+        }
+        if content.kind == Self::LEFT {
+            let (turn, rest) = postcard::take_from_bytes::<u32>(later).ok()?;
+            later = rest;
+            content.left = Some(turn);
+        }
+        // What this version does not know the kind of has its own bytes first.
+        if content.kind <= Self::LEFT && !later.is_empty() {
+            let group = postcard::take_from_bytes::<Option<GroupId>>(later);
+            content.group = group.ok().and_then(|(group, _later)| group);
+        }
+        (content.kind != Self::LEFT || content.group.is_some()).then_some(())?;
         content.checked()
     }
     /// Control characters other than line breaks go, and the text is capped.
@@ -318,8 +450,14 @@ mod tests {
             at: 5,
             re: Some([8; 16]),
             text: text.into(),
-            files: None,
-            voice: None,
+            ..Default::default()
+        }
+    }
+    fn changed(change: Change) -> Content {
+        Content {
+            kind: Content::CHANGE,
+            change: Some(change),
+            ..content("")
         }
     }
     fn files() -> Files {
@@ -355,6 +493,81 @@ mod tests {
             ms: 1000,
             bytes: vec![0x1a, 0x45, 0xdf, 0xa3],
         }
+    }
+
+    #[test]
+    fn a_group_follows_whatever_else_there_is() {
+        let group = Some([3; 16]);
+        let left = Content {
+            kind: Content::LEFT,
+            left: Some(300),
+            ..content("")
+        };
+        for plain in [
+            content("hi"),
+            with(files()),
+            spoken(voice()),
+            changed(Change::Delete),
+            left.clone(),
+        ] {
+            let sent = Content {
+                group,
+                ..plain.clone()
+            };
+            let bytes = sent.encode().unwrap();
+            assert_eq!(Content::decode(&bytes), Some(sent.clone()));
+            let later = [bytes, vec![9; 5]].concat();
+            assert_eq!(Content::decode(&later), Some(sent));
+            // Outside a group not a byte is different.
+            assert!(plain.encode().unwrap().len() + 17 == later.len() - 5);
+        }
+        // There is nothing else to leave.
+        assert_eq!(Content::decode(&left.encode().unwrap()), None);
+    }
+
+    #[test]
+    fn a_change_is_checked_and_can_be_said_in_words() {
+        let react = |emoji: &str| Change::React {
+            emoji: emoji.into(),
+            on: true,
+        };
+        for good in ["👍", "❤️", "👨‍👩‍👧‍👦", "🇩🇪", "👋🏽", "1️⃣", "✅", "🏴󠁧󠁢󠁥󠁮󠁧󠁿", "☕", "🫠"]
+        {
+            let sent = changed(react(good));
+            assert_eq!(
+                Content::decode(&sent.encode().unwrap()),
+                Some(sent),
+                "{good}"
+            );
+        }
+        for bad in [
+            "",
+            "a",
+            "1",
+            "ok 👍",
+            "é",
+            "日",
+            "\u{202e}👍",
+            " ",
+            &"👍".repeat(17),
+        ] {
+            let sent = changed(react(bad));
+            assert_eq!(Content::decode(&sent.encode().unwrap()), None, "{bad:?}");
+        }
+        let edit = |text: &str| Change::Edit { text: text.into() };
+        let got = Content::decode(&changed(edit(" a\u{7} ")).encode().unwrap()).unwrap();
+        assert_eq!(got.change, Some(edit("a")));
+        assert_eq!(Content::decode(&changed(edit(" ")).encode().unwrap()), None);
+        // About nothing.
+        let lost = Content {
+            re: None,
+            ..changed(Change::Delete)
+        };
+        assert_eq!(Content::decode(&lost.encode().unwrap()), None);
+        assert_eq!(react("👍").plain().unwrap(), "Reacted 👍");
+        let long = edit(&"x".repeat(TEXT)).plain().unwrap();
+        assert!(long.starts_with("Edited: x") && long.chars().count() == TEXT);
+        assert_eq!(Change::Delete.plain(), None);
     }
 
     #[test]
@@ -604,6 +817,16 @@ mod tests {
             private: other,
         });
         assert_eq!(ask(&Ask::Wake { push }), format!("07010165020405{nine}"));
+        assert_eq!(ask(&Ask::Can), "08");
+        let signed = Signed {
+            list: vec![1, 2],
+            signature: vec![3],
+        };
+        let group = Ask::Group {
+            signed: signed.clone(),
+        };
+        assert_eq!(ask(&group), "090201020103");
+        assert_eq!(ask(&Ask::TypingIn { group: id }), format!("0a{seven}"));
         let answer = |a: &Answer| hex(&postcard::to_stdvec(a).unwrap());
         assert_eq!(answer(&Answer::Refused), "00");
         let keys = Answer::Keys {
@@ -617,6 +840,24 @@ mod tests {
         assert_eq!(answer(&Answer::Kept), "02");
         assert_eq!(answer(&Answer::Unreadable), "03");
         assert_eq!(answer(&Answer::Held), "04");
+        assert_eq!(answer(&Answer::Can { what: CHANGES }), "0501");
+        assert_eq!(answer(&Answer::Group { signed }), "060201020103");
+        assert_eq!(answer(&Answer::Out), "07");
+        let head = format!("03{seven}0501{}00", "08".repeat(16));
+        for (change, rest) in [
+            (
+                Change::React {
+                    emoji: "✅".into(),
+                    on: true,
+                },
+                "0003e29c8501",
+            ),
+            (Change::Edit { text: "a".into() }, "010161"),
+            (Change::Delete, "02"),
+        ] {
+            let bytes = changed(change).encode().unwrap();
+            assert_eq!(hex(&bytes), format!("{head}{rest}"));
+        }
         assert_eq!(
             hex(&content("hi").encode().unwrap()),
             format!("00{}0501{}026869", "07".repeat(16), "08".repeat(16))

@@ -286,7 +286,7 @@ async fn carry(
                 Output::Event(Event::MediaData(m)) if Some(m.mid) == place => {
                     if let Some(voice) = &hears {
                         let at = m.time.rebase(Frequency::FORTY_EIGHT_KHZ).numer();
-                        voice.take((at / voice::FRAME as u64) as u32, &m.data);
+                        voice.take((at / voice::LONG as u64) as u32, &m.data);
                     }
                 }
                 Output::Event(
@@ -329,7 +329,7 @@ async fn carry(
                     if let Some(to) = place.and_then(|mid| rtc.writer(mid)) {
                         let opus_here = |p: &&PayloadParams| p.spec().codec == Codec::Opus;
                         let pt = to.payload_params().find(opus_here).map(|p| p.pt());
-                        latest = began + u64::from(n) * voice::FRAME as u64;
+                        latest = began + u64::from(n) * voice::LONG as u64;
                         let at = MediaTime::new(latest, Frequency::FORTY_EIGHT_KHZ);
                         if let Some(pt) = pt {
                             // Before the channel has agreed on keys it is dropped.

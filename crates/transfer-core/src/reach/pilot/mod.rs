@@ -20,9 +20,9 @@ mod mcp;
 #[cfg(test)]
 pub(super) mod tests;
 
+use super::glass::{Held, named};
 use super::*;
 use crate::show::{Blind, Window, privacy};
-use glass::{Held, named};
 pub use line::carry;
 use reach_policy::{Act, ActionCard, TouchCard, Touching};
 use screen::{

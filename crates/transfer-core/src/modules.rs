@@ -40,12 +40,12 @@ impl Module {
             Module::Message | Module::Interact | Module::Reach => true,
         }
     }
-    /// The protocol it speaks, for a module that has one.
-    const fn alpn(self) -> Option<&'static [u8]> {
+    /// The protocols it speaks.
+    const fn alpns(self) -> &'static [&'static [u8]] {
         match self {
-            Module::Message => Some(protocol::MSG_ALPN),
-            Module::Reach => Some(protocol::REACH_ALPN),
-            Module::Interact => Some(protocol::INTERACT_ALPN),
+            Module::Message => &[protocol::MSG_ALPN],
+            Module::Reach => &[protocol::REACH_ALPN, glass::wire::ALPN],
+            Module::Interact => &[protocol::INTERACT_ALPN],
         }
     }
     /// The module a permission belongs to. The others are part of the core.
@@ -110,7 +110,7 @@ impl Modules {
     pub(crate) fn alpns(&self) -> Vec<Vec<u8>> {
         (Module::ALL.into_iter())
             .filter(|m| self.on(*m))
-            .filter_map(|m| m.alpn().map(<[u8]>::to_vec))
+            .flat_map(|m| m.alpns().iter().map(|a| a.to_vec()))
             .collect()
     }
 }

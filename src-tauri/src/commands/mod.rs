@@ -39,6 +39,10 @@ pub(crate) async fn execute(
             install_update(&app)?;
             return Ok(Value::Null);
         }
+        Op::OpenLink => {
+            app.opener().open_url(web_address(&value)?, None::<&str>)?;
+            return Ok(Value::Null);
+        }
         Op::UpdateManual => {
             app.opener().open_url(RELEASES_PAGE, None::<&str>)?;
             return Ok(Value::Null);
@@ -235,18 +239,24 @@ pub(crate) async fn execute(
         | Op::Block
         | Op::KnownOnly
         | Op::KeepHistory
+        | Op::FileMenu
         | Op::HoldAfter
         | Op::Relay
         | Op::Module => settings::run(&app, d, &n, op, value).await?,
+        // Kept by the core alone. The window learns only whether there is one.
+        Op::Lane => n.set_lane_key(&value).await?,
         Op::People => people::run(d, &n, value).await?,
         Op::PairShow | Op::PairJoin | Op::PairEnd => pairing::run(&app, d, n, op, value).await?,
         Op::Messages
+        | Op::MessageLatest
         | Op::MessageSend
         | Op::MessageRead
+        | Op::MessageAlter
         | Op::MessageTyping
         | Op::MessageHold
         | Op::MessageRing
-        | Op::MessageVoice => {
+        | Op::MessageVoice
+        | Op::Group => {
             return message::run(d, n, op, value, paths).await;
         }
         Op::ReachAllow
@@ -255,11 +265,15 @@ pub(crate) async fn execute(
         | Op::ReachRunStop
         | Op::ReachStop
         | Op::ReachRecord
-        | Op::ReachAgent => reach::run(d, &n, op, value).await?,
+        | Op::ReachAgent
+        | Op::ReachScreen => reach::run(d, &n, op, value).await?,
+        Op::Sound => return interact::sound(&app, d, &n, &value).await,
         Op::Call
         | Op::CallAnswer
         | Op::CallEnd
         | Op::CallMute
+        | Op::CallDeafen
+        | Op::Room
         | Op::CallWindows
         | Op::CallShare
         | Op::CallUnshare
@@ -279,11 +293,25 @@ pub(crate) async fn execute(
         | Op::Cancel
         | Op::Accept
         | Op::Decline => return transfer::run(d, n, op, value, paths).await,
-        Op::Init | Op::UpdateCheck | Op::UpdateInstall | Op::UpdateManual => {
+        Op::Init | Op::UpdateCheck | Op::UpdateInstall | Op::UpdateManual | Op::OpenLink => {
             unreachable!("answered above")
         }
     }
     Ok(Value::Null)
+}
+
+/// The address of a web page somebody wrote in a message, checked again here:
+/// nothing else may be opened that way, such as a file or another program.
+fn web_address(typed: &str) -> Result<String> {
+    let url = tauri::Url::parse(typed).context("That is not a web address.")?;
+    anyhow::ensure!(
+        ["http", "https"].contains(&url.scheme())
+            && url.has_host()
+            && url.username().is_empty()
+            && url.password().is_none(),
+        "Bloop opens only web addresses."
+    );
+    Ok(url.into())
 }
 
 #[tauri::command]
@@ -297,4 +325,27 @@ pub(crate) async fn command(
     execute(app, &d, op, value, paths)
         .await
         .map_err(|e| format!("{e:#}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_opens_a_web_page_and_nothing_else() {
+        for good in ["https://example.com/a?b=c#d", "http://localhost:3000/"] {
+            assert_eq!(web_address(good).unwrap(), good);
+        }
+        for bad in [
+            "",
+            "example.com",
+            "file:///etc/passwd",
+            "smb://server/share",
+            "javascript:alert(1)",
+            "ms-settings:privacy",
+            "https://bank.example@evil.example/",
+        ] {
+            assert!(web_address(bad).is_err(), "{bad}");
+        }
+    }
 }

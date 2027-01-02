@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { cleanBuildEnv, namesHome } from "./private-paths.mjs";
+import { releaseNotes } from "./release-notes.mjs";
 
 const get = (bin, ...args) =>
   execFileSync(bin, args, { encoding: "utf8" }).trim();
@@ -111,24 +112,7 @@ assert.equal(git("status", "--porcelain"), "");
 const digest = (file) =>
   createHash("sha256").update(readFileSync(file)).digest("hex");
 const notes = path + "release-notes.md";
-writeFileSync(
-  notes,
-  `## Install Bloop
-
-- **Apple silicon Mac** — Download Bloop_${version}_aarch64.dmg and drag Bloop into Applications.
-- **Windows x64** — Download Bloop_${version}_x64-setup.exe. An MSI is also available for managed installs.
-
-Quit any older copy from the tray before replacing it. Versions through 0.3.0 need a manual install. Starting with 0.4.0, Bloop checks for signed updates in normal mode and installs a ready update. The installers have no Apple notarization or Windows publisher certificate. Check SHA256SUMS.txt before opening. The .sig files and latest.json are for the updater.
-
-## Changes
-
-${changes.map((c) => "- " + c).join("\n")}
-
-The phone app is at https://subasio-api.github.io/bloop/ and needs no account. Its transfers are end-to-end encrypted.
-
-Use phone sharing without internet only on trusted Wi-Fi. It uses unencrypted HTTP and remains active when the window closes. Use Stop sharing to revoke the link.
-`,
-);
+writeFileSync(notes, releaseNotes(version, true));
 run("git", "push", "--atomic", "origin", branch, tag);
 const releases = JSON.parse(
   get("gh", "release", "list", "--limit", "100", "--json", "tagName,isDraft"),
