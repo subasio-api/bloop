@@ -1,0 +1,2 @@
+# The same bytes on every system. Git on Windows would change the ends of lines.
+* text=auto eol=lf

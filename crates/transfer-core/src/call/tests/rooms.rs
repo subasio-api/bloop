@@ -327,8 +327,8 @@ async fn a_window_in_a_room_is_seen_by_everybody() {
     for screen in &screens {
         screen.exact(&picture(5)).await;
     }
-    // One capture, and an encoder for each of the three.
-    assert!(worlds[0].opened.load(Ordering::SeqCst) <= 4);
+    // One capture for all three, also if a line to one of them had to begin again.
+    assert_eq!(worlds[0].captured.load(Ordering::SeqCst), 1);
 
     // Everybody's pointing is on the page of who shows it.
     for (x, end) in [(1, b), (2, c), (3, d)] {

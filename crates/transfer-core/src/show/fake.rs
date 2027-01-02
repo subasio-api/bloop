@@ -9,6 +9,8 @@ pub struct World {
     /// Captures and encoders that are open.
     pub open: AtomicUsize,
     pub opened: AtomicUsize,
+    /// Captures alone that were ever opened.
+    pub captured: AtomicUsize,
     /// When the person here last did something.
     person: Mutex<Option<Instant>>,
     pub behind: AtomicBool,
@@ -54,6 +56,7 @@ impl World {
             frame: Mutex::new((1, picture(0))),
             open: AtomicUsize::new(0),
             opened: AtomicUsize::new(0),
+            captured: AtomicUsize::new(0),
             person: Mutex::default(),
             behind: AtomicBool::new(false),
             touched: Mutex::default(),
@@ -145,6 +148,7 @@ impl Eyes for Fake {
         Ok(self.0.windows.lock().unwrap().clone())
     }
     fn open(&self, id: u32, _: (usize, usize)) -> Result<Box<dyn Source>, Blind> {
+        self.0.captured.fetch_add(1, SeqCst);
         Ok(Box::new(Open::new(&self.0, id)))
     }
     fn encoder(&self, _: usize, _: usize) -> Result<Box<dyn Encoder>, Blind> {
